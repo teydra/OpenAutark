@@ -7,6 +7,7 @@
 // A WebRTC voice runs between the device and the provider, so voiceSink stores its lines as the call's quiet chat rows – a
 // caller's or another app's words as system rows, never as the person's. With a floor the sink also tells it the person's
 // speech start and the voice's answer (started, deltas, done, the session's end).
+// What the person's microphone hears there goes through mic-turns.ts, which writes a line per voice once two are known.
 // Owns: turning those into hub lines and a WebRTC voice's rows. Never: what follows from a line (hub.ts parts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
@@ -19,36 +20,41 @@ import { legDevice, onlyAccountName, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
+import { micTurns } from './mic-turns.ts';
 import { personSource } from './stop-detector.ts';
+import type { HeardLine } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
 
-/** Writes one line of a WebRTC voice into the call's chat. */
-function store(hub: CallLive, entry: LiveEntry, row: (callId: string, model: string) => Omit<Row, 'conversationId'>, heard = false): void {
+/** Writes one line of a WebRTC voice into the call's chat; the id of the row that holds it. */
+function store(hub: CallLive, entry: LiveEntry, row: (callId: string, model: string) => Omit<Row, 'conversationId'>, heard?: HeardLine): string | undefined {
   const voice = entry.state.voice;
-  if (voice?.transport !== 'webrtc') return;
+  if (voice?.transport !== 'webrtc') return undefined;
   const s = hub.services();
   try {
     const line = { conversationId: entry.state.conversationId, ...row(entry.state.callId, voice.model) };
     const send = () => s.chats.send(line);
-    entry.seen.add((heard ? writeHeard(s, line.conversationId, line, send) : send()).id); // 7-1.4: one utterance, one line
+    const { id } = heard ? writeHeard(s, line.conversationId, line, send, heard.apart) : send(); // 7-1.4: one utterance, one line
+    entry.seen.add(id);
+    return id;
   } catch (error) {
     s.log.warn('call voice line not stored', { callId: entry.state.callId, error: String(error) });
+    return undefined;
   }
 }
 
 /** A final transcript as its row: the person's own words, or the other side's – never stored as the person's. */
-function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: AudioSource): void {
-  store(hub, entry, (id) => {
+function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: AudioSource, heard: HeardLine = {}): string | undefined {
+  return store(hub, entry, (id) => {
     if (!personSource(source)) {
       return { body: text, authorId: SYSTEM_ID, authorKind: 'system', silent: true, deliver: false, mentions: [], meta: { call: { id, participant: source, name: source.slice(source.indexOf(':') + 1), voice: 'realtime' } } };
     }
     const holder = entry.state.media.holder;
-    const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime' };
+    const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime', ...(heard.speaker ? { speaker: heard.speaker } : {}), ...(heard.said ? { said: heard.said } : {}), ...(heard.early ? { early: true } : {}) };
     const readOn = source === 'person' ? undefined : legDevice(hub.services(), holder); // the Audio Port is a program: which device they speak at is not known
     return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call }, readOn };
-  }, true);
+  }, heard);
 }
 
 /** The voice's words: what the person heard of a line cut by barge-in ('all', or the last words before the cut). */
@@ -81,15 +87,23 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   const answer = (agentId: string, phase: 'start' | 'delta' | 'done' | 'end') => {
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
+  const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
+  const by = session ?? key;
+  if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
   return {
-    heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
+    heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source, turns(source)?.partial(text.trim(), by)); },
     heard: (text, source) => {
-      if (!hears() || !text.trim() || onlyAccountName(hub.services(), text)) return;
-      storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
-      hub.heard(entry, text.trim(), source);
+      if (!hears() || !text.trim()) return;
+      const mic = turns(source);
+      if (onlyAccountName(hub.services(), text)) { mic?.drop(text.trim(), by); return; }
+      // before the hub acts on it: the chat shows the line, then what followed
+      const shown = mic?.final(text.trim(), by);
+      if (!mic) storeHeard(hub, entry, text.trim(), source);
+      hub.heard(entry, text.trim(), source, undefined, shown);
     },
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
+      turns('person-mic')?.said(text);
       if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
       const name = agentId ? hub.nameOf(entry, agentId) : 'Voice';

@@ -12,16 +12,14 @@
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
 // several companies needs more: a requester that says `parts` collects a long sealed grant piece by piece (MAC'd); one that
-// does not gets its main company alone. An answer it could not take at all stores nothing (accept.ts measures first): both
-// sides hear why. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
-// while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
+// does not gets its main company alone. An answer it could not take at all stores nothing (accept.ts): both sides hear why.
+// Decline, cancel, 5 minutes or requests turned off end it. Limits (request-limits.ts): only while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
 // A join code (2.1.87, 21.12.2026 – invites.ts, a person's Accept given ahead): remote1 names it by its public id, the
 // answer says `invite`, and the request never shows. After remote2 – both keys proven over the transcript – the new device
 // sends the code's secret sealed under the session key (remoteInvite); a secret that opens and is the code's accepts it
 // at once, under the same limits as any request. A seal made for another pairing opens nowhere else.
 // A phone's wait also carries, sealed under the session key, what it says about itself (shared/company/about.ts: the companies
 // it holds, its device mark – 22.12.2026, one device is one entry); it goes to `link` with the acceptance.
-// Its shapes (the request, TargetDeps, Naming, Accepted): request-types.ts; its limits: request-limits.ts.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept (here, on another device, or ahead as a join code), or keeps nonces/keys beyond the request.
 

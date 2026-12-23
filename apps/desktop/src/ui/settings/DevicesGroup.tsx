@@ -27,7 +27,7 @@ import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
 import { dayMonth, seenTime } from '../lib/format.ts';
 import { Icon, type IconName } from '../lib/icons.tsx';
-import { phonePcMayGo } from '../lib/phone-pc.ts';
+import { livesHere, phonePcMayGo, usePhonePc } from '../lib/phone-pc.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -203,7 +203,7 @@ function BrowserRows(props: { ceo: boolean }) {
         </Row>
       )}
       {isPhoneApp() && (
-        <Row label="Delete from this phone" hint={forgetHint(phonePcMayGo(true), phoneOffers())}>
+        <Row label="Delete from this phone" hint={forgetHint(phonePcMayGo(true), phoneOffers(), livesHere(usePhonePc()))}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Delete…</button>
         </Row>
       )}

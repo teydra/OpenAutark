@@ -1,6 +1,7 @@
 // Writing what another device sent (pull.ts asks, this writes): a line that is newer than the one here – logical time `l`,
 // then `at`, then `by` – is written through its kind and noted in this device's list with that version, so it travels on
-// and comes back nowhere. An older copy never overwrites newer state.
+// and comes back nowhere. An older copy never overwrites newer state. What a kind says stands (kind.ts `stands`: a deleted
+// chat) wins over any version, and its line then goes above the one it beat.
 // Owns: the newer-wins rule, the writing and what follows from it here. Never: asks another device or decides who may
 // have what (access.ts).
 
@@ -8,11 +9,15 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
+import { heldAs } from '../../company/rules.ts';
+import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
+import { joinedAt } from './own-room.ts';
+import { seatAt } from './seat.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -41,14 +46,32 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const failed: Array<[string, string]> = [];
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
+  let again = false; // what stands here goes out again
+  const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
+  const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
-      const took = taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
+      if (wire.k === 'devices' && wire.s && otherPerson(sync, people, wire.s as unknown as DeviceEntry)) {
+        sync.greeted.delete(from.id); // the lists once more before it is asked for again: their one rule numbers both alike, whichever line is newer
+        throw new Error('that number is another person here: asked for again until both PCs number them alike');
+      }
+      const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
+      if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
-      if (line && !newer(wire, line, from, self)) continue;
+      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone);
+      if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
+        if (!newer(wire, line, from, self)) continue;
+        sync.feed.put(took.wire.k, took.wire.id, { ...line, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
+        again = true;
+        continue;
+      }
+      if (line && !newer(wire, line, from, self)) {
+        if (stands !== 'came' || from.user.role !== 'ceo') continue;
+        if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
+      }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
@@ -75,9 +98,15 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   }
   for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
-  if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, new DevicesRepo(s.db).get(from.id)?.pairedAt ?? s.clock.now());
-  if (applied.length) sync.poke();
+  if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, from.id);
+  if (applied.length || again) sync.poke();
   return failed;
+}
+
+/** Whether a device not held here yet is of a person whose number is another one's here (two PCs gave it at the same time). */
+function otherPerson(sync: DeviceSync, people: ReadonlyMap<number, unknown>, device: DeviceEntry): boolean {
+  const [here, there] = [sync.numbers.user(device.user), people.get(device.user)];
+  return here !== undefined && there !== undefined && here.ref !== there && !(device.key && heldAs(sync.numbers, device));
 }
 
 function valid(sync: DeviceSync, raw: unknown): raw is Wire {
@@ -90,7 +119,7 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
 async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
-  if (kind.skips?.(id, ctx)) return 'same';
+  if (kind.skips?.(id, ctx, state)) return 'same';
   const gone = (value: State | null | undefined) => !value || Boolean(kind.removal?.(value));
   const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : '' });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
@@ -148,12 +177,30 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
   }
 }
 
-/** This device joined the company: its own untouched first-run Manager goes, so the company keeps one chief of staff. */
-function retireSeed(s: RuntimeServices, linkedAt: number): void {
+/**
+ * This device joined the company of `from`: its own untouched first-run Manager goes, so the company keeps one chief of
+ * staff. On a member's PC only when that is their seat; a company of their own keeps its Manager. The PC that founded the
+ * company joined nobody: `from` joined it, and its Manager is the company's, written with or not. The seed was made before
+ * the join, and this device's own row says when that was: the row of `from` came with the company's list and is dated when
+ * the company added that PC, often long before this one had anything. Only a link from before there were lists says itself
+ * who joined whom, and when. The seed was made here, and the change list names who made it: the company's Manager can be
+ * older, run on this PC and carry no mark of the company, when the PC was in the company before and was set up anew.
+ */
+function retireSeed(s: RuntimeServices, from: string): void {
+  const link = new DevicesRepo(s.db).get(from);
+  const member = link?.joinedAs === 'employee';
+  if (member && !seatAt(s.db, s.clock.now())) return;
+  const row = s.db.get<{ at: number | null; founder: number }>(
+    `SELECT CASE WHEN me.added_by IS NOT NULL THEN me.added_at END AS at, me.added_by IS NULL AND it.added_by IS NOT NULL AS founder
+       FROM devices me LEFT JOIN devices it ON it.id = ? WHERE me.self = 1`, [from]);
+  if (link?.joinedAs === undefined && row?.founder) return;
+  const joined = (member ? joinedAt(s.db) : row?.at) ?? link?.pairedAt ?? s.clock.now();
   const seed = s.db.get<{ id: string }>(
     `SELECT a.id FROM agents a WHERE a.device_id IS NULL AND a.archived_at IS NULL AND a.template = 'manager' AND a.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM feed f JOIN devices me ON me.self = 1 WHERE f.kind = 'agents' AND f.id = a.id AND f.by NOT IN ('', me.id))
+       AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
        AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id WHERE x.member_id = a.id AND m.author_kind = 'human')
-     ORDER BY a.created_at LIMIT 1`, [linkedAt])?.id;
+     ORDER BY a.created_at LIMIT 1`, [joined])?.id;
   if (!seed || !s.db.get('SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?', [seed])) return;
   try {
     const chats = s.db.all<{ id: string }>(

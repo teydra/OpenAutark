@@ -87,8 +87,11 @@ export interface DevicesInput {
   port(): number;
   /** identity-sync P8: the RPC server a linked phone's calls run on (devices/phones). */
   rpc(): RpcAttach;
-  /** Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. */
-  peerMode?: PeerMode;
+  /**
+   * Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. 'self' (23.12.2026): only
+   * this device dials it – it listens on 127.0.0.1, and no address or port of it goes out; others come through the meeting server.
+   */
+  peerMode?: PeerMode | 'self';
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -170,6 +173,9 @@ export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
   return true;
 }
 
+/** A company that exists before its first-run cards are through (remote/own-company.ts): the mark alone, the step stays. */
+export function markSetUp(s: Pick<RuntimeServices, 'db'>): void { new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()); }
+
 /**
  * How this company was asked for under "+": this start's `--start=`, or the join it was made for while its first run
  * stands at the first card – a restart (a crash, an update) comes without the flag.
@@ -226,7 +232,8 @@ export function createDevices(input: DevicesInput): Devices {
   const offPeoplePush = pushPeopleMessages(s, push); // employees' devices: a new message in a chat they are in
   const offReadClear = startReadClear(s); // B-078: a chat read anywhere closes its notice on every phone
 
-  const peerMode = (): PeerMode => input.peerMode ?? s.settings.get().devices.peer;
+  const selfOnly = input.peerMode === 'self';
+  const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
   const findable = () => findableNow(s, peerMode());
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
@@ -243,7 +250,7 @@ export function createDevices(input: DevicesInput): Devices {
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
-    lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
+    lanOpen: () => !selfOnly && peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
@@ -266,7 +273,7 @@ export function createDevices(input: DevicesInput): Devices {
     lan: (also) => discover({ self: identity.deviceId, ...(also?.length ? { also } : {}) }),
     meeting: (code, signal) => meeting?.find(code, signal) ?? Promise.resolve([]),
     holdListener: () => peer?.hold().catch(() => undefined) ?? Promise.resolve(undefined),
-    peerPort: () => peer?.port(),
+    peerPort: () => (selfOnly ? undefined : peer?.port()),
   });
   const http: PairingHttp = {
     wellKnown: () => remote.wellKnown(),
@@ -328,10 +335,11 @@ export function createDevices(input: DevicesInput): Devices {
     linked: () => hasLinkedPc(mesh.list()) || hasRelayPhone(devicesRepo.list({ kinds: ['phone'] })), // F29: my phone's direct socket
     // B-078: the home router maps the peer port while it listens, b7 G1: and opens its IPv6 firewall for it (a test
     // profile never touches the router)
-    ...(process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
+    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
     // A test profile's listener stays on this PC (no Windows Firewall question on a shared screen) and says so: it
     // advertises the loopback address it listens on, not this PC's LAN addresses (another Autark may hold that port there).
-    ...(loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
+    ...(selfOnly ? { hosts: () => ['127.0.0.1'], advertise: () => [] }
+      : loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
   });
   peer = listener;
   const meet = new Meeting({
@@ -340,7 +348,7 @@ export function createDevices(input: DevicesInput): Devices {
     relayUrl,
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
-    port: () => listener.port(),
+    port: () => (selfOnly ? undefined : listener.port()),
     phones: bridge,
     company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener) }, // P5: protocol 2
     stun: () => rtcStun(s.settings.get().devices), // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)

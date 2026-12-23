@@ -68,10 +68,12 @@ export class Page {
   text() { return this.eval('document.body.innerText'); }
   go(hash) { return this.eval(`void (location.hash = ${JSON.stringify(hash)})`); }
   /** Where that button, switch or menu item is on the screen and whether a finger would hit it. */
-  find(role, name) {
+  find(role, name) { return this.spot(role === 'button' ? 'button:not([role])' : `[role="${role}"]`, name); }
+  /** The same for anything a selector names; without a name the first one that is drawn. */
+  spot(selector, name) {
     return this.eval(`(() => {
-      const named = (el) => (el.getAttribute('aria-label') || el.textContent).trim() === ${JSON.stringify(name)};
-      const el = [...document.querySelectorAll(${JSON.stringify(role === 'button' ? 'button:not([role])' : `[role="${role}"]`)})].find((one) => named(one) && one.getClientRects().length && !one.disabled);
+      const named = (el) => ${name === undefined ? 'true' : `(el.getAttribute('aria-label') || el.textContent).trim() === ${JSON.stringify(name)}`};
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((one) => named(one) && one.getClientRects().length && !one.disabled);
       if (!el) return null;
       const seen = el.getBoundingClientRect();
       if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
@@ -83,6 +85,12 @@ export class Page {
     await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await sleep(60);
     await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  /** Into the field that has the focus, in place of what stands there, as a keyboard's word comes; gives what the field holds then. */
+  async type(text) {
+    await this.eval('void document.activeElement?.select?.()');
+    await this.ask('Input.insertText', { text });
+    return this.eval('document.activeElement?.value ?? null');
   }
   close() { this.socket.close(); }
 }

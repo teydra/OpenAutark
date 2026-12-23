@@ -181,6 +181,8 @@ public final class PhoneConnection {
     private volatile boolean probeNow;
     /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
     private final DirectAgain directAgain = new DirectAgain();
+    /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
+    private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
     private volatile Runnable linked;
@@ -220,11 +222,13 @@ public final class PhoneConnection {
     void start() {
         worker = new Thread(this::run, "autark-connection");
         worker.setDaemon(true);
+        OnThisPhone.listen(here);
         worker.start();
     }
 
     public void stop() {
         stopped = true;
+        OnThisPhone.quiet(here);
         nudge();
         endLink(); // first: it ends the tunnels too and never waits for a stuck send (UI thread)
         for (PeerChannel open : links.all()) open.close();
@@ -387,6 +391,7 @@ public final class PhoneConnection {
         while (!stopped) {
             try {
                 watch();
+                openHere();
                 ensureLink();
                 RelayLink current = link;
                 List<String> order = order();
@@ -417,7 +422,8 @@ public final class PhoneConnection {
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
-                if (!pageCarried() && !openDirect()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                String here = OnThisPhone.waiting(order());
+                if (!pageCarried() && !openDirect()) say(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
                 pause(backoff(attempt++, front));
             }
         }
@@ -450,7 +456,7 @@ public final class PhoneConnection {
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
         if (stopped) return null; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
         if (next != null && pc != null) {
-            attempt = 0;
+            if (current != null && current.isUp()) attempt = 0; // a channel that needs no meeting server leaves the pauses towards it as they are
             PhoneFloor said = floor;
             if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
@@ -467,8 +473,9 @@ public final class PhoneConnection {
         if (shown != null) pageLink.unlinked();
         shown = null;
         boolean any = false;
-        for (String fp : order) any |= current != null && current.online(fp);
-        if (!any) say("No device of the company is online. Autark has to be running on at least one of them.", false);
+        for (String fp : order) any |= online(current, fp);
+        String here = OnThisPhone.waiting(order);
+        if (!any) say(here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.", false);
         else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
         return null;
     }
@@ -513,10 +520,28 @@ public final class PhoneConnection {
         return true;
     }
 
+    /**
+     * 23.12.2026: the PC that runs on this phone itself is dialed each round before anything waits for the meeting server – a
+     * company without a PC opens in flight mode too. Its loopback address passes the pinned handshake like any other, a failure
+     * waits its own backoff (PcLinks).
+     */
+    private void openHere() {
+        List<String> order = order();
+        for (String fp : links.toOpen(order, fp -> pinned(fp) && OnThisPhone.up(fp), System.currentTimeMillis())) {
+            if (stopped) return;
+            try { openChannel(fp, true); }
+            catch (IOException | RuntimeException error) { links.failed(fp, System.currentTimeMillis(), front); continue; }
+            if (links.used() == null) settle(order, link, null);
+        }
+    }
+
+    /** Online at the meeting server, or running on this phone. */
+    private static boolean online(RelayLink current, String fp) { return OnThisPhone.up(fp) || (current != null && current.online(fp)); }
+
     /** The pinned PCs' fingerprints in the phone's order, then (P5) the company's unpinned devices as a fallback (PhonePairing.order). */
     private List<String> order() {
         RelayLink current = link;
-        return PhonePairing.order(paired.pcs, current == null ? fp -> false : current::online,
+        return PhonePairing.order(paired.pcs, fp -> online(current, fp),
                 mates(current).keySet(), links::live, unwilling);
     }
 
@@ -541,7 +566,7 @@ public final class PhoneConnection {
     }
 
     private List<String> addressesOf(String fp) {
-        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return pc.addresses;
+        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return OnThisPhone.addresses(fp, pc.addresses);
         return Collections.emptyList();
     }
 
@@ -589,7 +614,7 @@ public final class PhoneConnection {
             }
             @Override public void limit(long at) { sawLimit(at); }
         });
-        say("Reaching the meeting server…", false);
+        if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
         next.connect(paired.relay);
         upAt[0] = System.currentTimeMillis();
         synchronized (lock) { link = next; lent = false; }

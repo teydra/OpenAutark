@@ -182,11 +182,11 @@ export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · t
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
-/** The "Delete from this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget); `again`: the app can offer it again. */
-export const forgetHint = (pc: boolean, again: boolean): string => [
+/** The "Delete from this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget); `again`: the app can offer it again; `own`: the company lives on this phone, so this deletes it. */
+export const forgetHint = (pc: boolean, again: boolean, own = false): string => (own ? 'This company lives on this phone: deleting it here deletes the company, with its agents, chats and files. The app asks first.' : [
   'This phone leaves this company; your other devices keep it.', pc ? 'Its Linux goes too, with every file agents kept in it.' : '',
   again ? 'You can add it again with one tap.' : 'Joining again needs a code and Accept on a device of the company.',
-].filter(Boolean).join(' ');
+].filter(Boolean).join(' '));
 
 /**
  * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new

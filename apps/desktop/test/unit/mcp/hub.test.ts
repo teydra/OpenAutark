@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Mcp } from '../../../src/runtime/mcp/hub.ts';
 import { McpToolNames, mcpWireName } from '../../../src/runtime/mcp/names.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { closeAppNotes, openAppNotes, addAppNote } from '../../../src/runtime/agents/app-notes.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput, ToolSpec } from '../../../src/runtime/tools/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -259,4 +260,19 @@ test('close() aborts in-flight calls and rejects every token afterwards', async 
   assert.equal(((await pending).body as { result: { isError: boolean } }).result.isError, true);
   assert.equal(hub.active(), 0);
   assert.equal((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status, 401);
+});
+
+test('an app note comes whole with the tool result and masked in the run log', async () => {
+  const { hub, rpc } = setup();
+  const services = (hub as unknown as { deps: { services: () => RuntimeServices } }).deps.services() as unknown as Record<string, unknown>;
+  const logged: unknown[] = [];
+  services.runs = { item: (_runId: string, item: { data: { appNote?: string } }) => { logged.push(item.data.appNote); } };
+  services.secrets = { redact: (text: string) => text.replaceAll('synthetic-fixture-value', 'secret://fixture') };
+  openAppNotes('run_1');
+  try {
+    addAppNote('run_1', 'Run: send synthetic-fixture-value');
+    const reply = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tasks__create', arguments: { title: 'x' } } });
+    assert.match(JSON.stringify(reply.body), /Run: send synthetic-fixture-value/);
+  } finally { closeAppNotes('run_1'); }
+  assert.deepEqual(logged, ['Run: send secret://fixture']);
 });

@@ -281,13 +281,15 @@ export class RemoteService {
    * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
    * its own person only. `later`: the person tapped it on the linked phone, with no Accept – then it must stand so (standing).
    * `about`: what the phone said about itself – one that holds this company already gets no second row and no grant (undefined).
+   * `here`: the phone this company lives on, heard over its app's own pipe (own-company.ts). Whether other devices may ask
+   * (devices.findable) does not lock it out: there is no other way in.
    */
-  async linkPhone(info: JoinerInfo, later?: Later, about?: About) {
+  async linkPhone(info: JoinerInfo, later?: Later, about?: About & { here?: boolean }) {
     const { deps } = this;
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
     const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the phone.'); };
-    if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
+    if (!numbers || !user || info.kind !== 'phone' || !(about?.here ? this.holdsKey() : this.findable()) || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
     const listed = numbers.deviceByKey(info.pub);
     if (listed && listed.user !== user) return refuse();
     await deps.company.keys.ready();
@@ -359,8 +361,12 @@ export class RemoteService {
 
   /** Accepting requests: settings, the listener and the company – and this device holds the company key and its certificate. */
   private findable(): boolean {
+    try { return this.deps.findable() && this.holdsKey(); } catch { return false; }
+  }
+
+  private holdsKey(): boolean {
     // 5.1.7: a stored key the keychain has not opened yet counts – a request loads it again (meaning, acceptDevice)
-    try { return this.deps.findable() && (Boolean(this.deps.company.cert()) || this.deps.company.keys.stored()); } catch { return false; }
+    try { return Boolean(this.deps.company.cert()) || this.deps.company.keys.stored(); } catch { return false; }
   }
 
   private self(): JoinerInfo {

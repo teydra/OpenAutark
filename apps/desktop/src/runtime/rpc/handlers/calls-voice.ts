@@ -2,7 +2,8 @@
 // Port – calls.engines (the offers and Auto's pick), calls.voiceOffer (a device's SDP offer for its running call → the
 // provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (what the device
 // says about a voice's connection there), calls.voiceMiss (why a device's live voice did not start), calls.voiceSound
-// (the state of its audio that sends the voice on to the other people, for the log), calls.audioPort (address; the token only to this PC's owner
+// (the state of its audio that sends the voice on to the other people, for the log), calls.micTurn (a turn at the call's microphone, to find
+// whose it is: calls/live/turn-speakers.ts), calls.audioPort (address; the token only to this PC's owner
 // connection – the desktop window and wf –, never to a phone; rotate makes a new one). Shapes in shared/model/call-live.ts.
 // Registered from handlers/index.ts.
 // Owns: those methods' params and scope. Never: provider protocol or tokens (runtime/calls/voice).
@@ -14,9 +15,12 @@ import { TRANSPORT } from '../../calls/voice/engine-choice.ts';
 import { callRecordOf } from '../../calls/call-row.ts';
 import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
+import { liveOf } from '../../calls/live/live-wiring.ts';
+import { takeMicTurn } from '../../calls/live/mic-turns.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { MIC_TURN_MAX } from '../../../shared/model/mic-turn.ts';
 import { VOICE_SOUNDS } from '../../../shared/model/voice-sound.ts';
-import { id, input, oneOf, optBool, optText, text } from '../params.ts';
+import { id, input, num, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
 
@@ -104,6 +108,23 @@ export function register(table: HandlerTable): void {
     const state = oneOf(o, 'state', VOICE_SOUNDS);
     ctx.services.log.info('call voice to the others', { callId, conversationId, state, device: callDevice(ctx).name });
     return { ok: true as const };
+  });
+  table.add('calls.micTurn', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'One turn at the microphone of this device\'s running call (16 kHz PCM16 mono as base64; whole: false – a long one\'s first and last seconds), begun and ended so many ms ago, so that the PC finds which of the people there spoke. more: false – no further turns are needed; holdMs: none for so long.',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, beganMs: { type: ['number', 'null'] }, endedMs: { type: ['number', 'null'] }, whole: { type: ['boolean', 'null'] }, dataBase64: { type: ['string', 'null'], maxLength: MIC_TURN_MAX } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const callId = text(o, 'callId', { max: 64 });
+    voice(ctx).relayed(callId, callDevice(ctx).key, []); // only the device that holds this call's audio
+    const ms = (key: string) => num(o, key, { min: 0, max: 3_600_000 });
+    const [began, ended] = [ms('beganMs'), ms('endedMs')];
+    if (began <= ended) throw new WorkforceError('bad_request', 'Invalid parameter beganMs: a turn begins before it ends.', { details: { param: 'beganMs' } });
+    const pcm = new Uint8Array(Buffer.from(text(o, 'dataBase64', { max: MIC_TURN_MAX }), 'base64'));
+    const hub = liveOf(ctx.services)?.hub;
+    if (!hub) return { more: false };
+    return takeMicTurn(hub, callId, { began, ended, whole: optBool(o, 'whole') === true, pcm: pcm.subarray(0, pcm.byteLength - (pcm.byteLength % 2)) });
   });
   table.add('calls.audioPort', { agent: 'person', params: {
     type: 'object',

@@ -173,7 +173,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal((await card.locator('.meeting-card-line').textContent()).trim(), '3 here');
   assert.equal(await card.locator('.meeting-faces').getAttribute('aria-label'), 'Ava, Cleo, Dan');
   assert.equal((await meetings.locator(`.meeting-card[data-chat="${standup.id}"] .meeting-card-line`).textContent()).trim(), 'Nobody here');
-  assert.equal(await meetings.locator('.meeting-card[data-chat]').count(), 3, 'the company room and the two rooms; a group is no meeting');
+  assert.equal(await meetings.locator('.meeting-card[data-chat]').count(), 2, 'the two rooms; a group is no meeting');
   assert.equal((await meetings.locator(`.meeting-card[data-chat="${standup.id}"] .calls-title`).textContent()).trim(), 'Standup');
   assert.equal(await page.locator(`.calls-section.compact .calls-entry[data-chat="${design.id}"]`).count(), 0, 'the running meeting is one card, not a call row too');
   assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');

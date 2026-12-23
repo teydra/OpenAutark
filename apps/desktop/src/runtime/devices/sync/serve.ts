@@ -8,8 +8,9 @@ import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (modu
 import { KvRepo } from '../../store/kv.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
-import type { Peer, Wire } from './kinds/kind.ts';
+import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
 import { pruneSometimes } from './prune.ts';
@@ -80,7 +81,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     if (!wire) return;
     wire = outgoing(sync.s, wire, self, peer);
     if (!mayHave(sync.s, wire, self, peer)) return;
-    for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
+    if (wire.k === 'devices' && wire.s && !sync.numbers.user(Number(wire.s.user))) return; // whose it is nobody here knows: no other device could place it
+    for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
     const shaped = shapeOut(sync.s, wire, self, peer);
     chars += JSON.stringify(shaped).length;
     rows.push(shaped);
@@ -135,9 +137,18 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
 }
 
-/** What a row points at, sent ahead of it: its chat, parent task, manager, space and the stored files it names. */
+/** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */
+function userLine(sync: DeviceSync, key: string, self: string): Entry | undefined {
+  const kind = sync.kinds.get('users');
+  const state = sync.feed.get('users', key) ? undefined : kind?.read(key) as State | undefined;
+  if (kind && state) sync.feed.put('users', key, { l: 0, at: 0, by: self, h: hashState(kind, state) });
+  return sync.feed.get('users', key);
+}
+
+/** What a line points at, sent ahead of it: a device's person; a row's chat, parent task, manager, space and the stored files it names. */
 function needs(wire: Wire): Array<[string, string]> {
   const row = wire.s;
+  if (row && wire.k === 'devices') return [['users', String(row.user)]];
   if (!row || !TABLE.has(wire.k)) return [];
   const out: Array<[string, string]> = [];
   const add = (kind: string, key: unknown) => { if (typeof key === 'string' && key) out.push([kind, key]); };

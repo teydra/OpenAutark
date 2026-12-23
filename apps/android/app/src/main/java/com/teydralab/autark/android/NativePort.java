@@ -32,7 +32,7 @@
 // 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
-// {on:false}, {remove:true} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
+// {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
 // answered 'beta' {on} – so the page knows that this app follows it.
@@ -624,8 +624,9 @@ final class NativePort {
                 sendAgents();
                 break;
             case "phonePc":
-                if (in.optBoolean("remove")) PhonePc.remove(activity);
+                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
+                else if (in.has("get")) PhonePc.get(text(in, "get"));
                 else if (in.has("on")) { if (in.optBoolean("on")) PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); else PhonePc.off(activity); }
                 sendPhonePc();
                 break;

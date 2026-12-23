@@ -153,9 +153,14 @@ function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): bool
   return Boolean(message && message.authorId === agentId && message.state === 'failed' && message.meta.modelContextRejected);
 }
 
-/** The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none (CEO 20.12.2026: "just do it"). */
+/**
+ * The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none
+ * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company), as in security/rpc-guard.ts.
+ */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && inTrustMode(ctx))) return;
+  const guest = ctx.scope.kind === 'owner' && ctx.scope.guest === true;
+  if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && !guest && inTrustMode(ctx))) return;
+  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; an agent of another PC or company cannot do it for them here.`);
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
@@ -285,6 +290,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
     const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
+    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of about 160 MB on this phone'); // task 2.1.101: their data plan
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });

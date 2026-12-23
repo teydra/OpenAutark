@@ -5,7 +5,7 @@
 // Owns: the group's rows. Never: words (lib/agents-phone.ts), or a row where the app has no such switch (the Lite app).
 
 import { agentsHint, letAgentsUseScreen, letAgentsWork, screenHint, usePhoneAgents } from '../lib/agents-phone.ts';
-import { usePhonePc } from '../lib/phone-pc.ts';
+import { livesHere, usePhonePc } from '../lib/phone-pc.ts';
 import { Group, Row, Toggle, useInline } from './controls.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
 
@@ -23,7 +23,8 @@ export function SharedFilesRow() {
 
 export function PhoneAgentsGroup(props: { ceo: boolean }) {
   const state = usePhoneAgents();
-  const runs = usePhonePc()?.on === true;
+  const pc = usePhonePc();
+  const runs = pc?.on === true;
   const work = useInline();
   const screen = useInline();
   if (!state) return null;
@@ -32,7 +33,7 @@ export function PhoneAgentsGroup(props: { ceo: boolean }) {
   });
   return (
     <Group title="Agents on this phone" id="settings-phone-agents">
-      <Row label={WORK} hint={agentsHint(state, runs)} inline={work}>
+      <Row label={WORK} hint={agentsHint(state, runs, livesHere(pc))} inline={work}>
         {state.asks && <button type="button" class="button ghost small" disabled={work.busy} onClick={() => tap(work, () => letAgentsWork(false))}>Don’t ask</button>}
         <Toggle label={WORK} checked={state.on} disabled={work.busy} onChange={(on) => tap(work, () => letAgentsWork(on))} />
       </Row>
