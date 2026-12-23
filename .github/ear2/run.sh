@@ -39,11 +39,11 @@ model() { # model <address without .tar.bz2> <sha256> <to>: a folder of sherpa-o
   mkdir -p down/m; get "$1.tar.bz2" -o down/m.tar.bz2; echo "$2  down/m.tar.bz2" | sha256sum -c -
   tar -xjf down/m.tar.bz2 -C down/m; mv "down/m/$(basename "$1")" "$3"; rm -r down/m down/m.tar.bz2; ls "$3"
 }
-blend() { # blend <copies> <artifact>...: rows/ for a training. talk-* and rows* are rows already; over all others come rooms and noise. A clean* comes last: its lists replace the full ones
+blend() { # blend <copies> <artifact>...: rows/ for a training. talk-* and rows* are rows already; over all others come rooms and noise. "air" is the room clips beside this file (air.py). A clean* comes last: its lists replace the full ones
   local copies=$1 a c part; shift
   mkdir -p dry/{train,choose} rows/{train,choose} sound
   for a in "$@"; do case ${a#try:} in talk-*|rows*) ;; *) fetch base sound; break ;; esac; done
-  for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; rows*) bring "$a" rows ;; others-*) bring "$a" dry/choose ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
+  for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; rows*) bring "$a" rows ;; others-*) bring "$a" dry/choose ;; air) "$W/net/bin/python" -I "$HERE/air.py" "$HERE/air" "$W/dry/train" 8 ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
   for part in train choose; do
     find sound -maxdepth 1 \( -name "$part-*.u8" -o -name "$part-*.npy" \) -exec mv -t "rows/$part" {} +
     c=$copies; [ $part = train ] || c=2

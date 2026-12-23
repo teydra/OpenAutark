@@ -248,6 +248,7 @@ def main(folder, choose, steps, path, wide=128, back="1,2,4,8,4,2", *words):
     if was:
         alike("clips", was["clips"], clips)
     print("clips", len(yes.odds), len(no.odds), len(real.odds), "sets", len(found), "to choose by", len(test), flush=True)
+    print("of 100 drawn calls:", " ".join(f"{name[:-4]} {100 * yes.share[a:b].sum() / yes.share.sum():.2f}" for (name, _), a, b in zip(parts("-yes"), yes.first, yes.first[1:])), flush=True)
     net = old or Net(int(wide), [int(s) for s in back.split(",")])
     mean, best, chosen = copy.deepcopy(net).eval(), 0, None
     print("weights", sum(p.numel() for p in net.parameters()))
