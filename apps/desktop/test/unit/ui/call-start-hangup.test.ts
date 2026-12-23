@@ -11,7 +11,7 @@ import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { realtimeChat, startLive, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
 import { startOnce } from '../../../src/ui/chat/call/start-turn.ts';
-import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { LOST_TEXT, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 
 const CHAT = 'ch_hangup0001';
 const NEXT = 'ch_hangup0002';
@@ -248,4 +248,18 @@ test('the live voice fails and the person hangs up while the voice conversation 
   d.starts[0]!.answer('call_1', { voice: { engine: 'gpt-realtime', transport: 'socket' } });
   await talk;
   assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_1']);
+});
+
+test('realtime voice fails after the PC opened the call: hung up meanwhile, that call ends; else the voice conversation goes on in it', async () => {
+  for (const hungUp of [true, false]) {
+    let refuse: (error: Error) => void = () => undefined;
+    const d = device({ engine: async () => null, realtimeOn: () => true, realtime: () => new Promise((_resolve, reject) => { refuse = reject; }) });
+    const talk = startCall(CHAT, undefined, d.deps);
+    await flush();
+    if (hungUp) stopRealtime(CHAT);
+    refuse(new RpcError({ code: 'unavailable', message: 'provider down', details: { opened: 'call_1' } }));
+    await talk;
+    await flush();
+    assert.deepEqual(d.done, [hungUp ? 'end call_1' : 'voice call_1']);
+  }
 });

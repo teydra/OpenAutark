@@ -121,6 +121,11 @@ export class RealtimeCalls {
     session.off.push(() => connecting.abort());
     const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), MAX_MS);
     session.off.push(() => this.deps.timers.clear(longest));
+    // A start that fails names the call it opened: its page goes on in it, or ends it when the person hung up meanwhile. A session
+    // that made room for a newer one names none, that one has the call.
+    const refused = (message: string, error?: WorkforceError) => new WorkforceError(error?.code ?? 'unavailable', message, {
+      retryAfterMs: error?.retryAfterMs, cause: error, details: { ...error?.details, ...(take || session.closed === TAKEN_OVER ? {} : { opened: callId }) },
+    });
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
       // the cost lock right before the provider is connected, and for as long as it talks
@@ -146,11 +151,11 @@ export class RealtimeCalls {
     } catch (error) {
       const reason = session.closed;
       this.end(session, reason ?? 'Realtime voice could not start.');
-      if (reason) throw new WorkforceError('unavailable', reason);
-      if (error instanceof WorkforceError) throw error;
-      throw new WorkforceError('unavailable', (error as Error).message || 'The realtime model could not be reached.');
+      if (reason) throw refused(reason);
+      if (error instanceof WorkforceError) throw refused(error.message, error);
+      throw refused((error as Error).message || 'The realtime model could not be reached.');
     }
-    if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
+    if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw refused(session.closed); }
     const taken = take ? this.taken(session, take, signal) : undefined;
     if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // the call came to this device, or this device opened again
     const ring = taken?.answered ? taken.record.ring : undefined; // I rang them – I open with my line
