@@ -54,3 +54,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Vosk, with Kaldi, OpenFst and OpenBLAS
+
+The recognizer of the phone app's live ear (apps/android, phoneuse/VoskEar.java): `libvosk.so` and its Java face, unmodified, version 0.3.75 from Maven Central (`com.alphacephei:vosk-android`). Its source: https://github.com/alphacep/vosk-api
+Vosk: Copyright (c) Alpha Cephei Inc. Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0. Inside its library: Kaldi (https://github.com/kaldi-asr/kaldi) and OpenFst (https://www.openfst.org), Apache License 2.0; OpenBLAS (https://github.com/OpenMathLib/OpenBLAS), Copyright (c) 2011-2014, The OpenBLAS Project, BSD 3-Clause License, https://github.com/OpenMathLib/OpenBLAS/blob/develop/LICENSE
+
+The small speech models are not in the app: the phone fetches the one of the person's language from https://alphacephei.com/vosk/models (names and hashes: phoneuse/EarModels.java). Copyright (c) Alpha Cephei Inc. and AC Technologies LLC; that page gives each of them as Apache License 2.0.
+
+## JNA
+
+What Vosk's Java face calls its library through on Android: `libjnidispatch.so` and its classes, unmodified, version 5.18.1 from Maven Central (`net.java.dev.jna:jna`). Its source: https://github.com/java-native-access/jna
+Copyright (c) 2007 Timothy Wall and others. Taken under the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0 (also offered under the GNU LGPL 2.1 or later). It contains libffi, Copyright (c) 1996-2024 Anthony Green, Red Hat, Inc and others, MIT License, https://github.com/libffi/libffi/blob/master/LICENSE

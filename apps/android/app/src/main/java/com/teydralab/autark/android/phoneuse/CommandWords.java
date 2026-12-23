@@ -43,7 +43,7 @@ final class CommandWords {
         { "en", "STOP", "stop, cancel, never mind, nevermind, forget it, hang up, be quiet" },
         { "en", "DONE", "that s it, that s all, that is all, that is it, i m done, i am done, go ahead" },
 
-        { "de", "CALL", "ruf … an, rufe … an, rufst … an, rufen … an, anrufen, anruf, anzurufen, telefonier*, klingel … durch, kling … durch, wähl* … nummer" },
+        { "de", "CALL", "ruf … an, ruf bitte, ruf mal, ruf doch, rufe … an, rufst … an, rufen … an, anrufen, anruf, anzurufen, telefonier*, klingel … durch, kling … durch, wähl* … nummer" },
         { "de", "SEND", "schick*, send, sende, senden, sendest, schreib* … an, schreib* ihm, schreib* ihr, schreib* ihnen, schreib* dem, schreib* der, leite … weiter, leit … weiter, weiterleiten, antwort* ihm, antwort* ihr, antwort* dem, antwort* der" },
         { "de", "TASK", "aufgabe, aufgaben, todo, to do, füg* … hinzu, hinzufügen, setz* … auf die liste, auf die liste" },
         { "de", "NOTE", "notiz, notizen, notier*, schreib* … auf, aufschreiben, merk dir, halt … fest, halte … fest" },
