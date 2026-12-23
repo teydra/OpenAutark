@@ -1,5 +1,4 @@
-# German Pocket voices, then into 600 other people
-1 pockets german_24l p1 1000 9000 as:pocket-p1-de
-2 clean pocket-p1-de as:clean-p1-de
-2 into a2 .5 pocket-p1-de 9500 de:3:600:1/4 as:into-a2-de
-3 clean into-a2-de as:clean-a2-de
+# Qwen3-TTS, the short second try
+1 clone de c1 1200 de:3:24:0/4 as:tiny3-clone-de
+2 clean tiny3-clone-de as:tiny3-clean
+2 look try:tiny2-pocket-de try:tiny2-into-de tiny3-clone-de as:tiny3-look
