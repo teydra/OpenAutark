@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { certOk, openGrant, removalOk, rowOk } from '../../../src/shared/company/index.ts';
+import { certOk, markOf, openAbout, openGrant, removalOk, rowOk } from '../../../src/shared/company/index.ts';
 import { companyIdOfKey } from '../../../src/runtime/company/keys.ts';
 import { membershipOf, personalIdOf as serverPersonalId } from '../../../../../services/remote-relay/src/company.ts';
 import { COMPANY_VECTORS_FILE, COMPANY_INPUT, companyVectors } from '../../link-vectors/company.ts';
@@ -41,4 +41,11 @@ test('the sealed grant opens with the session key and transcript, and with nothi
   const opened = await openGrant(COMPANY_INPUT.sessionKey, COMPANY_INPUT.transcript, file.grant.sealed);
   assert.equal(JSON.stringify(opened), file.grant.plain);
   assert.equal(await openGrant(Buffer.alloc(32, 1), COMPANY_INPUT.transcript, file.grant.sealed), undefined);
+});
+
+test('what a phone says about itself opens the same way, and a device mark is one on every platform (22.12.2026)', async () => {
+  const opened = await openAbout(COMPANY_INPUT.sessionKey, COMPANY_INPUT.transcript, file.about.sealed);
+  assert.deepEqual(opened, JSON.parse(file.about.plain));
+  assert.equal(await openAbout(Buffer.alloc(32, 1), COMPANY_INPUT.transcript, file.about.sealed), undefined);
+  for (const platform of ['android', 'ios'] as const) assert.equal(await markOf(platform, file.marks[platform].value), file.marks[platform].mark);
 });

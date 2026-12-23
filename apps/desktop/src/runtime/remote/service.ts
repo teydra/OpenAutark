@@ -15,10 +15,11 @@
 import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { personalIdOf } from '../../shared/company/index.ts';
+import { personalIdOf, type About } from '../../shared/company/index.ts';
 import type { Candidate } from '../devices/discovery.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import type { DeviceEntry } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
@@ -81,7 +82,7 @@ export class RemoteService {
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
-        if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
+        if (accepted.info.kind === 'phone') { keepScope(deps.db, accepted.info.pub, accepted.except, now()); deps.mark?.(accepted.info.pub, accepted.about?.mark); }
         else { // a PC of this company's own person: the account's companies follow it, and it keeps that too (profile-pc.ts)
           const account = accepted.except && !accepted.alone && accepted.user !== undefined && accepted.user === numbers()?.self()?.user;
           keepPcScope(deps.db, accepted.info.pub, account ? accepted.except : undefined, now());
@@ -89,7 +90,7 @@ export class RemoteService {
         }
         if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
         try {
-          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
+          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted, accepted.about) };
         } catch (error) { // the phone is stored here by now: it gets this company
           deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
           return grant;
@@ -228,7 +229,7 @@ export class RemoteService {
     return acceptDevice({
       db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(),
       addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
-      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
+      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.endPhones ? { endPhones: deps.endPhones } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
       companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}), terms: (ref) => deps.terms?.of(ref),
     }, accepted);
   }
@@ -237,8 +238,9 @@ export class RemoteService {
    * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
    * its own person only. `later`: the phone asked itself, with no fresh Accept – then the two companies' person must
    * also carry one name (a shared profile binding alone mixed up two people once), and a phone removed here stays out.
+   * `about`: what the phone said at its pairing – one that holds this company already gets no second row and no grant (undefined).
    */
-  async linkPhone(info: JoinerInfo, later?: Later, except?: string[]) {
+  async linkPhone(info: JoinerInfo, later?: Later, except?: string[], about?: About) {
     const { deps } = this;
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
@@ -246,20 +248,22 @@ export class RemoteService {
     if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
     const listed = numbers.deviceByKey(info.pub);
     if (listed && listed.user !== user) return refuse();
+    await deps.company.keys.ready();
+    const own = deps.company.keys.pub();
+    if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      await deps.company.keys.ready();
-      const own = deps.company.keys.pub();
       const name = sameName(numbers.user(user)?.name ?? '');
       if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
-      const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
-      if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
+      const gone = (device: DeviceEntry) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name) && !deps.mergedAway?.(device.key);
+      if (listed?.removedAt !== undefined || numbers.devices({ withRemoved: true }).some(gone)) return refuse(); // a key that went gets no grant, also where another entry took its place
       if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
         keepScope(deps.db, info.pub, except, deps.clock.now());
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
       }
     }
-    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
+    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, ...(about ? { about } : {}) });
     keepScope(deps.db, info.pub, except, deps.clock.now());
+    deps.mark?.(info.pub, about?.mark);
     return grant;
   }
 

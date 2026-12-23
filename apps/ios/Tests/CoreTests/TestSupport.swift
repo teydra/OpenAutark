@@ -383,6 +383,14 @@ final class FakePcRemote {
     private var acceptedTold = false
     private(set) var wasCancelled = false
     private(set) var waits = 0
+    /// The `about` of every wait, in order; "" for a wait without one.
+    private(set) var abouts = [String]()
+    /// What the first wait said about the phone, opened as the PC opens it; nil when it does not open.
+    var about: JSONObject? {
+        guard let text = abouts.first, let sealed = Crypto.fromB64url(text) else { return nil }
+        let own = Crypto.hkdf(ikm: key, salt: transcript, info: "wf-about-v1 seal", length: 32)
+        return Crypto.open(key: own, counter: 0, sealed: sealed).flatMap { try? Json.object(Crypto.string($0)) }
+    }
 
     init(seed: Bytes, company: FakeCompany, device: Int = 1, user: Int = 1, name: String = "Studio PC") {
         self.seed = seed
@@ -440,6 +448,7 @@ final class FakePcRemote {
             }
             guard Json.str(body, "session") == session, Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-wait", parts: [session]) else { return fail("bad mac") }
             waits += 1
+            abouts.append(Json.str(body, "about") ?? "")
             guard let accepted = try? decision.get(timeout: 0.4) else { return ["ok": true, "status": "pending"] }
             if !accepted { return ["ok": true, "status": "declined", "reason": "The person declined on the other device."] }
             let device: JSONObject = ["id": deviceId, "name": name, "pub": pubText]

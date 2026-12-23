@@ -1,7 +1,7 @@
 // The company wire's test vectors (identity-sync P5, 30.11.2026): fixed keys in, the exact values out – the Company ID
 // and Personal IDs of a company key, a device certificate (its signed text and Ed25519 signature – deterministic), a list
 // row signed by a device, a signed removal, the sealed grant of a pairing (AES-256-GCM under HKDF of a fixed session key
-// and transcript) and the transcript role texts. `node test/link-vectors/company.ts` writes company-v1.json, read by
+// and transcript), a device mark and what a joining phone says about itself, sealed for the same pairing, and the transcript role texts. `node test/link-vectors/company.ts` writes company-v1.json, read by
 // test/unit/company/vectors.test.ts (the runtime runs shared/company) and
 // apps/android/test/relay/CompanyVectorsTest.java (Android's port).
 // Owns: the vector inputs and how they are run. Never: changes the code it runs.
@@ -10,7 +10,7 @@ import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { certText, companyIdOf, personalIdOf, removalText, rowText, sealGrant, type RowBody } from '../../src/shared/company/index.ts';
+import { certText, companyIdOf, markOf, personalIdOf, removalText, rowText, sealAbout, sealGrant, type RowBody } from '../../src/shared/company/index.ts';
 import { roleText } from '../../src/runtime/remote/requests.ts';
 import * as keys from '../../src/runtime/devices/keys.ts';
 
@@ -42,6 +42,7 @@ export async function companyVectors(): Promise<Record<string, unknown>> {
   const removalBody = { key: phone, at: input.at, by: pc };
   const removal = { ...removalBody, sig: signText(input.pcSeed, removalText(removalBody)) };
   const grant = { v: 1, me: { user: input.user, device: input.device }, cert, row };
+  const about = { have: [company], mark: await markOf('android', '9f8e7d6c5b4a3210') };
   return {
     inputs: { companySeed: input.companySeed.toString('hex'), pcSeed: input.pcSeed.toString('hex'), phoneSeed: input.phoneSeed.toString('hex'), sessionKey: input.sessionKey.toString('hex'), transcript: input.transcript.toString('hex') },
     keys: { company, pc, phone },
@@ -50,6 +51,8 @@ export async function companyVectors(): Promise<Record<string, unknown>> {
     row: { text: rowText(body, pc), value: row },
     removal: { text: removalText(removalBody), value: removal },
     grant: { plain: JSON.stringify(grant), sealed: await sealGrant(input.sessionKey, input.transcript, grant) },
+    marks: { android: { value: '9f8e7d6c5b4a3210', mark: about.mark }, ios: { value: 'b1b2c3d4-e5f6', mark: await markOf('ios', 'b1b2c3d4-e5f6') } },
+    about: { plain: JSON.stringify(about), sealed: await sealAbout(input.sessionKey, input.transcript, about) },
     roles: { company: roleText({ kind: 'company' }), personal2: roleText({ kind: 'personal', user: 2 }) },
   };
 }

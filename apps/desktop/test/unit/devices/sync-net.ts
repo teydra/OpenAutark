@@ -48,6 +48,7 @@ export class FakeNumbers implements Numbers {
   device(n: number) { return this.deviceList.get(n); }
   deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
   deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }
+  deviceNow(id: string) { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   /** The highest counter of each user seen elsewhere for this device (atLeast). */
   readonly seen: string[] = [];
   atLeast(stamp: Stamp) { this.seen.push(stamp); const [u, d, c] = stamp.split('.').map(Number); if (d === this.me.device && c > (this.counters.get(u) ?? 0)) this.counters.set(u, c); }
