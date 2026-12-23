@@ -50,7 +50,7 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.equal(existsSync(path.join(UI, 'settings', 'CompaniesGroup.tsx')), false, 'one place for companies: the profile menu');
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
-  assert.match(menu, /companySections\(companies\.value, setActing\)/);
+  assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder \}\)/);
   assert.match(menu, /if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) void exportCompany\(entry\);\n\s*else void deleteCompany\(entry\);/, 'account pages that exist, no new settings');
@@ -68,7 +68,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.match(menu, /const canLeave = nativeCan\('leave'\);/, 'an older app has no ⋯ (it would not understand the message)');
   assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /phoneSections\(phoneCompanies\.value, setPhoneActing\)/);
+  assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing\)/);
   assert.match(menu, /\{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
   assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\), company\.person, \{ pc: phonePcMayGo\(company\.current\), again: nativeCan\('offers'\) \}\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');
