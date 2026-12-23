@@ -128,5 +128,5 @@ export interface CloudMachineView {
   /** The session on claude.ai. */
   url?: string;
   account: string;
-  jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'agentId'>>;
+  jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'sentAt' | 'agentId'>>;
 }

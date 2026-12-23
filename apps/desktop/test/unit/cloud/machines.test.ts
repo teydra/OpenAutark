@@ -151,10 +151,10 @@ test('asleep comes from the clock alone, without a call; an open job shows as wo
   assert.equal(w.machines.views([])[0].state, 'ready');
   w.clock.at = T0 + 5 * 60_000;
   assert.equal(w.machines.views([])[0].state, 'asleep');
-  const view = w.machines.views([jobRow('cj_build', { name: 'build', state: 'running' }), jobRow('cj_old', { state: 'done' })])[0];
+  const view = w.machines.views([jobRow('cj_build', { name: 'build', state: 'running', sentAt: T0 + 60_000 }), jobRow('cj_old', { state: 'done' })])[0];
   assert.equal(view.state, 'working');
   assert.deepEqual(view.jobs.map((job) => job.id), ['cj_build']);
-  assert.match(machineText(view, clockText), /^Working on "build" since /);
+  assert.equal(machineText(view, clockText), `Working on "build" since ${clockText(T0 + 60_000)}`);
   assert.deepEqual(w.calls, []);
   assert.equal(shown({ state: 'failed', since: T0 }, 1, T0), 'failed', 'a failed machine does not work');
 });

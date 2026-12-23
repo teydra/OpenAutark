@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
+import { machineText } from '../../../src/shared/text/cloud-text.ts';
 import { jobRow, machineRow, T0 } from './fake.ts';
 import { HOUR, MIN, row, THREE, TWO, world } from './line-world.ts';
 
@@ -18,6 +19,21 @@ test('one machine: ten jobs run one after the other on it, they all stand there,
   await w.clock.run(3 * HOUR);
   assert.deepEqual([w.wakes, w.starts.length, w.ids()], [ids, 0, ['cm_one']], 'and it stays, however long it has no job');
   assert.ok(ids.every((id) => w.ran(id).join() === 'cm_one'));
+});
+
+test('a machine says since when it works on its job: since it got it, not since the job was given (23.12.2026: one that had waited 59 minutes in the line looked like one that hung)', async () => {
+  const w = world(undefined, { plan: () => ({ ms: 10 * MIN }) });
+  w.add('cj_a', 'cj_b', 'cj_c');
+  await w.clock.run(15 * MIN);
+  const [machine] = w.jobs.line.views(w.jobs.open());
+  const job = w.jobs.get('cj_b')!;
+  assert.deepEqual([w.states().cj_a, w.states().cj_b, w.states().cj_c], ['done', 'running', 'queued']);
+  assert.ok(job.sentAt! >= job.at + 10 * MIN, 'it waited for the first one');
+  assert.equal(machineText(machine, String), `Working on "${job.name}" since ${job.sentAt}`);
+  // One that waits there for its files is older than the one at work: the machine names the one it works on.
+  const waits = { ...machine.jobs[1], id: 'cj_old', name: 'Old', at: job.at - 1 };
+  assert.equal(machineText({ ...machine, jobs: [waits, ...machine.jobs] }, String), `Working on "${job.name}" since ${job.sentAt}`);
+  assert.equal(machineText({ ...machine, jobs: [waits] }, String), 'Working on "Old"', 'not handed over yet: no time');
 });
 
 test('no job goes to a machine that is used up, signed out, failed or starting, and none hangs on it', async () => {

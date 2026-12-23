@@ -73,7 +73,7 @@ export class CloudMachines {
         id: machine.id, name: machine.name, account: machine.account, state: shown(machine, open.length, this.deps.clock.now()), since: machine.since,
         ...(machine.why ? { why: machine.why } : {}), ...(machine.detail ? { detail: machine.detail } : {}), ...(machine.freeAt ? { freeAt: machine.freeAt } : {}),
         ...(machine.session ? { url: `${SESSION_URL}${machine.session}` } : {}),
-        jobs: open.map(({ id, name, state, at, agentId }) => ({ id, name, state, at, agentId })),
+        jobs: open.map(({ id, name, state, at, sentAt, agentId }) => ({ id, name, state, at, ...(sentAt === undefined ? {} : { sentAt }), agentId })),
       };
     });
   }

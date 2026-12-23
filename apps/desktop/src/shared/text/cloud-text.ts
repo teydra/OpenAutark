@@ -29,7 +29,10 @@ export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 
     case 'starting': return 'Starting…';
     case 'ready': return 'Ready';
     case 'asleep': return 'Asleep – wakes with the next job';
-    case 'working': { const job = machine.jobs[0]; return job ? `Working on "${job.name}" since ${clock(job.at)}` : 'Working'; }
+    case 'working': { // since the machine got it, not since it was given: it may have waited an hour in the line
+      const job = machine.jobs.find(({ state }) => state !== 'queued') ?? machine.jobs[0];
+      return job ? `Working on "${job.name}"${job.sentAt === undefined ? '' : ` since ${clock(job.sentAt)}`}` : 'Working';
+    }
     case 'signed_out': return 'Claude Code is signed out on this PC';
     case 'limit': return `Plan limit reached – ${machine.freeAt ? 'goes on' : 'next try'} at ${clock(limitUntil(machine))}`;
     case 'failed': return `Not reachable: ${whyText(machine)}`;
