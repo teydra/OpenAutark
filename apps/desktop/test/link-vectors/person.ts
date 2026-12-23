@@ -114,6 +114,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'the thief is faster: C says it removed B', me: 'A', from: 'C', holds: start, given: said('C-B') },
     { why: 'so nothing more is taken from B', me: 'A', from: 'B', holds: [...start, ...said('C-B')], given: said('B-C') },
     { why: 'bad ones are left out, good ones taken', me: 'A', from: 'B', holds: start, given: [{ ...said('B+D')[0], yes: key('X').sign('x') } as Entry, ...said('B+E')] },
+    { why: 'one that left says so itself', me: 'A', from: 'C', holds: start, given: said('C!') },
     { why: 'a second beginning is left out with all that hangs on it', me: 'A', from: 'B', holds: start, given: [open(R, key('T')), ...said('T-A T+U')] },
   ].map(({ why, me, from, holds, given }) => {
     const got = take(listOf(holds), { me: key(me).pub, from: key(from).pub }, given, verify)?.entries;

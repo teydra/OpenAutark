@@ -70,7 +70,7 @@ export interface Notice { chain: [Open, ...Add[]]; removal: Remove }
 /** What the device `key` is told when it is out; undefined: it is not, it went itself, or nobody here ever knew it. */
 export function noticeFor(held: Entries, key: string): Notice | undefined {
   const { ever, in: now } = standingOf(held);
-  if (!ever.has(key) || now.has(key)) return undefined;
+  if (!ever.has(key)) return undefined; // and no removal reaches one that is in
   const lets = letIn(held);
   const all = held.filter((entry): entry is Remove => entry.t === 'remove' && effectOf(entry, lets).has(key));
   // The one that explains most: by a device that is still there, and one that names this key.
@@ -80,13 +80,19 @@ export function noticeFor(held: Entries, key: string): Notice | undefined {
 }
 
 /**
- * What device `me` gives the device `to` when they meet: its whole list when both are in, the notice when `to` is out. Undefined:
- * nothing, because `me` is out itself, its list is finished, or it does not know `to`.
+ * What device `me` gives the device `to` when they meet: its whole list when both are in, the notice when `to` is out, and
+ * when it left itself, that word and nothing else: nobody would ever hear of it otherwise. Undefined: nothing, because `me`
+ * was put out, its list is finished, or it does not know `to`.
  */
 export function give(held: Entries, { me, to }: { me: string; to: string }): { list: Entries } | { notice: Notice } | undefined {
-  if (together(held, me, to)) return { list: held };
   const { in: now, finished } = standingOf(held);
-  const notice = !finished && now.has(me) && me !== to ? noticeFor(held, to) : undefined;
+  if (finished || me === to) return undefined;
+  if (!now.has(me)) {
+    const left = now.has(to) ? held.filter((entry) => entry.t === 'leave' && entry.by === me) : [];
+    return left.length ? { list: left } : undefined;
+  }
+  if (now.has(to)) return { list: held };
+  const notice = noticeFor(held, to);
   return notice && { notice };
 }
 

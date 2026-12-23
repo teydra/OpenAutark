@@ -1688,6 +1688,29 @@
    ]
   },
   {
+   "why": "one that left says so itself",
+   "me": "A",
+   "from": "C",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "given": [
+    27
+   ],
+   "list": [
+    0,
+    1,
+    3,
+    27
+   ],
+   "in": [
+    "A",
+    "B"
+   ]
+  },
+  {
    "why": "a second beginning is left out with all that hangs on it",
    "me": "A",
    "from": "B",

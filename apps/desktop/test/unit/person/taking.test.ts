@@ -144,6 +144,8 @@ test('a device does not believe that it is out without a signature of one of its
     ['a removal by a stranger with a way that ends before it', { chain: said('R:A A+B X+Y'), removal: said('Y-C')[0] }],
     ['a forged signature', { chain, removal: { ...removal, sig: key('X').sign('x') } }],
     ['a forged step', { chain: [...said('R:A'), { ...said('A+X')[0], yes: key('X').sign('x') }], removal: said('X-C')[0] }],
+    ['a true one with a forged step beside it', { chain: [...chain, { ...said('A+X')[0], yes: key('X').sign('x') }], removal }],
+    ['a true one that brings something else along', { chain: [...chain, leave(R, key('A'))], removal }],
     ['another beginning', { chain: [open(R, key('T'))], removal: said('T-C')[0] }],
     ['another person', { chain: said('R:A A+B', key('Other')), removal: remove(key('Other'), key('B'), [key('C')]) }],
     ['too long', { chain: new Array(5000).fill(chain[0]), removal }],
@@ -155,6 +157,7 @@ test('a device does not believe that it is out without a signature of one of its
 test('nobody is told that it is out when it is not, when it went itself, or when nobody knew it', () => {
   const list = listOf(said('R:A A+B A+C B!'));
   for (const name of ['A', 'B', 'C', 'X']) assert.equal(noticeFor(list, pub(name)), undefined, name);
+  assert.equal(noticeFor(listOf(said('R:A A+B A-X')), pub('X')), undefined, 'a stranger, though a removal names it');
 });
 
 test('what a device gives: its whole list to one that is in, the notice to one that is out, nothing when it is out itself', () => {
@@ -162,9 +165,21 @@ test('what a device gives: its whole list to one that is in, the notice to one t
   const gives = (me: string, to: string, held = list) => give(held, { me: pub(me), to: pub(to) });
   assert.deepEqual(gives('A', 'B'), { list });
   assert.deepEqual(gives('A', 'C'), { notice: noticeFor(list, pub('C')) });
-  for (const [me, to] of ['CA', 'CB', 'DA', 'AD', 'AX', 'XA', 'AA', 'CC']) assert.equal(gives(me, to), undefined, `${me} to ${to}`);
+  for (const [me, to] of ['CA', 'CB', 'AD', 'CD', 'DC', 'AX', 'XA', 'AA', 'CC', 'DD']) assert.equal(gives(me, to), undefined, `${me} to ${to}`);
+  assert.equal(gives('B', 'C', listOf(said('R:A A+B A+C A-B A-C'))), undefined, 'two that are out have nothing to say to each other');
   const full = joined(list, flood('B', MAX_ADDS));
-  assert.deepEqual([gives('A', 'B', full), gives('A', 'C', full)], [undefined, undefined], 'Too many: a finished list goes no further');
+  assert.deepEqual(['AB', 'AC', 'DA'].map(([me, to]) => gives(me, to, full)), [undefined, undefined, undefined], 'Too many: a finished list goes no further');
+});
+
+test('a device that left says that and nothing else, else nobody would ever hear of it', () => {
+  const start = listOf(said('R:A A+B A+D'));
+  const left = joined(start, said('D+N D!'));
+  const told = give(left, { me: pub('D'), to: pub('A') });
+  assert.deepEqual(told, { list: said('D!') }, 'not whom it let in meanwhile');
+  const a = takes(start, 'A', 'D', (told as { list: Entries }).list)!;
+  assert.equal(names(a), 'AB');
+  assert.equal(takes(a, 'A', 'D', said('D+U')), undefined, 'and after it nothing is taken from that one');
+  assert.deepEqual(give(joined(left, said('A-D/N')), { me: pub('D'), to: pub('B') }), { list: said('D!') }, 'also when it was removed as well');
 });
 
 test('of several removals the one is told whose signer is still there and that names the device', () => {
