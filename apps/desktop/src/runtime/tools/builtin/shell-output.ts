@@ -20,6 +20,18 @@ export const EDGE = SIDE + MARGIN;
 export const WITHHELD = '[command output withheld]';
 export const STOP_CUT = 512; // longer than an API key or token; a longer stored value cut at the very end could still show its start
 type Redactor = (text: string) => string;
+/** Where the end of a silent command's masked output begins that may be half a value (6.1.14). Silence alone does not prove a value
+ *  whole: a program that writes to a pipe in blocks (4 KB in C, 8 KB in Python) stops in the middle of a word and keeps the rest to
+ *  itself. So a private key without its last line stays out, and so does the last word, unless it ends as a question or a
+ *  prompt does, holds no letter or digit, or is a mark. The word is looked for backwards by hand: \S+$ takes n² on a long run. */
+function unsure(safe: string): number {
+  const key = safe.lastIndexOf('-----BEGIN ');
+  if (key >= 0 && /^-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/.test(safe.slice(key, key + 100)) && !safe.includes('-----END ', key)) return key;
+  let at = safe.length;
+  while (at > 0 && !/\s/.test(safe[at - 1])) at--;
+  const word = safe.slice(at);
+  return /[?:)\]>›]$/.test(word) || !/[\p{L}\p{N}\ufffd]/u.test(word) || /secret:\/\/[\w-]+$/.test(word) ? safe.length : at;
+}
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
 /** The first n characters of text, one less where the cut would leave the high half of a surrogate pair. */
@@ -70,6 +82,15 @@ export class ShellOutput {
     const cut = Math.min(STOP_CUT, safe?.length ?? 0);
     const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
     return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n${note}`;
+  }
+  /** What a command wrote that has fallen silent (6.1.14): nothing is just arriving any more, so its end shows too, where a question it
+   *  asks stands – all but what may be half a value (unsure). `line`: only its last line, which the log does not have yet. */
+  atRest(redact: Redactor, line = false): string | null {
+    const safe = this.safe(true, redact);
+    if (!safe) return safe;
+    const end = unsure(safe);
+    const shown = safe.slice(line ? safe.lastIndexOf('\n', end - 1) + 1 : 0, end);
+    return end === safe.length ? shown : `${shown}\n… [its last ${safe.length - end} characters not shown: they may be part of a secret]`;
   }
   /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
    *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */

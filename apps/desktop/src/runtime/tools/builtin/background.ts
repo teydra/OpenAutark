@@ -97,6 +97,8 @@ async function lastOf(file: string, chars: number): Promise<string> {
     return output.trim().slice(-chars);
   } catch { return ''; } finally { await log.close().catch(() => {}); }
 }
+/** The last of its output; of a silent one the line that no line break ended too (6.1.14): there stands the question it asks. */
+const lastSaid = async (run: Running, chars: number): Promise<string> => [await lastOf(run.file, chars), run.news.open()].filter(Boolean).join('\n').slice(-chars);
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds` – at once when it shows no sign of work any more. Undefined when this agent has none of that id running. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
@@ -110,7 +112,7 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   if (end === 'aborted') return textResult(`Stopped waiting for ${id}; it runs on.`, true);
   const ran = Math.round((Date.now() - (run.begun?.() ?? run.started)) / 1000); // from its start; while it waits, from when it was given
   if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
-  const sofar = await lastOf(run.file, 2000);
+  const sofar = await lastSaid(run, 2000);
   const heard = words.map((word) => `It ${wordText(word)} `).join('');
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
@@ -188,7 +190,9 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
   const file = path.join(dir, `${id}.log`);
   const news = input.news ?? new News();
-  const unread = news.take().map((word) => `It ${wordText(word)} `).join('');
+  const heard = news.take().map((word) => `It ${wordText(word)} `).join('');
+  const last = heard && news.open().slice(-700);
+  const unread = `${heard}${last ? `Its last line, not in the log yet: ${last}\n` : ''}`;
   const run: Running = { id, agentId, words: input.words, news, ...work, controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
@@ -210,7 +214,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const name = `My background command "${command}" (${id})`;
   const { wakes } = ctx.services;
   const coalesceKey = wakeKey(id);
-  news.taker = (word) => void lastOf(file, 700).then((last) => {
+  news.taker = (word) => void lastSaid(run, 700).then((last) => {
     if (background.get(id) !== run || run.stopped) return; // its end says more
     const note = `${name} ${wordText(word)} shell.exec {stop: "${id}"} ends it. Its output is in ${file}${last ? `, the last of it:\n${last}` : ': no whole line yet.'}`;
     if (run.part) splits?.commandNews?.(run.part.splitId, id, note);
