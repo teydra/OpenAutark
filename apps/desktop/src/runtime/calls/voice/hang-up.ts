@@ -22,7 +22,7 @@ const BYTES_PER_MS = 48;
 
 const HANG_UP = /(?:^|[^\p{L}])(?:ich leg(?:e)?(?: (?:dann|also|mal))? (?:jetzt|nun)(?: (?:dann|mal))? auf|(?:dann )?leg(?:e)? ich (?:jetzt|nun)(?: (?:dann|mal))? auf|(?:i'm|i am) (?:going to hang|gonna hang|hanging) up now|i(?:'ll| will) hang up now)(?![\p{L}'])/gu;
 /** Said about hanging up, not as it: a condition or a quote anywhere in its sentence … */
-const ABOUT = /(?:^|[^\p{L}])(?:wenn|falls|sobald|bevor|nachdem|bis du|bis sie|ob|sag|sage|sagst|sagt|sagte|sagen|satz|if|when|once|before|after|until|unless|whether|say|says|said|saying|sentence|words?)(?!\p{L})/u;
+const ABOUT = /(?:^|[^\p{L}])(?:wenn|falls|sobald|bevor|nachdem|bis du|bis sie|außer (?:du|sie|ihr|es|jemand)|es sei denn|ob|sag|sage|sagst|sagt|sagte|sagen|satz|if|when|once|before|after|until|unless|whether|say|says|said|saying|sentence|words?)(?!\p{L})/u;
 /** … or a denial in its own clause. "Kein Problem, …" and "Das ist noch nicht fertig, …" before it are none. */
 const DENIED = /(?:^|[^\p{L}])(?:dass|nicht|nie|kein|keine|that|not|never|\p{L}+n't)(?!\p{L})(?:(?! (?:und|and) )[^,;:–—])*$/u;
 /** "Dann sage ich mal tschüss, …" is a goodbye, no quote. */
@@ -32,29 +32,34 @@ const QUOTE_AFTER = /^\s*[.!]?["“”»«]/u;
 
 /** Where a clause ends. */
 const CLAUSE = /[^\p{L}\p{N}'\s]+|\s(?=(?:und|and)\s)/u;
-const LEAD = String.raw`^(?:(?:und|dann|also|ja|nein|na|gut|okay|ok|klar|danke|gerne?|super|perfekt|alles (?:klar|gut)|kein problem|no problem|and|so|then|well|yes|no|sure|great|alright|thanks) )*`;
+const LEAD = String.raw`^(?:(?:und|dann|also|ja|nein|na|oh|ach|gut|okay|ok|klar|danke|sehr|gerne?|super|perfekt|(?:das ist )?(?:(?:sehr|so) )?(?:lieb|nett) von (?:dir|euch|ihnen)|alles (?:klar|gut)|kein problem|no problem|and|so|then|well|yes|no|sure|great|alright|thanks|(?:that's )?(?:(?:very|so) )?(?:kind|sweet|nice) of you) )*`;
 const DAY = 'montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|monday|tuesday|wednesday|thursday|friday|saturday|sunday';
 const WHEN = `(?:dann|dahin|später|bald|gleich|nachher|morgen|übermorgen|demnächst|heute abend|nächste woche|nächstes (?:mal|jahr)|zum nächsten mal|die tage|nach (?:den feiertagen|weihnachten)|then|tomorrow|next (?:time|week|year)|(?:(?:nächsten|kommenden|next) )?(?:${DAY}))`;
 const WHERE = String.raw`(?: (?:dann|wieder|früh|mittag|abend|vormittag|nachmittag|um (?:halb |viertel (?:vor|nach) )?[\p{L}\p{N}]+(?: uhr)?|im \p{L}+|in der \p{L}+|euch|allen|zusammen|allerseits|then|morning|evening|at [\p{L}\p{N}]+))*$`;
-const FAREWELL = String.raw`(?:tschüss|tschüß|tschüssi|tschö|tschau|ciao|servus|baba|pfiat di|auf wiederhören|auf wiedersehen|auf bald|gute nacht|schlaft? gut|bye|goodbye|good night|sleep well|see you|catch you later|(?:talk|speak) (?:to you )?(?:soon|later|tomorrow)|take care(?! (?:of|to|that)))(?!\p{L})`;
-/** "Danke, dir auch!" */
-const SAME = '(?:(?:dir|euch|ihnen) (?:auch|ebenso|ebenfalls)|gleichfalls|ebenfalls|you too|same to you|likewise)';
+const FAREWELL = String.raw`(?:tschüss|tschüß|tschüssi|tschö|tschau|ciao|servus|baba|pfiat di|auf wiederhören|auf wiedersehen|auf bald|gute nacht|schlaft? (?:(?:du|ihr) )?(?:auch )?gut|träumt? (?:auch )?(?:schön|süß|was schönes)|bye|goodbye|good night|sleep well|sweet dreams|see you|catch you later|(?:talk|speak) (?:to you )?(?:soon|later|tomorrow)|take care(?! (?:of|to|that)))(?!\p{L})`;
+/** "Danke, dir auch!", "Das wünsche ich dir auch!" */
+const SAME = '(?:(?:(?:das )?wünschen? (?:ich|wir) )?(?:dir|euch|ihnen) (?:auch|ebenso|ebenfalls)|gleichfalls|ebenfalls|you too|(?:the )?same to you|(?:i |we )?wish you the same|likewise)';
 const WISHING = '(?:(?:ich|wir|wünschen?|hab|habt|haben|sie|dir|euch|ihnen|auch|ebenfalls|noch|schon|mal|richtig|ganz|ein(?:en?)?|i|we|wish|you|have|a) )*';
-const WISH = String.raw`(?:macht?(?:'?s| es) gut|bleibt? gesund|alles (?:gute|liebe)|liebe grüße|viel (?:erfolg|spaß|glück)|guten rutsch|gutes neues(?: jahr)?|gute (?:fahrt|reise|besserung|nacht)|kommt? gut (?:an|heim|nach hause)|meld(?:e|et)? (?:dich|euch)|schöne[ns]? (?:rest|tag|nachmittag|abend|feierabend|wochenende|woche|feiertage|heiligabend|weihnachten|fest|urlaub)|frohe[ns]? (?:weihnachten|feiertage|ostern|fest|neues)|(?:good|nice|great|lovely|wonderful) (?:rest|day|evening|night|weekend|week|time|trip|holidays?|christmas)|have a (?:good|nice|great) one|enjoy (?:your|the) \p{L}+|merry christmas|happy (?:holidays|new year))`;
-const WISHED = String.raw`(?: (?:dir|euch|ihnen|auch|noch|dann|heute|allen|zusammen|allerseits|wünschen? (?:ich|wir)|to you|too|as well|today|everyone|all|ahead|jahr|(?:für|zum|bei|im|in der|at) \p{L}+|(?:of|von|vom) .+))*$`;
+const KEEP_IN_TOUCH = '(?:meld(?:e|et)? (?:dich|euch)|melden sie sich)';
+/** "Meld dich einfach!" – "Meld dich bei Ben." sends somebody somewhere. */
+const ANY_TIME = '(?: (?:dann|einfach|gerne?|ruhig|jederzeit|mal|wieder|bald|morgen|später|bei (?:mir|uns)))*$';
+const WISH = String.raw`(?:macht?(?:'?s| es) gut|bleibt? gesund|alles (?:gute|liebe)|liebe grüße|viel (?:erfolg|spaß|glück)|guten rutsch|gutes neues(?: jahr)?|gute (?:fahrt|reise|besserung|nacht)|kommt? gut (?:an|heim|nach hause)|(?:passt? (?:gut )?auf (?:dich|euch)|passen sie (?:gut )?auf sich) auf|schöne[ns]? (?:rest|tag|nachmittag|abend|feierabend|wochenende|woche|feiertage|heiligabend|weihnachten|fest|urlaub)|frohe[ns]? (?:weihnachten|feiertage|ostern|fest|neues)|(?:good|nice|great|lovely|wonderful) (?:rest|day|evening|night|weekend|week|time|trip|holidays?|christmas)|have a (?:good|nice|great) one|enjoy (?:your|the) \p{L}+|merry christmas|happy (?:holidays|new year))`;
+const WISHED = String.raw`(?: (?:dir|euch|ihnen|auch|noch|dann|heute|morgen|allen|zusammen|allerseits|wünschen? (?:ich|wir)|to you|too|as well|today|tomorrow|everyone|all|ahead|jahr|(?:für|zum|zur|bei|beim|im|in|am|at|with|on) (?:(?:der|die|das|dem|den|deine[mnrs]?|eure[mnrs]?|the|your) )?\p{L}+|(?:of|von|vom) .+))*$`;
 /** A clause that is a goodbye as a whole: "bis Montag schicke ich sie dir" and "das war eine schöne Woche" are none. */
-const GOODBYE = new RegExp(`${LEAD}(?:${FAREWELL}|(?:bis|until|till) ${WHEN}${WHERE}|(?:wir (?:sehen|hören|sprechen)|(?:sehen|hören|sprechen) wir) uns(?: ${WHEN})?(?: wieder)?$|man (?:hört|sieht) sich$|${SAME}$|${WISHING}${WISH}${WISHED})`, 'u');
+const GOODBYE = new RegExp(`${LEAD}(?:${FAREWELL}|(?:bis|until|till) ${WHEN}${WHERE}|(?:wir (?:sehen|hören|sprechen)|(?:sehen|hören|sprechen) wir) uns(?: ${WHEN})?(?: wieder)?$|man (?:hört|sieht) sich$|${SAME}$|${KEEP_IN_TOUCH}${ANY_TIME}|${WISHING}${WISH}${WISHED})`, 'u');
 /** The answer to a wish or a thank-you. It is a goodbye only with nothing else beside it: "Gern geschehen. Ben kommt am Freitag." is none. */
-const RETURNED = new RegExp(String.raw`${LEAD}(?:(?:du|ihr|sie) auch|(?:dir |euch |ihnen )?ebenso|you as well|and you|gerne? geschehen|you're (?:very |most )?welcome|my pleasure)$`, 'u');
+const RETURNED = new RegExp(String.raw`${LEAD}(?:(?:du|ihr|sie) auch|(?:dir |euch |ihnen )?ebenso|you as well|and you|jederzeit|any ?time|gerne? geschehen|you're (?:very |most )?welcome|my pleasure)$`, 'u');
 const NOTHING_ELSE = new RegExp(String.raw`${LEAD}(?:(?:vielen dank|thank you|danke (?:dir|euch|ihnen)) )?$`, 'u');
+/** "Ja, sie auch." is about her; to somebody it is written large. */
+const SHE_TOO = /(?<!\p{L})sie auch(?!\p{L})/u;
 /** The same words anywhere in what follows the sentence itself: with it they are the end, however the wish is built. */
-const CLOSING = new RegExp(String.raw`(?<!\p{L})(?:${FAREWELL}|(?:(?:bis|until|till) ${WHEN}|${SAME}|${WISH})(?!\p{L}))`, 'u');
+const CLOSING = new RegExp(String.raw`(?<!\p{L})(?:${FAREWELL}|(?:(?:bis|until|till) ${WHEN}|${SAME}|${KEEP_IN_TOUCH}|${WISH})(?!\p{L}))`, 'u');
 /** With the sentence before it also a thank-you is the end; alone it is an answer like any other. */
 const THANKS = new RegExp(String.raw`${LEAD}(?:danke|dankeschön|(?:vielen|besten|herzlichen) dank|thanks|thank you)(?!\p{L})`, 'u');
 /** Not the end after all. "Melde dich, wenn du noch was brauchst" is none. */
-const HOLDS = /(?:^|[^\p{L}])(?:aber|warte|wartet|moment|sekunde|stopp?|ich bleibe?|noch (?:was|etwas|eins)(?! (?:brauch|hast|ist|gibt))|eine sache|eine frage|but|wait|hold on|i'll stay|one (?:more|thing)|actually)(?!\p{L})/u;
+const HOLDS = /(?:^|[^\p{L}])(?:aber|warte|wartet|(?<!(?:im|den|the) )moment|sekunde|stopp?|ich bleibe?|noch (?:was|etwas|eins)(?! (?:brauch|hast|ist|gibt))|eine sache|eine frage|but|wait|hold on|i'll stay|one (?:more|thing)|actually)(?!\p{L})/u;
 /** They want it to stay: "Moment, ich bin gleich wieder da." – "Bis gleich!" is no end. "Warte, ach nichts, tschüss!" is. */
-const WAIT = /(?<!\p{L})(?:warte|wartet|warten sie|(?<!(?:im|the) )moment|sekunde|stopp?|nicht auflegen|wait|hold on|hang on|one (?:sec|second|moment)|don't hang up)(?!\p{L})/u;
+const WAIT = /(?<!\p{L})(?:warte|wartet|warten sie|(?<!(?:im|den|the) )moment|sekunde|stopp?|nicht auflegen|wait|hold on|hang on|one (?:sec|second|moment)|don't hang up)(?!\p{L})/u;
 const TAKES_LEAVE = new RegExp(String.raw`(?<!\p{L})${FAREWELL}`, 'u');
 /** After the sentence: it is taken back, or was only quoted. */
 const TAKEN_BACK = /(?:^|[^\p{L}])(?:nein|doch nicht|ich höre|ich bin (?:noch|ja) da|satz|no(?! (?:problem|worries|rush))|i'm (?:still here|listening)|go ahead|sentence)(?!\p{L})/u;
@@ -80,7 +85,7 @@ export function onlyGoodbye(text: string): boolean {
   if (said.includes('?') || HOLDS.test(said) || bare(said).split(' ').length > GOODBYE_WORDS) return false;
   return [said, plain(text.replace(NAME_LAST, ''))].some((one) => {
     const parts = clauses(one);
-    return parts.some((clause) => GOODBYE.test(clause)) || (parts.some((clause) => RETURNED.test(clause)) && parts.every((clause) => RETURNED.test(clause) || NOTHING_ELSE.test(`${clause} `)));
+    return parts.some((clause) => GOODBYE.test(clause)) || (!SHE_TOO.test(text) && parts.some((clause) => RETURNED.test(clause)) && parts.every((clause) => RETURNED.test(clause) || NOTHING_ELSE.test(`${clause} `)));
   });
 }
 
