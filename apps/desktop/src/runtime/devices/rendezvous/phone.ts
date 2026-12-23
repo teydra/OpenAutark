@@ -7,8 +7,10 @@
 // other key is refused in the handshake (4003). The key is checked again at auth; a removed phone's channels end after
 // the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
 // {t:'enrol'}: a phone paired before asks for its company certificate and rows ({t:'enrolled', …} or with error).
-// {t:'companies', have}: a linked phone asks for its account's other companies on this PC ({t:'companies', companies}). The
-// answer also names, in `left`, the leaves this PC still carries to that phone for companies that are gone from here
+// {t:'companies', offers: {mark}} (23.12.2026): a linked phone asks which companies its person has on their other devices
+// ({t:'companies', companies: [], offers}, remote/company-offers.ts); an older app asks with `have` and hears of none, because it would
+// take each by itself. {t:'add', company, device, mark, sig}: the person tapped one ({t:'added', company, grant | ask, code |
+// off, on | error}). The first answer also names, in `left`, the leaves this PC still carries to that phone for companies that are gone from here
 // (company/parcels.ts): a phone whose companies share one device key has no link of its own for them. {t:'carriedHeard',
 // user, at, by} says that it has one.
 // {t:'mark', mark} (22.12.2026): a linked phone says which device it is, once on each channel (shared/company/about.ts); an
@@ -47,8 +49,9 @@ export interface PhoneBridgeDeps {
   admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
   /** P5: a phone of the company app asks for its certificate and rows over its channel ({t:'enrol'}, enrol.ts). */
   enrol?(deviceId: string): Promise<unknown>;
-  /** The grants of the account's other companies here that this phone lacks ({t:'companies', have}, remote/profile-phone.ts). */
-  companies?(deviceId: string, have: unknown): Promise<unknown[]>;
+  /** The companies the phone's person has on their other devices (remote/company-offers.ts forPhone), and one of them for the phone (addToPhone). */
+  offers?(deviceId: string, mark: unknown): Promise<unknown[]>;
+  add?(deviceId: string, tap: unknown): Promise<object>;
   /** The phone says its device mark ({t:'mark'}, devices/marks.ts). */
   mark?(deviceId: string, mark: string): void;
   /** The leaves this PC still carries to the phone with this key (base64url), each with its company (company/parcels.ts parcelsFor). */
@@ -247,24 +250,28 @@ export class PhoneBridge {
     try { return work(); } catch (error) { this.deps.log.warn('leaves carried to a phone could not be read or written', { error: String((error as Error)?.message ?? error) }); return undefined; }
   }
 
-  /** {t:'companies', have}: a linked phone asks for its account's other companies on this PC, and hears which of them its
-   *  person left; one question at a time. */
+  /** {t:'companies'}: a linked phone asks what its person has on their other devices, and hears which companies carried here
+   *  they left; {t:'add'}: they tapped one of them. One question of a kind at a time. */
   private companiesOn(channel: SecureChannel): void {
-    let busy = false;
+    const busy = new Set<string>();
     const key = Buffer.from(channel.peerPub).toString('base64url');
+    const send = (message: object) => { if (!channel.closed) void channel.send(message); };
+    const failed = (what: string, error: unknown) => this.deps.log.warn(what, { deviceId: channel.peerId, error: String((error as Error)?.message ?? error) });
     channel.onMessage((value) => {
-      const asked = value as { t?: unknown; have?: unknown; user?: unknown; at?: unknown; by?: unknown } | null;
+      const asked = value as { t?: unknown; offers?: { mark?: unknown } | null; company?: unknown; user?: unknown; at?: unknown; by?: unknown } | null;
       if (asked?.t === 'carriedHeard') { this.parcels(() => this.deps.carriedHeard?.(key, asked)); return; }
-      if (asked?.t !== 'companies' || busy) return;
-      busy = true;
-      void (this.deps.companies?.(channel.peerId, asked.have) ?? Promise.resolve([])).catch((error: unknown) => {
-        this.deps.log.warn('could not look up the account\'s companies for a phone', { deviceId: channel.peerId, error: String((error as Error)?.message ?? error) });
-        return [];
-      }).then((companies) => {
-        busy = false;
+      if ((asked?.t !== 'companies' && asked?.t !== 'add') || busy.has(asked.t)) return;
+      const { t } = asked;
+      busy.add(t);
+      const answer = async () => {
+        if (t === 'add') return { t: 'added', company: asked.company, ...(await this.deps.add?.(channel.peerId, asked)) };
+        const wanted = asked.offers;
+        const offers = wanted && await this.deps.offers?.(channel.peerId, wanted.mark).catch((error: unknown) => { failed('could not look up the companies a phone can add', error); return undefined; });
         const left = this.parcels(() => this.deps.carried?.(key)) ?? [];
-        if (!channel.closed) void channel.send({ t: 'companies', companies, ...(left.length ? { left } : {}) });
-      });
+        return { t: 'companies', companies: [], ...(offers ? { offers } : {}), ...(left.length ? { left } : {}) };
+      };
+      void answer().catch((error: unknown) => { failed('a company was not added to a phone', error); return { t: 'added', company: asked.company, error: 'This company could not be added now. Try again in a moment.' }; })
+        .then((message) => { busy.delete(t); send(message); });
     });
   }
 

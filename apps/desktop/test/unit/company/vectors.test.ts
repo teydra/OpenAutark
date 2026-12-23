@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { certOk, markOf, openAbout, openGrant, removalOk, rowOk } from '../../../src/shared/company/index.ts';
+import { addOk, backOk, certOk, goneOk, markOf, openAbout, openGrant, removalOk, rowOk } from '../../../src/shared/company/index.ts';
 import { companyIdOfKey } from '../../../src/runtime/company/keys.ts';
 import { membershipOf, personalIdOf as serverPersonalId } from '../../../../../services/remote-relay/src/company.ts';
 import { COMPANY_VECTORS_FILE, COMPANY_INPUT, companyVectors } from '../../link-vectors/company.ts';
@@ -35,6 +35,17 @@ test('certificate, row and removal checks take the vectors and refuse a changed 
   assert.equal(await rowOk({ ...file.row.value, device: { ...file.row.value.device, name: 'Other' } }), undefined);
   assert.ok(await removalOk(file.removal.value));
   assert.equal(await removalOk({ ...file.removal.value, at: file.removal.value.at + 1 }), undefined);
+});
+
+test('what a device signs when it goes, adds a company or comes back is taken as it is, and with nothing changed (23.12.2026)', async () => {
+  const { gone, add, back, keys } = file;
+  assert.deepEqual(await goneOk(gone.value), gone.value);
+  assert.equal(await goneOk({ ...gone.value, at: gone.value.at + 1 }), undefined);
+  assert.equal(await addOk(keys.phone, keys.company, add.pub, add.sig), true);
+  assert.equal(await addOk(keys.phone, keys.company, keys.pc, add.sig), false, 'another fresh key');
+  assert.equal(await addOk(keys.pc, keys.company, add.pub, add.sig), false, 'another device');
+  assert.deepEqual(await backOk(back.value, back.pub), gone.value);
+  assert.equal(await backOk(back.value, keys.pc), undefined, 'a goodbye somebody else saw brings nobody in');
 });
 
 test('the sealed grant opens with the session key and transcript, and with nothing else', async () => {

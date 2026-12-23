@@ -5,7 +5,7 @@
 // A split: 'pending' (its group waits, or the parts it builds on run) → 'queued' (ready, waiting for a lane) →
 // 'running' (on its lane) → 'done' | 'failed' | 'stopped' | 'skipped' (a part it builds on did not end done).
 // Owns: those sets, the dependencies' shape, the emit, the session release call, the open waits of turns that split
-// with `wait` (wait.ts) and which results a turn has read or was shown. Never: a lifecycle step itself (runner.ts, gather.ts).
+// with `wait` (wait.ts), the parts' background commands (commands.ts) and which results a turn has read or was shown. Never: a lifecycle step itself (runner.ts, gather.ts).
 
 import type { Bus } from '../bus.ts';
 import type { Clock, Dispatcher, Logger, OrgService, RunJournal, RuntimeServices, WakeQueue } from '../contracts.ts';
@@ -15,6 +15,7 @@ import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupStatus, typ
 import type { SplitRepo } from '../store/splits.ts';
 import { releaseSessions, type ReleasedSession } from './release.ts';
 import { SplitWaits } from './wait.ts';
+import { PartCommands } from './commands.ts';
 import type { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, sweepSplitWorktrees } from '../git/split-worktree.ts';
 import type { roomyDisk } from '../git/worktree.ts';
 import { groupViews } from './views.ts';
@@ -63,11 +64,14 @@ export class SplitCore {
   readonly shown = new Set<string>();
   /** Parts at work that their origin called back (agents.split_tell {end}), and whether with "wake". */
   readonly calledBack = new Map<string, boolean>();
+  /** 2.1.177: the background commands parts started, until their end was read. */
+  readonly commands: PartCommands;
 
   constructor(deps: SplitServiceDeps) {
     this.deps = deps;
     this.repo = deps.repo;
     this.waits = new SplitWaits((splitId) => this.repo.getSplit(splitId));
+    this.commands = new PartCommands(deps, (runId, splitIds) => this.noteRead(runId, splitIds));
   }
 
   now(): number { return this.deps.clock.now(); }

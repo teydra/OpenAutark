@@ -86,6 +86,8 @@ class PhoneLink {
     return undefined;
   }
 
+  get direct(): boolean { const channel = this.current(true); return channel !== undefined && this.paths.get(channel) === 'direct'; }
+
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
   send(frame: unknown): boolean {
     if (this.expected && !this.over && !this.current() && this.kept.length < KEPT) { this.kept.push(frame); return true; }
@@ -234,6 +236,9 @@ export class PhoneLinks {
   /** True while a phone has an open channel here. */
   online(deviceId: string): boolean { return Boolean(this.links.get(deviceId)?.live); }
 
+  /** A phone's bulk bytes (files, ADB) go over a direct channel now, not through the meeting server. */
+  direct(deviceId: string): boolean { return this.links.get(deviceId)?.direct ?? false; }
+
   /** The phones linked here now. */
   devices(): string[] { return [...this.links.values()].filter((link) => link.live).map((link) => link.deviceId); }
 
@@ -241,7 +246,8 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
-    const files = method === 'phoneUse.request' && (params as { op?: unknown } | null)?.op === 'files';
+    const op = method === 'phoneUse.request' ? (params as { op?: unknown } | null)?.op : undefined;
+    const files = op === 'files' || op === 'shell'; // bytes in bulk: directly where that goes, and they hear of the day's limit
     const meta: CallMeta = { method, channel: undefined, signal, files };
     return link.calls.call((id) => {
       meta.channel = link.sendOn({ id, method, params }, files);

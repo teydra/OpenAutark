@@ -37,7 +37,7 @@ final class FakeMeeting implements AutoCloseable {
         volatile Function<Map<String, Object>, Map<String, Object>> answers = call -> Json.map("result", Json.map("ok", true));
         /** Said on each channel once it stands. */
         volatile Map<String, Object> says;
-        /** Its answer to the phone's {t:'companies', have}; null: it knows no such question. */
+        /** Its answer to the phone's {t:'companies', offers}; null: it knows no such question. */
         volatile Map<String, Object> companies;
         /** It ends the handshake, as for a phone it removed. */
         volatile boolean turnsAway;

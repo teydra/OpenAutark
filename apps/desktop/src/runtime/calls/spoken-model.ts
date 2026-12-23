@@ -1,0 +1,94 @@
+// Asks a small model what the words after "Hey Autark" want (spoken-reading.ts holds the question and reads the answer), with
+// the chats and open tasks they may be for in front of it. A person stands there and waits, so the direct request on the
+// ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked
+// with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
+// No answer is never an error here: the caller still has the exact names and keeps the words.
+// The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
+// (nameModel; the question is spoken-name.ts). Only the one it was measured with: any other, or none, is no answer there.
+// Owns: which places are shown, and those two asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
+
+import { isPersonId } from '../../shared/model/people.ts';
+import type { Task } from '../../shared/model/tasks.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import type { NameDeps } from '../chat/titles.ts';
+import { createEngineRunner } from '../decision/engine-runner.ts';
+import { LEAN_DECISIONS, leanCodex, leanDecides } from '../engines/lean-codex.ts';
+import { relatedWork } from '../tasks/related.ts';
+import type { CallTarget } from './auto-target.ts';
+import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
+import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from './spoken-reading.ts';
+
+export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
+
+const PURPOSE = 'spoken';
+/** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
+export const TOTAL_MS = 9_000;
+const LEAN_MS = 6_000;
+/** The question for the name, a second under what the phone waits for it (WakeCheck.NAME_MS): its take is undecided until then. */
+const NAME_MS = 4_000;
+/** With less time left nothing is asked any more. */
+const LEAST_MS = 1_000;
+/** Asked once more when no answer came by then: nearly every answer is there (p95 1.7 s, 22.12.2026). */
+const HEDGE_MS = 2_500;
+
+/** Open tasks the model reads: those the words are about first, then the newest ones and the person's own. */
+const TASKS_NAMED = 8;
+const TASKS_NEW = 24;
+const TASKS_OWN = 12;
+const TITLE_CHARS = 90;
+
+/** The model's reading; undefined when none can answer now, or in time, or in the asked form. */
+export function spokenModel(s: RuntimeServices): ReadSpoken {
+  const helper = createEngineRunner(s);
+  return async (ask) => {
+    const by = ask.by ?? s.clock.now() + TOTAL_MS;
+    const input = readingInput(ask);
+    try {
+      const soon = Math.min(LEAN_MS, by - s.clock.now());
+      if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
+        const answer = await leanCodex(s, { system: READING_SYSTEM, input, schema: READING_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
+        const reading = answer && readingOf(answer.text, ask);
+        if (reading) return reading;
+      }
+      const left = by - s.clock.now();
+      if (left < LEAST_MS || !s.decisions.available()) return undefined;
+      const answer = await helper({ purpose: 'decision', system: READING_SYSTEM, prompt: input, schema: READING_SCHEMA, effort: 'low', deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
+      return readingOf(answer.structured === undefined ? answer.text : JSON.stringify(answer.structured), ask);
+    } catch (error) {
+      s.log.warn('spoken words not read by a model', { error: error instanceof Error ? error.message : 'unknown' });
+      return undefined;
+    }
+  };
+}
+
+/** How sure the model is that a take began with the name; undefined when it cannot answer now, or in time, or in the asked form. */
+export function nameModel(s: RuntimeServices): AskName {
+  return async (input) => {
+    if (!leanDecides(s, PURPOSE)) return undefined;
+    const answer = await leanCodex(s, { system: NAME_SYSTEM, input, schema: NAME_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
+    return answer && nameSure(answer.text);
+  };
+}
+
+type PlaceDeps = NameDeps & Partial<Pick<RuntimeServices, 'tasks' | 'db' | 'log'>>;
+
+/** The chats, agents and rooms of this person, then the open tasks `words` may belong to. */
+export function spokenPlaces(s: PlaceDeps, targets: readonly CallTarget[], words: string, roleOf: (chatId: string) => string | undefined = () => undefined): SpokenPlace[] {
+  const chats = targets.map((target): SpokenPlace => {
+    const role = roleOf(target.id);
+    const label = target.label.replace(/^\d+\. /, '');
+    return { kind: 'chat', id: target.id, name: target.name, label: role ? `${label}, ${role}` : label, ...(target.people ? { people: true } : {}) };
+  });
+  const tasks = new Map<string, Pick<Task, 'title' | 'assigneeId'>>();
+  const add = (rows: readonly Pick<Task, 'id' | 'title' | 'assigneeId'>[]) => { for (const row of rows) if (!tasks.has(row.id)) tasks.set(row.id, row); };
+  try {
+    if (s.db) add(relatedWork({ db: s.db, tasks: s.tasks }, words, TASKS_NAMED));
+    if (s.tasks) {
+      add(s.tasks.list({ status: ['open', 'waiting'], limit: 200 }).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, TASKS_NEW));
+      add(s.tasks.todos(TASKS_OWN));
+    }
+  } catch (error) {
+    s.log?.warn('open tasks not read for spoken words', { error: error instanceof Error ? error.message : 'unknown' });
+  }
+  return [...chats, ...[...tasks].map(([id, { title, assigneeId }]): SpokenPlace => ({ kind: 'task', id, name: title, label: title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS), ...(isPersonId(assigneeId) ? { people: true } : {}) }))];
+}

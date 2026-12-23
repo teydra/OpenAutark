@@ -4,8 +4,8 @@
 // plan can answer, an ask is one direct request (engines/lean-codex.ts leanDecides), asked once more when no answer came after
 // GATE_HEDGE_MS. Otherwise it goes on the helper lane (decision/engine-runner.ts createChatOpener): one kept conversation per
 // call, opened ahead (openGateChat), renewed every GATE_SESSION_ASKS asks, closed with the call.
-// The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (not while the call is
-// stopped); with a call floor they are also its `named` input, in the same tick as the sentence. With a floor the listener pass
+// The agents the person named hear it at once: the Bridge relays to their running turn or wakes them; with a
+// call floor they are also its `named` input, in the same tick as the sentence. With a floor the listener pass
 // also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor. Who may come in or bid is
 // calls-chat.ts mayJoin; an agent that turns `in` in a call of the standing "Calls" chat becomes a member there.
 // Without a hub nothing is wired.
@@ -120,7 +120,7 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
           if (!decision?.addressed?.length) return undefined;
           const state = hub.state(callId);
           // Before a voice is attached, the floor can already be held for this line.
-          if (state?.stop || (state && !state.voice && state.floor?.until !== undefined)) return undefined;
+          if (state && !state.voice && state.floor?.until !== undefined) return undefined;
           return liveOf(services)?.bridge.addressed(callId, decision.addressed);
         })
         .catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));

@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 public final class WordEarTest {
     private static int assertions;
@@ -78,6 +79,16 @@ public final class WordEarTest {
             }
         }
         check(yes >= 4 && no >= 4, "clips of both kinds: " + yes + " " + no);
+
+        // 22.12.2026: a room's hiss over the words, and the net is only fairly sure (0.75, 0.74): too little for a phone whose
+        // panel would open, enough for the locked one (WordEar.LOCKED)
+        for (String name : new String[] { "kerstin-room-3.wav", "vctk-room-7.wav" }) {
+            short[] hiss = sound(name);
+            Random random = new Random(1);
+            for (int i = 0; i < hiss.length; i++) hiss[i] = (short) Math.max(-32768, Math.min(32767, hiss[i] + Math.round(300 * random.nextGaussian())));
+            check(heard(new WordEar(net), hiss, 320).isEmpty(), name + " with a hiss is below the file's limit");
+            check(heard(new WordEar(net, WordEar.LOCKED), hiss, 320).size() == 1, name + " with a hiss is heard on the locked phone");
+        }
 
         // rows.u8: front.py's bytes for the first clip. A byte may differ by one where the two round a half differently.
         byte[] rows = Files.readAllBytes(CLIPS.resolve("rows.u8"));

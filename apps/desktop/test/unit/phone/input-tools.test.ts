@@ -248,7 +248,7 @@ test('a recording an older Autark held back as "check needed" goes in like any o
 
 test('a phone stopping part-way says that part of it may be in; a phone refusing before touching says nothing was', async () => {
   const cases = [
-    [new WorkforceError('timeout', 'The phone did not answer.'), /stopped part-way \(The phone did not answer\.\)\. Part of it may have reached the screen/],
+    [new WorkforceError('timeout', 'The phone did not answer.'), /stopped part-way \(The phone did not answer\.\)\. Part of it may have reached the screen, so digits of a code may stand in its field already: I look, and empty the field before/],
     [new WorkforceError('conflict', 'The screen size changed (the phone turned?). Nothing was touched.'), /^Not entered: The screen size changed/],
   ] as const;
   for (const [error, said] of cases) {
@@ -418,6 +418,20 @@ test('replay: a lock-screen entry after which the phone is still locked says so 
     assert.equal(out.isError, true, name);
     assert.match(text(out), /The phone is still locked\. After several wrong patterns or PINs Android itself makes everyone wait/, name);
     assert.equal(f.gestures.length, 1, name);
+  }
+});
+
+// 3.1.42: one whose screen did not change at record time counted as fine there, and the next step of the batch entered it again.
+test('a batch with the same recording several times stops at the first entry after which the phone is still locked', async () => {
+  for (const changed of [false, true]) {
+    const f = setup({ record: () => ({ ...recording(), app: 'keyguard', locked: true, changed }), works: () => false });
+    const { secret } = await recorded(f);
+    f.screen.locked = true;
+    f.screen.app = '';
+    const out = await f.run('phone.act', { steps: [1, 2, 3].map(() => ({ action: 'type', value: secret })) });
+    assert.equal(out.isError, true);
+    assert.match(text(out), /Batch: 0 of 3 steps done – step 1 \(type\).*The phone is still locked/s);
+    assert.equal(f.gestures.length, 1, 'one try at the lock, not three');
   }
 });
 

@@ -30,8 +30,8 @@ export function runningModel(input: { now?: string; pin?: string; last?: string;
   return (input.now ?? (pinned ? input.next ?? input.pin : input.last ?? input.next)) || undefined;
 }
 
-/** Why the chosen model does not run, from the route's reason (runtime routing/router.ts) – the one that stands in shows in the row already. */
-export const standInWhy = (reason: string): string => reason.replace(/ – [^–]* stands in(?=, billed per use|$)/, '');
+/** That the model in the row only stands in, and why the chosen one does not run, from the route's reason (runtime routing/router.ts). */
+export const standInWhy = (reason: string): string => `Stand-in: ${reason.replace(/ – [^–]* stands in(?=, billed per use|$)/, '')}`;
 
 export interface ModelRow {
   /** The catalog id of the running model – always one of the rows below; '' while nothing is known. */

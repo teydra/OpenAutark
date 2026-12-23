@@ -1,6 +1,6 @@
 // Quest 3.1.31 step 2, PR 1 (10.12.2026): phone.status and phone.logcat on a phone linked through the Autark app answer over the link
-// (read-only, Autark's own log only); phone use off refuses both before anything is sent; every other maintenance tool says it works
-// over ADB, not yet over the link, and that no command was sent; an explicit ADB serial still goes to ADB; an older app is told to update.
+// (read-only, Autark's own log only); phone use off refuses both before anything is sent; every other maintenance tool says that
+// it needs ADB and that no command was sent; an explicit ADB serial still goes to ADB; an older app is told to update.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,6 +60,14 @@ test('a status field the app cannot read or sends wrongly is left out, not faked
   assert.deepEqual(await status, { serial: S23, online: true, state: 'device', via: 'autark-app', phoneUse: 'on', model: 'SM-S918B' });
 });
 
+test('let_through goes with the agent’s name, so its name stays on the bubble; a status goes without', async () => {
+  const { app, requests } = rig(ONE);
+  void app.maintainStep(S23, 'let_through', { ms: 900 }, { by: 'Builder', signal: signal() } as never).catch(() => undefined);
+  void app.maintainStep(S23, 'status', {}, { by: 'Builder', signal: signal() } as never).catch(() => undefined);
+  await tick();
+  assert.deepEqual(requests.map(({ op, by }) => [op, by]), [['let_through', 'Builder'], ['status', undefined]]);
+});
+
 test('phone.logcat on an app phone asks for Autark’s own log, bounds it again, and says plainly that it is that log only', async () => {
   const { merged, requests, answer } = rig(ONE);
   const since = '2026-12-09T12:00:00Z';
@@ -103,7 +111,7 @@ test('phone use off refuses both status and logcat with the known line, and send
   assert.deepEqual([requests.length, adbCalls.length], [0, 0]);
 });
 
-test('every maintenance tool without a link route says it works over ADB, not yet over the link, and that no command was sent', async () => {
+test('every maintenance tool without a link route says that it needs ADB, how the person gives it, and that no command was sent', async () => {
   for (const ready of [true, false]) {
     const { merged, requests, adbCalls } = rig([{ id: S23, model: 'samsung SM-S918B', ready }]);
     const ops: Maintenance[] = [
@@ -113,7 +121,7 @@ test('every maintenance tool without a link route says it works over ADB, not ye
     for (const op of ops) {
       for (const serial of [S23, undefined]) {
         await assert.rejects(merged.maintenance!(serial, op, signal()), (error: Error) => {
-          assert.match(error.message, new RegExp(`^phone\\.${op.kind} works over ADB, not yet over the Autark link`));
+          assert.match(error.message, ready ? new RegExp(`^phone\\.${op.kind} needs ADB\\. The person switches on Full access in the settings of the Autark app`) : /^Phone use is off/);
           assert.match(error.message, /No command was sent\.$/);
           return true;
         });
@@ -159,7 +167,7 @@ test('the tool texts say which route each tool has', () => {
   const tools = new Map(maintenanceTools({ maintenance: async () => ({}) }).map((tool) => [tool.name, tool.description]));
   assert.match(tools.get('phone.status')!, /the person's phone with the Autark app, phones over ADB/);
   assert.match(tools.get('phone.logcat')!, /Over the Autark app \(Phone use on\) it reads Autark's own log only/);
-  for (const name of ['phone.install', 'phone.setting', 'phone.apps']) assert.match(tools.get(name)!, /not yet over the Autark app/);
+  for (const name of ['phone.install', 'phone.setting', 'phone.apps']) assert.match(tools.get(name)!, /over ADB, also through the Autark app with Full access on/);
 });
 
 test('the tool passes its run as job: the read carries it, the person’s ✕ for that job refuses it, and the run’s end reaches the phone', async () => {
@@ -200,5 +208,5 @@ test('one app phone is picked once: the read goes to it, and several phones or a
 
 test('the old-app and no-route lines say what is true: no read ran; the phone is linked through the app and the tool needs its ADB serial', async () => {
   const { merged } = rig(ONE);
-  await assert.rejects(merged.maintenance!(S23, { kind: 'install', apk: '/w/a.apk' }, signal()), (error: Error) => /linked through the Autark app, and no ADB phone here is surely the same one: pass its ADB serial from phone\.status as device/.test(error.message) && !/only/.test(error.message));
+  await assert.rejects(merged.maintenance!(S23, { kind: 'install', apk: '/w/a.apk' }, signal()), (error: Error) => /pass the ADB serial from phone\.status as device: no ADB phone here is surely this one/.test(error.message) && !/only/.test(error.message));
 });

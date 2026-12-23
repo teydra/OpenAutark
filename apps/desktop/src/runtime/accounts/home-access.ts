@@ -83,6 +83,9 @@ export function exclusiveHome(app: App, home: string): HomeRecord | undefined {
   } catch { return undefined; }
 }
 
+/** Whether a linked PC's plan made this home here, as far as the record knows. */
+export const syncedHere = (app: App, home: string): boolean => recorded(app, homesIn).get(homeKey(home))?.synced !== false;
+
 /** Whether another person ever ran `home`, may run it now, or that cannot be told. */
 export function usedByAnotherPerson(app: App, home: string): boolean {
   if (!app.companies) return false;

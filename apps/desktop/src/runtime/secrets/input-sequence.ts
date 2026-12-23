@@ -102,9 +102,11 @@ export interface ScreenNow {
   locked?: boolean;
   /** Android shows its own unlock prompt (biometric or device credential) over an app. */
   prompt?: boolean;
+  /** That prompt shows Autark no field, and this Android may keep apps out of it. */
+  fieldHidden?: boolean;
   /** False when the device gave no readable element tree (some lock screens, a game). */
   readable: boolean;
-  nodes: Array<{ cls?: string; id?: string; b: Box; label?: string; clickable?: boolean }>;
+  nodes: Array<{ cls?: string; id?: string; b: Box; label?: string; clickable?: boolean; password?: boolean }>;
 }
 
 export interface PlannedStroke { t: number; d: number; points: Array<{ x: number; y: number }> }

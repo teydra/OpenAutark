@@ -14,21 +14,36 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.os.SystemClock;
 import android.util.Log;
+import java.util.ArrayDeque;
+import java.util.concurrent.locks.LockSupport;
 
 public final class Mic implements MicSource { // 28.11.2026: MicSource – or MixedMic, with the phone's sound
     private static final LiveMic.Clock CLOCK = new LiveMic.Clock() {
         @Override public long now() { return SystemClock.elapsedRealtime(); }
         @Override public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
+        @Override public void rest(long ms) throws InterruptedException {
+            LockSupport.parkNanos(ms * 1_000_000);
+            if (Thread.interrupted()) throw new InterruptedException();
+        }
     };
+    /** The bubble's last recordings by Android's session id, so its list of all running ones (MicWatch) is told apart; a few
+     *  ended ones too, because Android lists a recording a moment longer than it lasts. */
+    private static final ArrayDeque<Integer> OWN = new ArrayDeque<>();
+    private static final int OWN_KEPT = 8;
+    /** The listener's recorder keeps 2 s (64 KB): it is read four times a second (LiveMic.REST_MS), and a busy phone may wake it
+     *  more than a second late without a gap in the sound. */
+    static final int LISTENER_BYTES = SpokenAudio.RATE * 2 * 2;
     private final Context context;
     private final MicRun run;
+    private final int bytes;
     private volatile String name;
 
     Mic(Context context) { this(context, false); }
 
-    /** `listener`: "Hey Autark"'s, for which a microphone that stays silent after every try is lost (LiveMic). */
+    /** `listener`: "Hey Autark"'s, read seldom (LiveMic), so its recorder keeps more. */
     Mic(Context context, boolean listener) {
         this.context = context;
+        this.bytes = listener ? LISTENER_BYTES : LiveMic.BLOCK * 8;
         this.run = new MicRun(this::open, this::openAgain, CLOCK, listener);
     }
 
@@ -37,12 +52,17 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
         return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Whether a running recording is one of the bubble's. */
+    static boolean own(int session) { synchronized (OWN) { return OWN.contains(session); } }
+
     /** Starts recording into `sink`; false when the microphone cannot be opened (no right, taken by another app).
      *  `lost` runs once on the Mic's thread when the microphone stops answering while it records and stays gone. */
     @Override public boolean start(Sink sink, Runnable lost) { return run.start(sink, lost); }
 
     /** Stops recording; returns once the last block was handed on and the recorder is released (MicRun). */
     @Override public void stop() { run.stop(); }
+
+    @Override public void quick() { run.quick(); }
 
     @Override public String why() { return run.why(); }
 
@@ -74,8 +94,9 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
         AudioRecord record = null;
         try {
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, LiveMic.BLOCK * 8));
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, bytes));
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return null; }
+            synchronized (OWN) { OWN.addLast(record.getAudioSessionId()); while (OWN.size() > OWN_KEPT) OWN.removeFirst(); } // before Android lists it
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { record.release(); return null; } // another app holds it
             name = nameOf(record.getRoutedDevice());

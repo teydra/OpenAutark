@@ -4,7 +4,7 @@
 // the person's Stop, with this device's talking there, when the link to the PC stays down as long as the PC keeps the leg (DROP_GRACE_MS), or
 // when the PC's live state names it no longer (CallLiveState.shares): "sharing" here is never more than call.look sees.
 // Mounted once per window by the call layer (calls/CallPill.tsx).
-// Owns: telling, answering, `lastLook` and when a share ends by itself. Never: takes a picture itself (call-view.ts) or
+// Owns: telling, answering, `lastLook`, `shareSeenBy` and when a share ends by itself. Never: takes a picture itself (call-view.ts) or
 // decides who may look (the runtime's tool).
 
 import { effect, signal, untracked } from '@preact/signals';
@@ -20,6 +20,9 @@ import { realtimeChat, talking } from './realtime-call.ts';
 /** The newest look at what this device shows now; null: nobody has looked since the share began. */
 export const lastLook = signal<{ by: string; at: number } | null>(null);
 
+/** The agents that see what this device shows, by name, for as long as they chose it (the PC's live state says so). */
+export const shareSeenBy = signal<readonly string[]>([]);
+
 /** How long this device may be out of the chat's call before its share ends: a live voice that falls back to the free one is out for a moment. */
 export const SHARE_GONE_MS = 3_000;
 
@@ -34,6 +37,7 @@ function tell(share: Share | null, callId: string | undefined): void {
   if (told) {
     void rpc.call('calls.share', { callId: told.callId, kind: null }).catch(() => undefined);
     if (told.stream !== share?.stream) lastLook.value = null;
+    shareSeenBy.value = [];
     told = undefined;
   }
   if (!share || !callId) return;
@@ -60,7 +64,9 @@ function heedPc(): void {
   if (!share || !mine?.device || mine.stream !== share.stream) return;
   const state = liveInChat(share.conversationId);
   if (state?.callId !== mine.callId) return;
-  if (state.shares?.some((one) => one.device === mine.device)) mine.held = true;
+  const held = state.shares?.find((one) => one.device === mine.device);
+  if ((held?.seenBy ?? []).join() !== shareSeenBy.peek().join()) shareSeenBy.value = held?.seenBy ?? [];
+  if (held) mine.held = true;
   else if (mine.held) {
     stopShare(share.conversationId);
     pushToast({ title: `Your ${share.kind} is no longer shared`, body: 'Share it again if you still want to.', tone: 'info' });
@@ -70,6 +76,7 @@ function heedPc(): void {
 async function answer(ask: EventMap['calls.look']): Promise<void> {
   const mine = told;
   const share = callShare.peek();
+  if (ask.tiles) return; // others' videos too: seen-video.ts draws them
   if (!mine || !share || share.stream !== mine.stream || mine.callId !== ask.callId || mine.device !== ask.device) return;
   const frames = await lookFrames(share.conversationId, ask.frames);
   if (!frames.length) return;

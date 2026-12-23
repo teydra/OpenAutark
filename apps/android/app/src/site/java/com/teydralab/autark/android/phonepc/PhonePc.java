@@ -104,6 +104,7 @@ public final class PhonePc {
             return;
         }
         kept.edit().putBoolean(ON, true).putString(COMPANY, company).putString(PHONE, phone).apply();
+        AgentsHere.tell(); // whether something is on beneath the phone's switch is part of what its row shows
         synchronized (PhonePc.class) { if (joinCode != null) code = joinCode; }
         start(context);
     }
@@ -111,6 +112,7 @@ public final class PhonePc {
     /** The person turned it off, here or in the notice. Everything stays, and the next on needs no code. */
     public static void off(Context context) {
         prefs(context).edit().putBoolean(ON, false).apply();
+        AgentsHere.tell();
         stop(context);
     }
 
@@ -171,6 +173,7 @@ public final class PhonePc {
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
         tell();
+        AgentsHere.tell();
         WORK.execute(() -> clear(app));
     }
 
@@ -264,6 +267,7 @@ public final class PhonePc {
             prefs(app).edit().clear().commit();
             OwnStart.gone();
         } catch (IOException e) { Log.w("PhonePc", "the phone's PC was not removed whole; the app's next start goes on", e); }
+        WorkFiles.changed(app); // also where a file stayed: the place in the Files app may be gone already
         say(PcRun.Status.of(PcRun.State.OFF));
     }
 
@@ -296,7 +300,7 @@ public final class PhonePc {
         private LinuxHome linux() throws IOException { if (linux == null) linux = AndroidPhone.linux(app); return linux; }
 
         @Override public void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException {
-            try { linux().prepare(progress); }
+            try { linux().prepare(progress); WorkFiles.changed(app); }
             catch (LinuxFailure known) { throw known; }
             catch (IOException e) { throw new LinuxFailure(LinuxFailure.Reason.OTHER, "no folder for the phone's Linux", e); }
         }

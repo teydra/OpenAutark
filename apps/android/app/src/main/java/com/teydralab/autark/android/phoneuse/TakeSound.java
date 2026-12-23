@@ -50,6 +50,26 @@ final class TakeSound {
         return total >= most;
     }
 
+    /** What was said until now becomes a piece of its own (a pause; Dictation.soFar), and the take goes on. */
+    synchronized void cut() {
+        if (closed || length == 0) return;
+        short[] piece = buffer;
+        int count = length;
+        buffer = new short[piece.length];
+        length = 0;
+        disk.execute(() -> keep.keep(piece, count));
+    }
+
+    /** Returns once every piece cut so far is written (a worker thread). */
+    void written() throws InterruptedException {
+        java.util.concurrent.CountDownLatch all = new java.util.concurrent.CountDownLatch(1);
+        synchronized (this) {
+            if (closed) return; // rest() waits for them
+            disk.execute(all::countDown);
+        }
+        all.await();
+    }
+
     /** No more sound from now on; false when that was so already. */
     synchronized boolean close() {
         if (closed) return false;

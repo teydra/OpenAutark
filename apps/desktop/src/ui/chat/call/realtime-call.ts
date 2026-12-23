@@ -25,7 +25,9 @@ import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
+import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
+import type { LegAudio, LegPeer } from './leg-peer.ts';
+import { VoiceSight } from './voice-sight.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
@@ -294,6 +296,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
+    sight: (id) => new VoiceSight(id, rpc.call),
     phone: phoneSound,
     turns: (callId) => feedTurns(callId, browserTurnFeed(rpc.call)),
     calls: () => liveCalls.peek(),

@@ -22,6 +22,7 @@
 // part's model, effort and temperature (tune: its row, so its next start and "My parts" carry it – a running part also
 // switches inside its turn through the dispatcher) and leaves a note for a part that has not started yet (noteFor: read
 // with its input notes at its start; in memory – a restart drops it, the part's brief still holds its job).
+// 2.1.177: a background command a part started reports to that part, not to the agent (commandStarted, commandEnded – commands.ts).
 // Owns: the split lifecycle (create, start, settle, gather, stop, reconcile) on the split repo. Never: runs a turn itself
 // (the dispatcher's lanes do), touches the parent's native session, ledger or chat, or nests groups (depth stays 1).
 
@@ -53,6 +54,10 @@ declare module '../contracts/splits.ts' {
   interface SplitService {
     /** B-083: a note for a part that has not started yet – it reads it with its input at its start; false when it runs or ended. Optional for fakes. */
     noteFor?(splitId: string, text: string): boolean;
+    /** 2.1.177: this part started a background command; its end is then the part's (commandEnded). False: no such part. `stop` ends the command when the part is stopped. Optional for fakes. */
+    commandStarted?(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean;
+    /** 2.1.177: that command ended; `note` is what the part reads, none when the part ended it itself. False when nobody waits for it here. Optional for fakes. */
+    commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
     /**
      * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
      * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
@@ -229,13 +234,24 @@ export class SplitServiceImpl implements SplitService {
     // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls);
     // Einfach-Runde 29.11.2026: so is a part that waited for an account (holds.note) – one wording, agents/restart-note.ts.
     const again = this.runner.restarted(splitId) ?? this.runner.holds.note(splitId);
-    return again ? [...notes, ...told, { text: again, at: this.core.now() }] : [...notes, ...told];
+    return [...notes, ...this.core.commands.input(splitId), ...told, ...(again ? [{ text: again, at: this.core.now() }] : [])];
+  }
+
+  commandStarted(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean {
+    return this.core.commands.started(splitId, command);
+  }
+
+  commandEnded(splitId: string, id: string, note: string | undefined): boolean {
+    const known = this.core.commands.ended(splitId, id, note);
+    this.pump(); // a part that waited for it goes on
+    return known;
   }
 
   noteFor(splitId: string, text: string): boolean {
     const split = this.core.repo.getSplit(splitId);
     if (!split || (split.status !== 'pending' && split.status !== 'queued')) return false;
     this.notes.set(splitId, [...(this.notes.get(splitId) ?? []), { text, at: this.core.now() }]);
+    this.runner.goOn(splitId); // one that waits for its background command reads it now
     return true;
   }
 

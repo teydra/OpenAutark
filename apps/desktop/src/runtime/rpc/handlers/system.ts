@@ -26,6 +26,7 @@ import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { restartRuntime, restoreStatus } from '../../portability/service.ts';
 import { installBuild } from '../../system/install-record.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
+import { claimByHand } from '../../remote/profile-pc.ts';
 import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
 import { systemEnvironment } from '../../settings/defaults.ts';
@@ -107,6 +108,7 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   }
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
+  if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse is a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;

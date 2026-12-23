@@ -192,6 +192,19 @@ test('codex isolation: the registry starts the app-server in the empty engine fo
   await registry.dispose();
 });
 
+test('codex isolation: an agent\'s Codex shell is told the git configuration of the agents\' env, so its git finds the GitHub sign-in (2.1.101)', async (t) => {
+  const given = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '!helper' };
+  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  Object.assign(process.env, given);
+  const fake = appServer();
+  const registry = createEngineRegistry({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), paths: { temp: TEMP, data: '/data' }, version: '1', apiKey: async () => undefined });
+  const tools = [{ name: 'tasks.create', description: '', inputSchema: {} }] as any;
+  assert.equal((await registry.get('codex').run(turnInput({ cwd: WORKSPACE, tools }).input)).stop, 'done');
+  const set = fake.sent('thread/start')[0].params.config.shell_environment_policy.set;
+  for (const [name, value] of Object.entries(given)) assert.equal(set[name], value, name);
+  await registry.dispose();
+});
 
 test('codex isolation: a reviewer agent\'s turn (X10 readOnly) reads only, also with tools in its own workspace', async () => {
   const tool = [{ name: 'files.read', description: '', inputSchema: {} }] as any;

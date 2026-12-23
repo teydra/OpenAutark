@@ -1,13 +1,13 @@
 // Follow-up A of the calls review (07.12.2026), on the real dispatcher with a fake engine: a live voice's lines as the chat's
-// rows and its closing verdict (X-1); Stop reaches parts (P2-1), a waiting hand-over (P2-9) and only what the caller reads
-// (P2-6); the end after an explanation (P2-3); a section a turn never read comes again (P2-4); a plain delta picks no chat
-// (P2-5); another person's line under their name (P2-7); what the voice is told of a post (P2-8); a holder who left (P2-10).
+// rows and its closing verdict (X-1); the Stop button reaches parts (P2-1); the call's end right after it (P2-3); a section a
+// turn never read comes again (P2-4); a plain delta picks no chat (P2-5); another person's line under their name (P2-7); what
+// the voice is told of a post (P2-8); a holder who left (P2-10).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
-import { STAYS_STOPPED } from '../../../src/runtime/calls/live/stop.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -94,55 +94,37 @@ test('X-1: a socket voice and the talker store their own lines – the hub write
   assert.deepEqual(bodies(s), []);
 });
 
-test('P2-1: an agent with one busy part and no main turn – Stop holds it and stops the part, and the resume names it', async () => {
+test('P2-1: an agent with one busy part and no main turn – the Stop button of its chat ends the part, also during a call', async () => {
   const s = liveSetup();
-  const entry = s.startCall();
+  s.startCall();
   const stopped: unknown[] = [];
-  const held: string[] = [];
   const activity = s.dispatcher.activity.bind(s.dispatcher);
-  const hold = s.dispatcher.hold!.bind(s.dispatcher);
   let busy = true;
   s.dispatcher.activity = () => [...activity(), ...(busy ? [{ agentId: 'ag_ava', runId: 'run_part', conversationId: s.work, split: { groupId: 'g', idx: 1 }, note: '', startedAt: 0 }] : [])] as ReturnType<typeof activity>;
-  s.dispatcher.hold = (agentId, key, ms) => { held.push(agentId); return hold(agentId, key, ms); };
-  const splits = s.services.splits;
   s.services.splits = {
     list: () => (busy ? [{ splits: [{ title: 'Check the logs', status: 'running' }] }] : []),
     stop: (what: unknown) => { stopped.push(what); busy = false; },
   } as unknown as RuntimeServices['splits'];
-  assert.deepEqual(await s.stops.stop(entry, 'button'), ['ag_ava']);
-  assert.deepEqual(held, ['ag_ava']);
-  assert.deepEqual(stopped, [{ conversationId: s.work, agentId: 'ag_ava' }]);
-  s.services.splits = splits;
-  s.stops.resume(entry, 'button');
-  await s.flush();
-  assert.match(notes(s.executor.last()), /My parts "Check the logs" were stopped too/);
+  await stopInChat(s.services, s.work, undefined, HUMAN_ID);
+  assert.deepEqual(stopped, [{ conversationId: s.work }]);
 });
 
-test('P2-3: the call ends after the person explained – the stopped work goes on with what they said', async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  s.hub.attachVoice('call_1', fakeSession(), VOICE);
-  const { task } = await avaWorks(s);
-  await s.stops.stop(entry, 'button');
-  s.hub.heard(entry, 'Use the server instead', 'person-mic');
-  s.log.end(s.call, 'call_1');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 2, 'one wake: the resume');
-  assert.equal(s.executor.last().request.reason, 'manual');
-  assert.equal(s.executor.last().request.taskId, task.id);
-  assert.match(notes(s.executor.last()), /explained and ended the call: "Use the server instead"/);
-  assert.ok(!bodies(s).includes(STAYS_STOPPED));
-});
-
-test('P2-3: the call ends with nothing explained – the work stays stopped and the chat says so', async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  await avaWorks(s);
-  await s.stops.stop(entry, 'button');
-  s.log.end(s.call, 'call_1');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 1);
-  assert.ok(bodies(s).includes(STAYS_STOPPED));
+test('P2-3: the call ends right after the Stop button – what they still said reaches the agent, and with nothing said nobody is woken', async () => {
+  for (const said of [true, false]) {
+    const model = verdictModel('Ava: yes – use the server');
+    const s = liveSetup(model.opener);
+    const entry = s.startCall();
+    s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    await avaWorks(s);
+    await s.dispatcher.cancelRun(s.dispatcher.activity()[0]!.runId);
+    if (said) s.hub.heard(entry, 'Use the server instead', 'person-mic');
+    s.log.end(s.call, 'call_1');
+    await s.flush();
+    await s.flush();
+    assert.equal(s.executor.calls.length, said ? 2 : 1);
+    if (said) assert.match(notes(s.executor.last()), /use the server/);
+    if (said) assert.match(model.asked[0], /Use the server instead/);
+  }
 });
 
 test('P2-4: a turn that ends before its first step never read its section – the lines come again', async () => {
@@ -183,15 +165,6 @@ test("P2-5: the call's running lines go into a turn elsewhere without making the
   }
 });
 
-test('P2-6: a caller who is not the owner stops only what runs in chats they read', async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  const { run } = await avaWorks(s);
-  assert.deepEqual(await s.stops.stop(entry, 'button', { id: 'per_x', may: (c) => c === s.call }), []);
-  assert.equal(run.done, false, "Ava's work in another chat goes on");
-  assert.equal(entry.state.stop, undefined);
-});
-
 test('P2-7: another person of a Team-Call is heard under their own name, and their "Stop" stops nothing', async () => {
   const s = liveSetup();
   const entry = s.startCall();
@@ -201,7 +174,6 @@ test('P2-7: another person of a Team-Call is heard under their own name, and the
   await s.flush();
   const line = entry.lines.at(-1)!;
   assert.deepEqual([line.who, line.name, line.text, line.source], ['person', 'Mia', 'Stop.', undefined]);
-  assert.equal(entry.state.stop, undefined);
   assert.equal(run.done, false);
 });
 
@@ -231,21 +203,4 @@ test("P2-10: the owner who left a Team-Call whose others stay on shows as left �
   assert.equal(state({ holderOut: true, joined: [mia] }), 'left');
   assert.equal(state({ holderOut: true, joined: [mia, { participant: 'device:p', name: 'Phone', pc: 'pc' }] }), 'in');
   assert.equal(state({ joined: [mia] }), 'in');
-});
-
-test('P2-9: a hand-over of the call that has not started yet is held by the Stop and dropped when the call ends unexplained', async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  s.hub.attachVoice('call_1', fakeSession(), VOICE);
-  s.dispatcher.hold!('ag_ava', 'test', 60_000); // the wake stays queued
-  await s.bridge.voiceRead('call_1', 'ag_ava', 'Build the release', 'next');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 0);
-  assert.deepEqual(await s.stops.stop(entry, 'button'), ['ag_ava']);
-  s.dispatcher.release!('ag_ava', 'test');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 0, 'held: nothing starts right after "Stop"');
-  s.log.end(s.call, 'call_1');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 0, 'the waiting hand-over is gone');
 });

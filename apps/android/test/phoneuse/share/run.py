@@ -86,7 +86,9 @@ stubs = {
         public void createNotificationChannel(NotificationChannel channel) {}
         public void deleteNotificationChannel(String id) {}
         public void notify(int id, Notification notice) { Service.notice = notice; }
+        public android.service.notification.StatusBarNotification[] getActiveNotifications() { return new android.service.notification.StatusBarNotification[0]; }
     """,
+    "android.service.notification.StatusBarNotification": "public int getId() { return 0; }",
     "android.app.PendingIntent": """
         public static final int FLAG_UPDATE_CURRENT = 1, FLAG_IMMUTABLE = 2;
         public static PendingIntent getActivity(Object context, int code, Object intent, int flags) { return new PendingIntent(); }
@@ -119,6 +121,7 @@ stubs = {
         public Context getApplicationContext() { return this; }
         public String getPackageName() { return "synthetic"; }
         public Object startService(Intent intent) { return null; }
+        public Object startForegroundService(Intent intent) { return null; }
         public boolean stopService(Intent intent) { return true; }
         public int checkSelfPermission(String name) { return 0; }
         public Object getSystemService(String name) { return getSystemService(android.hardware.display.DisplayManager.class); }
@@ -334,6 +337,11 @@ stubs = {
         public void down() { used = null; link.unlinked(); }
     """,
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
+    # The listener's side: what it finds each time it is told that a voice began or ended.
+    package + ".phoneuse.UseService": """
+        public static final java.util.List<Boolean> voices = new java.util.ArrayList<>();
+        public static void voiceChanged() { voices.add(com.teydralab.autark.android.KeepAlive.voiceLive()); }
+    """,
     package + ".phoneuse.PhoneAudio": release,
     # The question itself is Android's; the person's answer goes through the production code.
     package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """

@@ -1,7 +1,8 @@
 // Owns: leaving a company in the app on a simulator, with the meeting server and the PC as in-process stand-ins (TestSupport): the page's
 // 'leave' with a PC there and without one, for the company in front and for another, a deletion the app did not live to end, and a PC's
-// word, also for a company behind the one in front, and what the other company's page keeps. The rules under it (whose word counts, the
-// kept wish, the look) are LeavingTests' and LeaveLookTests'; the real page and a real PC are the simulator run's.
+// word, also for a company behind the one in front, what the other company's page keeps, this phone alone, and the companies added with one
+// tap (AppOffers). The rules under it (whose word counts, the kept wish, the look) are LeavingTests' and LeaveLookTests', those of an offer
+// CompanyOffersTests'; the real page and a real PC are the simulator run's.
 import SwiftUI
 import WebKit
 import XCTest
@@ -225,16 +226,153 @@ final class AppLeaveTests: XCTestCase {
         XCTAssertTrue(cookies.contains { $0.name == Entrance.gateCookie }, "and does so at the next load")
     }
 
-    func testThisDeviceOnlyForgetsThisPhone() async throws {
+    func testThisPhoneOnlyGoesAtOnceAndItsPcTakesItOffTheList() async throws {
         let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22)
         relay.addPc(studio); relay.attachPcs = [studio.attachRow]
+        let phone = paired(company, studio, seed: 0x31), id = Companies(store: store).add(phone)
+        let model = try model(store)
+        model.start(arguments: [])
+        await waitFor("the link") { model.useLink?.isLinked == true }
+        say(model, ["t": "leave", "id": id, "all": false])
+        XCTAssertEqual(model.screen, .start, "it waits for no PC")
+        XCTAssertTrue(Companies(store: store).ids.isEmpty)
+        XCTAssertTrue(model.quickNote?.hasSuffix(" is gone from this phone.") == true, model.quickNote ?? "no line")
+        await waitFor("the PC told") { model.leaving.wishes.isEmpty }
+        XCTAssertEqual(calls("phone.forget").map { ($0["gone"] as? JSONObject).flatMap { Json.str($0, "key") } }, [Leaving.key(phone)])
+        XCTAssertTrue(calls("phone.leave").isEmpty, "the person's other devices keep the company")
+    }
+
+    func testThisPhoneOnlyWithoutAPcIsToldWhenOneIsBack() async throws {
+        let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22)
+        relay.attachPcs = [studio.attachRow]
         let id = Companies(store: store).add(paired(company, studio, seed: 0x31))
         let model = try model(store)
         model.start(arguments: [])
         say(model, ["t": "leave", "id": id, "all": false])
-        await waitFor("the start screen") { model.screen == .start }
+        XCTAssertEqual(model.screen, .start)
+        XCTAssertEqual(model.leaving.wishes.map { $0.alone }, [true])
+        relay.pcCameOnline(studio)
+        await waitFor("the PC told") { model.leaving.wishes.isEmpty }
         XCTAssertEqual(calls("phone.forget").count, 1)
-        XCTAssertTrue(calls("phone.leave").isEmpty, "the person's other devices keep the company")
-        XCTAssertTrue(model.leaving.wishes.isEmpty)
+        XCTAssertEqual(model.screen, .start, "telling it opens nothing")
+    }
+
+    // MARK: companies added with one tap (AppOffers)
+
+    private func offers(_ model: AppModel) -> [JSONObject] {
+        (model.bridge.lastOffers.flatMap { try? Json.object($0) }?["list"] as? [Any] ?? []).compactMap { $0 as? JSONObject }
+    }
+
+    /// `pc` offers `other` and answers a tap on it with `answer`; returns the taps it heard.
+    private func offering(_ pc: FakeRelay.Pc, _ other: FakeCompany, answer: @escaping (_ fresh: String) -> JSONObject) -> Locked<[JSONObject]> {
+        let taps = Locked([JSONObject]()), before = pc.onPeer
+        pc.onPeer = { peer, frames in
+            before?(peer, frames)
+            let calls = peer.onMessage
+            peer.onMessage = { [weak peer] message in
+                calls?(message)
+                switch message["t"] as? String {
+                case "companies": peer?.send(["t": "companies", "companies": [Any](), "offers": [["key": other.pub, "name": other.name, "on": "Laptop"] as JSONObject] as [Any]])
+                case "add":
+                    taps.with { $0.append(message) }
+                    let fresh = (message["device"] as? JSONObject).flatMap { Json.str($0, "pub") } ?? ""
+                    peer?.send(answer(fresh).merging(["t": "added", "company": other.pub]) { $1 })
+                default: break
+                }
+            }
+        }
+        return taps
+    }
+
+    func testAnOfferedCompanyIsAddedWithOneTapAndTheOneInFrontStays() async throws {
+        let home = FakeCompany(), other = FakeCompany(name: "Orchard"), store = MemoryStore()
+        let studio = pc(home, 0x22), laptop = pc(other, 0x24)
+        let taps = offering(studio, other) { fresh in
+            ["grant": other.grant(phonePub: fresh, phoneId: "dev_new", device: 9, user: 2, by: laptop.pubText, devices: [["n": 1, "user": 1, "kind": "pc", "name": "Laptop", "key": laptop.pubText, "ref": "dev_laptop"] as JSONObject])]
+        }
+        relay.addPc(studio); relay.addPc(laptop); relay.attachPcs = []
+        let id = Companies(store: store).add(paired(home, studio, seed: 0x31))
+        let model = try model(store)
+        model.start(arguments: [])
+        await waitFor("the offer") { self.offers(model).map { Json.str($0, "key") } == [other.pub] }
+        XCTAssertEqual(model.companies.ids, [id], "nothing comes by itself")
+        XCTAssertTrue(taps.value.isEmpty)
+        say(model, ["t": "offerAdd", "key": other.pub])
+        say(model, ["t": "offerAdd", "key": other.pub])
+        await waitFor("the company added") { model.companies.ids.count == 2 }
+        XCTAssertEqual(taps.value.count, 1)
+        XCTAssertNil(model.adding)
+        XCTAssertTrue(offers(model).isEmpty, "this phone holds it now")
+        XCTAssertEqual(model.companies.currentId, id)
+        XCTAssertEqual(model.screen, .page)
+    }
+
+    func testAFailedTapLeavesTheNextOneFree() async throws {
+        let home = FakeCompany(), other = FakeCompany(name: "Orchard"), store = MemoryStore(), studio = pc(home, 0x22)
+        let taps = offering(studio, other) { _ in ["off": true, "on": "Laptop"] }
+        relay.addPc(studio); relay.attachPcs = []
+        _ = Companies(store: store).add(paired(home, studio, seed: 0x31))
+        let model = try model(store)
+        model.start(arguments: [])
+        await waitFor("the offer") { !self.offers(model).isEmpty }
+        for n in 1...2 {
+            say(model, ["t": "offerAdd", "key": other.pub])
+            await waitFor("the answer") { taps.value.count == n && model.adding == nil }
+        }
+        XCTAssertEqual(model.companies.count, 1)
+    }
+
+    func testTheOnlyCompanyDeletedHereComesBackFromTheStartScreen() async throws {
+        let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22)
+        relay.addPc(studio); relay.attachPcs = [studio.attachRow]
+        let phone = paired(company, studio, seed: 0x31), id = Companies(store: store).add(phone)
+        let model = try model(store)
+        model.start(arguments: [])
+        say(model, ["t": "card", "name": company.name, "person": "Ana Berg"])
+        say(model, ["t": "leave", "id": id, "all": false])
+        let row = try XCTUnwrap(model.offeredAgain.first)
+        XCTAssertEqual(row.name, company.name)
+        model.connect(row.code, again: row)
+        await waitFor("the request on the PC") { model.waiting.code != nil }
+        XCTAssertEqual(model.waiting.line, "Press Accept on one of your devices in \(company.name).")
+        XCTAssertTrue(studio.remote.comesBack)
+        XCTAssertEqual(studio.remote.joins, "Ana Berg")
+        studio.remote.decision.complete(true)
+        await waitFor("the company open") { model.screen == .page }
+        XCTAssertNotEqual(model.companies.currentPaired.map { Leaving.key($0) }, Leaving.key(phone), "a fresh key")
+        XCTAssertTrue(model.deleted.rows().isEmpty)
+    }
+
+    func testWithNoDeviceOnlineTheStartScreenSaysWhatToDo() async throws {
+        let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22)
+        let id = Companies(store: store).add(paired(company, studio, seed: 0x31))
+        let model = try model(store)
+        model.start(arguments: [])
+        say(model, ["t": "leave", "id": id, "all": false])
+        let row = try XCTUnwrap(model.offeredAgain.first)
+        model.connect(row.code, again: row)
+        await waitFor("the answer") { model.screen == .start }
+        XCTAssertEqual(model.message, "No device of \(company.name) is online. Turn one on to add it.")
+        XCTAssertEqual(model.offeredAgain.count, 1, "it can be tried again")
+    }
+
+    func testACompanyDeletedHereComesBackFromTheListBehindThePage() async throws {
+        let one = FakeCompany(), two = FakeCompany(), store = MemoryStore(), first = pc(one, 0x22), second = pc(two, 0x24)
+        relay.addPc(first); relay.addPc(second); relay.attachPcs = []
+        let companies = Companies(store: store)
+        let goes = companies.add(paired(one, first, seed: 0x31)), stays = companies.add(paired(two, second, seed: 0x33))
+        let model = try model(store)
+        model.start(arguments: [])
+        say(model, ["t": "leave", "id": goes, "all": false])
+        XCTAssertEqual(model.companies.ids, [stays])
+        XCTAssertEqual(offers(model).map { $0["again"] as? Bool }, [true])
+        XCTAssertTrue(model.offeredAgain.isEmpty, "with a company on the phone it stands in the list")
+        say(model, ["t": "offerAdd", "key": one.pub])
+        await waitFor("the request on the PC") { !first.remote.code.isEmpty }
+        XCTAssertEqual(model.screen, .page)
+        first.remote.decision.complete(true)
+        await waitFor("the company back") { model.companies.ids.count == 2 }
+        XCTAssertEqual(model.companies.currentId, stays)
+        XCTAssertTrue(offers(model).isEmpty)
     }
 }
