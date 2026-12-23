@@ -2862,7 +2862,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
   captures (`main/capture-source.ts`, shared with `call.outside`) and sends it as an ordinary participant's video; without a
   source there is no window and no traffic. It ends with the video, the shown window, the agent's place in the call, the call,
-  or a person's Stop (signal `stop`). A bridge to another service reads it per agent among the call's members (`bridge-page.ts`).
+  or a person's Stop (signal `stop`). A video's sound goes to everyone in the call, also into an outside meeting the call has
+  joined; the picture itself does not go there. A bridge to another service reads it per agent among the call's members
+  (`bridge-page.ts`).
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
   takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
   wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.

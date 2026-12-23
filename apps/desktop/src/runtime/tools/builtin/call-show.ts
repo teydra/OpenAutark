@@ -9,8 +9,10 @@
 
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { isOutsideLeg } from '../../../shared/model/call.ts';
 import type { PictureSource, ScreenChoice } from '../../../shared/model/call-picture.ts';
 import { sniffMime } from '../../../shared/files/mime.ts';
+import { callRecordOf } from '../../calls/call-row.ts';
 import { agentSeen } from '../../calls/live/call-people.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
@@ -70,7 +72,7 @@ async function fileSource(ctx: ToolContext, given: string, loop: boolean): Promi
 
 const show = defineTool<Args>({
   name: 'call.show',
-  description: 'Fills my picture in a call or meeting: what everyone there sees of me, guests on the meeting link too. I show a whole screen, one app\'s window, an area of the screen, or an image or a video. One at a time: the next takes its place, and called with none of them I am back at my look. A video plays with its sound and ends by itself.',
+  description: 'Fills my picture in a call or meeting: what everyone there sees of me, guests on the meeting link too. I show a whole screen, one app\'s window, an area of the screen, or an image or a video. One at a time: the next takes its place, and called with none of them I am back at my look. A video ends by itself; its sound plays to everyone in the call, also into a meeting outside Autark that the call has joined, where the picture does not go.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -102,9 +104,12 @@ const show = defineTool<Args>({
   describe: (args, ctx) => {
     if (!named(args).length) return internal('Back to my look in the call');
     const hub = callHub(ctx.services);
+    const call = hub && myCall(hub, ctx, args.call);
     const text = shown(args, ctx);
     const does = `Show ${clip(text, 90)} in the call`;
-    return { ...internal(does, hub && myCall(hub, ctx, args.call)?.callId), external: true, ask: { verb: 'show', text, detail: args.file ? `${does}: ${args.file}` : does } };
+    // the call's seat in an outside meeting hears the call, so a video's sound too
+    const outside = args.file && call ? callRecordOf(ctx.services, call.conversationId, call.callId)?.joined?.find(isOutsideLeg)?.name : undefined;
+    return { ...internal(does, call?.callId), external: true, ask: { verb: 'show', text, detail: `${does}${args.file ? `: ${args.file}` : ''}${outside ? `\nThe sound of a video is also heard in the ${outside} meeting.` : ''}` } };
   },
   async run(args, ctx) {
     const sources = named(args);

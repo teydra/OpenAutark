@@ -8,17 +8,17 @@
 // Nothing plays or sends by this yet: the pages and the Android app do not read `audio` (calls.peers) until a later change.
 // Owns: the reading and the settling, as pure functions of the row. Never: writes a row, sends or plays audio.
 
-import { callHolder, type CallRecord } from './call.ts';
+import { callHolder, pictureAgent, type CallRecord } from './call.ts';
 
 /** The row fields the sound is read from. */
 export type AudioRow = Pick<CallRecord, 'participant' | 'joined' | 'holderOut' | 'personId' | 'sound' | 'audioSeq'> & Partial<Pick<CallRecord, 'pc'>>;
 
 interface Leg { id: string; personId?: string; holder: boolean }
 
-/** The legs in the call now, the holder first (not after it left: holderOut), then the joined ones, oldest first. */
+/** The legs in the call now, the holder first (not after it left: holderOut), then the joined ones, oldest first. An agent's picture is none: its sound is nobody's to hand over, so it moves no epoch. */
 function legs(row: AudioRow): Leg[] {
   const holder: Leg[] = row.holderOut ? [] : [{ id: callHolder(row), holder: true, ...(row.personId ? { personId: row.personId } : {}) }];
-  return [...holder, ...(row.joined ?? []).map((leg): Leg => ({ id: callHolder(leg), holder: false, ...(leg.personId ? { personId: leg.personId } : {}) }))];
+  return [...holder, ...(row.joined ?? []).filter((leg) => pictureAgent(leg) === undefined).map((leg): Leg => ({ id: callHolder(leg), holder: false, ...(leg.personId ? { personId: leg.personId } : {}) }))];
 }
 
 /** The audio epoch of a row: 0 until a sound changed. */

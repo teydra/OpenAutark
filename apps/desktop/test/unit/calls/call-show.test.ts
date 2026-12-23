@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callRecord, pictureLegs, PICTURE_LEG } from '../../../src/shared/model/call.ts';
+import { callRecord, OUTSIDE_LEG, pictureLegs, PICTURE_LEG } from '../../../src/shared/model/call.ts';
 import type { PictureAsk, PictureNews, PictureTell } from '../../../src/shared/model/call-picture.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -138,6 +138,16 @@ test('an image and a video from this PC or from the stored files; what is neithe
   refused(await f.run({ file: path.join(f.paths.workspace, 'gone.png') }), /gone\.png|not found|no file/i);
   refused(await f.run({ file: 'a'.repeat(64) }), /not in the media library/);
   assert.equal(f.windows.shows().length, 3, 'nothing refused reached the window');
+});
+
+test('the ask for a file says when the call sits in an outside meeting, which hears a video\'s sound', async (t) => {
+  const f = await setup(t);
+  const ctx = { agent: f.org.get('ag_ava')!, runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status: () => undefined, conversationId: f.chat.id };
+  const detail = (args: Record<string, unknown>) => show.describe!(args as never, ctx as never).ask?.detail;
+  assert.equal(detail({ file: 'C:\\clip.mp4' }), 'Show the file “clip.mp4” in the call: C:\\clip.mp4');
+  f.parts.log.joinDevice(f.chat.id, f.callId, { key: OUTSIDE_LEG, name: 'Google Meet' });
+  assert.equal(detail({ file: 'C:\\clip.mp4' }), 'Show the file “clip.mp4” in the call: C:\\clip.mp4\nThe sound of a video is also heard in the Google Meet meeting.');
+  assert.equal(detail({ screen: 0 }), 'Show a whole screen in the call', 'a capture has no sound');
 });
 
 test('refused: two sources, an agent that only listens, no call, a PC without windows', async (t) => {

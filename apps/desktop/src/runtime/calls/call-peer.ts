@@ -85,7 +85,7 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
   const record = runningHere(s, conversationId, callId);
   if (!record || !callMember(record, me) || !liveHere(log, conversationId, callId, me)) return { me, audio: false, epoch: 0, peers: [] }; // no row, no sound: the device keeps its mic and playback off
-  const sound = audioLegs(record);
+  const sound = new Set([...audioLegs(record), ...pictureLegs(record).map(callHolder)]); // what a picture plays is always heard
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
   const room = isRoom(s, conversationId);
   const owner = ownerHere(s);
@@ -160,7 +160,9 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (o.op === 'note') {
     const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left, hungUp: o.hungUp, handoff: o.handoff, recording: o.recording } } } } as unknown as Message);
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
-    const fromPc = (pictureAgent(noted.device) ? pictureLegs(record) : callDevices(record)).filter((device) => device.pc === from && device.participant.startsWith('device:'));
+    const agent = pictureAgent(noted.device);
+    if (agent && !noted.left && ![...(record.present ?? []), ...(record.listening ?? [])].includes(agent)) throw new WorkforceError('forbidden', 'Only an agent in the call has a picture there.');
+    const fromPc = (agent ? pictureLegs(record) : callDevices(record)).filter((device) => device.pc === from && device.participant.startsWith('device:'));
     if (!noted.left && !fromPc.some((device) => callHolder(device) === callHolder(noted.device)) && fromPc.length >= LEGS_PER_PC) throw new WorkforceError('forbidden', `One PC adds at most ${LEGS_PER_PC} devices to a call.`);
     const device: CallJoin = { ...noted.device, personId: personOfPc(peer?.record ?? { id: from }) }; // the person comes from that PC's record (the id its own calls use), never from the note: a PC tells only its own people's legs
     if (isNobodysLeg(device)) delete device.personId;

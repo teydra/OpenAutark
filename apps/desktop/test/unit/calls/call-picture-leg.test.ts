@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callDeviceNames, callDevices, callRecord, callSignal, isNobodysKey, pictureAgent, pictureLegs, PICTURE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
+import { callDeviceNames, callDevices, callRecord, callSignal, isNobodysKey, pictureAgent, pictureLegs, PICTURE_LEG, type CallJoin, type CallRecord } from '../../../src/shared/model/call.ts';
+import { audioEpoch, audioLegs } from '../../../src/shared/model/call-audio.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, LEGS_PER_PC, sendSignal, servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -34,9 +35,10 @@ function setup(room: boolean) {
   const id = log.start(chat.id, { key: 'pc', name: 'office', signs: true });
   const row = h.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message)?.id === id)!.id;
   const record = () => callRecord(h.chats.message(row)!)!;
-  const add = (...joined: CallJoin[]) => writeCallRow(s, row, (before) => ({ ...before, joined: [...(before.joined ?? []), ...joined] }));
+  const write = (change: (before: CallRecord) => CallRecord) => writeCallRow(s, row, change);
+  const add = (...joined: CallJoin[]) => write((before) => ({ ...before, joined: [...(before.joined ?? []), ...joined] }));
   add({ participant: 'device:phone', name: 'phone', pc: 'dev_ava', signs: true }, { participant: 'device:pc', name: 'laptop', pc: 'dev_ben', person: 'Ben', signs: true });
-  return { ...h, s, chat, id, log, record, add, sent, events, peers: (key: string) => callPeers(s, chat.id, id, key, LIVE).peers };
+  return { ...h, s, chat, id, log, record, write, add, sent, events, peers: (key: string) => callPeers(s, chat.id, id, key, LIVE).peers };
 }
 const cleo: CallJoin = { participant: `device:${CLEO}`, name: 'Cleo', person: 'Cleo', pc: 'dev_ava' };
 const dan: CallJoin = { participant: `device:${DAN}`, name: 'Dan', person: 'Dan', pc: 'dev_ben' };
@@ -97,10 +99,38 @@ test('a signal to a picture on this PC takes the bus in every call; one from ano
   assert.throws(() => from('pc', 'dev_ava/device:phone'), /Not a call signal/, 'two devices in a call that is no meeting');
 });
 
+test('a picture that starts or stops moves nobody\'s sound, and its own is always heard', () => {
+  const h = setup(true);
+  const before = { legs: [...audioLegs(h.record())], epoch: audioEpoch(h.record()) };
+  const now = () => ({ legs: [...audioLegs(h.record())], epoch: audioEpoch(h.record()) });
+  h.add(cleo);
+  assert.deepEqual(now(), before);
+  assert.equal(h.peers('phone').find((peer) => peer.agent)?.audio, true);
+  assert.equal(callPeers(h.s, h.chat.id, h.id, CLEO, LIVE).audio, true);
+  h.write((row) => ({ ...row, joined: row.joined?.filter((leg) => !pictureAgent(leg)) }));
+  assert.deepEqual(now(), before);
+});
+
+test('a linked PC adds a picture only for an agent in the call, and may always take one away', () => {
+  const h = setup(false);
+  const note = (left: boolean) => servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: h.id, device: dan, left }, 'dev_ben', LIVE);
+  h.write((before) => ({ ...before, present: ['ag_cleo'] }));
+  assert.throws(() => note(false), /Only an agent in the call/);
+  assert.deepEqual(pictureLegs(h.record()), []);
+  h.write((before) => ({ ...before, present: ['ag_cleo', 'ag_dan'] }));
+  note(false);
+  assert.deepEqual(pictureLegs(h.record()).map(pictureAgent), ['ag_dan']);
+  h.write((before) => ({ ...before, present: ['ag_cleo'] })); // it left the call before its picture did
+  note(true);
+  assert.deepEqual(pictureLegs(h.record()), []);
+});
+
 test('pictures from a linked PC: no person behind them, counted beside its devices', () => {
   const h = setup(false);
   const note = (key: string) => servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: h.id, device: { participant: `device:${key}`, name: key, pc: 'dev_ben', person: key }, left: false }, 'dev_ben', LIVE);
-  for (let i = 0; i < LEGS_PER_PC; i++) note(`${PICTURE_LEG}ag_${i}`);
+  const ids = Array.from({ length: LEGS_PER_PC }, (_, i) => `ag_${i}`);
+  h.write((before) => ({ ...before, present: ['ag_cleo', ...ids.slice(1)], listening: [ids[0], 'ag_more'] }));
+  for (const id of ids) note(PICTURE_LEG + id);
   assert.equal(pictureLegs(h.record()).length, LEGS_PER_PC);
   assert.equal(pictureLegs(h.record()).some((leg) => leg.personId), false);
   assert.throws(() => note(`${PICTURE_LEG}ag_more`), /at most/);
