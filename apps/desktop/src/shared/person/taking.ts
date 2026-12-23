@@ -62,6 +62,21 @@ export function firstList(given: unknown, { root, me, by }: { root: string; me: 
   return together(list, me, by) && letIn(list).get(by)?.some((add) => add.key === me) ? list : undefined;
 }
 
+/**
+ * The list of device `me` once `firstList` has read what `by` gave it. `held`: what this device still has of the same person from
+ * before; it belongs to its list again. `told`: what other devices answered when it asked for removals, each a list of entries.
+ * Those only decide whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join
+ * this way, no more. 'removed': one of the two is out by any of it.
+ */
+export function joinList(list: Entries, { me, by }: { me: string; by: string }, { held, told = [] }: { held?: Entries; told?: readonly unknown[] }, verify: Verify): Entries | 'removed' | 'finished' {
+  const all = held ? joined(held, list) : list;
+  if (standingOf(all).finished) return 'finished';
+  if (!together(all, me, by)) return 'removed';
+  const known = new Set(all.map(idOf));
+  const spoils = (answer: unknown) => Array.isArray(answer) && answer.length <= MAX_ENTRIES && !together(joined(all, read(answer, verify, known).entries), me, by);
+  return told.some(spoils) ? 'removed' : all;
+}
+
 // ------------------------------------------------------------------ a device that is out
 
 /** `chain`: `open`, then every `add` down to the signer of `removal`. */

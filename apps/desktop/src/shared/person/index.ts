@@ -13,11 +13,11 @@ export {
   type Add, type Entry, type Leave, type Open, type Remove,
 } from './entries.ts';
 export {
-  begun, chainOf, finishOf, joined, MAX_REMOVALS, MAX_REMOVALS_ALL, openOf, roomIn, standingOf,
+  begun, chainOf, finishOf, joined, MAX_REMOVALS, MAX_REMOVALS_ALL, openOf, restored, roomIn, standingOf,
   type Entries, type Finish, type Standing,
 } from './list.ts';
 export {
-  cannotLetIn, fallsWith, firstList, give, hear, MAX_ENTRIES, noticeFor, removalOf, take,
+  cannotLetIn, fallsWith, firstList, give, hear, joinList, MAX_ENTRIES, noticeFor, removalOf, take,
   type Falls, type NoRoom, type Notice, type Taken,
 } from './taking.ts';
 export { isPersonNumber, longOf, MAX_LINKS, personNumberOf, proofOf, proofOk, type PersonLink, type PersonProof } from './proof.ts';

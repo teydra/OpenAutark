@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cannotLetIn, fallsWith, finishOf, firstList, give, hear, joined, MAX_ADDS, MAX_ENTRIES, MAX_LINKS, MAX_REMOVALS, noticeFor, removalOf, standingOf, take,
+  cannotLetIn, fallsWith, finishOf, firstList, give, hear, joined, joinList, MAX_ADDS, MAX_ENTRIES, MAX_LINKS, MAX_REMOVALS, noticeFor, removalOf, standingOf, take,
   type Entries, type Entry,
 } from '../../../src/shared/person/index.ts';
 import { add, key, leave, listOf, names, namesOf, open, remove, said, verify } from './people.ts';
@@ -110,6 +110,30 @@ test('a device that joins takes the list of the one that let it in: this person,
   assert.equal(firstList([...list, open(R, key('T'))], mine, verify), undefined, 'two beginnings');
   assert.equal(firstList([...list, open(R, key('T')), ...said('A+N')].map((entry) => (entry.t === 'open' ? { ...entry, yes: key('X').sign('x') } : entry)), mine, verify), undefined);
   assert.equal(firstList(listOf(said('R:A A+D D+B A-D/B')), { ...mine, by: pub('D') }, verify), undefined, 'the one that let it in is out');
+});
+
+test('Out and back: a device that joins again brings the removals it holds, and is not let in by one that is out by them', () => {
+  const given = listOf(said('R:A A+B A+C A+N'));
+  const [byA, byC] = [{ me: pub('N'), by: pub('A') }, { me: pub('N'), by: pub('C') }];
+  const joins = (list: Entries, who: { me: string; by: string }, more: { held?: Entries; told?: readonly unknown[] } = {}) => {
+    const got = joinList(list, who, more, verify);
+    return typeof got === 'string' ? got : names(got);
+  };
+  assert.equal(joins(given, byA), 'ABCN');
+  assert.equal(joins(given, byA, { held: listOf(said('R:A A+B A+C A-C B!')) }), 'AN', 'what it held counts on');
+  const viaC = listOf(said('R:A A+B A+C C+N'));
+  assert.equal(joins(viaC, byC, { held: listOf(said('R:A A+B A+C B-C')) }), 'removed', 'C is out by what N holds itself');
+  // What others say counts for this one question, and only with the way from the first device to its signer.
+  const says = (text: string) => ({ told: [said(text)] });
+  assert.equal(joins(viaC, byC, says('R:A A+B B-C')), 'removed');
+  assert.equal(joins(viaC, byC, { told: [[], said('A-B'), said('A-C')] }), 'removed', 'one of several is enough');
+  assert.equal(joins(viaC, byC, says('A-N')), 'removed', 'the joining one itself');
+  assert.equal(joins(viaC, byC, says('A-B')), 'ABCN', 'one that has no part in this; it is not kept');
+  assert.equal(joins(viaC, byC, says('X-C')), 'ABCN', 'a removal by one that was never in');
+  assert.equal(joins(viaC, byC, { told: [[{ ...said('A-C')[0], sig: key('A').sign('x') }]] }), 'ABCN', 'nor a forged one');
+  for (const told of [null, 'A-C', { 0: said('A-C')[0], length: 1 }, [null], new Array(MAX_ENTRIES + 1).fill(said('A-C')[0])]) assert.equal(joins(viaC, byC, { told: [told] }), 'ABCN');
+  const full = Array.from({ length: MAX_REMOVALS }, (_, i) => remove(R, key('B'), [key(`gone ${i}`)]));
+  assert.equal(joins(given, byA, { held: joined(listOf(said('R:A A+B')), full) }), 'finished');
 });
 
 // ------------------------------------------------------------------ a device that is out

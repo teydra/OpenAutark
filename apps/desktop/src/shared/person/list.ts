@@ -20,7 +20,7 @@ export const MAX_REMOVALS = 50;
 /** Removals in the whole list; reaching it finishes this My ID too. Without it 199 made-up devices could fill every disk. */
 export const MAX_REMOVALS_ALL = 400;
 
-/** The entries of one person as a device holds them, each checked and of one R. Made by `begun` and `joined` only. */
+/** The entries of one person as a device holds them, each checked and of one R. Made by `begun`, `joined` and `restored` only. */
 export type Entries = readonly Entry[];
 
 /** Every device with those it let in, in the order the entries stand. */
@@ -122,6 +122,15 @@ export function joined(held: Entries, given: Entries): Entries {
     if (full.reached()) break;
   }
   return all.length === held.length ? held : all;
+}
+
+/** A list as a device stored it, each entry checked: itself when `joined` could have made it, else undefined. */
+export function restored(entries: readonly Entry[]): Entries | undefined {
+  const [open, ...rest] = entries;
+  if (open?.t !== 'open' || new Set(entries.map(idOf)).size !== entries.length) return undefined;
+  const { ever } = standingOf(entries);
+  const belongs = (entry: Entry) => entry.root === open.root && entry.t !== 'open' && ever.has(entry.by) && !(entry.t === 'add' && entry.key === open.key);
+  return rest.every(belongs) ? entries : undefined;
 }
 
 /** From the first device down to `key`: `open`, then the `add` of every step. The shortest way; undefined: never in. */

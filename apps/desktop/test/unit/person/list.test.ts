@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { begun, chainOf, finishOf, joined, MAX_ADDS, MAX_REMOVALS, MAX_REMOVALS_ALL, roomIn, standingOf, type Entry, type Open } from '../../../src/shared/person/index.ts';
+import { begun, chainOf, finishOf, joined, MAX_ADDS, MAX_REMOVALS, MAX_REMOVALS_ALL, restored, roomIn, standingOf, type Entry, type Open } from '../../../src/shared/person/index.ts';
 import { add, key, leave, listOf, model, names, namesOf, open, orders, randomFrom, remove, said, shuffled } from './people.ts';
 
 const R = key('R');
@@ -131,6 +131,20 @@ test('All thrown out: with everybody out a new My ID begins, and the old entries
   const list = listOf([open(next, key('A2')), add(next, key('A2'), key('B2')), add(next, key('A2'), key('C2'))]);
   assert.equal(standingOf(joined(list, out)).in.size, 3);
   assert.equal(joined(list, out), list);
+});
+
+test('a list read back from the disk is that list, or none', () => {
+  const list = listOf(said('R:A A+B B+C A-B/C C!'));
+  assert.deepEqual(restored(JSON.parse(JSON.stringify(list))), list);
+  const [first, ...rest] = list;
+  assert.equal(restored([]), undefined, 'nothing');
+  assert.equal(restored(rest), undefined, 'without its beginning');
+  assert.equal(restored([rest[0], first, ...rest.slice(1)]), undefined, 'not begun with it');
+  assert.equal(restored(list.filter((entry) => entry !== rest[0])), undefined, 'without the entry that let a signer in');
+  assert.equal(restored([...list, rest[0]]), undefined, 'one entry twice');
+  assert.equal(restored([...list, open(R, key('X'))]), undefined, 'two beginnings');
+  assert.equal(restored([...list, add(key('R2'), key('A'), key('Y'))]), undefined, 'an entry of another My ID');
+  assert.equal(restored([...list, add(R, key('B'), key('A'))]), undefined, 'the first device let in once more');
 });
 
 test('joining gives the same array when nothing is new, and never changes the one it was given', () => {
