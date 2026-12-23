@@ -7,6 +7,7 @@
 
 import type { AudioSource, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import type { LastAsk } from './last-turn.ts';
 
 export type GuardedSession = LiveVoiceSession & { feed?(event: Record<string, unknown> | undefined): void };
 
@@ -52,7 +53,7 @@ export function guardOutside(session: GuardedSession, instructions: string): Gua
     redirect: () => session.redirect(instructions),
     setQuiet: (quiet) => session.setQuiet(quiet),
     close: () => session.close(),
-    ...(session.drain ? { drain: (maxMs: number) => session.drain!(maxMs) } : {}),
+    ...(session.drain ? { drain: (maxMs: number, ask?: LastAsk) => session.drain!(maxMs, ask) } : {}),
     feed: (event) => session.feed?.(event),
   };
 }

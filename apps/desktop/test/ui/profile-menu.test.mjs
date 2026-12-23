@@ -328,7 +328,20 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await page.keyboard.press('Escape');
     await question.waitFor({ state: 'detached', timeout: 5000 });
     assert.equal(await account.count(), 1, 'the account stays');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Laptop', undefined, { timeout: 5000 });
+    const focused = () => page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Laptop', undefined, { timeout: 5000 });
+    await focused();
+    // The same where Escape comes before the question was painted.
+    assert.equal(await page.evaluate(async () => {
+      document.activeElement.click();
+      document.activeElement.blur();
+      const asked = () => document.querySelector('.own-device [role=alert]') !== null;
+      for (let i = 0; i < 50 && !asked(); i++) await Promise.resolve();
+      const was = asked();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return was;
+    }), true, 'the question stood there');
+    await question.waitFor({ state: 'detached', timeout: 5000 });
+    await focused();
     await page.keyboard.press('Escape');
     await menu.waitFor({ timeout: 5000 });
     assert.deepEqual(await calls('devices.revoke'), [], 'nor does Escape');
@@ -707,8 +720,11 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const { page, open } = view;
     const { all, strip, tap, looks } = tiles(view);
     await page.clock.install();
+    // The menu sets and clears its timer in an effect, just after a paint, and this clock drives the paint too: a jump before it would still count the old timer.
+    const painted = () => page.clock.runFor(200);
     await open();
     await all.first().waitFor({ timeout: 5000 });
+    await painted();
     const first = await looks();
     await page.clock.fastForward(20_000);
     assert.equal(await looks(), first + 1, 'every 20 seconds');
@@ -718,11 +734,13 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(0);
     await strip.getByText('Adding it to this device…', { exact: true }).waitFor({ timeout: 5000 });
     assert.equal(await strip.getByRole('menuitem').count(), 0);
+    await painted();
     const during = await looks();
     await page.clock.fastForward(5000);
     assert.equal(await looks(), during + 1, 'every five seconds');
     await page.keyboard.press('Escape');
     await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    await painted();
     const closed = await looks();
     for (let i = 0; i < 3; i++) await page.clock.fastForward(20_000);
     assert.equal(await looks(), closed, 'closed: it looks no more');
