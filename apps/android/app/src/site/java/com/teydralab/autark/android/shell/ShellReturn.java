@@ -215,12 +215,12 @@ final class ShellReturn {
             long now = SystemClock.elapsedRealtime();
             if (ShellDoor.await(began + COMES_MS - now)) { care(); return; }
             if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them
-            if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
             if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
             if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart, so no Wi-Fi brings it back by itself
             String here = wifi;
             if (!ShellState.known(context, here)) { why = why.then(ShellState.byHand(context) ? ShellWhy.HAND : here == null ? ShellWhy.WIFI : ShellWhy.ELSEWHERE); return; }
             if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
+            if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return; // after the reasons above, which cost nothing: an agent hears them at once, not a minute later
             seen = false;
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {

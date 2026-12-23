@@ -219,6 +219,8 @@ public final class ShellWiringTest {
         int again = clear.indexOf("if (!givenBack(app) || ShellState.any(app)) return;");
         check(again > 0 && again < clear.indexOf("AdbKey.forget()"), "switched on again while it cleared up without the helper: the key stays");
         check(state.contains("if (!key.startsWith(GRANT)) edit.remove(key);") && !state.contains(".clear().commit()"), "clearing up never takes a switch-on that came meanwhile");
+        int seenOff = back.indexOf("why = why.then(ShellWhy.SETUP); return; }"), minute = back.indexOf("if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;"); // 14.1.6, run 51432933843: 44 s after its return the agent heard "starting again", and no notice came
+        check(seenOff > 0 && minute > seenOff && back.indexOf("through(false)", minute) > minute, "what the app can read (no Wi-Fi, debugging off) is told at once, only another try waits a minute");
         check(back.contains("if (!ShellState.any(context)) { if (ShellState.owes(context)) clear(context); return; }") && back.contains("!ShellState.any(of) && !ShellState.owes(of)) return;"), "what could not be given back is tried at each start of the app and each Wi-Fi");
         String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
         check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi), ") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");

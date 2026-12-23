@@ -122,7 +122,7 @@ public final class FullAccess {
             case ELSEWHERE: return ended + "The phone is on a Wi-Fi where the person has not allowed it yet. They tap Autark's notification on the phone and, if Android asks, Allow. On a Wi-Fi where they allowed it, it starts again by itself.";
             case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Allow.";
             case PAIR: return "Android no longer knows Autark's key. The person taps Autark's notification on the phone and pairs again.";
-            case SETUP: return ended + "Debugging is off on the phone. On Wi-Fi the person taps Autark's notification there, and it connects again.";
+            case SETUP: return "Full access is not running on the phone, because debugging is off there. On Wi-Fi the person taps Autark's notification there, and it connects again.";
             case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, and it tries again.";
             case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, and switch it on; Autark connects by itself and switches it off again.";
             default: return ended + "It is starting again; I ask once more in a minute.";
