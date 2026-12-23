@@ -15,6 +15,7 @@ import { taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
+import { withdrawLogin } from './login-cleanup.ts';
 import { selfId } from './home.ts';
 import { joinedAt } from './own-room.ts';
 import { seatAt } from './seat.ts';
@@ -146,6 +147,10 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
     }
     const written = await kind.write(id, state, ctx, existed);
     return after(written, await readable());
+  }
+  if (k === 'accounts' && state === null && existed) {
+    const withdrawal = withdrawLogin(sync.s, id, ctx.from.id, sync.feed, line?.seq, () => keep(null));
+    if (withdrawal) { await withdrawal; return 'applied'; }
   }
   return sync.s.db.tx(() => {
     if (state === null) {

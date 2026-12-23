@@ -112,9 +112,9 @@ export const quietWatch = () => Object.assign(new EventEmitter(), { close() {} }
 const SAFE: KindOptions = { logins: { homeDir: path.join(os.tmpdir(), 'autark-rig-no-home'), env: {}, watch: quietWatch } };
 
 /** One device on `net`; `kind` 'phone' or 'web' pulls only by itself; `dataDir`: a folder for the files beside its companies. */
-export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string } = {}) {
+export function makePc(net: Net, id: string, options: { db?: import('../../../src/runtime/db/database.ts').Db; kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string } = {}) {
   options = { ...options, kinds: { ...SAFE, ...options.kinds } };
-  const h = harness();
+  const h = harness({ db: options.db });
   if (options.dataDir) Object.assign(h.services.host, { app: { dataDir: options.dataDir } });
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));

@@ -27,6 +27,7 @@ import { profileEntries } from '../root/profiles.ts';
 import { loginStores } from '../system/paths.ts';
 import { homeKey } from './company-homes.ts';
 import { claimDefault, claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
+import type { HomeLogin } from './twins.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
@@ -122,6 +123,14 @@ export function whoIn(provider: ProviderId, dir: string, platform: NodeJS.Platfo
   const file = loginFiles(provider, platform)[0];
   const login = file ? loginIn(provider, dir, file) : undefined;
   return login ? identity(provider, login.json) : undefined;
+}
+
+export function heldLogin(account: Account, env: NodeJS.ProcessEnv, home: string): HomeLogin {
+  const dir = loginDir(account, env, home);
+  const file = loginFiles(account.provider)[0];
+  if (!dir || !file) return { at: 0 };
+  const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
+  return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
 }
 
 /** Whose login a CLI's own settings name: the address and the organisation (.claude.json oauthAccount). */
