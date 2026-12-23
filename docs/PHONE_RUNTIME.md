@@ -375,7 +375,9 @@ anywhere else in the Linux.
   have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's end, and with no network at
-  all. No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log;
+  all. No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log. At the end
+  "Delete this company…" and Cancel change nothing; with the yes its Linux, its keys and its files are gone, also after the app was
+  opened again, and "Start without a PC" is offered anew;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
