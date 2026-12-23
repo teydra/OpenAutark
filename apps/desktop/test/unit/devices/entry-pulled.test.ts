@@ -25,7 +25,8 @@ const STANS = entry(1, STAN, 'stan_pc');
 const SECOND = entry(2, STAN, 'stan_second');
 const LENAS = entry(3, LENA, 'lena_pc');
 const MAXS = entry(4, MAX, 'max_pc');
-const HELD = [STANS, SECOND, LENAS, MAXS];
+const MAXS_SECOND = entry(5, MAX, 'max_second');
+const HELD = [STANS, SECOND, LENAS, MAXS, MAXS_SECOND];
 
 const settle = async (): Promise<void> => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 2)); };
 const open: Array<() => void> = [];
@@ -77,9 +78,12 @@ function pc(net: Net, self: DeviceEntry, options: { old?: boolean; pageSize?: nu
     core, numbers, pages, warned,
     serve: async (params, from) => {
       const { feed } = core;
-      const get = feed.get.bind(feed);
-      if (options.old) feed.get = (kind, key) => (kind === 'users' ? undefined : get(kind, key));
-      try { return await core.serve(params, from); } finally { feed.get = get; }
+      const [get, put] = [feed.get.bind(feed), feed.put.bind(feed)];
+      if (options.old) {
+        feed.get = (kind, key) => (kind === 'users' ? undefined : get(kind, key));
+        feed.put = (kind, key, version) => { if (kind !== 'users') put(kind, key, version); };
+      }
+      try { return await core.serve(params, from); } finally { feed.get = get; feed.put = put; }
     },
     say: async (...lines) => {
       for (const line of lines) {
@@ -127,13 +131,84 @@ for (const sender of [SECOND, MAXS]) {
         await there.say({ user: person(NEW, 'per_new', { role: 'ceo' }) }, { device: entry(9, NEW, 'new_pc') });
         const left = await here.pull(sender);
         assert.deepEqual([here.numbers.user(NEW), here.ownerOf('key_new_pc')], [undefined, undefined]);
-        assert.deepEqual(left, old ? [['devices', '9']] : [], 'an earlier version is asked again, ever more rarely (pull.ts later)');
+        assert.deepEqual(left, old ? [['devices', '9']] : [], 'an earlier version is asked again, after a second and then up to every half minute (pull.ts later)');
         assert.ok(here.pages.length <= 5, `one run ends: ${here.lines().join(' | ')}`);
       });
     }
   }
 }
 
+for (const sender of [SECOND, MAXS]) {
+  test(`from ${sender === MAXS ? 'a member\'s PC' : 'a CEO\'s PC'}: a person it knows from the lists alone goes ahead of their device, on the link that is there`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const there = pc(net, sender);
+    await here.pull(sender, true);
+    there.numbers.take({ users: [...PEOPLE, person(NEW, 'per_new')], devices: [] });
+    await settle();
+    assert.deepEqual([there.numbers.user(NEW)?.ref, there.core.feed.get('users', String(NEW))], ['per_new', undefined], 'known there, without a line');
+    await there.say({ device: entry(9, NEW, 'new_pc') });
+    assert.deepEqual([await here.pull(sender), here.warned], [[], []], 'nothing is left to ask for');
+    assert.deepEqual([here.numbers.user(NEW)?.ref, here.ownerOf('key_new_pc')], ['per_new', NEW]);
+    assert.match(here.lines().join(' '), /users\/6 .*devices\/9/, 'the person goes ahead of the device');
+    assert.deepEqual(await here.pull(sender), []);
+  });
+}
+
+for (const sender of [SECOND, MAXS]) {
+  for (const owns of [false, true]) {
+    test(`from ${sender === MAXS ? 'a member\'s PC' : 'a CEO\'s PC'}: a device waits while its person's number is that of another one here, ${owns ? 'who has a device' : 'who has none'}, and arrives under its own`, async () => {
+      const net: Net = new Map();
+      const here = pc(net, STANS);
+      const there = pc(net, sender);
+      await here.pull(sender, true);
+      await there.pull(STANS, true);
+      await here.say({ user: person(NEW, 'per_other') }, ...(owns ? [{ device: entry(8, NEW, 'other_pc') }] : []));
+      there.numbers.take({ users: [...PEOPLE, person(NEW, 'per_new')], devices: [] });
+      await settle();
+      await there.say({ device: entry(9, NEW, 'new_pc') });
+      const left = await here.pull(sender);
+      assert.deepEqual([here.numbers.user(NEW)?.ref, here.ownerOf('key_new_pc')], ['per_other', undefined], 'not the other person\'s');
+      assert.ok(left.some(([kind, key]) => kind === 'devices' && key === '9'), 'asked for again');
+      await there.pull(STANS); // the other way of the same link: from here on both number them alike
+      assert.deepEqual(await here.pull(sender), [], 'nothing is left to ask for');
+      const refOf = (side: Pc, key: string) => side.numbers.user(side.ownerOf(key) ?? -1)?.ref;
+      for (const side of [here, there]) assert.deepEqual([refOf(side, 'key_new_pc'), refOf(side, 'key_other_pc')], ['per_new', owns ? 'per_other' : undefined]);
+      assert.deepEqual(...([here, there].map((side) => ['per_other', 'per_new'].map((ref) => side.numbers.userOf(ref)?.n)) as [unknown, unknown]));
+      assert.deepEqual([await here.pull(sender), await there.pull(STANS)], [[], []]);
+    });
+  }
+}
+
+for (const [asker, sender, between] of [[STANS, SECOND, 'two PCs of a CEO'], [STANS, MAXS, 'a CEO\'s PC and a member\'s'], [MAXS_SECOND, MAXS, 'two PCs of a member']] as const) {
+  for (const line of [true, false]) {
+    test(`${between}: a number given to two people is settled by asking again on the link that is there, ${line ? 'though the line that came is the newer one' : 'though one of them has no line here'}`, async () => {
+      const net: Net = new Map();
+      const here = pc(net, asker);
+      const there = pc(net, sender);
+      await here.pull(sender, true);
+      await there.pull(asker, true);
+      const other = person(NEW, 'per_other');
+      if (line) await here.say({ user: other });
+      else here.numbers.take({ users: [...PEOPLE, other], devices: [] });
+      await settle();
+      const added = person(NEW, 'per_new');
+      await there.say({ user: added }, { user: { ...added, name: 'New name' } }, { user: { ...added, name: 'Last name' } }, { device: entry(9, NEW, 'new_pc') });
+      assert.ok(there.core.feed.get('users', String(NEW))!.l > (here.core.feed.get('users', String(NEW))?.l ?? -1), 'the line that comes is the newer one');
+      const refOf = (side: Pc) => side.numbers.user(side.ownerOf('key_new_pc') ?? -1)?.ref;
+      await here.pull(sender);
+      assert.notEqual(refOf(here), 'per_other', 'not the other person\'s');
+      assert.deepEqual(await here.pull(sender), [], 'nothing is left to ask for');
+      for (let round = 0; round < 2; round++) {
+        assert.deepEqual([refOf(here), refOf(there)], ['per_new', 'per_new']);
+        assert.deepEqual([await there.pull(asker), await here.pull(sender)], [[], []]);
+      }
+      const numbered = (side: Pc) => ['per_other', 'per_new'].map((ref) => side.numbers.userOf(ref)?.n);
+      assert.deepEqual(numbered(here), numbered(there));
+      assert.ok(numbered(here).every(Boolean), 'both people are known on both');
+    });
+  }
+}
 test('a device whose person the other PC does not know either stays there until it does', async () => {
   const net: Net = new Map();
   const here = pc(net, STANS);

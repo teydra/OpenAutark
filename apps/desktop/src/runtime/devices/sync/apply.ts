@@ -9,6 +9,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
+import { heldAs } from '../../company/rules.ts';
+import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
@@ -46,9 +48,14 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
   const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
+  const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
+      if (wire.k === 'devices' && wire.s && otherPerson(sync, people, wire.s as unknown as DeviceEntry)) {
+        sync.greeted.delete(from.id); // the lists once more before it is asked for again: their one rule numbers both alike, whichever line is newer
+        throw new Error('that number is another person here: asked for again until both PCs number them alike');
+      }
       const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
       if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
@@ -94,6 +101,12 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, from.id);
   if (applied.length || again) sync.poke();
   return failed;
+}
+
+/** Whether a device not held here yet is of a person whose number is another one's here (two PCs gave it at the same time). */
+function otherPerson(sync: DeviceSync, people: ReadonlyMap<number, unknown>, device: DeviceEntry): boolean {
+  const [here, there] = [sync.numbers.user(device.user), people.get(device.user)];
+  return here !== undefined && there !== undefined && here.ref !== there && !(device.key && heldAs(sync.numbers, device));
 }
 
 function valid(sync: DeviceSync, raw: unknown): raw is Wire {
