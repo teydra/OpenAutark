@@ -106,6 +106,9 @@ test('a part whose turn is over waits for its command, holds no lane and goes on
   w.lanes.end(a, 'done', { answer: 'The tests run; I read them when they end.' });
   assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['queued', COMMAND_WAIT]);
   assert.equal(w.splits.get(a)!.split.attempts, 0, 'no attempt used');
+  const waits = () => w.splits.list({}).flatMap((group) => group.splits).find((split) => split.id === a)?.waits;
+  assert.equal(waits()?.line, 'Waiting for tests', '2.1.189: the person reads what it waits for');
+  assert.ok(waits()!.since > 0);
   assert.equal(w.lanes.started.length, 2, 'its place went to B');
   assert.equal(backgroundRunning('ag_ava'), true, 'something will bring it back');
   assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'not a result');

@@ -187,10 +187,15 @@ export const STEP_SHOWN_MS = 60_000;
  * b1 G3 (person: "dass du 19 Minuten den gleichen Kommand läuft", "Oder ist es nur die Zeit, wie lange er arbeitet
  * insgesamt?"): the live bar's time says which time it is. `text`: "12 min total", or – while one step runs a minute or
  * longer – "this step 9 min · 12 min total"; `title`: the same in a sentence. A split part's run is the part's own whole run.
+ * 2.1.189: a step that waits says so from its first second – "waiting 17 min · 40 min total".
  */
-export function runTimes(run: { startedAt: number; stepSince?: number; split?: object }, now: number): { text: string; title: string } {
+export function runTimes(run: { startedAt: number; stepSince?: number; waiting?: true; split?: object }, now: number): { text: string; title: string } {
   const total = sinceText(run.startedAt, now);
   const whole = run.split ? 'this part in all' : 'in all';
+  if (run.waiting && run.stepSince !== undefined) {
+    const waited = sinceText(run.stepSince, now);
+    return { text: `waiting ${waited} · ${total} total`, title: `Waiting for ${waited} · working ${total} ${whole}` };
+  }
   const step = run.stepSince !== undefined && run.stepSince > run.startedAt && now - run.stepSince >= STEP_SHOWN_MS ? sinceText(run.stepSince, now) : '';
   if (!step) return { text: `${total} total`, title: `Working ${total} ${whole}` };
   return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };

@@ -17,12 +17,13 @@ import type { IconName } from '../lib/icons.tsx';
 import { activity, agentName } from '../lib/store.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { modelShortName } from '../lib/model-name.ts';
+import { time as clockTime } from '../lib/format.ts';
 import { RunItemList, useRunItems } from '../team/run-items.tsx';
 import { groupsOfRun, splitGroups, watchSplits } from './split-model.ts';
 import { SplitLanes } from './SplitLanes.tsx';
 import { splitMenu } from './split-menu.ts';
 import {
-  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, splitDuration, splitIconKind, splitModelParts,
+  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, partReason, splitDuration, splitIconKind, splitModelParts,
 } from './split-text.ts';
 import type { SplitIconKind } from './split-text.ts';
 
@@ -51,10 +52,11 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
   const { split, open } = props;
   const parts = splitModelParts(split, modelShortName, split.status === 'running' ? liveOfSplit(activity.value, split.id) : undefined);
   const model = [parts.name, parts.effort].filter(Boolean).join(' · ');
+  const reason = partReason(split, clockTime);
   const menu = useContextMenu(() => splitMenu(split));
   return (
     <li class={`split-row status-${split.status}`} {...menu}>
-      <button type="button" class="split-row-head" aria-expanded={open} onClick={props.onToggle} title={split.error ? `${split.title} – ${split.error}` : split.title}>
+      <button type="button" class="split-row-head" aria-expanded={open} onClick={props.onToggle} title={reason ? `${split.title} – ${reason}` : split.title}>
         <SplitIcon status={split.status} />
         <span class="split-row-title">{partLabel(split)}</span>
         <span class="split-row-model tabular" title={model || undefined}>
@@ -65,7 +67,7 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
       </button>
       {open && (
         <div class="split-row-body">
-          {split.error && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{split.error}</p>}
+          {split.error && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{reason}</p>}
           {split.run
             ? <SplitSteps runId={split.run.id} agentId={props.agentId} live={split.status === 'running'} quiet={!!split.error} />
             : <p class="split-row-note">{SPLIT_STATUS_LABEL[split.status]}</p>}

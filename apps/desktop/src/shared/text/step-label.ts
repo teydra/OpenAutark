@@ -10,11 +10,14 @@
 // command", "Showing a page") – the same table turns an engine's bare live note into what the agent
 // does ("bash" → "running a command", ui/lib/format.ts workNote), so the run line and the chat
 // header say the same; only a real command is set as code (isCommandText).
+// 2.1.189: a step that waits is its own kind, 'wait', and says what it waits for (wait-words.ts).
 // Owns: this wording (unit-tested in test/unit/ui/step-label.test.ts). Never: reads files, runs anything.
+
+import { onlyWaits, waitPieces, waitWords } from './wait-words.ts';
 
 export type StepKind =
   | 'command' | 'read' | 'edit' | 'search' | 'list' | 'web' | 'browser' | 'computer' | 'chat' | 'task'
-  | 'agent' | 'memory' | 'image' | 'mcp' | 'plan' | 'tool';
+  | 'agent' | 'memory' | 'image' | 'mcp' | 'plan' | 'tool' | 'wait';
 
 export interface StepLabel {
   kind: StepKind;
@@ -187,6 +190,12 @@ function splitStep(n: string, a: Record<string, unknown>, told: string | undefin
   return label('agent', 'Split', 'Splitting', Number.isInteger(count) && count > 0 ? `into ${count} part${count === 1 ? '' : 's'}` : 'into parts');
 }
 
+/** 2.1.189: a call that waits – on a command by its id ("told" is the line the tool wrote for it), or with a command that only waits. */
+function waitStep(a: Record<string, unknown>, command: string | undefined, told: string | undefined): StepLabel | undefined {
+  if (command ? !onlyWaits(command) : !text(a.wait) || a.background === true) return undefined; // with background it moves there, nothing waits
+  return label('wait', ...waitPieces(command ? waitWords(command, text(a.why) ?? text(a.description)) : told ?? ''));
+}
+
 /** The step line for one tool call. */
 export function stepLabel(name: string | undefined, args: unknown, hints: StepHints = {}): StepLabel {
   const raw = (name ?? '').trim();
@@ -199,7 +208,7 @@ export function stepLabel(name: string | undefined, args: unknown, hints: StepHi
     const row = doing(n);
     return row ? label(kind, row[1], row[2], row[3]) : label(kind, '', '', plainName(raw));
   };
-  if (COMMAND.has(n)) { const command = commandText(args); return command ? label('command', 'Ran', 'Running', command) : fallback('command'); }
+  if (COMMAND.has(n)) { const command = commandText(args); const wait = waitStep(a, command, told); if (wait) return wait; return command ? label('command', 'Ran', 'Running', command) : fallback('command'); }
   if (READ.has(n)) { const file = pathOf(args); return file ? label('read', 'Read', 'Reading', shortPath(file)) : fallback('read'); }
   if (EDIT.has(n) || WRITE.has(n) || n === 'delete_file' || n === 'move_file') {
     const files = filesOf(args);

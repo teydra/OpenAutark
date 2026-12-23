@@ -159,7 +159,13 @@ export function changedAgents(before: ReadonlyMap<string, string>, after: Readon
 
 /** b1 G3: a part at work, by the clock – "This part started 14:02 · this step since 14:20" (its step only once it is a
  *  later one than the part's start). `clock`: the page's hh:mm. */
-export function partStartedText(started: number, stepSince: number | undefined, clock: (at: number) => string): string {
+export function partStartedText(started: number, stepSince: number | undefined, clock: (at: number) => string, waiting = false): string {
+  if (waiting && stepSince !== undefined) return `This part started ${clock(started)} · waiting since ${clock(stepSince)}`;
   const step = stepSince !== undefined && stepSince - started >= 60_000 ? ` · this step since ${clock(stepSince)}` : '';
   return `This part started ${clock(started)}${step}`;
+}
+
+/** Why a part is where it is: what it waits for and since when (2.1.189: a command it left in the background), else its error. */
+export function partReason(split: Pick<SplitView, 'error' | 'waits'>, clock: (at: number) => string): string {
+  return split.waits ? `${split.waits.line}, since ${clock(split.waits.since)}` : split.error ?? '';
 }

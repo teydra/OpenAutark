@@ -14,6 +14,7 @@ import type { Db } from '../db/database.ts';
 import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { foldPending, readFold } from '../agents/compact.ts';
 import { KvRepo } from '../store/kv.ts';
+import { waitWords } from '../../shared/text/wait-words.ts';
 import type { SplitServiceDeps } from './core.ts';
 
 /** Why a part whose turn is over has not ended: the `error` of its queued row. */
@@ -23,12 +24,19 @@ const LATE_LEAD = 'A background command that a part of me had left running ended
 const NS = 'split.command';
 
 /** `note`: the command ended, and this is what its part reads; none: it runs. */
-type Row = { splitId: string; id: string; command: string; note?: string };
+type Row = { splitId: string; id: string; command: string; why?: string; note?: string };
 type Live = { splitId: string; stop: (why: string) => void };
 type CommandDeps = Pick<SplitServiceDeps, 'clock' | 'dispatcher' | 'log' | 'repo' | 'runs'> & { db: Db };
 
 const keyOf = (row: Pick<Row, 'splitId' | 'id'>) => `${row.splitId} ${row.id}`;
 const over = (split: Split) => SPLIT_TERMINAL.includes(split.status);
+
+/** What a part whose turn is over waits for (2.1.189, for the person; views.ts): its command that still runs, and since when it does. */
+export function waitOf(db: Db | undefined, split: Pick<Split, 'id' | 'status' | 'error'>): { line: string; since: number } | undefined {
+  if (!db || split.status !== 'queued' || split.error !== COMMAND_WAIT) return undefined;
+  const row = new KvRepo(db).list<Row>(NS, `${split.id} `).find((one) => one.value.note === undefined);
+  return row && { line: waitWords(row.value.command, row.value.why), since: row.updatedAt };
+}
 
 export class PartCommands {
   private readonly deps: CommandDeps;
@@ -58,9 +66,9 @@ export class PartCommands {
 
   // ---------------------------------------------------------------- the command
   /** A part started this command; false when the part is unknown – its end is then the agent's own. */
-  started(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean {
+  started(splitId: string, command: { id: string; command: string; why?: string; stop: (why: string) => void }): boolean {
     if (!this.deps.repo.getSplit(splitId)) return false;
-    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command } satisfies Row, this.deps.clock.now());
+    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command, ...(command.why ? { why: command.why } : {}) } satisfies Row, this.deps.clock.now());
     this.live.set(command.id, { splitId, stop: command.stop });
     return true;
   }

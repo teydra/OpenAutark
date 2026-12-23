@@ -33,7 +33,7 @@ export interface BatchItem { command: string; cwd: string; timeoutSeconds?: numb
 export interface BatchResult { index: number; exit: string; ms: number; ok: boolean; skipped?: string; held?: string }
 
 /** What shell.exec's description says of lists. */
-export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for steps that do not depend on each other – reads, searches, separate test files – at most ${MAX_PARALLEL} at once; "sequence" (the default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration; one that answers "Timeout reached" runs on, and no further command of the list starts – I wait on it, then send the rest.`;
+export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for steps that do not depend on each other – reads, searches, separate test files – at most ${MAX_PARALLEL} at once; "sequence" (the default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration; one that answers "Timeout reached" runs on, and no further command of the list starts – the rest I send once it ended, or at once when it does not need it.`;
 
 /** shell.exec's schema properties for a list. */
 export const BATCH_PROPERTIES = {
@@ -116,7 +116,7 @@ export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { ite
     if (why) { skip(index, why); return false; }
     const { command, cwd, timeoutSeconds } = items[index];
     const start = Date.now();
-    const out = await runCommand(shell, ctx, { command, cwd, soft: true, ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(input.env ? { env: input.env } : {}) });
+    const out = await runCommand(shell, ctx, { command, cwd, soft: true, why: input.why, ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(input.env ? { env: input.env } : {}) });
     const ms = Date.now() - start;
     const text = out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
     const id = (out.structured as { held?: string } | undefined)?.held;

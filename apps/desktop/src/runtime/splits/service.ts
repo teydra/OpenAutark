@@ -55,7 +55,7 @@ declare module '../contracts/splits.ts' {
     /** B-083: a note for a part that has not started yet – it reads it with its input at its start; false when it runs or ended. Optional for fakes. */
     noteFor?(splitId: string, text: string): boolean;
     /** 2.1.177: this part started a background command; its end is then the part's (commandEnded). False: no such part. `stop` ends the command when the part is stopped. Optional for fakes. */
-    commandStarted?(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean;
+    commandStarted?(splitId: string, command: { id: string; command: string; why?: string; stop: (why: string) => void }): boolean;
     /** 2.1.177: that command ended; `note` is what the part reads, none when the part ended it itself. False when nobody waits for it here. Optional for fakes. */
     commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
     /**
@@ -237,7 +237,7 @@ export class SplitServiceImpl implements SplitService {
     return [...notes, ...this.core.commands.input(splitId), ...told, ...(again ? [{ text: again, at: this.core.now() }] : [])];
   }
 
-  commandStarted(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean {
+  commandStarted(splitId: string, command: { id: string; command: string; why?: string; stop: (why: string) => void }): boolean {
     return this.core.commands.started(splitId, command);
   }
 

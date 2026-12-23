@@ -9,6 +9,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { toErrorData } from '../../shared/errors.ts';
 import type { ToolDef, ToolOutput } from './types.ts';
 import { outputText, preview } from './outputs.ts';
+import { waitPieces } from '../../shared/text/wait-words.ts';
 
 type RunItem = Parameters<RuntimeServices['runs']['item']>[1];
 type RunItemPatch = Parameters<RuntimeServices['runs']['updateItem']>[1];
@@ -23,6 +24,14 @@ export function safeItem(services: RuntimeServices, runId: string, item: RunItem
 
 export function safeUpdate(services: RuntimeServices, id: string, patch: RunItemPatch): void {
   try { services.runs.updateItem(id, patch); } catch { /* journal is best effort; the effect state is logged */ }
+}
+
+/** ctx.waiting for a journaled call (2.1.189): its row's step is the wait's line, then its own again. */
+export function waitingStep(services: RuntimeServices, id: string): (line: string | undefined) => void {
+  return (line) => {
+    const [verb, active, target] = line === undefined ? [] : waitPieces(line);
+    safeUpdate(services, id, { data: { step: line === undefined ? undefined : { kind: 'wait', verb, active, target } } });
+  };
 }
 
 /** The arguments the journal never shows: the tool's own hideArgs and its vaultArgs (a value on its way into the vault is a secret); undefined: none. */
