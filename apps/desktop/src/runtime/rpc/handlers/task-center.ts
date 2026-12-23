@@ -14,6 +14,7 @@ import { saveTaskDraft, taskDraft } from '../../tasks/draft.ts';
 import { addLine } from '../../tasks/line.ts';
 import { nowList } from '../../tasks/now.ts';
 import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
+import { readerDevice } from '../actor.ts';
 import type { HandlerTable } from '../table.ts';
 import { cleanMarks, type TextMarks } from '../../../shared/voice/marks.ts';
 import { attachmentsOf } from './messages.ts';
@@ -40,7 +41,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const quest = optId(o, 'quest');
-    return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
+    return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}), readOn: readerDevice(ctx) }, HUMAN_ID);
   });
   table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
   table.add('tasks.now', { agent: 'open', params: {

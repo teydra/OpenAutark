@@ -16,6 +16,7 @@ import { memberName } from '../chat/titles.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { KvRepo } from '../store/kv.ts';
 import { messageRef } from './message-ref.ts';
+import { userDevice, type Numbered } from './user-device.ts';
 
 /** How far back my lines are looked at. */
 export const RECEIPT_WINDOW_MS = 24 * 60 * 60_000;
@@ -46,20 +47,10 @@ function toldOf(services: Pick<Services, 'db' | 'clock'>, agentId: string): Told
   return out;
 }
 
-/** Each member's and device's number looked up once per call (the legend rebuilds its lists on each lookup). */
-type Seen = Map<string, number | undefined>;
-function once(seen: Seen, key: string, find: () => number | undefined): number | undefined {
-  if (!seen.has(key)) { let n: number | undefined; try { n = find(); } catch { n = undefined; } seen.set(key, n); }
-  return seen.get(key);
-}
-
 /** "1.5" (user 1 on device 5), "1" (the device not known for this line), a name only without a user number. */
-function readerOf(services: Services, row: Row, users: Seen, devices: Seen): string {
-  const user = once(users, row.member_id, () => services.numbers?.userOf(row.member_id)?.n);
-  if (user === undefined) return memberName(services, row.member_id) ?? 'a person';
+function readerOf(services: Services, row: Row, seen: Numbered): string {
   const on = row.read_device && row.read_device_from !== null && row.read_device_to !== null && row.seq > row.read_device_from && row.seq <= row.read_device_to;
-  const device = on ? once(devices, String(row.read_device), () => services.numbers?.deviceByRef(String(row.read_device))?.n) : undefined;
-  return device === undefined ? String(user) : `${user}.${device}`;
+  return userDevice(services, row.member_id, on ? { ref: String(row.read_device) } : undefined, seen) ?? memberName(services, row.member_id) ?? 'a person';
 }
 
 /** My receipts not told yet (only those of `chat`, when given); undefined off Beta or when there is none. */
@@ -79,14 +70,13 @@ export function pendingReceipts(services: Services, agentId: string, chat?: stri
   const told = toldOf(services, agentId);
   const readers = new Map<string, string[]>();
   const marks: Record<string, number> = {};
-  const users: Seen = new Map();
-  const devices: Seen = new Map();
+  const seen: Numbered = new Map();
   for (const row of rows) {
     const key = `${row.conversation_id}/${row.member_id}`;
     if (row.seq <= (told[key]?.[0] ?? 0)) continue;
     marks[key] = Math.max(marks[key] ?? 0, row.seq); // past the cap too: what is not shown is not told later
     const line = messageRef({ conversationId: row.conversation_id, seq: row.seq });
-    if (readers.has(line) || readers.size < RECEIPT_LINES) readers.set(line, [...(readers.get(line) ?? []), readerOf(services, row, users, devices)]);
+    if (readers.has(line) || readers.size < RECEIPT_LINES) readers.set(line, [...(readers.get(line) ?? []), readerOf(services, row, seen)]);
   }
   if (!readers.size) return undefined;
   const lines = [...readers].reverse().map(([line, who]) => `- ${line} read ${who.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join(', ')}`);

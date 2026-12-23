@@ -7,12 +7,13 @@
 // Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
 // PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
 // 2.1.107: this PC's cloud machine stands apart under `cloud` – it is no device and takes only whole jobs (cloud.run).
+// 2.1.173: under `others` every further device number a message can name (browsers, removed devices): no tool works there.
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
 import { CLOUD_TEXT, whyText } from '../../shared/text/cloud-text.ts';
 import '../contracts/cloud.ts';
-import { json, type ToolDef } from '../tools/types.ts';
+import { json, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
 import { PROBE_MS } from './mesh.ts';
@@ -67,6 +68,13 @@ function invitesOf(link: DeviceLink): { invites?: Array<Record<string, unknown>>
 const DESCRIPTION ='Lists this PC, the linked PCs and the linked phones, each with its number and state. Each line also says what the device can do, its load, security mode, link and the agents running there. A tool that takes device works on the device with that number; without it, on the PC I work on.';
 /** Said only where devices.connect is registered. */
 const LINK_HINT = ' The Company ID, my ID and the meeting server stand there too.';
+
+/** 2.1.173: every other number a message or a receipt can name – browsers, removed devices, a device no longer linked – apart, because no tool works there. */
+function otherNumbers(services: ToolContext['services'], shown: ReadonlySet<number>): Record<string, unknown> {
+  const others = (services.numbers?.devices({ withRemoved: true }) ?? []).filter((device) => !shown.has(device.n))
+    .map((device) => ({ n: device.n, name: device.name, kind: device.kind, user: device.user, ...(device.removedAt !== undefined ? { removed: true } : {}) }));
+  return others.length ? { others, othersNote: 'People wrote or read on these; no tool works there.' } : {};
+}
 
 export function devicesList(link?: DeviceLink): ToolDef {
   return defineTool<Record<string, never>>({
@@ -130,6 +138,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
         }),
         ...(machines.length ? { cloud: machines, cloudNote: CLOUD_TEXT.noDevice } : {}),
         ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: device takes one by its number or ADB serial, also one on a PC other than ${self.name}; without it, the Autark app phone.` } : {}),
+        ...otherNumbers(ctx.services, new Set([...pcs, ...phones].flatMap((entry) => ('n' in entry && entry.n !== undefined ? [entry.n] : [])))),
       });
     },
   });

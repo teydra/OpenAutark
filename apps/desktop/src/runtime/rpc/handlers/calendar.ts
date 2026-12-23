@@ -16,7 +16,7 @@ import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
 import { bad, id, input, num, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { actorOf, personOf } from '../actor.ts';
+import { actorOf, personOf, readerDevice } from '../actor.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
@@ -99,7 +99,7 @@ export function register(table: HandlerTable): void {
     return calendarOf(ctx).add({
       text: text(o, 'text', { max: 2000, multiline: true }), startAt, endAt: endAfter(o, 'endAt', startAt, false),
       kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), company: optBool(o, 'company'), allDay: optBool(o, 'allDay'), clientId: optText(o, 'clientId', { max: 100 }),
-    }, actorOf(ctx).id);
+    }, actorOf(ctx).id, readerDevice(ctx));
   });
 
   table.add('calendar.move', { agent: 'open', person: 'member', params: {
