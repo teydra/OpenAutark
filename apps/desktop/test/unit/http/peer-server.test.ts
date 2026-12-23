@@ -25,6 +25,14 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { openSocket, request } from './fixture.ts';
 
+/** Whether this machine has an IPv6 loopback address at all: '::1' stands here for the '::' a PC with IPv6 listens on. */
+const IPV6 = await new Promise<boolean>((resolve) => {
+  const probe = createServer().once('error', () => resolve(false));
+  probe.listen(0, '::1', () => probe.close(() => resolve(true)));
+});
+const ipv6 = { skip: IPV6 ? false : 'no ::1 on this machine' };
+const BOTH = ['127.0.0.1', '::1'];
+
 type Interfaces = NodeJS.Dict<os.NetworkInterfaceInfo[]>;
 const nic = (address: string) => ({ address, family: 'IPv4', internal: false, netmask: '255.255.0.0', mac: '00:00:00:00:00:00', cidr: null }) as unknown as os.NetworkInterfaceInfo;
 const INTERFACES: Interfaces = { lo: [{ ...nic('127.0.0.1'), internal: true }], wifi: [nic('192.168.1.20')], cable: [nic('169.254.7.7')], ts: [nic('100.64.0.5')] };
@@ -409,13 +417,13 @@ test('B-078 the router\'s mapping joins the addresses first while open, and goes
   assert.equal(removed, 1, 'removed on close');
 });
 
-test('b7 G1 the IPv6 pinhole only when the router maps no public IPv4 port, and it goes when the listener closes', async () => {
+test('b7 G1 the IPv6 pinhole only when the router maps no public IPv4 port, and it goes when the listener closes', ipv6, async () => {
   for (const mapped of [true, false]) {
     const asked: number[] = [];
     let removed = 0;
     const portmap = { map: async (port: number) => (mapped ? { url: `http://203.0.113.7:${port}`, via: 'upnp' as const, lease: 3600, remove: async () => undefined } : undefined) };
     const pinhole = { map: async (port: number) => { asked.push(port); return { url: `http://[2a02:8071::5]:${port}`, via: 'pcp' as const, lease: 3600, remove: async () => { removed++; } }; } };
-    const f = fixture({ linked: true, port: 0, portmap, pinhole });
+    const f = fixture({ linked: true, port: 0, hosts: BOTH, portmap, pinhole });
     try {
       await f.server.start();
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -428,6 +436,32 @@ test('b7 G1 the IPv6 pinhole only when the router maps no public IPv4 port, and 
   }
 });
 
+test('5.1.7 the IPv6 pinhole comes when the router loses the mapping and goes when it maps again', ipv6, async (t) => {
+  let mapped = true;
+  const holes: string[] = [];
+  const portmap = { map: async (port: number) => (mapped ? { url: `http://203.0.113.7:${port}`, via: 'upnp' as const, lease: 3600, remove: async () => undefined } : undefined) };
+  const pinhole = { map: async (port: number) => { holes.push('open'); return { url: `http://[2a02:8071::5]:${port}`, via: 'pcp' as const, lease: 36_000, remove: async () => { holes.push('gone'); } }; } };
+  const f = fixture({ linked: true, port: 0, hosts: BOTH, portmap, pinhole });
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await f.server.start();
+    await settled();
+    const outside = `http://203.0.113.7:${f.server.port()}`;
+    assert.deepEqual([f.server.addresses()[0], holes], [outside, []]);
+    mapped = false;
+    t.mock.timers.tick(1_800_000); await settled(); // half the lease: the renewal the router refuses
+    assert.deepEqual([f.server.addresses().includes(outside), holes], [false, ['open']], 'lost: the IPv6 way opens');
+    mapped = true;
+    t.mock.timers.tick(60_000); await settled();
+    assert.deepEqual([f.server.addresses()[0], holes], [outside, ['open', 'gone']], 'back: it is no longer needed');
+  } finally {
+    t.mock.timers.reset();
+    await f.server.close();
+  }
+  assert.deepEqual(holes, ['open', 'gone'], 'closed: nothing is left open');
+});
+
 test('linked PCs and the peer settings', () => {
   assert.equal(hasLinkedPc([device({ self: true })]), false);
   assert.equal(hasLinkedPc([device({ status: 'revoked' }), device({ kind: 'phone', role: 'client' })]), false);
@@ -438,4 +472,37 @@ test('linked PCs and the peer settings', () => {
   assert.deepEqual(settings.devices, { peer: 'lan', peerPort: 47812, findable: true, relay: DEFAULT_RELAY, rtc: true, stun: ['stun:stun.cloudflare.com:3478'], wakeHelper: true }); // 0.3.19: Wake while closed on // F25: WebRTC way on, Cloudflare's STUN; B-072: Autark's own meeting server
   assert.throws(() => validateSettings({ ...settings, devices: { peer: 'wifi' as PeerMode, peerPort: 47812 } }), /devices\.peer/);
   assert.throws(() => validateSettings({ ...settings, devices: { peer: 'lan', peerPort: 70_000 } }), /devices\.peerPort/);
+});
+
+test('no IPv6 pinhole while this PC has no listener on IPv6; an address that comes later gets the listener first, then the pinhole', ipv6, async (t) => {
+  const holes: number[] = [];
+  const pinhole = { map: async (port: number) => { holes.push(port); return { url: `http://[2a02:8071::5]:${port}`, via: 'pcp' as const, lease: 36_000, remove: async () => undefined }; } };
+  const hosts = ['127.0.0.1']; // this PC started without IPv6
+  const f = fixture({ linked: true, port: 0, hosts, portmap: { map: async () => undefined }, pinhole });
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const other = createServer();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await f.server.start();
+    await settled();
+    t.mock.timers.tick(1_800_000); await settled(); // the router says no again
+    assert.deepEqual(holes, [], 'nothing of this PC listens there');
+
+    const port = f.server.port()!;
+    await new Promise<void>((resolve, reject) => { other.once('error', reject).listen(port, '::1', () => resolve()); }); // another program has the port on IPv6
+    hosts.push('::1');
+    await f.server.refresh(); await settled();
+    t.mock.timers.tick(1_800_000); await settled();
+    assert.deepEqual(holes, [], 'the internet would reach that program');
+
+    await new Promise((resolve) => other.close(resolve));
+    await f.server.refresh(); await settled();
+    assert.deepEqual([holes, f.server.port(), f.opened], [[port], port, 1], 'its own listener now, on the same port, never closed in between');
+    await f.server.refresh(); await settled();
+    assert.deepEqual(holes, [port], 'asked for once');
+  } finally {
+    t.mock.timers.reset();
+    if (other.listening) await new Promise((resolve) => other.close(resolve));
+    await f.server.close();
+  }
 });

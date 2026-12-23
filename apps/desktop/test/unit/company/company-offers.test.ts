@@ -13,6 +13,7 @@ import { linkKindOf } from '../../../src/runtime/company/index.ts';
 import { localProfile, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
+import { ownWord } from '../../../src/runtime/rpc/own-word.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
@@ -289,6 +290,15 @@ test('"It is mine" and an Accept prove a device in the window or on a phone prov
   await nothing('"Not mine"');
 });
 
+test('a phone whose row has no key, from an old version, speaks for the only CEO, not for a member; a browser without one never', async () => {
+  const { a1 } = await twoPcs('no-key');
+  const { first } = await memberPcs('no-key-member');
+  const said = (dev: Dev, id = 'dev_oldphone00000001') => ownWord({ scope: { kind: 'device', deviceId: id }, services: { db: dev.db, numbers: dev.numbers } } as never);
+  for (const dev of [a1, first]) dev.repo.upsert({ id: 'dev_oldphone00000001', name: 'Old', kind: 'phone', role: 'client', fingerprint: '', addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
+  a1.repo.upsert({ id: 'dev_oldbrowser000001', name: 'Old tab', kind: 'browser', role: 'client', fingerprint: '', addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
+  assert.deepEqual([said(a1), said(first), said(a1, 'dev_nowhere'), said(a1, 'dev_oldbrowser000001')], [true, false, false, false]);
+});
+
 test('a member who pressed Accept on their own PC gets their companies on the new one, until they say "Not mine"', async () => {
   const { desk, laptop, first, shop, lap, firstDir, lapDir, b } = await memberPcs('accepted', { own: true });
   assert.equal(first.numbers.user(first.numbers.self()!.user)?.role, 'member');
@@ -296,6 +306,10 @@ test('a member who pressed Accept on their own PC gets their companies on the ne
   new KvRepo(first.db).set('plan-pc', lap.company.selfKey, false, 1);
   assert.deepEqual(await laptop.offers(lapDir).forThisPc(), []);
   new KvRepo(first.db).delete('plan-pc', lap.company.selfKey);
+  // the same PC joins again with its key, let in by an Accept that is not the member's own: their earlier one still counts
+  const row = first.numbers.deviceByKey(lap.company.selfKey)!;
+  await (first.remote as unknown as { link(input: object): Promise<unknown> }).link({ kind: 'personal', user: row.user, info: { id: row.ref, name: row.name, kind: 'pc', pub: row.key, addresses: [] } });
+  assert.deepEqual(Object.keys(await laptop.list(lapDir)), [SHOP]);
   assert.ok('ok' in await laptop.offers(lapDir).addHere(b));
   await settle(20);
   assert.deepEqual(listed(shop, 'pc'), ['Desk', 'Laptop']);

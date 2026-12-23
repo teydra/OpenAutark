@@ -217,7 +217,7 @@ test('a renewal the router does not answer is tried again on the one timer, and 
   const answers = [true, false, false, true];
   let maps = 0;
   const keeper = new PortKeeper({ map: async (port) => (answers[maps++] ? { url: `http://198.51.100.7:${port}`, via: 'nat-pmp', lease: 120, remove: async () => {} } : undefined) }, (url) => urls.push(url));
-  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   await keeper.start(47812);
   t.mock.timers.tick(60_000); await flush();
   assert.equal(maps, 2, 'renewed at half the lease');
@@ -229,11 +229,38 @@ test('a renewal the router does not answer is tried again on the one timer, and 
   assert.equal(keeper.url(), 'http://198.51.100.7:47812');
   assert.deepEqual(urls, ['http://198.51.100.7:47812', undefined, 'http://198.51.100.7:47812']);
   await keeper.stop();
-  const none = new PortKeeper({ map: async () => { maps++; return undefined; } }, () => {});
-  const before = maps;
+});
+
+test('a first try the router refuses is made again at the work pace, at most every 30 minutes, until it maps or the port is given up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const urls: Array<string | undefined> = [];
+  let maps = 0;
+  let refuse = 1;
+  const map = async (port: number) => (++maps > refuse ? { url: `http://198.51.100.7:${port}`, via: 'nat-pmp' as const, lease: 3600, remove: async () => {} } : undefined);
+  const keeper = new PortKeeper({ map }, (url) => urls.push(url));
+  await keeper.start(47812);
+  assert.deepEqual([maps, keeper.url(), urls], [1, undefined, []], 'refused right after the start');
+  t.mock.timers.tick(againIn(1, PACE.work)); await flush();
+  assert.deepEqual([maps, keeper.url(), urls], [2, 'http://198.51.100.7:47812', ['http://198.51.100.7:47812']], 'open a minute later, said once');
+  await keeper.stop();
+
+  maps = 0;
+  refuse = Infinity;
+  const none = new PortKeeper({ map }, (url) => urls.push(url));
+  urls.length = 0;
   await none.start(1);
-  t.mock.timers.tick(3_600_000); await flush();
-  assert.equal(maps, before + 1, 'no router at all: no retries');
+  for (const [index, minutes] of [1, 2, 4, 8, 16, 30, 30].entries()) {
+    t.mock.timers.tick(minutes * 60_000 - 1); await flush();
+    assert.equal(maps, index + 1, `not before ${minutes} min`);
+    t.mock.timers.tick(1); await flush();
+    assert.equal(maps, index + 2, `asked again after ${minutes} min`);
+  }
+  await none.stop();
+  const asked = maps;
+  t.mock.timers.tick(24 * 3_600_000); await flush();
+  assert.equal(maps, asked, 'a port given up leaves no timer');
+  assert.deepEqual(urls, [], 'and a router that never maps changes nothing');
 });
 
 test('a try that ends like the one before is only counted; a changed one is written again and says how many went by', async () => {
@@ -250,4 +277,67 @@ test('a try that ends like the one before is only counted; a changed one is writ
   broken = true;
   await map.map(47812);
   assert.deepEqual(lines.slice(2), [{ step: 'router', from: 'system', count: 1, quiet: 2 }, { step: 'failed', result: 'error', error: 'Error' }], 'no error text, no address');
+});
+
+test('what the router still holds is removed although its last renewal got no answer: at a stop and at another port, not once its lease has ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const calls: string[] = [];
+  let answers = true;
+  const map = async (port: number) => {
+    calls.push(answers ? `map ${port}` : `no answer ${port}`);
+    return answers ? { url: `http://198.51.100.7:${port}`, via: 'upnp' as const, lease: 3600, remove: async () => { calls.push(`remove ${port}`); } } : undefined;
+  };
+  const keeper = new PortKeeper({ map }, () => undefined);
+  const missed = async (port: number) => {
+    answers = true;
+    await keeper.start(port);
+    answers = false;
+    t.mock.timers.tick(1_800_000); await flush();
+    assert.equal(keeper.url(), undefined, 'not advertised after the missed renewal');
+  };
+  await missed(1);
+  await keeper.stop();
+  assert.deepEqual(calls.splice(0), ['map 1', 'no answer 1', 'remove 1'], 'half the lease was left');
+  await missed(1);
+  answers = true;
+  await keeper.start(2);
+  assert.deepEqual(calls.splice(0), ['map 1', 'no answer 1', 'remove 1', 'map 2'], 'the old port goes before the new one comes');
+  await keeper.stop();
+  calls.length = 0;
+  await missed(1);
+  t.mock.timers.tick(1_800_000); await flush();
+  await keeper.stop();
+  assert.ok(!calls.includes('remove 1'), 'after its lease the port may be another PC\'s');
+});
+
+test('a stop while the router is asked removes what that try opened; a start right after it maps only once that is gone', async () => {
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const calls: string[] = [];
+  const urls: Array<string | undefined> = [];
+  const answer: Array<() => void> = [];
+  const map = (port: number) => new Promise<{ url: string; via: 'nat-pmp'; lease: number; remove: () => Promise<void> }>((resolve) => {
+    calls.push(`map ${port}`);
+    answer.push(() => resolve({ url: `http://198.51.100.7:${port}`, via: 'nat-pmp', lease: 3600, remove: async () => { await settle(); calls.push(`remove ${port}`); } }));
+  });
+  const keeper = new PortKeeper({ map }, (url) => urls.push(url));
+  const first = keeper.start(1);
+  await settle();
+  const stopped = keeper.stop();
+  const again = keeper.start(1);
+  await settle();
+  assert.deepEqual(calls, ['map 1'], 'one request at a time');
+  answer[0]();
+  await stopped;
+  await settle();
+  assert.deepEqual(calls, ['map 1', 'remove 1', 'map 1'], 'the old removal cannot close the new opening');
+  answer[1]();
+  await Promise.all([first, again]);
+  assert.deepEqual(urls, ['http://198.51.100.7:1'], 'the ended try was never advertised');
+  await keeper.stop();
+  assert.equal(calls.at(-1), 'remove 1');
+  const early = keeper.start(3);
+  await keeper.stop();
+  await early;
+  assert.ok(!calls.includes('map 3'), 'a start that was stopped at once asks nobody');
 });

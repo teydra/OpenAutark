@@ -92,7 +92,8 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   }
   const entry = numbers.deviceByKey(info.pub); // the certificate names the stored user: only ever the one Accept named
   if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
-  keepHand(deps.db, entry, accepted.byHand === true && user === self.user);
+  const byHand = accepted.byHand === true && user === self.user;
+  if (byHand || !listed) keepHand(deps.db, entry, byHand); // listed: the same device joins again with its key, an earlier proof stays
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   if (old.length) deps.endPhones?.(old);
