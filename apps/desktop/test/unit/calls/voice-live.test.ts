@@ -15,10 +15,10 @@ import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { CodexLive } from '../../../src/runtime/calls/voice/voice-engines.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
-import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, CUT_MAX_MS, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -175,12 +175,12 @@ test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan t
 
 // ------------------------------------------------------------------ the sideband
 
-function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}) {
+function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}, on: Partial<LiveVoiceEvents> = {}) {
   const { connect, last, sockets } = fakeConnect();
   const { log, events } = recorder();
   const timers: Array<{ ms: number; run: () => void; stopped: boolean }> = [];
   const later = (ms: number, run: () => void) => { const timer = { ms, run, stopped: false }; timers.push(timer); return { stop: () => { timer.stopped = true; } }; };
-  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events, connect, instructions: 'You are Ava.', later, ...extra });
+  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: { ...events, ...on }, connect, instructions: 'You are Ava.', later, ...extra });
   return { session, socket: last(), sockets, log, timers };
 }
 
@@ -330,7 +330,7 @@ test('a stop cuts the voice at the leg at once; the cut ends with the next answe
   socket.message({ type: 'session.output_transcript.delta', delta: 'A long answer' });
   session.interrupt();
   session.interrupt();
-  assert.deepEqual(cuts, [true], 'cut once, in the same tick');
+  assert.deepEqual(cuts.splice(1), [true], 'cut in the same tick; a second stop says so again, for the leg counts CUT_MAX_MS too');
   assert.equal(timers.at(-1)!.ms, CUT_MAX_MS);
   socket.message({ type: 'session.output_transcript.delta', delta: ' goes on' });
   assert.deepEqual(cuts, [true], 'the rest of the cut answer stays cut');
@@ -348,7 +348,33 @@ test('a stop cuts the voice at the leg at once; the cut ends with the next answe
   session.close();
 });
 
-// ------------------------------------------------------------------ VoiceCalls: the next engine, the cut to the device
+test('what the person heard of an answer: only up to a cut, nothing while the leg plays no sound – and then it is said again', () => {
+  const said: Array<{ text: string; heardChars?: number }> = [];
+  const { session, socket } = sideband({}, { said: (text, heard) => { said.push({ text, ...(heard.heardChars !== undefined ? { heardChars: heard.heardChars } : {}) }); } });
+  socket.emit('open');
+  const answer = (text: string, during?: () => void) => {
+    socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+    socket.message({ type: 'session.output_transcript.delta', delta: text.slice(0, 5) });
+    during?.();
+    socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: text } });
+  };
+  answer('All of it.');
+  answer('Only the start of it.', () => session.interrupt());
+  answer('All again.');
+  const before = socket.sent.length;
+  session.feed({ type: PLAYBACK, still: true });
+  answer('The meeting is at nine.');
+  session.feed({ type: PLAYBACK, still: false });
+  answer('It is at nine.');
+  assert.deepEqual(said, [{ text: 'All of it.' }, { text: 'Only the start of it.', heardChars: 5 }, { text: 'All again.' }, { text: 'The meeting is at nine.', heardChars: 0 }, { text: 'It is at nine.' }]);
+  const told = socket.sent.slice(before);
+  assert.equal(told.length, 1, 'the voice learns it once the sound is back');
+  assert.match(JSON.stringify(told[0]), /speakable.*The meeting is at nine\./);
+  session.feed({ type: PLAYBACK, still: true });
+  session.feed({ type: PLAYBACK, still: false });
+  assert.equal(socket.sent.length, before + 1, 'nothing was lost: nothing to say');
+  session.close();
+});
 
 function calls(allowPaid: boolean) {
   const h = harness();
@@ -408,6 +434,31 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
   assert.deepEqual(controls, [{ callId, event: { type: OUTPUT_CUT, on: true } }], 'a device leg hears the cut as calls.voiceControl');
   voice.stop();
   assert.equal(opened.closed, true);
+});
+
+test('VoiceCalls: a cut and the device\'s words about its sound are in the log, and the voice hears that it stands still', async () => {
+  const { h, chat, services, log } = calls(true);
+  const fed: Array<Record<string, unknown>> = [];
+  const opened = Object.assign(session(), { feed: (event: Record<string, unknown>) => { fed.push(event); } });
+  const logged: unknown[][] = [];
+  const line = (level: string) => (message: string, data?: Record<string, unknown>) => logged.push([level, message, data]);
+  Object.assign(h.services, { log: { debug() {}, error() {}, warn: line('warn'), info: line('info') } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine: (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => ({ session: opened, answer: ANSWER }) }) });
+  const device = { key: 'dev-1', name: 'Phone' };
+  const callId = log.start(chat.id, device);
+  await voice.connect(callId, device.key, OFFER);
+  logged.length = 0;
+  voice.cut(callId, true);
+  const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
+  const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', words: 'never logged' };
+  voice.relayed(callId, device.key, [still, null, 'x', phone]);
+  assert.deepEqual(logged, [
+    ['info', 'call voice cut', { callId, on: true }],
+    ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
+    ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '' }],
+  ]);
+  assert.deepEqual(fed, [still]);
+  voice.stop();
 });
 
 test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {

@@ -48,10 +48,12 @@ import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
 import { appShell } from '../phone/app-shell.ts';
+import { promptOverAdb } from '../phone/prompt-over-adb.ts';
 import { secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
+import { zoneToHand, zoneToTake } from './join-zone.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
@@ -66,6 +68,7 @@ import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
+import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
 import { forgetRemoved } from '../remote/company-keys.ts';
@@ -134,12 +137,19 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
  * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
  * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
  * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
- * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced.
+ * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced. `zone`: my
+ * person's time zone, from their PC that accepted this one (join-zone.ts). My name comes first: with it the values my person
+ * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
  */
-export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string): void {
-  const named = explicitCompanyName(company);
-  if (named && !explicitCompanyName(s.settings.get().profile?.company)) s.settings.update({ profile: { company: named } });
-  finishFirstRun(s, person);
+export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
+  s.settings.latest?.(); // a name or zone set a moment ago counts
+  const owner = nameOwner(s, person);
+  const { profile } = s.settings.get();
+  const named = explicitCompanyName(profile?.company) ? '' : explicitCompanyName(company);
+  // Only beside a name written here: that makes this profile the newer one. Without one the person's own arrives with the sync.
+  const timezone = owner || named ? zoneToTake(zone, profile?.timezone, system) : undefined;
+  if (named || timezone) s.settings.update({ profile: { ...(named ? { company: named } : {}), ...(timezone ? { timezone } : {}) } }); // one change, as before
+  finishFirstRun(s);
 }
 
 const COMPANY = { ns: 'company.state', key: 'setUp' } as const;
@@ -176,10 +186,17 @@ export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: P
  * none is set yet (an employee's PC named its company after the person's folder before: "company-3").
  */
 export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name?: string): void {
-  const own = name?.trim().slice(0, 80);
-  if (own && !s.settings.get().profile?.name?.trim()) s.settings.update({ profile: { name: own } });
+  nameOwner(s, name);
   if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
   isSetUp(s); // the mark
+}
+
+/** The name I joined with is this PC's person's name where none is set yet; true when it was written. */
+function nameOwner(s: Pick<RuntimeServices, 'settings'>, name?: string): boolean {
+  const own = name?.trim().slice(0, 80);
+  if (!own || s.settings.get().profile?.name?.trim()) return false;
+  s.settings.update({ profile: { name: own } });
+  return true;
 }
 
 /** B-078 (D15): an employee's PC accepted here – the personal manager's one wake about that person (idempotent per person). */
@@ -223,7 +240,8 @@ export function createDevices(input: DevicesInput): Devices {
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
-    joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
+    timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
+    joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
     rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); courier.withdrawOf(key); }, // a company removed here and joined again follows again
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
@@ -290,7 +308,7 @@ export function createDevices(input: DevicesInput): Devices {
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
-  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); await takeLists(sync, id); };
+  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); return takeLists(sync, id); };
   const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
   const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
@@ -347,7 +365,8 @@ export function createDevices(input: DevicesInput): Devices {
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
   const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id) });
   const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
-  const { phone } = screens;
+  // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
+  const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet } })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });

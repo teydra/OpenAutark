@@ -31,6 +31,9 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
   server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
   Settings › Devices does; Remove (on a CEO's device) ends it on every device.
+- The link comes back by itself after a restart (once the phone was unlocked the first time), after an app update, and with
+  phone use on also when Android ended the app. After Android's **Force stop**, or if the phone stays away, the person opens
+  the app once. An offline phone needs no ADB: `phone.status` names it and says since when.
 - The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. Every plan
   signs in from the phone as well (its tile under Settings › Models): the provider's page opens in the phone's own
   browser, the person confirms there, and Autark is in front again, signed in. Where a page shows a code or asks for

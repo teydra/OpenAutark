@@ -26,9 +26,10 @@
 // own:true, title, text} goes to every new page and as the answer (Settings › General shows it, ui/lib/phone-usage.ts); only the
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
-// available, title, text, always, alwaysTitle, alwaysText} goes to every new page ({always} the second switch, b1 G2), as the answer and when the app comes to the front (Settings › General).
+// available, title, text, always, alwaysTitle, alwaysText, locked, lockedTitle, lockedText} goes to every new page ({always} the second
+// switch, b1 G2; {locked} the third, 22.12.2026: also while the phone is locked), as the answer and when the app comes to the front (Settings › General).
 // 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
-// phone" or "Use its screen and apps"; {t:'agentsHere', on, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
+// phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
@@ -49,7 +50,8 @@
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
 // current, error?} and its 'call.audioRoute' {route} switches and is answered with the same message (CallAudioRoute); the same message
-// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
+// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. 22.12.2026: a running call's
+// {t:'call.sound', …} says how the phone's sound stands, and the page's own 'call.sound' has the app take it back (CallSound). An accepted ring's call:
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
 // tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
@@ -95,6 +97,7 @@ import com.teydralab.autark.android.phoneuse.PlanHearing;
 import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.ShareWait;
 import com.teydralab.autark.android.phoneuse.UseLink;
+import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -161,6 +164,8 @@ final class NativePort {
     private WebView view;
     /** The page's audio picker hears devices come and go (CallAudioRoute.watch). */
     private android.media.AudioDeviceCallback routeWatch;
+    /** How a running call's sound stands, to the page (CallSound). */
+    private final Consumer<JSONObject> callSound = this::send;
     private JSONObject companies;
     private JSONObject status;
     private String crash;
@@ -232,6 +237,7 @@ final class NativePort {
         sendCrash();
         sendFeedbackOpen();
         PhoneSignIn.page(own, signIn);
+        CallSound.listen(callSound);
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
@@ -270,9 +276,10 @@ final class NativePort {
     /** 16.12.2026 (task 2.1.29): the phone's "Listen for 'Hey Autark'" switch and its words to the page (Settings › General). */
     void sendHotword() {
         try {
-            send(new JSONObject().put("t", "hotword").put("on", Hotword.on(activity)).put("available", Hotword.available(activity))
+            send(new JSONObject().put("t", "hotword").put("on", Hotword.ready(activity)).put("available", Hotword.available(activity))
                 .put("title", Hotword.title()).put("text", Hotword.text(activity))
-                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText()));
+                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText())
+                .put("locked", Hotword.locked(activity)).put("lockedTitle", Hotword.lockedTitle()).put("lockedText", Hotword.lockedText()));
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
@@ -352,12 +359,13 @@ final class NativePort {
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
                 if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason)));
             }));
+            UseService.takes(source); // "Hey Autark" lets go first (Fable's review: both recorded, and a wrong reaction opened the panel over the app)
             boolean opened = source.start((block, count) -> sendPcm(id, round, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
                 mixStop(null);
                 send(message("mix.lost", "id", id));
             }));
-            if (!opened) { source.stop(); mixId = null; micFailed(id); return; }
+            if (!opened) { source.stop(); UseService.took(source); mixId = null; micFailed(id); return; }
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
@@ -376,7 +384,9 @@ final class NativePort {
         mixId = null;
         MixedMic running = mix;
         mix = null;
-        if (running != null) running.stop();
+        if (running == null) return;
+        running.stop();
+        UseService.took(running);
     }
 
     /** One mixed block to the page (the microphone's thread): PCM16 little-endian, base64. */
@@ -547,6 +557,7 @@ final class NativePort {
         sink = null;
         ridden = null;
         if (voice) voice(false, null, false);
+        CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
         screen.stop(null);
@@ -595,6 +606,7 @@ final class NativePort {
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
+            case "call.sound": CallSound.mend(text(in, "why"), true); break;
             case "call.accepted": sendAccepted(); break;
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
@@ -603,7 +615,8 @@ final class NativePort {
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
-            case "hotword": if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
+            case "hotword": if (in.has("locked")) Hotword.setLocked(activity, in.optBoolean("locked"));
+                if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
             case "agentsHere":
                 if (in.has("on")) AgentsHere.set(activity, in.optBoolean("on"));
                 else if (in.has("screen")) AgentsHere.setScreen(activity, in.optBoolean("screen"));

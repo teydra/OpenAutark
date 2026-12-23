@@ -58,8 +58,10 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * it. 'read' `{stream, seq, waitMs}` answers `{data}` as soon as there is some, `{data: ''}` after waitMs, `{end: true}` when the stream is
  * over; several wait at once and are filled strictly in the order of their seq, whichever arrives first. 'close' `{stream}` answers `{}`.
  * A call that fails ends the stream; nothing is sent twice. An older app answers "Unknown step shell.".
+ * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
+ * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

@@ -731,9 +731,17 @@ the part's turn runs on, last step, last note, first line of its result) and a w
 and 20 in all always, more while the disk keeps 10 GiB free (`shared/model/worktrees.ts`), else the part waits for one to
 close; `shell.exec`
 and `secrets.run` without `cwd` run in the part's folder (`ToolContext.split.cwd`, `tools/builtin/files.ts commandCwd`). A
-part that hits a usage limit waits without using an attempt while no account can run it – at the dispatcher's account gate (`splits/holds.ts`). When all parts ended, the origin gets one
-wake (counts) and the "# Split results" block on its next turn on that thread (`splits/gather.ts`); that merge answers
-whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+part that hits a usage limit waits without using an attempt while no account can run it – at the dispatcher's account gate (`splits/holds.ts`). **Each part comes back on its own the moment it ended** (22.12.2026, `splits/gather.ts`; measured
+before: 310 quiet results lay finished 58 min on average, hidden until their last sibling ended). Its result stands in the
+"# Split results" block of the origin's next turn on that thread, whatever that turn is about, and a turn of the origin that
+runs reads it at its next step (`gather.ts arrive` → `Dispatcher.tell` with `onTold`, noted as read only once a model
+request has it), so no result is lost or given twice. How it comes back the part chooses as its last step:
+`agents.split_tell {to: "origin", end, text}` keeps `text` as its result (its run's 'Answer' items with `data.closing`) and
+ends its turn with the call where the engine can; `end: "wake"` wakes the origin while the siblings work, `"quiet"` waits for
+its next step or turn. The choice is the row's `notify`, which starts as the origin's wish (`agents.split` `notify`), so it
+survives a restart; plain last words follow that wish. A part that did not finish always wakes, and so does the group's last
+end (one wake with the counts). The origin calls a working part back early with `agents.split_tell {to: n, end}`: the part
+reads at its next step that it ends now with what it has. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1584,9 +1592,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
-  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. And between two PCs that are
-  apart: an agent changes the value on one while the person marks or edits that account on the other; the account row is taken
-  whole and the newer one wins, so mark and yes then stand on the agent's value (3.1.42: the yes names the value's version).
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. Between two PCs that were apart
+  the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
+  about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
+  0.3.76-beta.5 counts nothing, so its newer row still brings them whole.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",

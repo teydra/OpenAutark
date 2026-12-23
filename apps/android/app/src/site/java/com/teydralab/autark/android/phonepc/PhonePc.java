@@ -77,6 +77,7 @@ public final class PhonePc {
         String its = kept.getString(COMPANY, null);
         if (company == null || !able(context) || kept.getBoolean(REMOVING, false) || (its != null && !its.equals(company)) || !may(context)) { tell(); return; }
         kept.edit().putBoolean(ON, true).putString(COMPANY, company).putString(PHONE, phone).apply();
+        AgentsHere.tell(); // whether something is on beneath the phone's switch is part of what its row shows
         synchronized (PhonePc.class) { if (joinCode != null) code = joinCode; }
         start(context);
     }
@@ -84,6 +85,7 @@ public final class PhonePc {
     /** The person turned it off, here or in the notice. Everything stays, and the next on needs no code. */
     public static void off(Context context) {
         prefs(context).edit().putBoolean(ON, false).apply();
+        AgentsHere.tell();
         halt(context);
     }
 
@@ -113,6 +115,7 @@ public final class PhonePc {
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
         tell();
+        AgentsHere.tell();
         WORK.execute(() -> clear(app));
     }
 

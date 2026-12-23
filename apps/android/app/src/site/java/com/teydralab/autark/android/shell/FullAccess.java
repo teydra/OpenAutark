@@ -164,9 +164,15 @@ public final class FullAccess {
         for (Map.Entry<String, ShellStream> one : OPEN.entrySet()) if (one.getKey().startsWith(device + "/")) one.getValue().close();
     }
 
-    /** The person switched off agents or phone use here: what an agent left running ends, too (any thread). */
-    public static void stopped(String device) {
-        end(device);
+    /** The person switched off agents or phone use here (any thread). Both switches are the whole phone's, so what an agent of
+     *  any company left running ends, also of one that has no link right now. */
+    public static void stopped() {
+        for (ShellStream one : OPEN.values()) one.close();
+        leftovers(null);
+    }
+
+    /** Ends what agents left running: this company's, null: every company's. */
+    private static void leftovers(String device) {
         WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* no helper, so nothing of it runs */ } });
     }
 
@@ -175,7 +181,8 @@ public final class FullAccess {
         if (device == null) return;
         boolean on = ShellState.granted(context, device);
         if (on) ShellState.revoke(context, device); // first: a stream that opens this moment looks once more
-        stopped(device);
+        end(device);
+        leftovers(device);
         if (!on || ShellState.any(context)) return;
         settled(context);
         ShellPairing.stop();

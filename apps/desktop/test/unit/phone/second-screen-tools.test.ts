@@ -53,7 +53,7 @@ test('phone.open names the agent\'s place, and its answer says where the app ope
 test('only screen "main" asks a linked PC for a newer version; every other open reaches older ones as before', (t) => {
   const open = rig(t, true).tool('phone.open');
   assert.deepEqual(open.wire!({ package: 'com.maps' }), { name: 'phone.open', args: { package: 'com.maps' } });
-  assert.equal(open.wire!({ package: 'com.maps', screen: 'main' })!.since, '0.3.76');
+  assert.equal(open.wire!({ package: 'com.maps', screen: 'main' })!.since, '0.3.76-beta.1');
 });
 
 test('a phone that is kept dark still shows the second screen, and no picture of its own', async (t) => {

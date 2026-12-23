@@ -310,9 +310,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   emulator(args: EmulatorArgs, signal: AbortSignal): Promise<unknown> { return this.sdk.emulator(args, signal); }
 
   /** Starts the second screen's helper on this phone (2.1.98; its lines: second-screen-helper.ts) as adb's own user, whose rights a screen
-   *  of its own takes. Its file stays there under its content's name and is sent once. `sdk` alone: this Android is older than `minSdk`,
+   *  of its own takes; `main` PromptInput: the one for Android's prompt (prompt-over-adb.ts). Its file stays there under its content's name and is sent once. `sdk` alone: this Android is older than `minSdk`,
    *  nothing was sent or started. The helper ends with its adb process: cable out, Autark gone, lease released. */
-  async startDisplay(serial: string, jar: { file: string; name: string; bytes: number }, minSdk: number, step?: PhoneStepOptions): Promise<{ sdk: number; lease?: Lease }> {
+  async startDisplay(serial: string, jar: { file: string; name: string; bytes: number }, minSdk: number, step?: PhoneStepOptions, main: 'PhoneDisplay' | 'PromptInput' = 'PhoneDisplay'): Promise<{ sdk: number; lease?: Lease }> {
     const { supervisor } = this.deps;
     if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
     const device = await this.pick(serial);
@@ -330,7 +330,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     if (!adb) throw new WorkforceError('unavailable', 'adb is not on this PC any more.');
     this.admit(step);
     // No terminal (-T): its lines come through unchanged. exec: the helper itself hears it when adb hangs up.
-    const command = `CLASSPATH=${remote} exec app_process / com.teydra.autark.display.PhoneDisplay`;
+    const command = `CLASSPATH=${remote} exec app_process / com.teydra.autark.display.${main}`;
     return { sdk, lease: supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'] }) };
   }
 

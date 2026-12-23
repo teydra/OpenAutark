@@ -17,9 +17,6 @@
 //    could answer its own request.
 // Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
 
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -31,7 +28,7 @@ import { keycode } from './adb-args.ts';
 import type { PhoneApp, PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
 import type { PhoneAdbLink } from './drivers.ts';
 import { phoneLink } from './link.ts';
-import { PhoneDisplay } from './second-screen-helper.ts';
+import { helperFile, PhoneDisplay } from './second-screen-helper.ts';
 import { parseDump, renderDump, screenOf } from './uiautomator.ts';
 
 /** Android 14: the first that can leave the person's screen on top and in focus (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the same
@@ -101,12 +98,9 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
   /** What opens no second screen, with the words for the answer: a phone whose Android is too old, by its name; else the ADB serial it failed on. */
   const refused = new Map<string, { why: string; until: number }>();
   let stopped = false;
-  let helper: Promise<{ file: string; name: string; bytes: number }> | undefined;
   const labels = new Map<string, PhoneApp>();
 
-  const jar = () => helper ??= readFile(deps.jar).then((data) => ({
-    file: path.resolve(deps.jar), name: `autark-display-${createHash('sha256').update(data).digest('hex').slice(0, 16)}.jar`, bytes: data.length,
-  })).catch((error) => { helper = undefined; throw error; });
+  const jar = helperFile(deps.jar);
 
   const nameOf = (seat: Seat): string => seat.shown ?? seat.adb;
   const drop = (seat: Seat): void => { seat.idle.clear(); seats = seats.filter((item) => item !== seat); };

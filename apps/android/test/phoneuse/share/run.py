@@ -86,7 +86,9 @@ stubs = {
         public void createNotificationChannel(NotificationChannel channel) {}
         public void deleteNotificationChannel(String id) {}
         public void notify(int id, Notification notice) { Service.notice = notice; }
+        public android.service.notification.StatusBarNotification[] getActiveNotifications() { return new android.service.notification.StatusBarNotification[0]; }
     """,
+    "android.service.notification.StatusBarNotification": "public int getId() { return 0; }",
     "android.app.PendingIntent": """
         public static final int FLAG_UPDATE_CURRENT = 1, FLAG_IMMUTABLE = 2;
         public static PendingIntent getActivity(Object context, int code, Object intent, int flags) { return new PendingIntent(); }
@@ -119,6 +121,7 @@ stubs = {
         public Context getApplicationContext() { return this; }
         public String getPackageName() { return "synthetic"; }
         public Object startService(Intent intent) { return null; }
+        public Object startForegroundService(Intent intent) { return null; }
         public boolean stopService(Intent intent) { return true; }
         public int checkSelfPermission(String name) { return 0; }
         public Object getSystemService(String name) { return getSystemService(android.hardware.display.DisplayManager.class); }
@@ -317,6 +320,7 @@ stubs = {
     package + ".AppNotices": "static android.app.Notification.Builder branded(android.app.Notification.Builder builder) { return builder; }",
     package + ".CallAudioRoute": "static void begin(Object on) {} static void reset(Object on) {} static void unwatch(Object on, Object watch) {}",
     package + ".CallSession": "static void end(Object context) {}",
+    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void unlisten(Object to) {}",
     package + ".CallVoiceNote": 'static final String TEXT = "";',
     package + ".MainActivity": """
         static int voiceStops;
@@ -366,7 +370,7 @@ stubs = {
         private final Quiet speech = new Quiet(), downloads = new Quiet();
         private WebMessagePort port;
         private int syncGeneration;
-        private Object view, routeWatch;
+        private Object view, routeWatch, callSound;
         private String ridden;
         private boolean voice;
         /** What the page was told, in order. */

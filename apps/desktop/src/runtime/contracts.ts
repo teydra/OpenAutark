@@ -69,6 +69,8 @@ export interface SettingsService {
   get(): Settings;
   /** `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it. */
   update(patch: SettingsPatch, how?: { synced?: boolean }): Settings;
+  /** get() with the changes on disk that were not handed over yet: before a decision that rests on what the person set. */
+  latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
   drainAdopted?(): string[];
   /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the picture the person chose here (CARRIED). */
@@ -184,6 +186,8 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
+  /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
+  newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -222,8 +226,8 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
-  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
-  recover(input?: { interruptedRuns?: readonly string[] }): number;
+  /** On startup: one pass over task owners and waits, cut-off turns woken, a `stuck` task paused (agents/turn-wakes.ts); returns how many tasks go on. */
+  recover(input?: { interruptedRuns?: readonly string[]; stuck?: readonly { taskId: string; times: number }[] }): number;
 }
 // ------------------------------------------------------------------ the clock & wakes
 
@@ -256,7 +260,7 @@ export interface Dispatcher {
   /** 06.12.2026: running turns per account id on this PC (accounts.running – owner-only, never in activity()). */
   accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
-  tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
+  tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */

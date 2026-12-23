@@ -521,13 +521,12 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 4,
-   "sha256": "d921b3749652322416df085c22232d07b680532f51c22c8513a835b8a3cea035",
+   "v": 9,
+   "sha256": "825a65eef5f83b0d51b95ed1b911de63ab394800372d508a1ed069ce5c3c8018",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
     "phone.record_input",
-    "phone.ui_tree",
     "secrets.save"
    ]
   },
@@ -543,13 +542,14 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 3,
-   "sha256": "18b398123d05505b6acb80e8ccc7775fff90d31f809eec6c003c89fedddbd563",
+   "v": 4,
+   "sha256": "91a22e9858181d2b3e51a0bba1bc912e232ea7ee570fca108190db0cb4c1d8b9",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.requests",
-    "knowledge.open"
+    "knowledge.open",
+    "phone.status"
    ]
   },
   "skills/devices/phone-calls.md": {
@@ -815,8 +815,8 @@
    ]
   },
   "skills/splitting/SKILL.md": {
-   "v": 8,
-   "sha256": "3638c6021c4c7c81236e9b0a7ba902b9412ccaedae4653659a134e9115996838",
+   "v": 9,
+   "sha256": "d87636c23577406f2e2a225b7bde20aaf31834eb349b762781c278845a65ae95",
    "minApp": "0.3.75",
    "uses": [
     "agents.split",
