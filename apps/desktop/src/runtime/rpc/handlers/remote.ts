@@ -15,6 +15,7 @@ import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
+import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { input, optText, pairCode, text } from '../params.ts';
 import type { HandlerTable, MethodSpec } from '../table.ts';
@@ -158,7 +159,7 @@ export function register(table: HandlerTable): void {
     const app = ctx.services.host.app;
     // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only

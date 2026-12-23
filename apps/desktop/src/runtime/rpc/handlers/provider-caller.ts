@@ -9,6 +9,7 @@ import type { DetectionReport } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { input, notFound, optBool, text } from '../params.ts';
+import { ownWord } from '../own-word.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /**
@@ -64,6 +65,8 @@ export function registerPlanPcs(table: HandlerTable): void {
     const o = input(params);
     const mine = optBool(o, 'mine');
     if (mine === undefined) throw new WorkforceError('bad_request', 'mine must be true or false.');
+    // "Not mine" only takes away; "It is mine" proves that PC, so a phone that is only listed here cannot say it
+    if (mine && !ownWord(ctx)) throw new WorkforceError('forbidden', 'Say this in Autark\'s window on this PC, or on a phone you accepted there.');
     if (!ctx.services.accounts.planPc) notFound('Plans of other PCs');
     ctx.services.accounts.planPc!(text(o, 'device', { max: 128 }), mine);
     return { ok: true as const };

@@ -13,9 +13,9 @@ import { finishedTasks, taskViews } from '../lib/task-map.ts';
 import { Icon } from '../lib/ui.tsx';
 import { Calendar } from './Calendar.tsx';
 import { EventPane } from './EventPane.tsx';
-import { watchFinished } from './page-data.ts';
+import { useCalendar, watchFinished } from './page-data.ts';
 import { myLists } from '../../shared/model/person-lists.ts';
-import { doneOpen, editing, oneColumn, type PageScope } from './page-state.ts';
+import { doneOpen, oneColumn, type PageScope } from './page-state.ts';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
 
@@ -41,7 +41,8 @@ export function TasksPage(props: { scope?: PageScope }) {
   const index = taskViews.value;
   const { todo, later, done } = myLists(index.values(), finishedTasks.value, now, dayStart, dayEnd);
   const rows = (tasks: typeof todo, label: string) => <ul class="todo-rows" aria-label={label}>{tasks.map((task) => <TodoRow key={task.id} task={task} now={now} />)}</ul>;
-  const side = editing.value !== null;
+  const calendar = useCalendar(today, zone);
+  const side = calendar.editing.value !== null;
   return (
     <div class="tasks-page" data-view={side ? 'calendar' : oneColumn.value}>
       {scope === 'main' && !isMobile.value && <Header zone="main" class="tasks-header" title="Tasks" />}
@@ -62,8 +63,8 @@ export function TasksPage(props: { scope?: PageScope }) {
           )}
         </section>
         <aside class="tasks-side" aria-label="Calendar">
-          <EventPane zone={zone} />
-          <Calendar now={now} zone={zone} lookup={(id) => index.get(id)} />
+          <EventPane zone={zone} editing={calendar.editing} row={calendar.row} />
+          <Calendar calendar={calendar} now={now} zone={zone} lookup={(id) => index.get(id)} />
         </aside>
       </div>
     </div>

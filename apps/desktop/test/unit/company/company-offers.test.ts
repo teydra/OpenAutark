@@ -10,10 +10,11 @@ import { merged } from '../../../src/runtime/remote/company-offers.ts';
 import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
 import { takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { linkKindOf } from '../../../src/runtime/company/index.ts';
-import { localProfile } from '../../../src/runtime/root/profiles.ts';
+import { localProfile, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, type Pc } from './account-rig.ts';
+import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
 import { settle, type Dev } from './rig.ts';
 
@@ -229,6 +230,63 @@ test('a PC or phone another person\'s device let in under a member\'s name sees 
   assert.ok('ok' in await laptop.offers(lapDir).addHere(b));
   await settle(20);
   assert.deepEqual(listed(shop, 'pc'), ['Desk', 'Laptop']);
+});
+
+test('"It is mine" and an Accept prove a device in the window or on a phone proven there, not on one that is only listed', async () => {
+  const { world, desk, laptop, first, shop, lap, firstDir, lapDir, b } = await memberPcs('phone-word');
+  const lapKey = lap.company.selfKey;
+  const services = {
+    db: first.db, numbers: first.numbers, host: { app: desk.app(firstDir) },
+    accounts: { planPc: (device: string, mine: boolean) => new KvRepo(first.db).set('plan-pc', first.repo.list().find((row) => row.id === device)!.publicKey!, mine, 1) },
+  };
+  const as = (scope: object, method: string, params: object) => handlers.get(method)!.handler(params as never, { scope, services, extras: { remote: first.remote } } as never);
+  /** The phone's row on the member's PC, linked with it as its own person's (devices/phones/scope.ts). */
+  const linked = (phone: Phone, at: Dev) => {
+    const row = first.numbers.deviceByKey(Phone.pub(phone.keys.get(at.company.keys.pub()!)!))!;
+    if (!first.repo.list().some((record) => record.publicKey === row.key)) {
+      first.repo.upsert({ id: row.ref!, name: row.name, kind: 'phone', role: 'client', fingerprint: '', publicKey: row.key, addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
+    }
+    const scope = phoneScope({ db: first.db, numbers: () => first.numbers }, phone.idIn(first));
+    assert.equal(scope?.kind, 'device', 'it works there as the member');
+    return scope!;
+  };
+  const lapId = first.repo.list().find((row) => row.publicKey === lapKey)!.id;
+  const nothing = async (why: string) => {
+    assert.deepEqual(await laptop.offers(lapDir).forThisPc(), [], why);
+    await assert.rejects(lap.mesh.call(first.identity.deviceId, 'account.grant', { company: b, device: { ...newPc(5), name: 'Laptop' } }), refused, why);
+    assert.deepEqual(listed(shop, 'pc'), ['Desk'], why);
+  };
+  /** What a new PC is offered that asks the member's PC to join, by its person's My ID, once `scope` accepted it. */
+  const acceptedBy = async (scope: object, name: string, host: string) => {
+    const pc = new Pc(world, `phone-word-${name}`, name, host);
+    const dir = pc.folder(null);
+    profileLogins(pc.app(dir));
+    const dev = await pc.run(dir, { setUp: false });
+    await settle();
+    await world.ask(dev, first.company.ids().myId!);
+    await as(scope, 'remote.decide', { id: first.remote.state().incoming[0]!.id, accept: true });
+    await settle(20);
+    assert.equal(dev.remote.state().outgoing?.status, 'accepted');
+    return Object.keys(await pc.list(dir));
+  };
+
+  const placed = new Phone('Fold');
+  await placed.accepted(lap); // under the member's name, as when the CEO's PC lets it in
+  share(lap, first);
+  const theirs = linked(placed, lap);
+  await assert.rejects(async () => as(theirs, 'accounts.planPc', { device: lapId, mine: true }), /in Autark's window on this PC/);
+  await nothing('its "It is mine"');
+  assert.deepEqual(await acceptedBy(theirs, 'Notebook', 'http://10.0.1.8'), [], 'its Accept lets a PC in, but proves nothing');
+
+  // a phone the member let in on that PC speaks for them, as the window does
+  const own = new Phone('Pixel');
+  await own.accepted(first);
+  const mine = linked(own, first);
+  assert.deepEqual(await acceptedBy(mine, 'Mini', 'http://10.0.1.9'), [SHOP]);
+  await as(mine, 'accounts.planPc', { device: lapId, mine: true });
+  assert.deepEqual(Object.keys(await laptop.list(lapDir)), [SHOP]);
+  await as(theirs, 'accounts.planPc', { device: lapId, mine: false }); // "Not mine" only takes away
+  await nothing('"Not mine"');
 });
 
 test('a member who pressed Accept on their own PC gets their companies on the new one, until they say "Not mine"', async () => {
