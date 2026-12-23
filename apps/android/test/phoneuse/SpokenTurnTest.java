@@ -683,8 +683,13 @@ public final class SpokenTurnTest {
         check(f.told().equals("say Not sent. It waits in the bubble.") && f.spoken().told().equals("over"), "and the phone says so");
         f = new Fake(false, true);
         check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Transfer the money", "hold", true)).quiet(SpokenTurn.NOTE_MS).told().equals("look | hold Transfer the money"), "a note as well");
-        f = new Fake(false, true);
-        check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk", "hold", "yes")).told().equals("look | send Buy milk"), "only a plain true holds; an older PC says nothing, and it goes");
+        // fourth review of 23.12.2026: an answer that is neither yes nor no is no yes
+        for (Object hold : new Object[] { "yes", "true", "false", 0, null, true, false }) {
+            Object read = said("send", "text", "Buy milk", "hold", hold);
+            check(new Fake(false, true).speak(3_000).quiet(1_400).answer(read).told().equals(Boolean.FALSE.equals(hold) ? "look | send Buy milk" : "look | hold Buy milk"), "only false lets them out: " + hold);
+            check(new Fake(false, false).speak(3_000).quiet(1_400).answer(read).told().startsWith("look | send Buy milk"), "unlocked it is not asked: " + hold);
+        }
+        check(new Fake(false, true).speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk")).told().equals("look | send Buy milk"), "and so does a PC that found nothing in them");
         // Keep for me, and a miss first: said again it waits like anything else, and what was no request leaves nothing behind
         for (Object then : new Object[] { said("send", "text", "Buy milk"), said("other"), null }) {
             f = new Fake(false, true, true);
