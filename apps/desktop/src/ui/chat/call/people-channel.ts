@@ -5,6 +5,8 @@
 export const ARRIVED_MS = 300;
 
 export interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
+/** Said once on the media channel: this window takes a camera in 720p. An older app leaves the word alone and says none. */
+export const LARGE = 'takes:720';
 
 export const SEEN = 'seen:';
 /** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
