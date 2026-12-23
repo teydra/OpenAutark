@@ -1,8 +1,8 @@
-// Owner 20.12.2026: the call transcript names who spoke each line – the live voice model tells it, no extra model runs.
-// Three ways in: the voice session's label for a heard turn (events.speaker, openai.ts asks it beside its answer) and the
-// voice's tool rename_speaker(placeholder, name) once a "Speaker 2" said who they are; and, where the
-// voice can do neither (GPT-Live), a hearing model asked beside it (turn-speakers.ts, mic-turns.ts). All land on the call's stored lines
-// as meta.call.speaker (chats.setCallSpeaker); a rename also holds for labels that arrive later (renames per call).
+// Owner 20.12.2026: the call transcript names who spoke each line. Three ways in: the voice session's label for a heard
+// turn (events.speaker, openai.ts asks it beside its answer, no extra model runs); the voice's tool
+// rename_speaker(placeholder, name) once a "Speaker 2" said who they are; and, where the voice can do neither (GPT-Live),
+// a hearing model of the plan asked beside it (turn-speakers.ts, mic-turns.ts). All land on the call's stored lines as
+// meta.call.speaker (chats.setCallSpeaker); a rename also holds for labels that arrive later (renames per call).
 // Owns: which stored line gets which label. Never: asking the model (openai.ts) or the label's form (shared/voice/speaker.ts).
 
 import type { CallLineMeta } from '../../../shared/model/call.ts';
