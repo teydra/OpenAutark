@@ -9,7 +9,7 @@
 // Owns: these rows. Never: a value of settings.json – each is the PC's or the company's –, or options without effect.
 
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
-import { setHotword, setHotwordAlways, useHotword } from '../lib/hotword.ts';
+import { setHotword, setHotwordAlways, setHotwordLocked, useHotword } from '../lib/hotword.ts';
 import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
@@ -45,6 +45,11 @@ export function GeneralPage() {
           {wake?.on && wake.available && wake.always && ( // gap b1 G2: any voice starts listening, the app decides if it was meant for it
             <Row label={wake.always.title} hint={wake.always.text}>
               <Toggle label={wake.always.title} checked={wake.always.on} onChange={(on) => { setHotwordAlways(on); }} />
+            </Row>
+          )}
+          {wake?.on && wake.available && wake.locked && ( // owner 22.12.2026: also locked and with the screen off; the row says who else can use it then
+            <Row label={wake.locked.title} hint={wake.locked.text}>
+              <Toggle label={wake.locked.title} checked={wake.locked.on} onChange={(on) => { setHotwordLocked(on); }} />
             </Row>
           )}
           {usage && ( // 21.12.2026: the phone's own anonymous count, kept by the Android app – reachable after pairing (lib/phone-usage.ts)

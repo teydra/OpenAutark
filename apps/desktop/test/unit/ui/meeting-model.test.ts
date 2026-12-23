@@ -13,7 +13,7 @@ const person = (name: string, device = 'PC'): CallMember => ({ kind: 'person', n
 const agent = (id: string, name: string): CallMember => ({ kind: 'agent', id, name });
 const MEMBERS: CallMember[] = [agent('ag_ben', 'Ben'), agent('ag_ava', 'Ava'), person('Cleo'), person('Mia'), person('Mia', 'Pixel')];
 const keyOf = (member: CallMember) => `leg:${member.name}`;
-const STATE: Pick<CallLiveState, 'agents' | 'stop' | 'floor'> = {
+const STATE: Pick<CallLiveState, 'agents' | 'floor'> = {
   agents: [
     { agentId: 'ag_ben', name: 'Ben', role: 'listening', by: 'start', since: NOW },
     { agentId: 'ag_ava', name: 'Ava', role: 'in', by: 'start', since: NOW, speaking: true, working: true, doing: 'reading the calendar' },

@@ -36,6 +36,18 @@ public final class WakeCheckTest {
         WakeCheck partly = new WakeCheck();
         check(partly.heard(block, 10) == null, "a short block is kept, not handed over");
 
+        // a turn hears every pause itself: the same seconds go out later, and not while "Hey Autark, call Thomas" is acted on
+        WakeCheck turns = new WakeCheck();
+        turns.patient();
+        int later = need + SpokenAudio.samples(WakeCheck.LATE_MS);
+        handed = 0;
+        for (int fed = 0; fed < later + 3 * block.length; fed += block.length) {
+            java.util.Arrays.fill(block, (short) (fed < need ? 7 : 9));
+            short[] now = turns.heard(block, block.length);
+            if (now != null) { handed++; got = now; check(fed + block.length >= later, "a turn's take: not before LATE_MS more"); }
+        }
+        check(handed == 1 && got.length == need && got[0] == 7 && got[need - 1] == 7, "and still its first CHECK_MS, once");
+
         // what the hearing wrote decides
         short[] spoken = voice(WakeCheck.CHECK_MS);
         String[] heardBefore = new String[1];

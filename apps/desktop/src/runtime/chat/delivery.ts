@@ -24,6 +24,7 @@ import { callLine } from '../../shared/model/call.ts';
 import { existsSync } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
 import { retakeOf } from '../voice/retake.ts';
+import { wroteIn } from '../agents/held-turns.ts';
 
 
 export { chatWakeKey, type DeliveryDeps } from './delivery-route.ts';
@@ -73,6 +74,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     if (message.kind === 'answer' && message.authorKind === 'human') this.router.progress(message.conversationId); // B-076: a person's click is their line – it ends agent ping-pong
     if (message.silent && message.kind !== 'text') return;
     let notify: (() => void) | undefined;
+    let written = false;
     const route = () => {
       if (message.kind === 'text') {
         const claim = this.s.db.run('DELETE FROM pending_deliveries WHERE message_id=?', [message.id]);
@@ -85,8 +87,10 @@ export class DeliveryServiceImpl implements DeliveryService {
       const important = this.important(message);
       if (source !== 'replay') notify = () => this.notifyHumans(message, members, important);
       this.router.route(message, members, important, evidence);
+      written = message.authorKind === 'human' && !message.silent;
     };
     try { this.s.db.tx(route); } finally { notify?.(); }
+    if (written) wroteIn(this.s, message.conversationId); // 3.1.37: a turn held in this chat goes on
   }
 
   /** Whether the message counts as important: never a quiet one (K4); an agent's or a person's past the brake not. */

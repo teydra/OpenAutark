@@ -16,6 +16,7 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
+import { cutByShutdown } from '../../../src/runtime/runs/journal.ts';
 import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
@@ -78,4 +79,20 @@ test('devices.bye moves nobody: a quit, an update and a session end leave the ag
   await main.call('devices.bye', { reason: 'session-end' });
   assert.equal(s.org.get('ag_mara')?.deviceId, undefined, 'she stays here, also with dev_b online');
   assert.deepEqual(atBye, [[undefined, 0], [undefined, 0], [undefined, 0]], 'nothing left this PC');
+});
+
+test('devices.bye at a session end names the running turns before anything else, so the next start takes them for no crash; a quit leaves that to its own stop', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const s = f.services;
+  s.dispatcher.activity = () => [{ agentId: 'ag_mara', runId: 'run_mid', note: '', startedAt: 1 }];
+  const named: boolean[] = [];
+  (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, bye: async () => { named.push(cutByShutdown(s.db, 'run_mid')); } };
+  const main = new TestClient(f.server, { kind: 'owner', main: true });
+  await main.call('devices.bye', { reason: 'quit' });
+  await main.call('devices.bye', { reason: 'session-end' });
+  assert.deepEqual(named, [false, true], 'named before the goodbye, which may be the last thing this process does');
+  s.dispatcher.activity = () => [];
+  await main.call('devices.bye', { reason: 'session-end' });
+  assert.equal(cutByShutdown(s.db, 'run_mid'), true, 'an idle second goodbye forgets nothing');
 });

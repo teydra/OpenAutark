@@ -334,6 +334,16 @@ test('over the meeting server the lists of a phone\'s folder count too: without 
   assert.deepEqual([shown(a).hold, phone.read('to the phone.md'), b.read('to the phone.md'), a.conflicts()], [undefined, 'here', 'here', []]);
 });
 
+test('the first list after a start goes only while something is left for today too', async () => {
+  const asked: unknown[] = [];
+  let room = false;
+  const source = phoneSource('Notes', async ({ do: what }) => { asked.push(what); return what === 'state' ? { state: '1' } : { rows: [[0, 'a.md', 'f', 1, 1, 1]], unread: [] }; }, { room: () => room, carried: () => {} });
+  assert.equal(await source.list(), undefined);
+  assert.deepEqual(asked, ['state'], 'no list goes');
+  room = true;
+  assert.deepEqual([...(await source.list())!.files.keys()], ['a.md']);
+});
+
 test('a file that was begun over the meeting server and broke off goes on with its rest: that much was left for it', async (t) => {
   const { a, phone, b } = withPhone(t);
   a.write('plan.md', 'one');

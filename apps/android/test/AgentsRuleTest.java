@@ -40,6 +40,9 @@ public final class AgentsRuleTest {
         check(!AgentsRule.asks(Choice.NONE, true), "something was on: nothing is asked again");
         for (Choice choice : new Choice[] { Choice.ON, Choice.OFF }) for (boolean anything : new boolean[] { true, false })
             check(!AgentsRule.asks(choice, anything), "the person chose " + choice + ": that holds, no agent asks");
+        check(AgentsRule.screenAsks(Choice.ON, true, false), "on, and never agreed to phone use: an agent may ask for the screen here");
+        check(!AgentsRule.screenAsks(Choice.ON, false, false), "\"Don't ask\" at the screen: that holds");
+        check(!AgentsRule.screenAsks(Choice.ON, true, true) && !AgentsRule.screenAsks(Choice.OFF, true, false), "agreed, or everything off: nothing to ask");
         check(!AgentsRule.news(0, 0), "nobody tapped: the PC is not told to change anything");
         check(AgentsRule.keepsOff(Choice.NONE, false, 0, 0, false), "\"Agents off\" from the PC before: the phone keeps it");
         check(!AgentsRule.keepsOff(Choice.NONE, false, 0, 0, true), "allowed on the PC before: nothing changes");

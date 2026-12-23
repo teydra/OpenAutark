@@ -15,6 +15,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { endpointFor } from '../engines/http/common.ts';
+import { nodeAgent } from '../http/node-agent.ts';
 import type { GenerationContext, GenerationKind, GenerationTarget } from './providers/types.ts';
 import { readUpTo } from '../../shared/bytes.ts';
 
@@ -91,27 +92,15 @@ export function httpFailure(status: number, what: string): WorkforceError {
 
 /** Header and body timeouts of the media agent: longer than every call deadline (video 6 min + grace); the call's own timer ends it. */
 export const MEDIA_SOCKET_MS = 10 * 60_000;
-const NODE_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
-let mediaAgent: object | null | undefined;
+let mediaAgent: object | undefined;
 
 /**
- * The fetch dispatcher for media exchanges: an agent of Node's own fetch (undici is no dependency, so its
- * class is taken from Node's global dispatcher) with MEDIA_SOCKET_MS timeouts. Undefined where Node's fetch
- * has no such dispatcher (the request then keeps the default; a cut POST still ends 'sent').
+ * The fetch dispatcher for media exchanges: an agent of Node's own fetch (http/node-agent.ts) with MEDIA_SOCKET_MS
+ * timeouts. Undefined where Node's fetch has no such class (the request then keeps the default; a cut POST still ends 'sent').
  */
 export function mediaDispatcher(): object | undefined {
-  if (mediaAgent === undefined) {
-    mediaAgent = null;
-    try {
-      void globalThis.Response; // loads Node's fetch module, which installs its global dispatcher
-      const Agent = ((globalThis as Record<symbol, unknown>)[NODE_DISPATCHER] as { constructor?: unknown } | undefined)?.constructor;
-      if (typeof Agent === 'function' && /^(?:Agent|EnvHttpProxyAgent)$/.test(Agent.name)) {
-        const agent = new (Agent as new (options: object) => object)({ headersTimeout: MEDIA_SOCKET_MS, bodyTimeout: MEDIA_SOCKET_MS });
-        if (typeof (agent as { dispatch?: unknown }).dispatch === 'function') mediaAgent = agent;
-      }
-    } catch { mediaAgent = null; }
-  }
-  return mediaAgent ?? undefined;
+  mediaAgent ??= nodeAgent({ headersTimeout: MEDIA_SOCKET_MS, bodyTimeout: MEDIA_SOCKET_MS });
+  return mediaAgent;
 }
 
 /**
