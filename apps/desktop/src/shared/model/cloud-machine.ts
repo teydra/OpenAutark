@@ -41,6 +41,8 @@ export interface CloudJob {
   machine: string;
   name: string;
   agentId: string;
+  /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
+  splitId?: string;
   taskId?: string;
   conversationId?: string;
   at: number;
@@ -60,7 +62,7 @@ export interface CloudJob {
   results: CloudFile[];
   /** Its agent or the person wants it ended; the machine does not know yet. */
   stopping?: boolean;
-  /** Its agent was woken (or nobody has to be). */
+  /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
 }
 

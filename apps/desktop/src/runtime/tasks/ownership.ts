@@ -257,8 +257,9 @@ export class TaskOwnership implements OwnershipService {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
       if (task.status === 'dropped' || isPaused(task)) {
-        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
-        this.s.cloud?.jobs.stopOf(task.id); // 2.1.107: and its cloud jobs
+        const why = task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped';
+        stopBackgroundOf(task.id, why);
+        this.s.cloud?.jobs.stopOf(task.id, why); // 2.1.107: and its cloud jobs
       }
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);

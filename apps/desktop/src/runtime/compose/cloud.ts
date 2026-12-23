@@ -5,12 +5,14 @@
 
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
 import { cleanText } from '../../shared/text/clean.ts';
 import { jobNote } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
+import type { MachineChannel } from '../cloud/channel.ts';
 import { ClaudeChannel } from '../cloud/claude/channel.ts';
 import { CloudFiles } from '../cloud/files.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
@@ -39,13 +41,14 @@ export function cleanOutput(text: string, redact: (text: string) => string): str
   return stripInvisible(cleanText(masked)).text;
 }
 
-export function createCloud(s: RuntimeServices, deps: { supervisor: Supervisor; finder: Pick<ExecutableFinder, 'find'> }): void {
+/** `channel` and `clock` stand in for the machine and the time in tests. */
+export function createCloud(s: RuntimeServices, { channel: given, clock: time, ...deps }: { supervisor: Supervisor; finder: Pick<ExecutableFinder, 'find'>; channel?: MachineChannel; clock?: CloudClock }): void {
   const dir = path.join(s.paths.data, 'cloud');
   const kv = new KvRepo(s.db);
-  const clock: CloudClock = { now: () => s.clock.now(), sleep: async (ms, signal) => { await sleep(ms, undefined, { ref: false, ...(signal ? { signal } : {}) }); } };
+  const clock: CloudClock = time ?? { now: () => s.clock.now(), sleep: async (ms, signal) => { await sleep(ms, undefined, { ref: false, ...(signal ? { signal } : {}) }); } };
   const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); };
   const files = new CloudFiles({ data: dir, workspace: s.paths.workspace });
-  const channel = new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
+  const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
     kv, channel, clock, log: s.log, account: () => cloudAccount(s),
     changed: (id) => { changed(id); s.cloud?.jobs.poke(id); },
@@ -57,14 +60,21 @@ export function createCloud(s: RuntimeServices, deps: { supervisor: Supervisor; 
   });
   const jobs = new CloudJobs({
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
+    // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     // 'schedule': automatic, as a background command's wake – it counts against the task's brake
-    wake: (job) => { s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), note: jobNote(job) }); },
+    wake: (job) => {
+      if (job.splitId && s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) return;
+      s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), note: jobNote(job) });
+    },
+    stopped: (job, why) => { s.splits?.commandEnded?.(job.splitId!, job.id, `My cloud job "${job.name}" (${job.id}) was stopped: ${why}.`); },
+    comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });
   s.cloud = { machines, jobs, files };
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
   offs.set(s, () => { off(); jobs.close(); machines.close(); });
   machines.recover();
   jobs.recover();
+  s.splits?.settleCommands?.();
 }
 
 /** Shutdown: no wait and no listener stays. */

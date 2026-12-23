@@ -8,7 +8,8 @@
 //               machine is asked once more before the job counts as failed – never by the clock alone
 //   results     the named files, piece by piece, each checked by its sha256, into the job's own folder here
 // A message without an answer goes a second time; the job's id makes that safe (it runs once). While the plan is signed out or
-// used up the jobs stay and nothing is started here. A loop runs only while a job is open; its agent is woken once at the end.
+// used up the jobs stay and nothing is started here. A loop runs only while a job is open; its agent is woken once at the end, or the
+// part of it that started the job has the end (compose/cloud.ts wake, splits/commands.ts).
 // Owns: a job from the call to its one wake (kv cloud.jobs), and when the machine is looked at meanwhile. Never: ends a job on a
 // model's text or on the clock alone, keeps a script once the machine has it, runs or reads what came back.
 
@@ -36,8 +37,12 @@ export interface JobDeps {
   channel: MachineChannel;
   machines: Pick<CloudMachines, 'get' | 'seen' | 'fault'>;
   files: JobFiles;
-  /** Stores the wake of the job's agent; the job is handled once this returned. */
+  /** Stores the wake of the job's agent, or gives the end to the part that started it; the job is handled once this returned. */
   wake(job: CloudJob): void;
+  /** A job of a part was stopped by somebody else, for this reason: the part may wait for it. */
+  stopped?(job: CloudJob, why: string): void;
+  /** Whether this job's end brings its agent back; what a finished part left running wakes nobody. */
+  comesBack?(job: CloudJob): boolean;
   changed(machine: string): void;
   /** What a job printed as it may be kept and shown here: keys masked, invisible characters out. */
   clean(text: string): string;
@@ -83,21 +88,23 @@ export class CloudJobs {
     this.go(job.machine);
   }
 
-  /** Ends a job on the word of its agent or the person; nobody is woken for it. */
-  stop(id: string): CloudJob | undefined {
+  /** Ends a job on the word of its agent or the person; nobody is woken for it. `why`: the part that started it reads this
+   *  and goes on; none when that part ended it itself or is stopped. */
+  stop(id: string, why?: string): CloudJob | undefined {
     const job = this.get(id);
     if (!job || !OPEN_JOB.has(job.state)) return job;
     if (job.state === 'queued') this.finish(job, { state: 'stopped' });
     else this.save({ ...job, stopping: true });
     this.poke(job.machine);
+    if (why && job.splitId) try { this.deps.stopped?.(job, why); } catch (error) { this.deps.log.warn('cloud job stop not told to its part', { error: String(error) }); }
     return this.get(id);
   }
 
   /** Whether a job will still wake this agent on that task (the task's turn-end check). */
-  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping); }
+  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && (this.deps.comesBack?.(job) ?? true)); }
 
   /** The person stopped the task, or it was dropped: its jobs end and wake nobody. */
-  stopOf(taskId: string): void { for (const job of this.open()) if (job.taskId === taskId) this.stop(job.id); }
+  stopOf(taskId: string, why?: string): void { for (const job of this.open()) if (job.taskId === taskId) this.stop(job.id, why); }
 
   /** The person removed the machine: its open jobs have no place any more. */
   drop(machine: string): void {
@@ -341,6 +348,7 @@ export class CloudJobs {
   // ---- the row
 
   private finish(job: CloudJob, end: Partial<CloudJob> & Pick<CloudJob, 'state'>): void {
+    if (this.closed) return; // nothing is kept any more: told now, it would be told again after the start
     const current = this.get(job.id);
     if (!current || !OPEN_JOB.has(current.state)) return; // ended meanwhile (its machine was removed)
     const { script: _script, stopping, ...row } = current;
@@ -353,6 +361,7 @@ export class CloudJobs {
 
   /** The wake first, then the mark that it is stored: a crash in between tells it twice, never not at all. */
   private tell(job: CloudJob): void {
+    if (this.closed) return;
     try { this.deps.wake(job); this.save({ ...job, told: true }); } catch (error) { this.deps.log.warn('cloud job wake failed', { error: String(error) }); }
   }
 

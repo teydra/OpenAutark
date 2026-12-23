@@ -12,9 +12,11 @@ import { newId } from '../../shared/ids.ts';
 import { OPEN_JOB, shown, type CloudFile, type CloudJob } from '../../shared/model/cloud-machine.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, jobReport, jobText, machineText } from '../../shared/text/cloud-text.ts';
+import { cloudWaitWords } from '../../shared/text/wait-words.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
 import '../contracts/cloud.ts';
 import { zoneRefusal } from '../files/delete-zones.ts';
+import { PART_WAITS } from '../tools/builtin/background.ts';
 import { resolvePath } from '../tools/builtin/files.ts';
 import { zonesFor } from '../tools/builtin/files-delete.ts';
 import { clip, defineTool } from '../tools/builtin/util.ts';
@@ -104,7 +106,7 @@ async function readFiles(ctx: ToolContext, given: readonly string[]): Promise<Ar
 
 const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; results?: string[]; minutes?: number }>({
   name: 'cloud.run',
-  description: `Gives this PC's cloud machine one whole job: a bash script for Linux. The call answers at once; when the job ends I am woken with its exit code and the end of its output. One job is one script – install, build, test, print what came out – never single commands, because each job takes some seconds before it starts, and jobs run one after another. The machine is no PC of the company: it has no company files, no logins and no secrets, and all that a job holds passes through Claude's cloud and stays in that session. Software and data the job needs it fetches from the internet, or files brings them. Its disk stays between jobs (HOME); running programs do not. The person starts the machine in Settings › Devices.`,
+  description: `Gives this PC's cloud machine one whole job: a bash script for Linux. The call answers at once; when the job ends, its exit code and the end of its output come by themselves to whoever started it: my main turn is woken with them, a part of me reads them at its next step or waits for them. One job is one script – install, build, test, print what came out – never single commands, because each job takes some seconds before it starts, and jobs run one after another. The machine is no PC of the company: it has no company files, no logins and no secrets, and all that a job holds passes through Claude's cloud and stays in that session. Software and data the job needs it fetches from the internet, or files brings them. Its disk stays between jobs (HOME); running programs do not. The person starts the machine in Settings › Devices.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -146,14 +148,20 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       const before = cloud.jobs.open().filter((job) => job.machine === machine.id).length;
       const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
       const conversationId = ctx.conversationId ?? ctx.split?.parentConversationId;
-      const job: CloudJob = {
-        id: newId('cj', now), machine: machine.id, name: args.name?.trim() || 'Job', agentId: ctx.agent.id, ...(taskId ? { taskId } : {}), ...(conversationId ? { conversationId } : {}),
+      const splitId = ctx.split?.splitId;
+      const job: CloudJob = { // its name on one line: the first line of its end says which job and how it ended
+        id: newId('cj', now), machine: machine.id, name: args.name?.replace(/\s+/g, ' ').trim() || 'Job', agentId: ctx.agent.id, ...(splitId ? { splitId } : {}), ...(taskId ? { taskId } : {}), ...(conversationId ? { conversationId } : {}),
         at: now, minutes: args.minutes ?? DEFAULT_MINUTES, script, state: 'queued',
         files: files.map(({ name, path: from }): CloudFile => ({ name, path: from })), results: results.map((name): CloudFile => ({ name })),
       };
       try { for (const file of files) await cloud.files.keep(job.id, file.name, file.bytes); } catch (error) { await cloud.files.drop(job.id); throw error; }
       cloud.jobs.add(job);
-      return text(`Job ${job.id} "${job.name}" goes to the cloud machine${before ? `, after the ${before === 1 ? 'job' : `${before} jobs`} before it` : ''}. I am woken when it ends (at most ${job.minutes} min of its own); cloud.job shows it before that.`);
+      let ours = false; // the part that started it has its end
+      if (splitId) try { ours = ctx.services.splits?.commandStarted?.(splitId, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true }) ?? false; } catch (error) { ctx.services.log?.warn('cloud job not handed to its part', { splitId, error: String(error) }); }
+      const goes = `Job ${job.id} "${job.name}" goes to the cloud machine${before ? `, after the ${before === 1 ? 'job' : `${before} jobs`} before it` : ''}.`;
+      return text(ours
+        ? `${goes} It has at most ${job.minutes} min of its own. When it ends I read how it ended and the end of its output at my next step – no need to check on it; cloud.job shows it before that. ${PART_WAITS}`
+        : `${goes} I am woken when it ends (at most ${job.minutes} min of its own); cloud.job shows it before that.`);
     } catch (error) {
       if (error instanceof Refused) return failure(error.message);
       throw error;
@@ -163,14 +171,14 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
 
 const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?: boolean }>({
   name: 'cloud.job',
-  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. Without id: the machine and my latest jobs. I am woken when a job ends, so I do not keep asking.',
+  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. Without id: the machine and my latest jobs. A job\'s end comes by itself to the turn or the part that started it, so I do not keep asking.',
   inputSchema: {
     type: 'object',
     properties: {
       id: { type: 'string', maxLength: 60, description: 'The job, "cj_…".' },
       from: { type: 'integer', minimum: 0, description: 'The first byte of the output to read, once the job ended.' },
       bytes: { type: 'integer', minimum: 1, maximum: OUTPUT_BYTES, description: `Default ${OUTPUT_BYTES}.` },
-      stop: { type: 'boolean', description: 'true: ends the job. Nobody is woken for it then.' },
+      stop: { type: 'boolean', description: 'true: ends the job. Nobody is woken for it then; a part of me that waits for it goes on.' },
     },
     additionalProperties: false,
   },
@@ -198,8 +206,10 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     if (job.agentId !== ctx.agent.id) return failure(`${job.id} is the job of ${ctx.services.org.get(job.agentId)?.name ?? 'another agent'}; they read it and end it.`);
     if (args.stop) {
       if (!OPEN_JOB.has(job.state)) return text(`It had ended already. ${jobReport(job)}`);
-      const stopped = cloud.jobs.stop(job.id);
-      return text(stopped?.state === 'stopped' ? `${job.id} is stopped; it had not started.` : `${job.id} is told to stop. Nobody is woken for it.`);
+      const own = job.splitId === ctx.split?.splitId;
+      const stopped = cloud.jobs.stop(job.id, own ? undefined : ctx.split ? 'another part of me stopped it' : 'my origin stopped it');
+      if (own && job.splitId) ctx.services.splits?.commandEnded?.(job.splitId, job.id, undefined);
+      return text(`${stopped?.state === 'stopped' ? `${job.id} is stopped; it had not started.` : `${job.id} is told to stop. Nobody is woken for it.`}${own || !job.splitId ? '' : ' The part of me that started it reads that.'}`);
     }
     if (args.from === undefined && args.bytes === undefined) return text(jobReport(job));
     if (OPEN_JOB.has(job.state)) return failure('Its output can be read once it ended.');
