@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         api: ['37.0']
-        half: ['buzz', 'rest']
+        half: ['battery_rig']
     env:
       API: ${{ matrix.api }}
       HALF: ${{ matrix.half }}
