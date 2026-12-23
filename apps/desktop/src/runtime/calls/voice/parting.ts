@@ -1,15 +1,15 @@
 // How a call's voice goes once the call ended: its last words come in (last-words.ts), then its silent last turn when one is due
 // (last-turn.ts), then its session closes. Meanwhile the voice is `leaving`: it counts for no login, nothing renews it, no
 // limit speaks, and its end is no news to the person. A device's leg hears LAST_TURN, so it lets the microphone and the
-// loudspeaker go at once and keeps only the silent connection. A new call ends every last turn still running: the lines of
-// that call reach the agents all the same.
+// loudspeaker go at once and keeps only the silent connection. A new call ends every last turn still running; a voice that
+// still waits for its last words gets them, and then no last turn. The lines of that call reach the agents all the same.
 // Owns: which voice gets a last turn and when a leaving one is gone. Never: the sessions (voice-calls.ts), the turn's clock
 // and words (last-turn.ts), the call's row.
 
 import { LAST_TURN, LAST_WORDS_MS, SHARED_VOICE, type LastTurnControl } from '../../../shared/model/call-live.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { LAST_TURN_ASK, LAST_TURN_MAX_MS, lastTurnDue } from './last-turn.ts';
-import { afterLastWords } from './last-words.ts';
+import { afterLastWords, DRAIN_MAX_MS } from './last-words.ts';
 import type { Held } from './voice-held.ts';
 import { unwatch } from './voice-renew.ts';
 
@@ -29,7 +29,7 @@ export interface PartingDeps {
 
 export class Parting {
   private readonly deps: PartingDeps;
-  private readonly waiting = new Map<string, Array<() => void>>();
+  private readonly waiting = new Map<Held, Set<() => void>>();
 
   constructor(deps: PartingDeps) { this.deps = deps; }
 
@@ -45,9 +45,9 @@ export class Parting {
       for (const one of d.voices(callId)) if (one !== may) d.endVoice(one); // an agent's own mouth is deaf: nothing to wait for
       d.control(may, { type: LAST_TURN, ms: LAST_WORDS_MS + LAST_TURN_MAX_MS });
     }
-    afterLastWords(raw, () => { if (d.voices(callId).find((one) => one.key === SHARED_VOICE) === held) d.end(callId); }, may && (() => {
+    afterLastWords(raw, d.timers, () => { if (d.voices(callId).find((one) => one.key === SHARED_VOICE) === held) d.end(callId); }, may && (() => {
       const heardAgoMs = may.heardAt === undefined ? undefined : d.now() - may.heardAt;
-      if (!lastTurnDue({ here, byAgent: may.byAgent === true, heardAgoMs })) return undefined;
+      if (may.lastTurn?.none || !lastTurnDue({ here, byAgent: may.byAgent === true, heardAgoMs })) return undefined;
       if (may.lastTurn) may.lastTurn.at = d.now();
       return LAST_TURN_ASK;
     }));
@@ -61,15 +61,26 @@ export class Parting {
     if (held.lastTurn?.at !== undefined) this.deps.end(callId);
   }
 
-  /** Another call wants a voice now: the last turns still running give it their place. */
+  /** Another call wants a voice now: the last turns still running give it their place, and none begins. Last words still come in. */
   makeRoom(callId: string): void {
-    for (const one of this.deps.voices()) if (one.leaving && one.callId !== callId) this.deps.end(one.callId);
+    for (const one of this.deps.voices()) {
+      if (!one.leaving || one.callId === callId) continue;
+      if (one.lastTurn?.at !== undefined) this.deps.end(one.callId);
+      else if (one.lastTurn) one.lastTurn.none = true;
+    }
   }
 
-  /** Resolves once no voice of this call is open any more; its leg goes then. */
+  /** Resolves once the voice that leaves this call is gone, at the latest after DRAIN_MAX_MS; its leg goes then. A call that goes on has none to wait for. */
   settled(callId: string): Promise<void> {
-    if (!this.deps.voices(callId).length) return Promise.resolve();
-    return new Promise((resolve) => { this.waiting.set(callId, [...(this.waiting.get(callId) ?? []), resolve]); });
+    const held = this.deps.voices(callId).find((one) => one.leaving);
+    if (!held) return Promise.resolve();
+    return new Promise((resolve) => {
+      const waits = this.waiting.get(held) ?? new Set();
+      this.waiting.set(held, waits);
+      const done = () => { this.deps.timers.clear(timer); waits.delete(done); if (!waits.size) this.waiting.delete(held); resolve(); };
+      const timer = this.deps.timers.set(done, DRAIN_MAX_MS);
+      waits.add(done);
+    });
   }
 
   /** A voice closed (voice-calls.ts endVoice): its leg may go, and the log says what the last turn did. */
@@ -79,9 +90,6 @@ export class Parting {
       this.deps.control(held, { type: LAST_TURN, ms: 0 });
       this.deps.log('call voice last turn', { callId: held.callId, due: turn.at !== undefined, handed: turn.handed, ms: turn.at === undefined ? 0 : this.deps.now() - turn.at });
     }
-    if (this.deps.voices(held.callId).length) return;
-    const waiting = this.waiting.get(held.callId) ?? [];
-    this.waiting.delete(held.callId);
-    for (const resolve of waiting) resolve();
+    for (const done of [...(this.waiting.get(held) ?? [])]) done();
   }
 }

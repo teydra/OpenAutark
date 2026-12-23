@@ -46,7 +46,7 @@ class FakePeer implements LegPeer {
   remote?: { type: string; sdp: string };
   closed = false;
   replaced: unknown[] = [];
-  private sender(track: unknown) { return { track, replaceTrack: async (next: unknown) => { this.replaced.push(next); } }; }
+  private sender(track: unknown) { return { track: track as MediaStreamTrack, replaceTrack: async (next: unknown) => { this.replaced.push(next); } }; }
   addTrack(track: MediaStreamTrack) { this.added.push(track); return this.sender(track); }
   getSenders() { return this.added.map((track) => this.sender(track)); }
   createDataChannel(label: string) { const channel = new FakeChannel(); this.channels.push({ label, channel }); return channel; }

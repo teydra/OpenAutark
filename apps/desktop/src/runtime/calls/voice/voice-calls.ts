@@ -312,11 +312,11 @@ export class VoiceCalls {
    */
   private async renew(callId: string, legKey: string, offer: string): Promise<{ sdp: string; engine: VoiceEngineId }> {
     const held = this.voice(callId);
-    if (!held || held.closed || !held.raw || !held.candidate || !held.config || !held.legs) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
+    if (!held || held.closed || held.leaving || !held.raw || !held.candidate || !held.config || !held.legs) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
     if (held.leg !== legKey) throw new WorkforceError('forbidden', 'Another device holds this call\'s audio.');
     const gen = held.gen + 1;
     const opened = await this.engineOf(held.candidate, held.legs).open(held.config, this.events(held, held.candidate, gen), { offer, source: held.source });
-    if (held.closed || this.voice(callId, held.key) !== held) { try { opened.session.close(); } catch { /* closed */ } throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
+    if (held.closed || held.leaving || this.voice(callId, held.key) !== held) { try { opened.session.close(); } catch { /* closed */ } throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
     for (const text of swapIn(held, opened.session, gen, this.timers)) held.session?.tell(text); // through the session: the watchdog watches the new one too
     return { sdp: opened.answer ?? '', engine: held.engine };
   }

@@ -6,19 +6,20 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LAST_TURN, LAST_WORDS_MS, OUTPUT_CUT, VOICE_ENDED, type CallLiveState, type LiveVoiceEngine } from '../../../src/shared/model/call-live.ts';
+import { LAST_TURN, LAST_WORDS_MS, OUTPUT_CUT, VOICE_ENDED, type CallLiveState, type LiveVoiceEngine, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { IDLE_MS, IDLE_NOTE } from '../../../src/runtime/calls/voice/call-limits.ts';
-import { LAST_TURN_ASK, LAST_TURN_MAX_MS, LAST_TURN_MORE_MS, LAST_TURN_QUIET_MS, lastTurnDue, sameRequest } from '../../../src/runtime/calls/voice/last-turn.ts';
+import { LAST_TURN_ASK, LAST_TURN_MAX_MS, LAST_TURN_MORE_MS, LAST_TURN_QUIET_MS, asksAgain, lastTurnDue, sameRequest } from '../../../src/runtime/calls/voice/last-turn.ts';
+import { DRAIN_MAX_MS, LastWords, drained } from '../../../src/runtime/calls/voice/last-words.ts';
 import { CODEX_LIVE_MODEL, LiveSideband } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import { fakeConnect, type FakeSocket } from './fake-socket.ts';
-import { liveSetup } from './live-fixture.ts';
+import { ClockTimers, liveSetup } from './live-fixture.ts';
 
 const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
 const LEG = 'pc-1';
@@ -104,11 +105,17 @@ test('when a last turn is due', () => {
   assert.equal(lastTurnDue({ ...due, heardAgoMs: IDLE_MS }), false, 'it was silent for minutes: the voice had its time');
 });
 
-test('the same request is known by its words, another one is not', () => {
-  assert.equal(sameRequest('Schick Ben die Datei.', ['Und schick Ben die Datei, bitte']), true);
-  assert.equal(sameRequest('Buch den Tisch für Freitag', ['Und schick Ben die Datei']), false);
+test('only the same words are a repeat for sure; a line that may ask again is known by half of them', () => {
+  assert.equal(sameRequest('Schick Ben die Datei.', ['Buch den Tisch', 'schick Ben die Datei']), true);
+  assert.equal(sameRequest('Send the project report to Bob', ['Send the project report to Anna']), false, 'one word is another person');
   assert.equal(sameRequest('Turn the light off', ['Turn the light on']), false);
+  assert.equal(sameRequest('Ben, send Anna the file', ['Anna, send Ben the file']), false, 'the order counts');
+  assert.equal(sameRequest('book the table', ['Ava, book the table'], 'Ava'), true, 'its own name in front only calls it');
+  assert.equal(sameRequest('book the table', ['Ben, book the table'], 'Ava'), false);
+  assert.equal(sameRequest('book the table', ['Do not book the table'], 'Ava'), false);
   assert.equal(sameRequest('…', ['anything']), true, 'without words there is nothing to do');
+  assert.equal(asksAgain('And the light on once more', 'Turn the light on'), true);
+  assert.equal(asksAgain('Super, tschüss', 'buch den Tisch für Freitag'), false);
 });
 
 test('hung up with an open request: the call is over at once, the voice hands it over in silence, the agent starts once, the session closes', async () => {
@@ -209,6 +216,86 @@ test('the same words asked for again just before the hang-up are a new request',
   assert.equal(w.avaTurns().length, 2);
   await w.pass(LAST_TURN_MAX_MS);
   assertClosed(w, socket);
+});
+
+/** Ava did `first` in the call; hung up after `last`, the voice hands `hand` over. */
+async function handedAgain(first: string, last: string, hand: string, verdict: string) {
+  const w = world(verdict);
+  const socket = await w.call();
+  says(socket, first);
+  handsOver(socket, first);
+  await w.flush();
+  w.avaTurns()[0].finish();
+  await w.pass(1_000);
+  says(socket, last);
+  await w.flush();
+  await w.hangUp();
+  await w.pass(LAST_WORDS_MS);
+  handsOver(socket, hand, 'item_2');
+  await w.flush();
+  const now = w.avaTurns().slice(1);
+  now[0]?.finish();
+  await w.pass(LAST_TURN_MAX_MS);
+  await w.pass(60_000);
+  assertClosed(w, socket);
+  return { w, now, later: w.avaTurns().slice(1 + now.length) };
+}
+
+test('work that only sounds like an earlier request reaches the agent, with what it was given before', async () => {
+  const bob = await handedAgain('Send the project report to Anna', 'And to Bob too', 'Send the project report to Bob', 'Ava: no');
+  assert.equal(bob.now.length, 1, 'one word is another person: that is new work');
+  assert.match(noteOf(bob.now[0]), /my voice's read: Send the project report to Bob/i);
+  assert.match(noteOf(bob.now[0]), /given this in the call already: "Send the project report to Anna"\. If this is the same once more, I do nothing twice/);
+  const other = await handedAgain('Send the project report to Anna', 'Thanks', 'Email Anna the project report please', 'Ava: no');
+  assert.equal(other.now.length, 1, 'code cannot tell a repeat in other words from new work: the agent can');
+  assert.match(noteOf(other.now[0]), /already: "Send the project report to Anna"/);
+});
+
+test('an exact repeat starts nothing, and the end\'s question names what was handed over already', async () => {
+  const { w, now, later } = await handedAgain('Send the project report to Anna', 'Thanks', 'Send the project report to Anna', 'Ava: no');
+  assert.equal(now.length + later.length, 0);
+  assert.equal(w.asked.length, 1);
+  assert.match(w.asked[0], /handed over already, so a "yes" only for what goes beyond them or was asked for again:\n- Ava: "Send the project report to Anna"/);
+  const sure = await handedAgain('Send the project report to Anna', 'And once more tomorrow', 'Send the project report to Anna', 'Ava: yes – send the report again tomorrow');
+  assert.equal(sure.now.length, 0);
+  assert.equal(sure.later.length, 1, 'what the question still finds is started');
+  assert.match(noteOf(sure.later[0]), /send the report again tomorrow\. I was given this in the call already: "Send the project report to Anna"/);
+});
+
+test('words that come in after the last hand-over are still asked about', async () => {
+  const w = world('Ava: yes – book the table');
+  const socket = await w.call();
+  says(socket, 'Send Ben the file');
+  await w.hangUp();
+  await w.pass(500);
+  handsOver(socket, 'Send Ben the file');
+  await w.flush();
+  assert.equal(w.avaTurns().length, 1);
+  w.avaTurns()[0].finish();
+  says(socket, 'And book the table for Friday');
+  await w.pass(LAST_TURN_MAX_MS);
+  await w.pass(60_000);
+  assertClosed(w, socket);
+  assert.equal(w.avaTurns().length, 2, 'Ava has the first request, not this one');
+});
+
+test('a wake that fails gave the agent nothing: the call\'s end starts it', async () => {
+  const w = world('Ava: yes – send the report to Anna');
+  const socket = await w.call();
+  says(socket, 'Send the report to Anna');
+  await w.hangUp();
+  await w.pass(LAST_WORDS_MS);
+  const wake = w.services.wakes.wake.bind(w.services.wakes);
+  let failed = 0;
+  w.services.wakes.wake = ((args: Parameters<typeof wake>[0]) => { if (!failed++) throw new Error('the database is busy'); return wake(args); }) as typeof w.services.wakes.wake;
+  handsOver(socket, 'Send the report to Anna');
+  await w.flush();
+  assert.equal(w.avaTurns().length, 0);
+  await w.pass(LAST_TURN_MAX_MS);
+  await w.pass(60_000);
+  assertClosed(w, socket);
+  assert.equal(w.avaTurns().length, 1);
+  assert.doesNotMatch(noteOf(w.avaTurns()[0]), /given this in the call already/, 'it never got it');
 });
 
 test('an agent of ours ended the call: no last turn, the last words still come in', async () => {
@@ -316,6 +403,86 @@ test('a new call ends a last turn that still runs; what was said there reaches t
   assert.equal(w.avaTurns().length, 0, 'the closed session starts nothing any more');
   assert.match(takeRepairNotes(w.services, 'ag_ava', MAIN_THREAD).join('\n'), /Und schick Ben die Datei/);
   w.voice.stop();
+});
+
+test('a new call right after the hang-up: the last words still come in, whole or in part, and then there is no last turn', async () => {
+  for (const whole of [true, false]) {
+    const w = world('Ava: no\nBen: no');
+    const first = await w.call();
+    first.message({ type: 'session.input_transcript.delta', delta: 'Send Anna a message' });
+    await w.hangUp();
+    const second = await w.call('call_2');
+    if (whole) first.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Send Anna a message' } });
+    await w.pass(LAST_WORDS_MS);
+    assertClosed(w, first);
+    assert.equal(w.asks(first).length, 0);
+    assert.ok(w.lines().some((line) => line.includes('Send Anna a message')), 'the line is in the chat');
+    assert.equal(second.closedWith, undefined);
+    w.voice.stop();
+  }
+});
+
+test('the provider ends the session in the middle of a sentence: what was heard of it is kept', async () => {
+  const w = world();
+  const socket = await w.call();
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Send Anna a message' });
+  await w.hangUp();
+  socket.message({ type: 'session.closed', reason: 'gone' });
+  await w.flush();
+  assertClosed(w, socket);
+  assert.ok(w.lines().some((line) => line.includes('Send Anna a message')));
+});
+
+test('a new session that opens only after the hang-up is closed, and never takes the leaving voice\'s place', async () => {
+  const w = world();
+  const socket = await w.call();
+  says(socket, 'Send Anna a message');
+  await w.flush();
+  const renewed = w.voice.connect('call_1', LEG, 'v=0 again', { renew: true });
+  const refused = assert.rejects(renewed, /ended while its voice opened|not running|No live voice runs/);
+  await w.hangUp();
+  await refused;
+  await assert.rejects(w.voice.connect('call_1', LEG, 'v=0 late', { renew: true }), /not running|No live voice runs/);
+  for (const other of w.sockets) if (other !== socket) assert.notEqual(other.closedWith, undefined, 'the late session is closed');
+  await w.pass(LAST_WORDS_MS);
+  assert.equal(w.asks(socket).length, 1, 'the voice that heard the call has the last turn');
+  await w.pass(LAST_TURN_MAX_MS);
+  assertClosed(w, socket);
+});
+
+test('a session that fails or hangs at the end holds nothing: the wait is over, at the latest after its limit', async () => {
+  let clock = 0;
+  const timers = new ClockTimers({ now: () => clock, set: (ms) => { clock = ms; } });
+  const settled = async (wait: Promise<void>) => { let over = false; void wait.then(() => { over = true; }); for (let i = 0; i < 5; i++) await Promise.resolve(); return over; };
+  const session = (drain: LiveVoiceSession['drain']) => ({ drain }) as unknown as LiveVoiceSession;
+  assert.equal(drained(undefined, timers), undefined);
+  assert.equal(drained(session(() => { throw new Error('broken'); }), timers), undefined, 'over at once');
+  assert.equal(await settled(drained(session(() => Promise.reject(new Error('gone'))), timers)!), true);
+  const hangs = drained(session(() => new Promise(() => {})), timers)!;
+  timers.advance(DRAIN_MAX_MS - 1);
+  assert.equal(await settled(hangs), false);
+  timers.advance(1);
+  assert.equal(await settled(hangs), true);
+  const words = new LastWords().start(LAST_WORDS_MS, (ms, run) => { const id = timers.set(run, ms); return { stop: () => timers.clear(id) }; }, () => { throw new Error('no line'); });
+  timers.advance(LAST_WORDS_MS);
+  assert.equal(await settled(words), true, 'also when its last line cannot go out');
+});
+
+test('whoever waits for a voice to be gone waits only for one that leaves, and never for ever', async () => {
+  const w = world();
+  const socket = await w.call();
+  let over = 0;
+  void w.voice.parting.settled('call_1').then(() => { over++; });
+  await w.flush();
+  assert.equal(over, 1, 'the call goes on: nobody leaves');
+  says(socket, 'Send Anna a message');
+  await w.hangUp();
+  void w.voice.parting.settled('call_1').then(() => { over++; });
+  await w.pass(LAST_WORDS_MS);
+  assert.equal(over, 1);
+  await w.pass(LAST_TURN_MAX_MS);
+  assertClosed(w, socket);
+  assert.equal(over, 2);
 });
 
 test('nobody spoke in the call: its voice closes after the last words, and is told nothing', async () => {

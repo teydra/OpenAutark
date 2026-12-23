@@ -110,8 +110,8 @@ export interface Held {
   byAgent?: true;
   /** When somebody was last heard on its line. */
   heardAt?: number;
-  /** Its last turn: what it handed over there, and when it began (absent: none was due). */
-  lastTurn?: { handed: number; at?: number };
+  /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
+  lastTurn?: { handed: number; at?: number; none?: true };
 }
 
 /** A Held's fields that start empty. */

@@ -3,8 +3,8 @@
 // longer without a microphone and without playback, is told that nobody hears it any more, and may still hand something over.
 // It follows the last words (last-words.ts) and ends for certain: when the voice has nothing more, at the latest after
 // LAST_TURN_MAX_MS, so no session stays open on the plan.
-// Owns: when a last turn is due, its clock, its ask, and whether a hand-over in it is one the agent already has. Never: the
-// session (live-webrtc.ts), which voice gets one (parting.ts), the delivery to an agent (live/bridge.ts).
+// Owns: when a last turn is due, its clock, its ask, and whether a hand-over in it only repeats one. Never: the session
+// (live-webrtc.ts), which voice gets one (parting.ts), the delivery to an agent (live/bridge.ts).
 
 import { IDLE_MS } from './call-limits.ts';
 import type { Later } from './last-words.ts';
@@ -99,16 +99,23 @@ export class LastTurn {
   }
 }
 
-/** So much of a request's words stand in what the agent already got: it is the same one. */
-const SAME_SHARE = 0.8;
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** Is `request` one of those the agent was already `given` in this call? */
-export function sameRequest(request: string, given: readonly string[]): boolean {
+/**
+ * Is `request`, word for word, one the agent was already `given` in this call? Only that is a repeat for sure: "the report to
+ * Bob" shares nearly every word with "the report to Anna". Whatever else sounds alike goes to the agent, with what it has.
+ * The agent's own `name` in front only calls it ("Ava, book the table") and does not count.
+ */
+export function sameRequest(request: string, given: readonly string[], name = ''): boolean {
+  const own = new Set(wordsOf(name));
+  const plain = (text: string) => { const words = wordsOf(text); while (words.length && own.has(words[0])) words.shift(); return words.join(' '); };
+  const words = plain(request);
+  return !words || given.some((text) => plain(text) === words); // no words: nothing to do
+}
+
+/** Could this line of the person ask for `request` again? Half of its words are enough: a wrong yes costs a look, a wrong no the work. */
+export function asksAgain(line: string, request: string): boolean {
+  const said = new Set(wordsOf(line));
   const words = [...new Set(wordsOf(request))];
-  if (!words.length) return true; // no words: nothing to do
-  return given.some((text) => {
-    const had = new Set(wordsOf(text));
-    return words.filter((word) => had.has(word)).length / words.length >= SAME_SHARE;
-  });
+  return words.length > 0 && words.filter((word) => said.has(word)).length * 2 >= words.length;
 }

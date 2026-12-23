@@ -433,6 +433,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private end(reason?: string): void {
     if (this.closed) return;
+    try { this.flushHeard(); } catch { /* what was heard so far is a line, also when the line to the provider broke */ }
     this.closed = true;
     this.last.end();
     this.turn.end();

@@ -14,7 +14,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, LEG_PERSON, type CallRecord } from '../../../shared/model/call.ts';
 import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
-  CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, personSource, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
+  CALL_CAPTION_LINES, SHARED_VOICE, personSource, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallVoiceState,
   type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
@@ -23,6 +23,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
+import { drained } from '../voice/last-words.ts';
 import { chatAgents } from './calls-chat.ts';
 import { callPeople, ownerHere, writePresent } from './call-people.ts';
 import { CallMouths } from './mouths.ts';
@@ -67,7 +68,7 @@ export interface LiveEntry {
   lastEmit: number;
   /** Hung up: waiting for the voice's last words and its silent last turn (session.drain) before the end. Over for everyone else. */
   closing?: true;
-  /** The agents the voice handed work to after the hang-up: they have the call's lines, and its end wakes them no second time. */
+  /** The agents the voice handed work to after the hang-up: when no line came after it, the call's end wakes them no second time. */
   handed?: Set<string>;
 }
 
@@ -193,12 +194,12 @@ export class CallLive implements CallLiveHub {
     // The person hung up right after speaking – the voice still gets the transcript of those last
     // words (LAST_WORDS_MS) and its silent last turn (voice/last-turn.ts); until then the entry stays, so that line and a
     // last hand-over reach the agents like any other before the end.
-    const drain = handOver && !entry.closing ? entry.session?.drain?.(LAST_WORDS_MS) : undefined;
+    const drain = handOver && !entry.closing ? drained(entry.session, this.deps.timers) : undefined;
     if (drain) {
       entry.closing = true;
       entry.state = { ...entry.state, state: 'ended' };
       this.touch(entry, true);
-      void drain.catch(() => undefined).then(() => this.parts?.settled?.(entry)).catch(() => undefined).then(() => this.close(callId, handOver));
+      void drain.then(() => this.parts?.settled?.(entry)).catch(() => undefined).then(() => this.close(callId, handOver));
       return;
     }
     this.entries.delete(callId);
