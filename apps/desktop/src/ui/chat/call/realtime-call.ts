@@ -23,9 +23,11 @@ import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
+import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
+import { phoneSound } from './phone-sound.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 import { callOutput } from './call-volume.ts';
 
@@ -98,6 +100,7 @@ export class RealtimeCall {
     this.output = this.prepared ?? this.deps.newOutput();
     this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
     this.mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
+    microphoneIn(this.mic.stream, true);
     if (!this.closed) realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
   }
@@ -105,6 +108,7 @@ export class RealtimeCall {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    microphoneIn(this.mic?.stream, false);
     this.mic?.close();
     this.mic = null;
     this.cut();
@@ -289,6 +293,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
+    phone: phoneSound,
     calls: () => liveCalls.peek(),
     watchCalls: (fn) => effect(() => { void liveCalls.value; fn(); }),
     now: () => performance.now(),

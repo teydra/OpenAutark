@@ -11,6 +11,8 @@
 // B-087: a phone's subscription made at another of my PCs and held here through the sync (pwa/held.ts)
 // counts as on here too – this PC pushes to it – so a phone app, which reaches whichever of my PCs is online, shows
 // "on" at each of them and never re-subscribes under this PC's key (that would cut off the PC where it was made).
+// A device token opens this PC as its own user only while the device is that user's (deps.mine, devices/phones/whose.ts);
+// otherwise it is refused, not removed: the device keeps the company and goes to its own user's PC.
 // Never: starts the HTTP server itself or exposes owner scope (an employee's phone never gets a device token).
 
 import { VapidKeyUnavailable } from './vapid.ts';
@@ -57,6 +59,8 @@ export interface PwaDeps {
   interfaces?: InterfacesFn;
   /** `tailscale serve status --json` (default: urls.ts readServeStatus; undefined = none). */
   serveStatus?: () => Promise<string | undefined>;
+  /** Whether the device is this PC's own user's (devices/phones/whose.ts ownDevice; default: every accepted one). */
+  mine?(deviceId: string): boolean;
 }
 
 export class PwaService {
@@ -223,12 +227,12 @@ export class PwaService {
   /** P5: a QR image (data URL) of a text – the codes' pair links (remote.qr). */
   qr(text: string): Promise<string> { return this.deps.qr(text); }
 
-  /** Transport hook: device token → scope (undefined = reject: unknown, revoked or removed); linked PCs use /peer. */
+  /** Transport hook: device token → scope (undefined = reject: unknown, removed or another user's); linked PCs use /peer. */
   authenticate(token: string): ClientScope | undefined {
     const scope = this.tokens.authenticate(token);
     if (scope?.kind === 'device') {
       const device = this.devices.get(scope.deviceId);
-      if (!device || device.revokedAt) return undefined;
+      if (!device || device.revokedAt || this.deps.mine?.(device.id) === false) return undefined;
       this.devices.patch(device.id, { lastSeenAt: this.deps.clock.now() });
     }
     return scope;

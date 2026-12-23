@@ -2,7 +2,8 @@
 // rules access.ts calls (`goesBack`, `takenFrom`, `heldStatus`, `theirMaker`, `asPerson`).
 // Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts): there
 // 'human' is the person and the CEO is 'owner'. What comes back is mapped to this PC's ids before anything is checked;
-// a message's secret handles (meta.secrets) are dropped both ways.
+// a message's secret handles (meta.secrets) are dropped both ways, the device it was sent from (meta.device) on the way to
+// the person's PC unless the line is their own.
 // Back: only what the person did in what came from that PC – their own lines in those chats, their changes of tasks
 // assigned to them (origin marks, kv 'sync.origin') – checked like a line from their phone; anything else is left out
 // quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
@@ -80,6 +81,7 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
     row.meta = mapJson(row.meta, (meta) => {
       if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return meta;
       const { secrets: _secrets, ...rest } = meta as Record<string, unknown>;
+      if (toPerson && item.row!.author_id !== personId) delete rest.device; // the author as stored here, before the mapping
       return rest;
     });
   }

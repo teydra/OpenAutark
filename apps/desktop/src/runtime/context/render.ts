@@ -1,5 +1,5 @@
 // Chat lines as an agent sees them: `[ch_… "Title" · Name · HH:MM #57] text` – chat id, its title as this agent sees
-// it, author (the owner "Name (CEO)"), time and #seq; status lines `[ch_… "Title" · HH:MM #58] · text`. A person's
+// it, author (the owner "Name (CEO)"; a person's with user and device number, "Name (CEO) 1.6"), time and #seq; status lines `[ch_… "Title" · HH:MM #58] · text`. A person's
 // answer to an ask block reads as their own line; task anchors as "[task <id>] title"; attachments as file lines
 // (recordings with duration, description, tags and transcript as data; images with description and tags, and
 // "not attached here; media.view shows it" where no image input goes along). Marks: "(important)", "(quiet)", a reply's
@@ -34,6 +34,7 @@ import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
 import { heardBody } from './heard-line.ts';
+import { sentOn } from './user-device.ts';
 import { callRunning } from '../calls/call-log.ts';
 
 export const BODY_CAP = 6000;
@@ -360,7 +361,8 @@ export function labelTitle(ctx: RenderContext, conversationId: string): string {
 const TITLES = new WeakMap<RenderContext, Map<string, string>>();
 
 /**
- * The label of a chat line: `[ch_… "Title" · Author · 14:05 #57]` – the owner as "Name (CEO)", a quiet line's author with
+ * The label of a chat line: `[ch_… "Title" · Author · 14:05 #57]` – the owner as "Name (CEO)", a person's line with their
+ * number and their device's behind the name ("Name (CEO) 1.6", sentOn), a quiet line's author with
  * " (quiet)"; `author: false` leaves the author out (a system status line); `tag` closes it.
  */
 export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversationId' | 'authorId' | 'authorKind' | 'createdAt' | 'seq' | 'silent' | 'kind'> & { meta?: Message['meta'] }, author = true, tag = ''): string {
@@ -368,7 +370,7 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
   const name = authorName(ctx, message);
   const who = message.authorId === HUMAN_ID && name === ctx.humanName && name !== 'CEO' ? `${name} (CEO)` : name;
   const quiet = message.kind !== 'status' && messageLevel(message as Message) === 'silent' ? ' (quiet)' : '';
-  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
+  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${sentOn(ctx, message)}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
   return `[${parts.join(' · ')}]`;
 }
 
@@ -422,12 +424,13 @@ export const quote = (text: string) => `"${text.replace(/\s+/g, ' ').replace(/"/
 /**
  * A call line: `(said in the live call of this chat, from Pixel – answer briefly; it is read aloud)` while that call runs;
  * `(said in a call of this chat that has ended, from Pixel)` once it is over – nothing is read aloud then. `running`:
- * whether the call still runs (undefined where nobody looked).
+ * whether the call still runs (undefined where nobody looked). A line that stores its device (meta.device) names it by
+ * number in its label, so no "from …" here; the older ones without it keep theirs.
  */
 function callNote(message: Pick<Message, 'meta'>, running: boolean): string | undefined {
   const call = message.meta.call;
   if (!call || typeof call.name !== 'string') return undefined;
-  const from = call.name.replace(/[\u0000-\u001f\u007f-\u009f()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const from = message.meta.device ? '' : call.name.replace(/[\u0000-\u001f\u007f-\u009f()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
   return running
     ? `(said in the live call of this chat${from ? `, from ${from}` : ''} – answer briefly; it is read aloud)`
     : `(said in a call of this chat that has ended${from ? `, from ${from}` : ''})`;
