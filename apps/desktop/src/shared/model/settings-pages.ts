@@ -42,7 +42,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes, phone audio and "Hey Autark" of one screen: a PC\'s window, a phone or a browser',
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone',
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
