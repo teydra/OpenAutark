@@ -122,6 +122,9 @@ async function main() {
   /** One recording beside the call, with the speech in its middle; gives what Android said of it and what the file holds. */
   const record = async (name) => {
     need(await inCall(), 'the call has ended before the recording');
+    // The call fills the phone's screen until it is shrunk; the chat's own buttons lie under it.
+    if (await phone.page.eval(`!!document.querySelector('[aria-label="Shrink the call"]')`)) { await phone.tap('button', 'Shrink the call'); await until(() => phone.page.eval(`!document.querySelector('[aria-label="Shrink the call"]')`), (gone) => gone === true, 'the call to shrink', 10_000); }
+    need(await inCall(), 'the call has ended with the shrinking');
     const since = Date.now(), opened = (await asked()).length;
     await phone.tap('button', 'Add'); await phone.tap('menuitem', 'Record audio');
     await until(() => phone.page.eval(`document.querySelector('.record-bar .record-clock')?.textContent ?? ''`), (text) => /\d:\d\d/.test(text), 'the recording to run', 40_000);
