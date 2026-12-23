@@ -59,6 +59,8 @@ final class ShellReturn {
     private static volatile long came;
     private static volatile String wifi;
     private static volatile ShellWhy why = ShellWhy.NOTHING;
+    /** The tries of one look have seen wireless debugging on before Autark switched anything: a later search that misses it does not make it off. */
+    private static boolean seen;
 
     private ShellReturn() { }
 
@@ -79,7 +81,19 @@ final class ShellReturn {
         WORK.scheduleWithFixedDelay(() -> look(Cause.JOINED), COMES_MS, 6 * 3_600_000L, TimeUnit.MILLISECONDS);
     }
 
+    /** The person has switched it on (again): what was just being given back may be needed again, so the app looks at once and not at the next Wi-Fi. */
+    static void wanted(Context of) {
+        start(of);
+        if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);
+    }
+
     static ShellWhy why() { return why; }
+
+    /** Off for every company, and the app still holds its right to settings: how that goes on (DONE: only with the person). null: nothing is held, or the helper takes it now. */
+    static ShellGiveBack owed(Context of) {
+        if (ShellState.any(of) || ShellDoor.here() || !mayWrite(of)) return null;
+        return ShellState.owes(of) ? giveBack(of) : ShellGiveBack.DONE;
+    }
 
     /** The person has just paired it: what Android forgot before no longer counts. */
     static void paired(Context of) {
@@ -112,8 +126,9 @@ final class ShellReturn {
         start(of);
         try {
             WORK.submit(() -> {
+                seen = false;
                 try { through(true); } catch (AdbFailure failed) {
-                    ShellWhy now = ShellWhy.of(failed);
+                    ShellWhy now = ShellWhy.of(failed, 0);
                     if (now == ShellWhy.PAIR || now == ShellWhy.HAND) why = why.then(now);
                     throw failed;
                 }
@@ -138,13 +153,15 @@ final class ShellReturn {
         boolean usb = ShellState.switchedUsb(app);
         if (here) {
             try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
+            // the right goes first: until the pairing goes too, a switch-on in between needs no new one (care() takes the right again)
+            try { ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS); } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
+            if (ShellState.any(app)) return;
+            if (mayWrite(app)) { later(Cause.JOINED, LATER_MS); return; } // still owed, and the pairing is the way to it
             try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
-            try {
-                ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
-                    + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
-            } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
+            if (usb) try { ShellDoor.run("settings put global " + USB + " 0"); } catch (IOException ended) { /* debugging as the person had it; that also ends the helper */ }
             ShellDoor.exit();
         } else {
+            if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; } // USB debugging stays until then, because the helper would end with it
             if (usb) try { Settings.Global.putInt(app.getContentResolver(), USB, 0); ShellState.switchedUsb(app, false); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
             if (!givenBack(app) || ShellState.any(app)) return; // not yet, or switched on again meanwhile
         }
@@ -156,21 +173,26 @@ final class ShellReturn {
     /** Without the helper only adbd takes the right to settings from the app: wireless debugging on once more, for seconds, on a Wi-Fi
      *  where Android does not ask. True when the app no longer holds it, or when this way cannot open any more without the person. */
     private static boolean givenBack(Context app) {
-        ShellGiveBack next = ShellGiveBack.of(mayWrite(app), Build.VERSION.SDK_INT, ShellState.byHand(app), why,
-            System.currentTimeMillis() - ShellState.paired(app), ShellState.known(app, wifi));
+        ShellGiveBack next = giveBack(app);
         if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;
         try {
             boolean was = wireless(app, QUIET_MS);
             if (!was) wireless(true);
             try (AdbClient adb = reach(AdbKey.of(), false, null)) {
+                if (ShellState.any(app)) return false; // switched on again: it keeps the right
                 // in one command, because without the right the app cannot switch it off itself; adbd then ends the connection
                 adb.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS + (was ? "" : "; settings put global " + WIRELESS + " 0"), 10_000);
             } finally { if (!was && mayWrite(app)) wireless(false); }
         } catch (IOException failed) {
             if (mayWrite(app)) Log.w(TAG, "not given back yet: " + failed.getMessage());
-            if (failed instanceof AdbFailure && ((AdbFailure) failed).kind == AdbFailure.Kind.NOT_PAIRED) return true;
+            if (failed instanceof AdbFailure && ((AdbFailure) failed).kind == AdbFailure.Kind.NOT_PAIRED) { why = ShellWhy.PAIR; later(Cause.JOINED, 30_000); } // a helper may still come
         }
         return !mayWrite(app);
+    }
+
+    private static ShellGiveBack giveBack(Context app) {
+        return ShellGiveBack.of(mayWrite(app), Build.VERSION.SDK_INT, ShellState.byHand(app), why, System.currentTimeMillis() - ShellState.paired(app),
+            ShellState.known(app, wifi), SystemClock.uptimeMillis() - Process.getStartUptimeMillis());
     }
 
     private static boolean mayWrite(Context app) { return app.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED; }
@@ -191,12 +213,13 @@ final class ShellReturn {
             if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart, so no Wi-Fi brings it back by itself
             if (!ShellState.known(context, wifi)) { why = why.then(ShellState.byHand(context) ? ShellWhy.HAND : ShellWhy.WIFI); return; }
             if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
+            seen = false;
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {
                     Log.w(TAG, "not back yet: " + failed.getMessage());
                     if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != ShellWhy.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
-                    why = why.then(ShellWhy.of(failed));
-                    if (why != ShellWhy.NOTHING || --left == 0) return;
+                    why = why.then(ShellWhy.of(failed, --left));
+                    if (why != ShellWhy.NOTHING || left == 0) return;
                 } finally { tried = SystemClock.elapsedRealtime(); }
             }
         } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }
@@ -214,7 +237,8 @@ final class ShellReturn {
     private static void through(boolean person) throws IOException {
         AdbKey key = AdbKey.of();
         Boolean before = ShellState.wirelessBefore(context);
-        boolean was = wireless(context, person ? 1_000 : QUIET_MS); // off, a person would wait on the page for all of it
+        boolean was = seen || wireless(context, person ? 1_000 : QUIET_MS); // off, a person would wait on the page for all of it
+        seen = was;
         AdbFailure refused = null;
         if (!was) try { wireless(true); } catch (AdbFailure only) { refused = only; was = true; } // the person may have it on and that second missed it: the search in reach() tells
         boolean stays = was && (before == null || before);
@@ -241,14 +265,10 @@ final class ShellReturn {
         if (before != null) ShellState.wirelessBefore(context, null);
     }
 
-    /** `refused`: Android did not let the app switch it on, so only what the person did counts. */
     private static AdbClient reach(AdbKey key, boolean person, AdbFailure refused) throws AdbFailure {
         int port = AdbPort.find(context, AdbPort.CONNECT, person && refused == null ? 40_000 : 10_000); // with the person there Android may ask first
         if (port != 0) return AdbClient.connect(port, key);
-        if (refused != null) throw refused;
-        // where Android does not let it come on it writes the 0 back itself, so a 1 means only the search missed the port; from 17 on an app always reads 0
-        boolean on = Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1;
-        throw new AdbFailure(on ? AdbFailure.Kind.TIMEOUT : AdbFailure.Kind.NOT_THERE, on ? "wireless debugging is on, its port did not show" : "wireless debugging did not come on");
+        throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);
     }
 
     /** A phone whose Android refuses the app this switch (a 17 beta, December 2026) still lets the helper have it. Refused with the
@@ -265,6 +285,7 @@ final class ShellReturn {
     // ---------------------------------------------------------------- keeping the way open
 
     private static void care() throws IOException {
+        if (!mayWrite(context)) ShellDoor.run("pm grant " + context.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS); // switched off and on again: it was just given back
         if (wifi == null) return;
         trustHere(false, null);
         if (System.currentTimeMillis() - ShellState.paired(context) > RENEW_MS && ShellState.known(context, wifi)) renew();
