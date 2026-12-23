@@ -1,5 +1,8 @@
 package com.teydralab.autark.android.person;
 
+import static com.teydralab.autark.android.person.People.check;
+import static com.teydralab.autark.android.person.People.equal;
+
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
 import java.nio.charset.StandardCharsets;
@@ -10,7 +13,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 
@@ -21,7 +23,6 @@ import java.util.Set;
  */
 public final class PersonVectorsTest {
     private static final Verify LIBRARY = Signatures::fits;
-    private static int assertions;
     private static Map<String, Object> file;
     private static final List<Map<String, Object>> VALUES = new ArrayList<>();
 
@@ -43,7 +44,7 @@ public final class PersonVectorsTest {
         asks();
         proofs();
         people();
-        System.out.println("PersonVectorsTest: " + assertions + " assertions");
+        System.out.println("PersonVectorsTest: " + People.assertions + " assertions");
     }
 
     private static void keysAndLimits() {
@@ -241,11 +242,4 @@ public final class PersonVectorsTest {
 
     @SuppressWarnings("unchecked")
     private static <T> T cast(Object value) { return (T) value; }
-
-    private static void check(boolean ok, String what) {
-        assertions++;
-        if (!ok) throw new AssertionError(what);
-    }
-
-    private static void equal(Object wanted, Object got, String what) { check(Objects.equals(wanted, got), what + ": wanted " + wanted + ", got " + got); }
 }

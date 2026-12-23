@@ -7,11 +7,13 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
 
 /** Test helpers for a person's device list: fixed keys made from a name and the four entries signed by them, as the desktop's test/unit/person/people.ts. */
 final class People {
     private static final Map<String, String> PUBS = new HashMap<>();
+    static int assertions;
 
     private People() {}
 
@@ -86,6 +88,13 @@ final class People {
         for (Entry entry : entries) if (entry.kind == Entry.Kind.OPEN) return DeviceList.begun(entry).joined(entries);
         throw new AssertionError("a test list has no beginning");
     }
+
+    static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    static void equal(Object wanted, Object got, String what) { check(Objects.equals(wanted, got), what + ": wanted " + wanted + ", got " + got); }
 
     /** The names of these keys, sorted. */
     static List<String> names(Iterable<String> keys) {
