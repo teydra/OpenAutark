@@ -38,7 +38,7 @@ const IDLE_MS = 10 * 60_000;
 /** A phone whose second screen did not start is not asked again at every open. */
 const REST_MS = 5 * 60_000;
 /** Text arrives key by key: on an emulator a letter took 55 ms at rest and half a second while it drew the person's screen (23.12.2026). */
-const LETTER_MS = 200;
+const LETTER_MS = 600;
 const SHOT_EDGE = 1600;
 /** Through the meeting server, whose day is limited: about half the bytes, and text still reads. */
 const SHOT_EDGE_FAR = 1120;

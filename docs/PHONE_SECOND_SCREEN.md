@@ -240,8 +240,8 @@ restart the helper is still there and renews the pairing itself.
 - Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
   access on anew.
 - The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`
-  alone. No port is open on the phone, also where the runtime lives in it; on the PC there is one on 127.0.0.1, for the length of one
-  `adb connect`.
+  alone. No port for adb is open on the phone, also where the runtime lives in it; on the PC there is one on 127.0.0.1, until adb
+  has come through it or some seconds after an `adb connect` that did not.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
   away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on

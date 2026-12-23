@@ -80,8 +80,8 @@ async function main() {
     need(displays.size === 1 && !displays.has('0'), `the agent's app was on display ${[...displays].join(' and ') || 'none'}`);
     const clicks = lines.filter((line) => line.includes(' click count='));
     need(clicks.length === 2 && clicks.every(more), `two taps should have come: ${clicks.join('; ') || 'none did'}`);
-    const words = lines.findLast((line) => line.includes(' text=')) ?? '';
-    need(words.endsWith(typed(tag)), `its field holds ${clip(words, 200) || 'nothing'}`);
+    const words = lines.findLast((line) => line.includes(' text=')) ?? ''; // the second turn's tap may land inside what the first one wrote
+    need(words.includes(typed(tag)), `its field holds ${clip(words, 200) || 'nothing'}`);
     return [...displays][0];
   };
 

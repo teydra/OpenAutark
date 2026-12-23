@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -51,6 +51,23 @@ test('after a minute the agent hears that it is on its way, a later step hears i
   assert.deepEqual([await here.fetch(), at.runs, at.awake], [undefined, 1, 0]);
 });
 
+test('a fetch that fails after its minute is told to the next one who waits', async () => {
+  const { at, here } = rig();
+  const first = here.fetch();
+  await soon();
+  at.minute!();
+  assert.doesNotMatch((await first)!, /failed/);
+  at.end(done({ code: 1, stderr: 'ERROR: no route to host' }));
+  await soon();
+  const second = here.fetch();
+  await soon();
+  at.minute!();
+  assert.match((await second)!, /is fetching adb.* The try before this one failed: no route to host\.$/);
+  at.there = true; at.end(done());
+  await soon();
+  assert.deepEqual([await here.fetch(), at.runs], [undefined, 2]);
+});
+
 test('what stopped it is said, and the next step tries again', async () => {
   const { at, here } = rig();
   const cases: Array<[CliResult | Error, RegExp]> = [
@@ -96,6 +113,11 @@ test('adb\'s server and its door are files in a folder of this app alone', async
   assert.ok(existsSync(folder), 'made again where /tmp was emptied');
   assert.deepEqual([path.dirname(one), one === two, existsSync(one)], [folder, false, false]);
   assert.ok((await adbAlone()).ADB_SERVER_SOCKET.length < 40);
+  // A folder that cannot be made: the runtime starts all the same, adb gets no port instead, and the door says it.
+  const file = path.join(path.dirname(folder), 'f');
+  writeFileSync(file, '');
+  assert.equal((await adbAlone(path.join(file, 'a'))).ADB_SERVER_SOCKET, `localfilesystem:${path.join(file, 'a', 'server')}`);
+  await assert.rejects(adbHere({ adb: { available: async () => true }, supervisor: undefined as never, log: new MemoryLogger(), folder: path.join(file, 'a') }).door());
 });
 
 test('whether the server runs is asked at its file, and only on a phone', { skip: process.platform === 'win32' && 'Windows has no file for a socket' }, async (t) => {

@@ -33,9 +33,11 @@ async function ownFolder(folder: string): Promise<string> {
 }
 
 /** For everything this runtime starts, before it starts anything: where adb's server listens, and what it leaves out (client/main.cpp,
- *  client/mdns_utils.cpp in Android's adb 37). */
+ *  client/mdns_utils.cpp in Android's adb 37). A folder that cannot be made keeps no agent from working: the address stays the file, so adb
+ *  finds no place to listen instead of an open port, and `door` says why there is no second screen. */
 export async function adbAlone(folder = FOLDER): Promise<Record<string, string>> {
-  return { ADB_SERVER_SOCKET: `${SOCKET_FILE}${path.join(await ownFolder(folder), 'server')}`, ADB_USB: '0', ADB_MDNS: '0', ADB_EMU: '0' };
+  await ownFolder(folder).catch(() => undefined);
+  return { ADB_SERVER_SOCKET: `${SOCKET_FILE}${path.join(folder, 'server')}`, ADB_USB: '0', ADB_MDNS: '0', ADB_EMU: '0' };
 }
 
 /** Instead of "install it on this PC". */
@@ -77,6 +79,7 @@ export function adbHere(deps: AdbHereDeps): AdbHere {
   const timers = deps.timers ?? realTimers;
   const apk = deps.apk ?? (() => runCli(deps.supervisor, { command: '/sbin/apk', prefixArgs: [], path: '/sbin/apk' }, ARGS, { timeoutMs: FETCH_MS, owner: 'install:adb' }));
   let coming: Promise<string | undefined> | undefined;
+  let failed = ''; // why the last fetch ended: who was told "on its way" has not heard it
 
   async function fetch(): Promise<string | undefined> {
     const free = await (deps.free ?? freeBytes)();
@@ -87,11 +90,12 @@ export function adbHere(deps: AdbHereDeps): AdbHere {
     try {
       deps.log.info('adb for this phone is fetched');
       const done = await apk();
-      if (done.code === 0 && await deps.adb.available(true)) { deps.log.info('adb is on this phone'); return undefined; }
+      if (done.code === 0 && await deps.adb.available(true)) { deps.log.info('adb is on this phone'); failed = ''; return undefined; }
       // Its last line names the reason; the package server's address in it is no secret.
       const said = `${done.stdout}\n${done.stderr}`.trim().split('\n').filter((line) => /error/i.test(line)).at(-1)?.replace(/^error:\s*/i, '').trim().slice(0, 200);
       const why = done.timedOut ? 'it took longer than 15 minutes' : said || `the package tool ended with ${done.code ?? 'no answer'}`;
       deps.log.warn('adb for this phone could not be fetched', { why });
+      failed = ` The try before this one failed: ${why}.`;
       return `A second screen needs adb on this phone, and Autark could not fetch it: ${why}. The next phone.open tries again.`;
     } finally { sleep?.(); }
   }
@@ -104,7 +108,7 @@ export function adbHere(deps: AdbHereDeps): AdbHere {
         .catch((error: unknown) => { throw new WorkforceError('unavailable', 'The package tool of this phone did not start.', { cause: error }); })
         .finally(() => { coming = undefined; });
       return new Promise<string | undefined>((resolve, reject) => {
-        const wait = timers.set(() => resolve(COMING), STEP_MS);
+        const wait = timers.set(() => resolve(COMING + failed), STEP_MS);
         fetched.then(resolve, reject).finally(() => timers.clear(wait));
       });
     })();

@@ -385,7 +385,7 @@ test('a long text goes key by key, so its deadline grows with it: a busy phone i
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
   const typing = assert.rejects(h.phone.type(undefined, 'x'.repeat(2000), CLARA), refused('unavailable', /closed/));
   await tick(); await tick();
-  assert.ok(h.waits().includes(420_000), `deadlines: ${h.waits().join()}`);
+  assert.ok(h.waits().includes(1_220_000), `deadlines: ${h.waits().join()}`);
   h.stop();
   await typing;
 });

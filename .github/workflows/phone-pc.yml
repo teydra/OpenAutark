@@ -28,6 +28,7 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
+      - apps/desktop/resources/phone-display/**
       - apps/desktop/scripts/runtime-tarball.mjs
       - apps/desktop/scripts/build.mjs
       - apps/desktop/scripts/bundle-licences.mjs
@@ -40,7 +41,11 @@ on:
       - apps/desktop/src/runtime/engines/codex/approvals.ts
       - apps/desktop/src/runtime/engines/git-signin.ts
       - apps/desktop/src/runtime/host-node.ts
+      - apps/desktop/src/runtime/phone/adb-exec.ts
       - apps/desktop/src/runtime/phone/adb-here.ts
+      - apps/desktop/src/runtime/phone/app-shell.ts
+      - apps/desktop/src/runtime/phone/connect.ts
+      - apps/desktop/src/runtime/phone/second-screen*.ts
       - apps/desktop/src/runtime/remote/attended.ts
       - apps/desktop/src/runtime/remote/own-company.ts
       - apps/desktop/src/runtime/remote/phone-programs.ts
@@ -247,4 +252,4 @@ jobs:
           inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
           inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'
           # adb as the runtime starts it on a phone (phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
-          inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
+          inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && test -r /proc/net/tcp && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
