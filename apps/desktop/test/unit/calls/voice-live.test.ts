@@ -17,7 +17,7 @@ import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { chunks } from '../../../src/runtime/calls/voice/live-fields.ts';
 import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { HUSH_WAIT_MS, SPOKE_ON_MS, spokeOnNote } from '../../../src/runtime/calls/voice/live-answers.ts';
+import { HUSH_WAIT_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
@@ -367,7 +367,7 @@ test('while an agent looks, what the voice makes up is neither played nor kept; 
   c.session.tell('TRACTOR 316');
   assert.deepEqual(c.told(), [], 'the voice is in the middle of its own');
   c.says(' Company Room.');
-  assert.deepEqual([c.told(), c.cuts], [['TRACTOR 316'], [true]], 'its sound may still be on the way');
+  assert.deepEqual([c.told(), c.cuts], [[unheardNote('TRACTOR 316')], [true]], 'its sound may still be on the way');
   c.says(' It says Tractor 316.');
   c.turn('done');
   assert.deepEqual([c.said(), c.cuts], [['said:It says Tractor 316.'], [true, false]]);
@@ -379,7 +379,7 @@ test('a made-up answer that is a turn of its own: the true one comes in the next
   c.says(' The code word is Company Room');
   c.session.tell('TRACTOR 316');
   c.turn('done');
-  assert.deepEqual([c.told(), c.said(), c.cuts], [['TRACTOR 316'], [], [true]]);
+  assert.deepEqual([c.told(), c.said(), c.cuts], [[unheardNote('TRACTOR 316')], [], [true]]);
   c.turn('created');
   c.says('It says Tractor 316.');
   c.turn('done');
@@ -433,6 +433,46 @@ test('an answer the person spoke over is not read out first: their newest words 
   assert.deepEqual(c.told(), ['WALNUT 670']);
 });
 
+test('the true words said into the silence of a second look: the voice learns that nobody heard them and says the answer whole', () => {
+  // 23.12.2026, real call: the first look's answer had both words, the voice said them muted, and after the second answer it said no more
+  const c = asked();
+  const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
+  c.session.hush!();
+  hears(' What do');
+  c.session.tell('Mia TRACTOR 944, Kim SADDLE 100');
+  hears(' they say?');
+  c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'What do they say?' }] } });
+  c.session.hush!();
+  c.says(' Mia\'s says TRACTOR 944, and Kim\'s says SADDLE 100.');
+  assert.deepEqual([c.told(), c.cuts.at(-1)], [[], true]);
+  c.session.tell('TRACTOR 944 and SADDLE 100');
+  assert.deepEqual(c.told(), [unheardNote('TRACTOR 944 and SADDLE 100')]);
+  c.says(' TRACTOR 944 and SADDLE 100.');
+  c.turn('done');
+  assert.deepEqual([c.cuts.at(-1), c.said().at(-1)], [false, 'said:TRACTOR 944 and SADDLE 100.']);
+  c.session.tell('The mail is sent.');
+  assert.equal(c.told().at(-1), 'The mail is sent.', 'only the first answer after them carries it');
+});
+
+test('a voice that says nothing after the answer gets it once more when the silence ends, and only once', () => {
+  const c = asked();
+  c.session.hush!();
+  c.says(' It says TRACTOR 316.');
+  c.session.tell('TRACTOR 316');
+  const wait = c.timers.at(-1)!;
+  assert.equal(wait.ms, HUSH_WAIT_MS, 'the silence ends soon after the voice has the answer');
+  wait.run();
+  assert.deepEqual([c.told(), c.cuts], [[unheardNote('TRACTOR 316'), unsaidNote('TRACTOR 316')], [true, false]]);
+  assert.ok(c.timers.every((one) => one === wait || one.stopped || one.ms !== HUSH_WAIT_MS), 'nothing waits any more');
+
+  const quick = asked();
+  quick.session.hush!();
+  quick.session.tell('TRACTOR 316');
+  quick.says(' It says Tractor 316.');
+  assert.ok(quick.timers.filter((one) => one.ms === HUSH_WAIT_MS).every((one) => one.stopped), 'it said it: no second time');
+  assert.deepEqual(quick.told(), ['TRACTOR 316']);
+});
+
 test('words that do not go to the agent: the answer they spoke over is said SPOKE_ON_MS after the last of them; without a look nothing waits; a stop drops it', () => {
   const spoken = () => {
     const c = asked();
@@ -470,7 +510,7 @@ test('a look nobody asked for mutes nothing; an answer that waits comes at the l
   const wait = late.timers.at(-1)!;
   assert.equal(wait.ms, HUSH_WAIT_MS);
   wait.run();
-  assert.deepEqual([late.told(), late.cuts], [['TRACTOR 316'], [true, false]]);
+  assert.deepEqual([late.told(), late.cuts], [[unheardNote('TRACTOR 316')], [true, false]]);
 
   const stopped = asked();
   stopped.session.hush!();

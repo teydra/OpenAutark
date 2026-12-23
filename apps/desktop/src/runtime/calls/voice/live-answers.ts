@@ -38,6 +38,8 @@ export function midAnswer(said: string): boolean {
  * The answer waits until the voice has ended its sentence, and the sound comes back with the words after that. While the
  * voice passes an agent's answer on, a further look (a question with a pause in it: "Look at Mia and Kim. What do they say?")
  * silences nothing: those words are true (22.12.2026, real call: it was cut after "Mia's says Anchor two").
+ * The voice does not know that it is silent: what it said there it takes for said. So it is told with the answer; else it says
+ * "Correction: …", or nothing at all when it had said the same (23.12.2026, real call).
  */
 export class Hush {
   on = false;
@@ -45,6 +47,8 @@ export class Hush {
   private told = false;
   looked = false; // an agent looked, and its answer has not come yet
   private readonly held: string[] = [];
+  private unheard = false; // the voice said something in the silence and takes it for heard
+  private handed = ''; // the newest answer it got
   private at = -1; // from an agent's answer handed to the voice until it said it: how much it had said before
 
   /** The person's words went to the agent. */
@@ -66,6 +70,9 @@ export class Hush {
     return this.due(saying);
   }
 
+  /** The voice says something. */
+  says(text: string): void { if (this.on && !this.told && /[\p{L}\p{N}]/u.test(text)) this.unheard = true; }
+
   /** What waited and the voice gets now. */
   due(saying: string): string[] {
     if (!this.held.length || midAnswer(saying)) return [];
@@ -74,9 +81,16 @@ export class Hush {
   }
 
   private hand(answers: string[], saying: string): string[] {
-    if (answers.length) this.at = saying.length;
-    return answers;
+    if (!answers.length) return answers;
+    this.at = saying.length;
+    this.handed = answers.join('\n');
+    if (!this.unheard) return answers;
+    this.unheard = false;
+    return [unheardNote(this.handed)];
   }
+
+  /** The silence is over and the voice, which has the answer, said nothing: the answer once more. */
+  unsaid(): string[] { return this.over ? [unsaidNote(this.handed)] : []; }
 
   /** The voice's own answer ended after `said`: with words after an agent's answer it has passed that on. */
   spoken(said: string): void { if (this.at >= 0) this.at = said.length > this.at ? -1 : 0; }
@@ -91,8 +105,13 @@ export class Hush {
   }
 
   /** A stop: an answer that waited, or is being passed on, is not wanted any more. */
-  drop(): void { this.end(''); this.at = -1; }
+  drop(): void { this.end(''); this.at = -1; this.unheard = false; }
 }
+
+/** With an answer that follows words the voice said into the silence. */
+export const unheardNote = (answer: string): string => `My sound was off while my full turn looked: nobody heard my last words. So this is the first answer they hear. I say it now, whole, even if I just said the same; it corrects nothing, and I do not mention my sound: ${answer}`;
+/** … and once more when it said nothing after it. */
+export const unsaidNote = (answer: string): string => `They still wait and have heard no answer. I say it now: ${answer}`;
 
 /** How long after the person's last word an answer they spoke over still waits for those words to go to the agent (measured: 0.4 to 1.9 s). */
 export const SPOKE_ON_MS = 2_500;
@@ -128,4 +147,4 @@ export class SpokeOn {
   }
 }
 
-export const spokeOnNote = (answer: string): string => `They spoke on before they could hear this answer: ${answer}\nTheir newest words are with my full turn. I say of this only what they still ask for.`;
+export const spokeOnNote = (answer: string): string => `They spoke on before they could hear this answer: ${answer}\nTheir newest words are with my full turn, and its next answer is the one I say. Until it comes I say nothing of this.`;

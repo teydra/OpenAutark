@@ -202,6 +202,7 @@ export class LiveSideband implements LiveVoiceSession {
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer(); else if (this.made.over) this.uncut();
         this.saidText += text;
+        this.made.says(text);
         this.say(this.made.due(this.saidText));
         events.answerDelta?.();
         return;
@@ -313,6 +314,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private say(words: string[]): void {
     for (const text of words) { this.asking.ask(); this.context(text, 'speakable'); }
+    if (words.length && this.made.on) this.cutFor(HUSH_WAIT_MS); // the silence ends with its next words
   }
 
   private finishAnswer(transcript: string): void {
@@ -372,7 +374,7 @@ export class LiveSideband implements LiveVoiceSession {
   private give(clean: string): void {
     if (this.closed) return;
     this.say(this.made.answer(clean, this.saidText));
-    if (this.made.on) this.cutFor(HUSH_WAIT_MS);
+    if (this.made.on && !this.made.over) this.cutFor(HUSH_WAIT_MS); // it waits for the end of a sentence
   }
 
   /** An agent looks at what the person asked about (live-answers.ts Hush): the leg plays nothing the voice says before its answer. */
@@ -386,7 +388,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.cutting = true;
     try { this.options.cut?.(true); } catch { /* the leg's own */ } // each time: the leg counts CUT_MAX_MS too
     this.cutTimer?.stop();
-    this.cutTimer = (this.options.later ?? later)(ms, () => { this.cutTimer = null; this.uncut(); });
+    this.cutTimer = (this.options.later ?? later)(ms, () => { this.cutTimer = null; const unsaid = this.made.unsaid(); this.uncut(); this.say(unsaid); });
   }
 
   redirect(instructions: string): void {
