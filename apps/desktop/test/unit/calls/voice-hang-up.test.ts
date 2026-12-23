@@ -88,6 +88,8 @@ test('talk about hanging up is not hanging up', () => {
     "I'm hanging up now. Okay thanks, I'll stay on.",
     'Ich lege jetzt auf, Stopp.',
     'Ich lege jetzt auf, sobald du tschüss sagst.',
+    'Ich lege jetzt auf, außer du brauchst mich noch.',
+    'Ich lege jetzt auf, es sei denn, dir fällt noch etwas ein.',
     'Danke, dass du es sagst, ich lege jetzt auf, wenn du fertig bist.',
     "I'm hanging up now, unless you need something.",
     'Ich lege jetzt auf. Danke, ich höre.',
@@ -102,15 +104,20 @@ test('talk about hanging up is not hanging up', () => {
   assert.equal(onlyGoodbye('Bye – or was there something else?'), false);
 });
 
+test('an ordinary answer to a wish or a thank-you is a goodbye, but only by itself', () => {
+  for (const line of ['Danke, dir auch ein schönes Wochenende!', 'Ich wünsche dir auch ein schönes Wochenende!', 'Hab ein schönes Wochenende!', 'Ein schönes Wochenende dir auch!', 'Dir auch ein frohes Fest!', 'Dir auch ein schönes Fest!', 'Ein gutes neues Jahr!', 'Dir auch eine gute Nacht!', 'Danke, ebenso!', 'Danke dir, ebenso!', 'Du auch!', 'Danke, du auch, Mia!', 'Gern geschehen!', 'Alles klar, gerne geschehen!', 'You’re welcome!', 'You as well!', 'Thanks, you as well!', 'And you!', 'Merry Christmas to you as well!', 'Sleep well!', 'Wir hören uns!', 'Dann sehen wir uns morgen!', 'Man hört sich!', 'Bis die Tage!', 'Komm gut nach Hause!', 'Viel Spaß im Urlaub!', 'Auf bald!', 'Baba!']) assert.equal(onlyGoodbye(line), true, line);
+  for (const line of ['Gern geschehen. Ben kommt am Freitag.', 'You’re welcome. It is at ten.', 'Klar, das hast du auch bekommen.', 'Du auch, und Ben kommt am Freitag.', 'Wir hören uns die Aufnahme an.', 'Wir sehen uns die Zahlen an.', 'Ein schönes Wochenende hatte Ben.', 'Ich komme gut nach Hause.', 'Gerne!', 'Danke!']) assert.equal(onlyGoodbye(line), false, line);
+});
+
 function world() {
   const clock = new ManualClock();
   const timers = new ClockTimers(clock);
-  const gone: number[] = [];
+  const gone: number[] = [], itself: boolean[] = [];
   const held = { callId: 'call_1', ...FRESH() } as unknown as Held;
-  const ups = new HangUps({ timers, now: () => clock.now(), go: () => { gone.push(clock.now()); } });
+  const ups = new HangUps({ timers, now: () => clock.now(), go: (_held, said) => { gone.push(clock.now()); itself.push(said); } });
   const pass = (ms: number) => timers.advance(ms);
   const answers = (text: string, ms = 1_000) => { ups.event(held, 'answerStarted'); pass(ms); ups.event(held, 'said', text); ups.event(held, 'answerDone'); };
-  return { held, ups, pass, answers, gone };
+  return { held, ups, pass, answers, gone, itself };
 }
 const BYE = 'Tschüss, bis später! Ich lege jetzt auf.';
 
@@ -243,6 +250,28 @@ test('a question into the goodbye: an answer that reads like a goodbye keeps the
   }
 });
 
+test('"one moment" into the goodbye: "see you in a moment" back keeps the call; a goodbye with it ends it', () => {
+  for (const [heard, says, goes] of [
+    [['Moment, ich bin gleich wieder da.'], 'Alles klar, bis gleich!', false],
+    [['Warte', ' kurz, bin gleich', ' zurück.'], 'Okay, bis gleich.', false],
+    [['Hold on, be right back.'], 'Sure, see you soon!', false],
+    [['Warte, ach nichts, tschüss!'], 'Bis später!', true],
+    [['Danke, im Moment war das alles.'], 'Bis später!', true],
+    [['Schönes Wochenende!'], 'Danke, dir auch ein schönes Wochenende!', true],
+    [['Danke!'], 'Gern geschehen!', true],
+    [['Thanks!'], 'You’re welcome!', true],
+  ] as const) {
+    const w = world();
+    w.answers(BYE);
+    w.pass(200);
+    for (const words of heard) { w.ups.event(w.held, 'heardPartial', words); w.pass(200); }
+    w.ups.event(w.held, 'heard', heard.join(''));
+    w.answers(says);
+    w.pass(60_000);
+    assert.equal(w.gone.length, goes ? 1 : 0, `${heard.join('')} | ${says}`);
+  }
+});
+
 test('an answer that ends in many dots is read at once', () => {
   const w = world(), from = performance.now();
   w.answers(`Ja ${'.'.repeat(38)}x`);
@@ -330,6 +359,19 @@ test('the last agent leaves while the voice is in an answer: that answer is hear
   assert.deepEqual(w.gone, []);
   w.pass(50);
   assert.equal(w.gone.length, 1);
+});
+
+test('the last agent leaves right after the voice said that it hangs up: it still goes by itself, whoever comes in then', () => {
+  const w = world();
+  w.answers(BYE);
+  w.pass(100);
+  w.ups.leaves(w.held, true);
+  w.pass(ANSWER_MS);
+  assert.deepEqual(w.itself, [true]);
+  const none = world();
+  none.ups.leaves(none.held, true);
+  none.pass(ANSWER_MS);
+  assert.deepEqual(none.itself, [false], 'it said nothing: only because no agent is left');
 });
 
 test('the last agent leaves with a note while the voice is in an answer: the note is still said after it, and then it goes', () => {
