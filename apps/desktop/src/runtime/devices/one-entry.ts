@@ -19,7 +19,7 @@ export interface OneEntryInput {
   s: Pick<RuntimeServices, 'db' | 'clock' | 'log' | 'bus' | 'org' | 'host'> & { numbers?: RuntimeServices['numbers'] };
   selfKey: string;
   mesh: DeviceMesh;
-  company: Pick<Company, 'selfKey' | 'remove' | 'keys' | 'state'>;
+  company: Pick<Company, 'selfKey' | 'remove' | 'keys'>;
   repo: DevicesRepo;
   /** Ends a device's row on this PC: its access, its push address, its link. */
   end(record: DeviceRecord): void;

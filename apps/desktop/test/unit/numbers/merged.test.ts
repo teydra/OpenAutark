@@ -17,8 +17,9 @@ import { SEED, T, clock, company } from './rig.ts';
 function list(...rows: Array<{ user?: number; gone?: boolean; into?: number; mark?: string; about?: Pairing; key?: number; at?: number }>) {
   const db = company(SEED);
   const kv = new KvRepo(db);
-  rows.forEach(({ user = 1, gone, into, mark, about, key = 11 + i, at = 0 }, i) => {
+  rows.forEach(({ user = 1, gone, into, mark, about, key: of, at = 0 }, i) => {
     const n = 11 + i;
+    const key = of ?? n;
     db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, n, user_n, added_at, revoked_at) VALUES (?, 'Pixel', 'phone', 'client', ?, ?, ?, ?, ?, ?)`, [`dev_${n}`, `fp_${n}`, `key_${key}`, n, user, T + at, gone ? T + at + n : null]);
     if (into || mark) kv.set(MARKS_NS, `key_${key}`, { ...(mark ? { mark } : {}), ...(into ? { into: `key_${into}`, ...(about ? { about } : {}) } : {}) }, T);
   });

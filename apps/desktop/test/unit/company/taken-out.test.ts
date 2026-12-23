@@ -6,6 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { removeDevice } from '../../../src/runtime/devices/remove.ts';
+import { publicDevice } from '../../../src/runtime/devices/repo.ts';
 import { receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { markOf } from '../../../src/shared/company/index.ts';
@@ -18,7 +20,7 @@ const world = () => new World({ realNumbers: true });
 const later = (ms: number, ...pcs: Pc[]): void => { for (const pc of pcs) pc.clock.advance(ms); };
 const removalOf = (on: Pc, key: string) => on.dev.company.state.removals().find((one) => one.key === key);
 const listed = (on: Pc, key: string): boolean => on.dev.numbers.devices().some((device) => device.key === key);
-/** Each of these PCs looks at its list, as it does after a change of it and when its timer rings. */
+/** Each of these PCs looks at its list, as it does after a change of it. */
 const look = async (...pcs: Pc[]): Promise<void> => { for (const pc of pcs) pc.entries!.marks.phone('', false); await level(...pcs); };
 
 test('a PC that joins at the CEO\'s PC hears what a member took out signed by the CEO\'s PC: an app from before believes no other', async () => {
@@ -106,8 +108,14 @@ test('a phone that leaves at a PC whose clock is behind is out on the other PC t
   for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [], pc.dev.name);
 });
 
-/** The CEO's PC, the member's and the PC inside a phone of the CEO, which is off from then on. */
-async function withInside(keys?: PhoneKeys) {
+/** A person takes this device out on that PC, as Settings › Devices does (rpc/handlers/devices.ts): the PC inside a phone goes with it. */
+const takeOut = (on: Pc, n: number) => removeDevice(publicDevice(row(on, n)!), {
+  list: () => on.repo.list().map(publicDevice), keyOf: (id) => on.repo.get(id)?.publicKey,
+  everywhere: (key) => { on.dev.company.remove(key); }, phone: (id) => on.pwa.revoke(id), pc: (id) => on.dev.mesh.revoke(id),
+});
+
+/** The CEO's PC, the member's and the PC inside a phone of the CEO, linked with both. */
+async function insideOn(keys?: PhoneKeys) {
   const w = world();
   const { a, b } = await companyOf(w);
   const inside = await makePc(w, 'Linux part', 'http://10.0.0.3:47812');
@@ -120,9 +128,16 @@ async function withInside(keys?: PhoneKeys) {
   await level(a, b, inside);
   for (const pc of [a, b]) assert.equal(pc.repo.get(inside.dev.identity.deviceId)?.caps.onPhone, row(a, phone)!.id, `${pc.dev.name} knows where it runs`);
   later(HOUR, a, b, inside);
+  return { a, b, inside, linux: inside.dev.company.selfKey, mark, phone, key: row(a, phone)!.publicKey! };
+}
+
+/** The same, and the PC inside the phone is off from then on. */
+async function withInside(keys?: PhoneKeys) {
+  const all = await insideOn(keys);
+  const { a, b, inside } = all;
   for (const pc of [a, b]) if (inside.dev.mesh.online(pc.dev.identity.deviceId)) await apart(inside, pc);
   inside.dev.off = true;
-  return { a, b, linux: inside.dev.company.selfKey, mark, phone, key: row(a, phone)!.publicKey! };
+  return all;
 }
 
 test('a phone taken out by its key alone, as an app from before does it: the PC inside it stays listed, however long, and is taken out by hand', async () => {
@@ -168,7 +183,7 @@ async function installedAgain(a: Pc, phone: number, mark: string, ...pcs: Pc[]):
   return fresh;
 }
 
-test('a phone\'s row that was merged into its new one takes nobody with it, also where only the removal arrives and never the word of the merge', async () => {
+test('a phone\'s row that was merged into its new one takes nobody with it, also where the removal arrives hours before the word of the merge', async () => {
   const { a, b, linux, mark, phone, key } = await withInside();
   await apart(a, b);
   await installedAgain(a, phone, mark);
@@ -185,6 +200,7 @@ test('a phone that was replaced by another and then paired anew under its old ke
   const keys = phoneKeys();
   const { a, b, phone, key } = await withInside(keys);
   await unlink(a, phone);
+  later(HOUR, a, b); // a phone in use a moment ago is not replaced
   const other = await pair(a, { replace: true, about: { mark: await markOf('android', 'two') } });
   await level(a, b);
   for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), pc.entries!.marks.mergedAway(key)], [[other], true], pc.dev.name);
@@ -197,6 +213,31 @@ test('a phone that was replaced by another and then paired anew under its old ke
   await level(a, b);
   for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), pc.entries!.marks.mergedAway(key)], [[other], false], 'taken out by a person');
 });
+
+for (const says of ['another mark', 'no mark'] as const) {
+  test(`the PC inside a phone that was replaced by one with ${says} stays its own phone's, and goes with that one only`, async () => {
+    const keys = phoneKeys();
+    const { a, b, inside, linux, mark, phone } = await insideOn(keys);
+    await unlink(a, phone);
+    later(HOUR, a, b, inside);
+    const two = says === 'no mark' ? undefined : await markOf('android', 'two');
+    const other = await pair(a, { replace: true, ...(two ? { about: { mark: two } } : {}) });
+    await link(a, other, two);
+    await level(a, b, inside);
+    assert.deepEqual([phonesOf(a), phonesOf(b)], [[other], [other]], 'replaced');
+    assert.equal(inside.repo.self()?.caps.onPhone, row(a, phone)!.id, 'the other phone is not the one it runs in');
+    later(HOUR, a, b, inside);
+    const again = await pair(a, { keys, about: { mark } });
+    await level(a, b, inside);
+    assert.equal(inside.repo.self()?.caps.onPhone, row(a, again)!.id, 'its phone is back');
+    await takeOut(b, other);
+    await level(a, b, inside);
+    for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), listed(pc, linux)], [[again], true], pc.dev.name);
+    await takeOut(b, again);
+    await level(a, b);
+    for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), listed(pc, linux)], [[], false], `${pc.dev.name}: a lost phone holds both`);
+  });
+}
 
 test('two devices take each other out: where a PC hears one word first, the other counts no more; both are out once two PCs meet that heard them in another order', async () => {
   const w = world();
