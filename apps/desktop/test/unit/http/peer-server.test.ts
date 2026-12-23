@@ -428,6 +428,32 @@ test('b7 G1 the IPv6 pinhole only when the router maps no public IPv4 port, and 
   }
 });
 
+test('5.1.7 the IPv6 pinhole comes when the router loses the mapping and goes when it maps again', async (t) => {
+  let mapped = true;
+  const holes: string[] = [];
+  const portmap = { map: async (port: number) => (mapped ? { url: `http://203.0.113.7:${port}`, via: 'upnp' as const, lease: 3600, remove: async () => undefined } : undefined) };
+  const pinhole = { map: async (port: number) => { holes.push('open'); return { url: `http://[2a02:8071::5]:${port}`, via: 'pcp' as const, lease: 36_000, remove: async () => { holes.push('gone'); } }; } };
+  const f = fixture({ linked: true, port: 0, portmap, pinhole });
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await f.server.start();
+    await settled();
+    const outside = `http://203.0.113.7:${f.server.port()}`;
+    assert.deepEqual([f.server.addresses()[0], holes], [outside, []]);
+    mapped = false;
+    t.mock.timers.tick(1_800_000); await settled(); // half the lease: the renewal the router refuses
+    assert.deepEqual([f.server.addresses().includes(outside), holes], [false, ['open']], 'lost: the IPv6 way opens');
+    mapped = true;
+    t.mock.timers.tick(60_000); await settled();
+    assert.deepEqual([f.server.addresses()[0], holes], [outside, ['open', 'gone']], 'back: it is no longer needed');
+  } finally {
+    t.mock.timers.reset();
+    await f.server.close();
+  }
+  assert.deepEqual(holes, ['open', 'gone'], 'closed: nothing is left open');
+});
+
 test('linked PCs and the peer settings', () => {
   assert.equal(hasLinkedPc([device({ self: true })]), false);
   assert.equal(hasLinkedPc([device({ status: 'revoked' }), device({ kind: 'phone', role: 'client' })]), false);

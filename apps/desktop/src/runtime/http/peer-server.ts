@@ -133,7 +133,7 @@ export class PeerServer {
     this.deps = deps;
     this.routes = new PeerRoutes({ pairing: deps.pairing, mesh: deps.mesh, phones: deps.phones, log: deps.log, interfaces: deps.interfaces, allowedHosts: deps.allowedHosts });
     // The router's outside address joins the addresses when it maps (or leaves them): the linked PCs hear it at once.
-    this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); }) : undefined;
+    this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); this.fillGap(); }) : undefined;
     // The IPv6 addresses are advertised anyway (peerAddresses): the pinhole only lets them through the router.
     this.holes = deps.pinhole ? new PortKeeper(deps.pinhole, () => undefined) : undefined;
   }
@@ -273,8 +273,7 @@ export class PeerServer {
       reportPort(log, 'peer listener', configured, { port, busy });
       log.info('peer listener open', { hosts, port });
       this.set({ status: 'open', mode, port });
-      // Only the gap of the mapping: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP) leaves the IPv6 way.
-      if (mode === 'lan') void (this.keeper?.start(port) ?? Promise.resolve()).then(() => { if (!this.keeper?.url() && this.open?.port === port) void this.holes?.start(port); });
+      if (mode === 'lan') void (this.keeper?.start(port) ?? Promise.resolve()).then(() => { if (!this.keeper?.url() && this.open?.port === port) this.fillGap(); });
       for (const listener of this.openListeners) {
         try { listener(); } catch (error) { log.warn('peer listener open hook failed', { error: errorText(error) }); }
       }
@@ -282,6 +281,16 @@ export class PeerServer {
       log.warn('peer listener could not open', { port: configured, code: codeOf(error) });
       this.fail(mode, key, codeOf(error));
     }
+  }
+
+  /**
+   * The pinhole only while the mapping leaves its gap: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP, or a router
+   * that just lost it) leaves the IPv6 way; once the router maps again it goes.
+   */
+  private fillGap(): void {
+    const open = this.open;
+    if (open?.mode === 'lan' && !this.keeper?.url()) void this.holes?.start(open.port);
+    else void this.holes?.stop();
   }
 
   /**

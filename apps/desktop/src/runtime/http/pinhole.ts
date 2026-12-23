@@ -77,7 +77,7 @@ export class Pinhole {
   /** Opens (or renews) the pinholes for `port`; undefined when this PC has no global IPv6 address or no router opens one. */
   async map(port: number): Promise<Mapped | undefined> {
     const addresses = globalIpv6(this.deps.interfaces).slice(0, MAX_IPV6);
-    if (!addresses.length) return undefined; // nothing to open: no line, no timer
+    if (!addresses.length) return undefined; // nothing to open: nobody is asked, no line
     const holes: Hole[] = [];
     const results: string[] = [];
     let firewall: Promise<{ type: string; control: string } | undefined> | undefined;

@@ -229,11 +229,38 @@ test('a renewal the router does not answer is tried again on the one timer, and 
   assert.equal(keeper.url(), 'http://198.51.100.7:47812');
   assert.deepEqual(urls, ['http://198.51.100.7:47812', undefined, 'http://198.51.100.7:47812']);
   await keeper.stop();
-  const none = new PortKeeper({ map: async () => { maps++; return undefined; } }, () => {});
-  const before = maps;
+});
+
+test('a first try the router refuses is made again at the work pace, at most every 30 minutes, until it maps or the port is given up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const urls: Array<string | undefined> = [];
+  let maps = 0;
+  let refuse = 1;
+  const map = async (port: number) => (++maps > refuse ? { url: `http://198.51.100.7:${port}`, via: 'nat-pmp' as const, lease: 3600, remove: async () => {} } : undefined);
+  const keeper = new PortKeeper({ map }, (url) => urls.push(url));
+  await keeper.start(47812);
+  assert.deepEqual([maps, keeper.url(), urls], [1, undefined, []], 'refused right after the start');
+  t.mock.timers.tick(againIn(1, PACE.work)); await flush();
+  assert.deepEqual([maps, keeper.url(), urls], [2, 'http://198.51.100.7:47812', ['http://198.51.100.7:47812']], 'open a minute later, said once');
+  await keeper.stop();
+
+  maps = 0;
+  refuse = Infinity;
+  const none = new PortKeeper({ map }, (url) => urls.push(url));
+  urls.length = 0;
   await none.start(1);
-  t.mock.timers.tick(3_600_000); await flush();
-  assert.equal(maps, before + 1, 'no router at all: no retries');
+  for (const [index, minutes] of [1, 2, 4, 8, 16, 30, 30].entries()) {
+    t.mock.timers.tick(minutes * 60_000 - 1); await flush();
+    assert.equal(maps, index + 1, `not before ${minutes} min`);
+    t.mock.timers.tick(1); await flush();
+    assert.equal(maps, index + 2, `asked again after ${minutes} min`);
+  }
+  await none.stop();
+  const asked = maps;
+  t.mock.timers.tick(24 * 3_600_000); await flush();
+  assert.equal(maps, asked, 'a port given up leaves no timer');
+  assert.deepEqual(urls, [], 'and a router that never maps changes nothing');
 });
 
 test('a try that ends like the one before is only counted; a changed one is written again and says how many went by', async () => {

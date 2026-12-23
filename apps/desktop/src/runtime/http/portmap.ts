@@ -241,8 +241,10 @@ export function hostOf(url: string): string {
 
 /**
  * Keeps one port mapped while it is wanted: `start` maps and renews at half the lease (one timer), `stop` removes it.
- * A renewal that fails (a router reboot, a lost packet) is tried again on the same timer (the work pace: 1, 2, 4 … minutes) while the port
- * is wanted. `onChange` hears the public base URL (undefined after a stop or a failed renewal).
+ * A try that fails is made again on the same timer (the work pace: 1, 2, 4 … at most every 30 minutes) while the port is
+ * wanted, the very first one too (23.12.2026, 5.1.7): right after a start the router may refuse once or the network may
+ * not be up yet, and a PC that gave up there stayed on the tunnel until its next start. `onChange` hears the public base
+ * URL when it changes (undefined after a stop or a failed renewal).
  */
 export class PortKeeper {
   private readonly map: Pick<PortMap, 'map'>;
@@ -273,9 +275,7 @@ export class PortKeeper {
     const before = this.current?.url;
     this.current = mapped;
     if (mapped?.url !== before) this.onChange(mapped?.url);
-    if (mapped) this.misses = 0;
-    else if (before || this.misses > 0) this.misses++; // it worked here before: the router comes back
-    else return; // no router maps ports here: nothing to wait for
+    this.misses = mapped ? 0 : this.misses + 1;
     const wait = mapped ? Math.max(60, mapped.lease / 2) * 1000 : againIn(this.misses, PACE.work);
     this.timer = setTimeout(() => { this.timer = undefined; void this.renew(run); }, wait);
     (this.timer as { unref?: () => void }).unref?.();
