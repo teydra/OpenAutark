@@ -3,7 +3,7 @@ Owns: the shape of the net, what counts as a hit, which step of the training is 
 Never: the final test. It is not in either folder.
 
 train.py <train folder> <choose folder> <steps> <out.bin> [channels] [looks back, e.g. 1,2,4,8,4,2] [threads] [<word>=<value>...]
-train.py check [<word>=<value>...]: whether it knows the words and can open the nets they name, before hours of mixing
+train.py check <steps> <channels> <looks back> [<word>=<value>...]: whether it knows the words and can open what they name, before hours of mixing
 
 Words, one for each thing a variant does differently (WORDS holds what is so without them):
 from=<net.pt>       goes on from this finished net: its shape, no steep start, and its report before the first step is the mark to beat
@@ -12,11 +12,14 @@ rate= wrong=        the highest learning rate; how much a wrong wake weighs agai
 look= every= floor= so many clips of talk are listened to again, every so many steps; the share that an easy one keeps
 holes= warp=        holes in time and in pitch a clip; half of the clips up to so much faster, slower, deeper, higher (.1 = 10 %)
 seed=               other dice
+keep=               so many seconds at most between two states: beside the net, <out.bin>.state holds all that a cut training needs
+                    to go on. It is gone when the training is through
+on=<out.bin.state>  goes on from there as if nothing had been, with the same words, nets and clips as before; it stops if they differ
 
 The net hears one row of 40 numbers per 20 ms and only what came before it: a first layer over 3 rows, then blocks that each
 look back over 5 rows, so many rows apart – about 1.7 s in all – and one score per row.
 """
-import copy, glob, os, re, struct, sys, time
+import copy, glob, os, re, struct, sys, time, zlib
 import numpy as np
 import torch
 import torch.nn as nn
@@ -25,7 +28,7 @@ import torch.nn.functional as F
 ROWS, MELS = 160, 40
 BEFORE, AFTER, QUIET = 3, 14, 9  # the score rises from 60 ms before to 280 ms after the words; earlier than 180 ms before them it must not
 YES, NO, REAL = 48, 40, 72  # clips of each kind per step: the words, other made-up speech, real talk
-WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "holes": 1, "warp": 0., "seed": 1}
+WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "holes": 1, "warp": 0., "seed": 1, "keep": 300, "on": ""}
 
 
 class Block(nn.Module):
@@ -74,15 +77,38 @@ def load(path):
     return net
 
 
-def understood(words):
-    """(what holds, the net it goes on from or None, the teachers as one or None)"""
+def sign(*arrays):
+    """One number for what is in them."""
+    crc = 0
+    for a in arrays:
+        crc = zlib.crc32(np.ascontiguousarray(a).tobytes(), crc)
+    return crc
+
+
+def understood(steps, wide, back, words):
+    """(what holds, the net it goes on from or None, the teachers as one or None, what makes this training the one it is, the state it goes on from or None)"""
     say = dict(WORDS)
     for word in words:
         key, value = word.split("=", 1)
         say[key] = type(WORDS[key])(value)
     print("words", say, flush=True)
-    return (say, load(say["from"]) if say["from"] else None,
-            Together([load(p) for p in say["teach"].split(",")]).eval() if say["teach"] else None)
+    old = load(say["from"]) if say["from"] else None
+    teacher = Together([load(p) for p in say["teach"].split(",")]).eval() if say["teach"] else None
+    same = {k: v for k, v in say.items() if k not in ("on", "keep")} | {"steps": int(steps), "channels": int(wide), "looks back": back}
+    for key, net in (("from", old), ("teach", teacher)):  # the nets themselves: a file of the same name may hold another one
+        same[key] = sign(*(v.numpy() for v in net.state_dict().values())) if net else 0
+    was = torch.load(say["on"], map_location="cpu", weights_only=True) if say["on"] else None
+    if was:
+        alike("words", was["same"], same)
+        print(f"goes on from step {was['step']} of {steps}", flush=True)
+    return say, old, teacher, same, was
+
+
+def alike(what, before, now):
+    """A second half is only one with the same words, nets and clips as the first; anything else is a training nobody asked for."""
+    other = [f"{k}: {before.get(k, 'none')} before, {now.get(k, 'none')} now" for k in sorted(before.keys() | now.keys()) if before.get(k) != now.get(k)]
+    if other:
+        sys.exit(f"CANNOT GO ON: other {what} than in the first half: " + "; ".join(other[:8]) + (f"; and {len(other) - 8} more" if other[8:] else ""))
 
 
 def write(net, path, limit):
@@ -103,9 +129,17 @@ def write(net, path, limit):
             out.write(struct.pack("<fi", scale, len(t)) + np.round(t / scale).astype("<i2").tobytes())
 
 
+def whole(make, path):
+    """The file is the old one or the new one, never half of it, whenever this is killed."""
+    make(path + ".new")
+    with open(path + ".new", "rb+") as f:
+        os.fsync(f.fileno())
+    os.replace(path + ".new", path)
+
+
 def save(net, path):
-    write(net, path, .85)
-    torch.save(dict(net=net.state_dict(), wide=net.wide, steps=net.steps), path + ".pt")
+    whole(lambda p: write(net, p, .85), path)
+    whole(lambda p: torch.save(dict(net=net.state_dict(), wide=net.wide, steps=net.steps), p), path + ".pt")
 
 
 def sets(folder):
@@ -203,30 +237,62 @@ def warp(rng, rows, end, much):
 
 
 def main(folder, choose, steps, path, wide=128, back="1,2,4,8,4,2", *words):
-    say, old, teacher = understood(words)
+    say, old, teacher, same, was = understood(steps, wide, back, words)
     steps, rng = int(steps), np.random.default_rng(say["seed"])
     torch.manual_seed(say["seed"])
     found, test = sets(folder), sets(choose)
     parts = lambda *ends: [(k, v) for k, v in found.items() if k.endswith(ends)]
     yes, no = Draw(parts("-yes")), Draw(parts("-no", "-near"))
     real = Draw([(k, v) for k, v in found.items() if k.startswith("train-")], even=True)
+    clips = {k: sign(about, rows[::max(1, len(rows) // 20)]) for part in (found, test) for k, (rows, about) in part.items()}
+    if was:
+        alike("clips", was["clips"], clips)
     print("clips", len(yes.odds), len(no.odds), len(real.odds), "sets", len(found), "to choose by", len(test), flush=True)
     net = old or Net(int(wide), [int(s) for s in back.split(",")])
-    mean, best = copy.deepcopy(net).eval(), 0
+    mean, best, chosen = copy.deepcopy(net).eval(), 0, None
     print("weights", sum(p.numel() for p in net.parameters()))
     learn = torch.optim.AdamW(net.parameters(), say["rate"], weight_decay=2e-3)
     if old:  # the rate is reached within 500 steps and falls from there
-        plan = torch.optim.lr_scheduler.LambdaLR(learn, lambda s: min(1, (s + 1) / 500) * (1 + np.cos(np.pi * min(1, s / steps))) / 2)
-        print("as it came", flush=True)
-        best = report(mean, test)
-        save(mean, path)
+        plan = torch.optim.lr_scheduler.LambdaLR(learn, lambda s: float(min(1, (s + 1) / 500) * (1 + np.cos(np.pi * min(1, s / steps))) / 2))
+        if not was:
+            print("as it came", flush=True)
+            best, chosen = report(mean, test), copy.deepcopy(mean.state_dict())
+            save(mean, path)
     else:
         plan = torch.optim.lr_scheduler.OneCycleLR(learn, say["rate"], steps, pct_start=.15)
-    if teacher:
+    if teacher and not was:
         print("the teachers together", flush=True)
         report(teacher, test)
-    places, began, drawing = torch.arange(ROWS)[None], time.time(), 0
-    for step in range(steps):
+    places, began, drawing, first = torch.arange(ROWS)[None], time.time(), 0, 0
+
+    def keep_state(step):
+        """All that the steps from this one on depend on. Whoever adds something to the loop that lasts longer than a step adds it here and below."""
+        now = dict(same=same, clips=clips, step=step, best=float(best), chosen=chosen, net=net.state_dict(), mean=mean.state_dict(),
+                    learn=learn.state_dict(), plan=plan.state_dict(), hard=[torch.from_numpy(d.hard) for d in (yes, no, real)],
+                    dice=rng.bit_generator.state, luck=torch.get_rng_state(), spent=[time.time() - began, drawing])
+
+        def make(p):
+            torch.save(now, p)
+            torch.load(p, weights_only=True)  # one that cannot be read again (a number of numpy is enough) must fail now, not when it is needed
+
+        whole(make, path + ".state")
+
+    if was:
+        first, best, chosen = was["step"], was["best"], was["chosen"]
+        if chosen:  # the best net so far, so that this half has it too when no later one is better
+            mean.load_state_dict(chosen)
+            save(mean, path)
+        net.load_state_dict(was["net"]), mean.load_state_dict(was["mean"])
+        learn.load_state_dict(was["learn"]), plan.load_state_dict(was["plan"])
+        for draw, hard in zip((yes, no, real), was["hard"]):
+            draw.hard = hard.numpy().copy()
+            draw.sum()
+        rng.bit_generator.state = was["dice"]
+        torch.set_rng_state(was["luck"])
+        began, drawing = time.time() - was["spent"][0], was["spent"][1]
+        keep_state(first)
+    kept = time.time()
+    for step in range(first, steps):
         if step % say["every"] == 0 and (step or old):
             real.look(rng, mean, say["look"], say["floor"]), no.look(rng, mean, say["look"] // 4, say["floor"])
         start = time.time()
@@ -267,14 +333,20 @@ def main(folder, choose, steps, path, wide=128, back="1,2,4,8,4,2", *words):
             print("step", step + 1, f"after {time.time() - began:.0f} s, {drawing:.0f} of them for drawing the clips", flush=True)
             now = report(mean, test)
             if now >= best:
-                best = now
+                best, chosen = now, copy.deepcopy(mean.state_dict())
                 save(mean, path)
+        if step < steps - 1 and time.time() - kept >= say["keep"]:
+            keep_state(step + 1)
+            kept = time.time()
+            print("state kept after step", step + 1, "of", steps, flush=True)
+    if os.path.exists(path + ".state"):  # it is through: nothing to go on with
+        os.remove(path + ".state")
     print("kept the one that heard", round(100 * best, 1), "% at 4 an hour", flush=True)
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "check":
-        understood(sys.argv[2:])
+        understood(*sys.argv[2:5], sys.argv[5:])
     else:
         torch.set_num_threads(int(sys.argv[7]) if len(sys.argv) > 7 else 4)
         main(*sys.argv[1:7], *sys.argv[8:])

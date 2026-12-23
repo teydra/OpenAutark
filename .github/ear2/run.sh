@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The stages of the second ear (throwaway, ci/hey-autark-ear2-*): run.sh <stage> [arguments], one job each. What a stage makes
 # for others goes to $W/out and becomes the artifact named after it, spaces as "-", or as its last word as:<name> says; a file
-# "done" in it says it is whole.
+# "done" in it says it is whole. A training that was cut has its state in it instead: no stage takes it for a net, unless it is named half:<name>.
 set -euo pipefail
 case "${!#}" in as:*) set -- "${@:1:$#-1}" ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); HOT=$REPO/apps/android/hotword
@@ -21,13 +21,13 @@ slr() { # slr <number/file> <to>: from the mirror that is fastest right now
   done
   get "$best/resources/$1" -o "$2"
 }
-fetch() { # fetch <artifact> <folder>: the newest whole one that my own branches made
-  local id
+fetch() { # fetch <artifact> <folder>: the newest whole one that my own branches made; half:<artifact>, the newest training that was cut, also by a cancelled job
+  local id mark=done; case $1 in half:*) mark=hey_autark.bin.state; set -- "${1#half:}" "$2" ;; esac
   for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=20" --jq '.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch | startswith("ci/hey-autark-ear2-")) | select(.workflow_run.head_repository_id == .workflow_run.repository_id) | .id'); do
     mkdir -p "$2"; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > down/a.zip
-    if unzip -l down/a.zip | grep -q ' done$'; then unzip -qo down/a.zip -d "$2" || return 1; rm down/a.zip "$2/done"; echo "$1: artifact $id"; return; fi
+    if unzip -l down/a.zip | grep -q " $mark$"; then unzip -qo down/a.zip -d "$2" || return 1; rm -f down/a.zip "$2"/{done,half}; echo "$1: with $mark, artifact $id"; return; fi
   done
-  echo "no whole artifact $1"; return 1
+  echo "no artifact $1 with $mark in it"; return 1
 }
 bring() { # bring <artifact> <folder>: "try:" before the name means that it goes on without it, and says so
   case $1 in try:*) fetch "${1#try:}" "$2" || echo "LEFT OUT ${1#try:}" ;; *) fetch "$1" "$2" ;; esac
@@ -220,19 +220,29 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
 mix) # mix <copies> <artifact>...: as in train, but only the mixing, once for many trainings: they name what comes out (as:rows...) beside the talk-*, which is needed here too
   space; shift; venv net numpy scipy soundfile
   blend "$@"; rm -f rows/train/train-* rows/choose/choose-*; mv rows/* out/; for part in train choose; do echo "$part: $(find "out/$part" -name '*.u8' | wc -l) sets"; done ;;
-train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...: rooms and noise over the clips, then the training. from= and teach= name artifacts of train
+train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...: rooms and noise over the clips, then the training. from= and teach= name artifacts of train.
+  # A training that was cut goes on with its own line and on=<its artifact> behind it, under the same name, in a run of its own
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
   words=(); parts=()
   for a in "$@"; do case $a in
     from=*|teach=*) nets=; for n in $(echo "${a#*=}" | tr , ' '); do fetch "$n" "nets/$n"; nets+=",$W/nets/$n/hey_autark.bin.pt"; done; words+=("${a%%=*}=${nets#,}") ;;
+    on=*) fetch "half:${a#*=}" before; cp before/train.txt out/; words+=("on=$W/before/hey_autark.bin.state") ;;
     *=*) words+=("$a") ;;
     *) parts+=("$a") ;;
   esac; done
-  go net train.py check "${words[@]}"; blend "$COPIES" "${parts[@]}"
-  # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
-  timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 "${words[@]}" | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
-  lap trained; ls -la out ;;
+  go net train.py check "$STEPS" "$WIDE" "$BACK" "${words[@]}"; blend "$COPIES" "${parts[@]}"
+  # a job may last 355 minutes; a training that is not through after 325 ends here, and what it needs to go on is in its artifact
+  code=0; END=${END:-19500}
+  timeout -k 60 $((END - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 "${words[@]}" | tee -a out/train.txt || code=$?
+  rm -f out/*.new; lap trained; ls -la out
+  if [ $code != 0 ]; then
+    [ -s out/hey_autark.bin.state ] || { echo "ENDED with $code and left nothing to go on from"; exit 1; }
+    last=$(grep -oE "^(state kept after|goes on from) step [0-9]+ of [0-9]+" out/train.txt | tail -1)
+    echo "HALF: ended with $code, ${last}. The same line with on=<this artifact> behind it goes on from there" > out/half
+    echo "::warning title=Half a training::$(cat out/half)"
+    [ $SECONDS -ge "$END" ]; exit # only the time limit is no fault
+  fi ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"

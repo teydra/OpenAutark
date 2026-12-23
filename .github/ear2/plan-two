@@ -1,5 +1,7 @@
 # The second round, ready: copy this over "plan" and push. It needs rows-old and rows-short (stage mix) and, for the lines with it, rows-new.
 # Each line differs from two-plain in one thing; two-all takes together what should help most.
+# A training that was cut ends green with "Half a training" in its log and in the run. Its second half: this same line with on=<its name>
+# before as:, e.g. "... rows-old wrong=3 on=two-strict as:two-strict", as the only lines of a plan pushed when this run has ended.
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old as:two-plain
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old from=mid1 rate=5e-4 as:two-on
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old wrong=3 as:two-strict
