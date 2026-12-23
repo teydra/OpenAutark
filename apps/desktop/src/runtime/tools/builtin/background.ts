@@ -123,16 +123,19 @@ const wakeKey = (id: string): string => `command:${id}`;
 
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
  *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)
- *  goes too: it says that the command still runs. Returns how many woke. */
-export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
+ *  goes too: it says that the command still runs. Under the person's "Stop all", which a crash cut off before it reached the
+ *  command, its agent reads that it was stopped, as follow() tells it. Returns how many were told. */
+export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>): number {
   const kv = new KvRepo(s.db);
   let woken = 0;
   for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
     try {
       s.db.tx(() => { // one word of each, also when Autark ends again in here
         if (value?.agentId) {
-          s.wakes.cancelKey?.(value.agentId, wakeKey(key.slice(key.lastIndexOf(' ') + 1)));
-          s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+          const id = key.slice(key.lastIndexOf(' ') + 1);
+          s.wakes.cancelKey?.(value.agentId, wakeKey(id));
+          if (workStopSignal(s)?.aborted) tellStopped(s, { ...value, id }, `My background command "${value.command}" (${id}) was stopped: ${ALL_STOPPED}.`);
+          else s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
             note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
         }
         kv.delete(BACKGROUND_NS, key);

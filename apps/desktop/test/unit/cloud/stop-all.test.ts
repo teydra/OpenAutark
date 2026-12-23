@@ -10,6 +10,7 @@ import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
+import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
 import { app, jobWakes, rowsOf, statusOf, textOf, tick, times, type App } from './part-world.ts';
@@ -171,6 +172,31 @@ test('Autark ends in the moment that job is stopped: the word goes with a stop t
   }
 });
 
+test('a job that cannot be stopped at the start keeps nothing else from starting: it is watched again and its end is told', async (t) => {
+  const { a, stop } = stage(t);
+  const { id } = await a.start();
+  const warned = t.mock.method(a.w.services.log, 'warn', () => {});
+  const set = KvRepo.prototype.set;
+  let fails = true;
+  t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    if (fails && row[0] === 'cloud.jobs') throw new Error('disk full');
+    set.apply(this, row);
+  });
+  stop.stop(); // the latch is kept, the job's own stop is not
+  const settled = t.mock.fn(() => { fails = false; }); // the last step of the start
+  a.restart('jobs first', () => {
+    const next = new WorkStop({ services: () => a.w.services });
+    bindWorkStop(a.w.services, next);
+    next.restore();
+    assert.equal(next.stopped, true);
+    t.mock.method(SplitServiceImpl.prototype, 'settleCommands', settled);
+  });
+  assert.ok(settled.mock.callCount() > 0);
+  assert.ok(warned.mock.calls.some((call) => String((call.arguments as unknown[])[0]) === 'cloud jobs not stopped at the start'));
+  await a.end();
+  assert.notEqual(a.jobs().get(id)!.state, 'running');
+  assert.equal(jobWakes(a).filter((note) => note.includes(id)).length, 1);
+});
 test('its end takes the place of that word, also for a turn that took it and is cut', async (t) => {
   for (const taken of [false, true]) {
     const { a } = await standsStill(t);
