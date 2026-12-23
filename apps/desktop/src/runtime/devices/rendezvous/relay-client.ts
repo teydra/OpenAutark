@@ -143,6 +143,9 @@ export class RelayClient {
   /** This PC's addresses changed: a socket on an address that left this PC ends now (a reconnect ~1 s later), else a probe. */
   networkChanged(): void { if (this.ws && localGone(this.ws)) this.ws.terminate(); else this.nudge(); }
 
+  /** Ends the connection for a new one: the server keeps what it was told (a certificate, the removed list) as long as it lasts. */
+  renew(): void { if (this.ready) this.ws?.terminate(); }
+
   /** A tunnel to a pinned PC online here; its text frames are sealed to that PC's box key. */
   async open(fp: string): Promise<Tunnel> {
     const box = this.present.get(fp)?.box;
@@ -227,6 +230,10 @@ export class RelayClient {
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
         if (this.ws !== ws) return;
+        if (this.deps.events.hello) { // what it was told before counts no more: only what the owner sets now
+          this.peers = new Map(); this.findable = false; this.company = undefined;
+          try { this.deps.events.hello(); } catch (error) { this.deps.log.warn('meeting server: what holds now could not be read whole', { error: String(error) }); }
+        }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
         this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });

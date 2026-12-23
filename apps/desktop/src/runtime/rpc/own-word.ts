@@ -12,6 +12,7 @@ import type { HandlerContext } from './table.ts';
 export function ownWord({ scope, services }: Pick<HandlerContext, 'scope' | 'services'>): boolean {
   if (scope.kind !== 'device') return scope.kind === 'owner' && isPersonScope(scope);
   const phone = new DevicesRepo(services.db).get(scope.deviceId);
-  // a row of an old version may have no key: then only the rule for the only CEO can say yes
-  return phone !== undefined && proven({ db: services.db, numbers: services.numbers }, 'phone', phone.publicKey ?? '');
+  // a phone's row of an old version may have no key: then only the rule for the only CEO can say yes; a browser's never
+  if (!phone || (!phone.publicKey && phone.kind !== 'phone')) return false;
+  return proven({ db: services.db, numbers: services.numbers }, 'phone', phone.publicKey ?? '');
 }

@@ -27,6 +27,7 @@ import { mediaRelayLogin, type MediaRelayLogin } from '../../../shared/model/med
 import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { realTimers } from '../../flow/timers.ts';
 import { MEETING_OFF, MEETING_UNREACHABLE, type Found } from '../../remote/find.ts';
 import type { SocketLike } from '../channel.ts';
 import type { DeviceIdentity } from '../identity.ts';
@@ -46,6 +47,9 @@ const MAX_PEERS = 64;
 export const RELAY_PREFIX = 'relay:';
 const WHO_TIMEOUT_MS = 5_000;
 const PHONE_DRAIN_MS = 2_000;
+/** A read that failed is tried again this often; what the server was told before stands for so many tries at the most. */
+export const UNREAD_RETRY_MS = 10_000;
+const UNREAD_TRIES = 6;
 
 export type PostOptions = { timeoutMs: number; signal?: AbortSignal };
 
@@ -77,6 +81,10 @@ export interface MeetingDeps {
   carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
 }
 
+/** What the server is told about this PC, each part read on its own (stillTold). */
+interface Told { pinned: DeviceRecord[]; findable: boolean; company: RelayCompany | undefined }
+const NOTHING: Told = { pinned: [], findable: false, company: undefined };
+
 const linkedPc = (record: DeviceRecord | undefined): record is DeviceRecord =>
   Boolean(record && record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.publicKey);
 
@@ -92,9 +100,13 @@ export class Meeting {
   /** Phones pinned at the last sync, and removed ones still pinned for PHONE_DRAIN_MS. */
   private phonePins = new Map<string, string>();
   private readonly leaving = new Map<string, string>();
-  /** What the server was told last, and which of the two could not be read since (stillTold). */
-  private told: { findable: boolean; company: RelayCompany | undefined } = { findable: false, company: undefined };
-  private readonly unread = new Set<string>();
+  /** What the server was told last on this connection, which parts could not be read since, and the next try (readAgain). */
+  private told: Told = NOTHING;
+  private readonly unread = new Set<keyof Told>();
+  private readonly timers: Timers;
+  private again?: unknown;
+  private tries = 0;
+  private stopped = false;
   /** Lookups waiting for the server connection (woken by its state changes). */
   private readonly waiters = new Set<() => void>();
 
@@ -103,6 +115,7 @@ export class Meeting {
 
   constructor(deps: MeetingDeps) {
     this.deps = deps;
+    this.timers = deps.timers ?? realTimers;
     const stun = deps.stun;
     if (stun) {
       this.pcRtc = new PcRtc({
@@ -116,6 +129,8 @@ export class Meeting {
       identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket,
       events: {
         changed: () => this.changed(),
+        // A new connection says only what can be read now: an old certificate or removed list would show this PC to a removed device again.
+        hello: () => { this.told = NOTHING; this.syncPeers(); },
         presence: (fp, online) => this.presence(fp, online),
         incoming: (tunnel) => this.incoming(tunnel),
         pair: (from, body, source) => this.pairIn(from, body, source),
@@ -141,6 +156,9 @@ export class Meeting {
   }
 
   stop(): void {
+    this.stopped = true;
+    if (this.again !== undefined) this.timers.clear(this.again);
+    this.again = undefined;
     for (const off of this.offs.splice(0)) off();
     this.deps.mesh.setMeeting(undefined);
     this.relay.stop();
@@ -282,12 +300,13 @@ export class Meeting {
 
   private syncPeers(): void {
     const phonesOn = Boolean(this.deps.phones);
-    const pinned = this.repo.list({ kinds: ['pc', 'phone'] }).filter((record) => linkedPc(record) || (phonesOn && relayPhone(record)));
+    const pinned = this.stillTold('pinned', () => this.repo.list({ kinds: ['pc', 'phone'] }).filter((record) => linkedPc(record) || (phonesOn && relayPhone(record))));
+    const listed = !this.unread.has('pinned'); // a list that cannot be read removes no phone
     const peers = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! }));
     // A removed phone stays pinned for a moment, so its open sockets still hear why they close (4403 "removed").
     const phones = new Map(pinned.filter((record) => relayPhone(record)).map((record) => [record.fingerprint, record.publicKey!]));
-    const leaving = phonesOn ? [...this.phonePins].filter(([fp]) => !phones.has(fp)) : [];
-    this.phonePins = phones;
+    const leaving = phonesOn && listed ? [...this.phonePins].filter(([fp]) => !phones.has(fp)) : [];
+    if (listed) this.phonePins = phones;
     if (!phonesOn) this.leaving.clear();
     for (const [fp, pub] of leaving) this.leaving.set(fp, pub);
     for (const [fp, pub] of this.leaving) if (!phones.has(fp)) peers.push({ fp, pub });
@@ -299,7 +318,8 @@ export class Meeting {
     try { port = this.deps.port(); } catch { port = undefined; }
     const findable = this.stillTold('findable', () => this.deps.findable());
     const company = this.stillTold('company', () => this.deps.company?.relay());
-    this.told = { findable, company };
+    this.told = { pinned, findable, company };
+    this.readAgain();
     this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined);
     this.changed();
   }
@@ -307,8 +327,9 @@ export class Meeting {
   /**
    * 5.1.9: a read that fails is no answer. The server goes on with what it was told last: "not findable" or no certificate
    * would take this PC off the list for every device outside the home. One line in the log until the read works again.
+   * The old answer is a short bridge only: a new connection does not repeat it (hello), and readAgain ends it.
    */
-  private stillTold<K extends 'findable' | 'company'>(what: K, read: () => (typeof this.told)[K]): (typeof this.told)[K] {
+  private stillTold<K extends keyof Told>(what: K, read: () => Told[K]): Told[K] {
     try {
       const value = read();
       this.unread.delete(what);
@@ -318,6 +339,27 @@ export class Meeting {
       this.unread.add(what);
       return this.told[what];
     }
+  }
+
+  /**
+   * What could not be read is read again by itself, so it never waits for the next event. After UNREAD_TRIES the old answer
+   * ends: the server keeps a certificate for as long as the connection lasts, so a new connection starts without it.
+   */
+  private readAgain(): void {
+    if (!this.unread.size) {
+      if (this.again !== undefined) this.timers.clear(this.again);
+      this.again = undefined;
+      this.tries = 0;
+      return;
+    }
+    if (this.again !== undefined || this.stopped) return;
+    this.again = this.timers.set(() => {
+      this.again = undefined;
+      this.tries++;
+      this.syncPeers();
+      const old = this.tries >= UNREAD_TRIES && [...this.unread].some((what) => (what === 'pinned' ? this.told.pinned.length > 0 : Boolean(this.told[what])));
+      if (old) this.relay.renew();
+    }, UNREAD_RETRY_MS);
   }
 
   private configure(): void {

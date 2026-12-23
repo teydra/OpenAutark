@@ -1,27 +1,41 @@
 // 5.1.9 (23.12.2026): a PC stays findable from outside the home while a device is taken out. After a removal it could tell
 // the meeting server "not findable", without its certificate: the removal was said again for each changed row that was
 // shown again, until the stack was full, and the two reads for the server failed with it. Here: what the server is told
-// during a removal, put together as compose/services.ts does, and when one of those reads fails for another reason.
+// during a removal, put together as compose/services.ts does, and when one of those reads fails for another reason – then
+// the old answer is a short bridge: read again without an event, never repeated on a new connection, over after a minute.
 // Owns: these assertions. Never: the server itself (relay-flow.test.ts), or how often a removal is said (removed-everywhere.test.ts).
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Logger, SettingsService } from '../../../src/runtime/contracts.ts';
-import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
-import type { RelayCompany } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
+import { Meeting, UNREAD_RETRY_MS } from '../../../src/runtime/devices/rendezvous/service.ts';
+import { RelayClient, type RelayCompany } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
+import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { sharePcSecurity } from '../../../src/runtime/security/pc-security.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { company as companyOf, level, pair, phonesOf, type Pc } from '../company/pcs.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
+import { startRelay, until } from './rig.ts';
 
 interface Told { findable: boolean; cert: boolean }
+interface Server {
+  told: Told[]; warned: string[]; fails: { now: boolean }; settings: { findable: boolean }; relay: RelayClient;
+  /** The removed devices it named last. */
+  removed(): string[];
+  /** Runs the tries that wait after a failed read; how many there were. */
+  again(): number;
+  sync(): void; stop(): void;
+}
 
-/** The PC's connection to the meeting server, with what it would tell the server; `fails` makes the two reads throw. */
-function meetingOf(pc: Pc): { told: Told[]; warned: string[]; fails: { now: boolean }; sync(): void; stop(): void } {
+/** The PC's connection to the meeting server (at `url`, else none), with what it tells the server; `fails` makes its reads throw. */
+function meetingOf(pc: Pc, url?: string): Server {
   const told: Told[] = [];
+  let last: RelayCompany | undefined;
   const warned: string[] = [];
   const fails = { now: false };
+  const settings = { findable: true };
+  const tries = new Map<object, () => void>();
   const read = <T>(value: () => T): T => { if (fails.now) throw new Error('not now'); return value(); };
   const { dev, s } = pc;
   const meeting = new Meeting({
@@ -29,15 +43,39 @@ function meetingOf(pc: Pc): { told: Told[]; warned: string[]; fails: { now: bool
     log: { ...silentLog, warn: (text: string) => { warned.push(text); } } as Logger,
     mesh: { setMeeting: () => undefined, accept: async () => undefined, online: () => false, cameOnline: () => undefined } as never,
     remote: { handle: async () => ({}), wellKnown: () => ({ deviceId: dev.identity.deviceId, name: dev.name, fingerprint: dev.identity.fingerprint }), kinds: new Set() },
-    relayUrl: () => undefined, port: () => undefined,
-    findable: () => read(() => true),
+    relayUrl: () => url, port: () => undefined,
+    timers: {
+      set: (fn, ms) => { if (ms !== UNREAD_RETRY_MS) return realTimers.set(fn, ms); const handle = {}; tries.set(handle, fn); return handle; },
+      clear: (handle) => { if (!tries.delete(handle as object)) realTimers.clear(handle); },
+    },
+    findable: () => read(() => settings.findable),
     company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener) },
   });
-  const client = (meeting as unknown as { relay: { setPeers(peers: unknown[], findable: boolean, port?: number, company?: RelayCompany): void } }).relay;
-  client.setPeers = (_peers, findable, _port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); };
+  const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: { list(query: object): unknown[] } };
+  const list = repo.list.bind(repo);
+  repo.list = (query) => read(() => list(query));
+  const tell = relay.setPeers.bind(relay);
+  relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; tell(peers, findable, port, company); };
   meeting.start();
-  return { told, warned, fails, sync: () => meeting.portChanged(), stop: () => meeting.stop() };
+  return {
+    told, warned, fails, settings, relay, removed: () => last?.removed ?? [],
+    again: () => { const due = [...tries.values()]; tries.clear(); for (const fn of due) fn(); return due.length; },
+    sync: () => meeting.portChanged(), stop: () => meeting.stop(),
+  };
 }
+
+/** Another device of the company at the same meeting server, with the certificate it has now: whether the server shows it `pc`. */
+async function watching(t: TestContext, url: string, by: Pc, pc: Pc): Promise<() => boolean> {
+  const client = new RelayClient({ identity: by.dev.identity, log: silentLog, events: { changed: () => undefined, presence: () => undefined, incoming: () => undefined, pair: async () => ({}) } });
+  t.after(() => client.stop());
+  client.setPeers([], true, undefined, by.dev.company.relay());
+  client.configure(url);
+  const sees = () => client.online(pc.dev.identity.fingerprint);
+  await until(sees, Boolean, 'the other device sees this PC');
+  return sees;
+}
+const connected = (server: Server) => until(() => server.relay.state().status, (status) => status === 'connected', 'the meeting server');
+const moment = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 test('while a phone and then a PC are taken out, the server hears all the time that this PC can be found, with its certificate', async () => {
   const { a, b } = await companyOf(new World({ realNumbers: true }));
@@ -66,9 +104,83 @@ test('a read that fails tells the server nothing new, and the log says why', asy
   server.fails.now = true;
   server.sync();
   assert.deepEqual(server.told.at(-1), { findable: true, cert: true }, 'what it was told before still stands');
-  assert.equal(server.warned.length, 2, 'one line for each of the two');
+  const lines = server.warned.length;
+  server.sync();
+  assert.equal(server.warned.length, lines, 'a line for each read, not for each try');
   server.fails.now = false;
   server.sync();
   assert.deepEqual(server.told.at(-1), { findable: true, cert: true });
+  assert.equal(server.again(), 0, 'nothing is left to try again');
   server.stop();
+});
+
+test('a read that failed is made again without any event, until it works or the PC stops', async () => {
+  const { a } = await companyOf(new World({ realNumbers: true }));
+  const server = meetingOf(a);
+  server.fails.now = true;
+  server.settings.findable = false; // turned off just when it cannot be read
+  server.sync();
+  assert.equal(server.told.at(-1)!.findable, true);
+  assert.deepEqual([server.again(), server.again()], [1, 1], 'one try at a time');
+  server.fails.now = false;
+  assert.equal(server.again(), 1);
+  assert.deepEqual(server.told.at(-1), { findable: false, cert: true }, 'the server hears that it is off');
+  assert.equal(server.again(), 0);
+
+  server.fails.now = true;
+  server.sync();
+  server.stop();
+  server.sync();
+  assert.equal(server.again(), 0, 'a stopped PC tries nothing');
+});
+
+test('a device taken out while the PC cannot read its own state does not see the PC on its next connection, nor after the read works', async (t) => {
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  const server = meetingOf(a, relay.url);
+  t.after(() => server.stop());
+  const seen = await watching(t, relay.url, b, a);
+
+  server.fails.now = true;
+  a.dev.company.remove(a.dev.numbers.deviceByRef(b.dev.identity.deviceId)!.key!);
+  await level(a);
+  server.relay.renew(); // the line broke
+  await until(seen, (on) => !on, 'the old connection to end');
+  await connected(server);
+  await moment();
+  assert.deepEqual([seen(), server.told.at(-1)], [false, { findable: false, cert: false }], 'the new connection repeats nothing old');
+
+  server.fails.now = false;
+  assert.equal(server.again(), 1);
+  assert.deepEqual(server.told.at(-1), { findable: true, cert: true });
+  assert.ok(server.removed().includes(b.dev.identity.fingerprint), 'the server hears of the removal');
+  await moment();
+  assert.equal(seen(), false);
+});
+
+test('what a PC cannot read for a minute the server is not told any longer', async (t) => {
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  const server = meetingOf(a, relay.url);
+  t.after(() => server.stop());
+  const seen = await watching(t, relay.url, b, a);
+
+  server.fails.now = true;
+  a.dev.company.remove(a.dev.numbers.deviceByRef(b.dev.identity.deviceId)!.key!);
+  await level(a);
+  for (let i = 0; i < 5; i++) assert.equal(server.again(), 1);
+  await moment();
+  assert.equal(seen(), true, 'a short bridge');
+  assert.equal(server.again(), 1);
+  await until(seen, (on) => !on, 'the bridge to end by itself');
+  await connected(server);
+  const { length } = server.told;
+  for (let i = 0; i < 8; i++) server.again();
+  await moment();
+  assert.deepEqual([seen(), server.relay.state().status, server.told.length > length], [false, 'connected', true], 'it goes on trying and stays connected');
+  server.fails.now = false;
+  server.again();
+  assert.deepEqual(server.told.at(-1), { findable: true, cert: true });
 });

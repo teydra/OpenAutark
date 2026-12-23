@@ -14,6 +14,8 @@ export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
 
 export interface RelayEvents {
   changed(): void;
+  /** Just before this device registers on a new connection: the owner calls setPeers with what holds now. Absent: what was set last. */
+  hello?(): void;
   presence(fp: string, online: boolean): void;
   incoming(tunnel: Tunnel): void;
   /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */

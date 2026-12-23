@@ -290,12 +290,13 @@ test('"It is mine" and an Accept prove a device in the window or on a phone prov
   await nothing('"Not mine"');
 });
 
-test('a phone whose row has no key, from an old version, speaks for the only CEO, not for a member', async () => {
+test('a phone whose row has no key, from an old version, speaks for the only CEO, not for a member; a browser without one never', async () => {
   const { a1 } = await twoPcs('no-key');
   const { first } = await memberPcs('no-key-member');
   const said = (dev: Dev, id = 'dev_oldphone00000001') => ownWord({ scope: { kind: 'device', deviceId: id }, services: { db: dev.db, numbers: dev.numbers } } as never);
   for (const dev of [a1, first]) dev.repo.upsert({ id: 'dev_oldphone00000001', name: 'Old', kind: 'phone', role: 'client', fingerprint: '', addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
-  assert.deepEqual([said(a1), said(first), said(a1, 'dev_nowhere')], [true, false, false]);
+  a1.repo.upsert({ id: 'dev_oldbrowser000001', name: 'Old tab', kind: 'browser', role: 'client', fingerprint: '', addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
+  assert.deepEqual([said(a1), said(first), said(a1, 'dev_nowhere'), said(a1, 'dev_oldbrowser000001')], [true, false, false, false]);
 });
 
 test('a member who pressed Accept on their own PC gets their companies on the new one, until they say "Not mine"', async () => {
