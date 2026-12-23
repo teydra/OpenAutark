@@ -13,7 +13,9 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { helperOf } from '../day/helper.ts';
 import { profileZone } from '../context/time.ts';
-import { partOf } from './search.ts';
+import { legacyNativeShell } from '../engines/call-rules.ts';
+import type { RunPlace } from './acl.ts';
+import { partOf } from './saved-runs.ts';
 
 /** A chat is tagged once this many of its lines are untagged, at most BATCH lines at a time. */
 export const TAG_FROM = 30;
@@ -158,7 +160,7 @@ export function chatNote(folder: string, range: Range) {
 export function chatPrompt(lines: Array<{ seq: number; body: string; name: string | null; author_kind: string }>): string {
   return lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? 'Person' : line.author_kind)}: ${clip(line.body, LINE_CHARS)}`).join('\n');
 }
-export interface TurnRow { id: string; ended_at: number; model: string | null; split_id: string | null; trigger: string; conversation_id: string | null; initiator_message_seq: number | null }
+export interface TurnRow extends RunPlace { id: string; ended_at: number; engine: string | null; model: string | null; trigger: string; initiator_message_seq: number | null }
 
 const clip = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 const pad = (n: number, width: number) => String(n).padStart(width, '0');
@@ -197,9 +199,15 @@ export function turnDigest(db: Db, run: TurnRow, zone?: string): string {
   const items = db.all<{ kind: string; name: string | null; data: string }>(
     `SELECT kind, name, data FROM run_items WHERE run_id = ? AND (kind = 'tool_call' OR (kind = 'note' AND name = 'Answer') OR kind = 'error') ORDER BY seq`, [run.id]);
   const tools = items.filter((item) => item.kind === 'tool_call').map((item) => {
+    const name = item.name ?? 'tool';
     let args = '';
-    try { const raw = (JSON.parse(item.data) as { args?: unknown }).args; args = typeof raw === 'string' ? raw : JSON.stringify(raw ?? ''); } catch { /* a cut preview */ }
-    return `${item.name ?? 'tool'}(${clip(args, ARGS_CHARS)})`;
+    try {
+      const data = JSON.parse(item.data) as { args?: unknown; managed?: unknown };
+      // The engine's own shell of an older version kept its command unmasked (as run-text.ts).
+      const hidden = legacyNativeShell({ name, ...(data.managed === true ? { managed: true as const } : {}) }, run.engine ?? undefined);
+      args = hidden ? '' : typeof data.args === 'string' ? data.args : JSON.stringify(data.args ?? '');
+    } catch { /* a cut preview */ }
+    return `${name}(${clip(args, ARGS_CHARS)})`;
   });
   if (tools.length) lines.push(`  did: ${tools.slice(0, TOOLS_SHOWN).join(', ')}${tools.length > TOOLS_SHOWN ? ` and ${tools.length - TOOLS_SHOWN} more` : ''}`);
   const text = (item: { data: string }) => {
@@ -212,7 +220,7 @@ export function turnDigest(db: Db, run: TurnRow, zone?: string): string {
   return lines.join('\n');
 }
 
-export const TURN_COLUMNS = 'id, ended_at, model, split_id, trigger, conversation_id, initiator_message_seq';
+export const TURN_COLUMNS = 'id, agent_id, ended_at, engine, model, split_id, trigger, conversation_id, task_id, initiator_message_seq';
 
 /** The numbered turns a runtime range is tagged from. */
 export function runtimePrompt(db: Db, turns: TurnRow[], zone?: string): string {
