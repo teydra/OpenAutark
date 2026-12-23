@@ -62,10 +62,10 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
   return out;
 }
 
-/** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. */
+/** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. `quiet` tells its page that this was a take: its voice ends there, while a device that comes back beside the new holder talks on. */
 export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId' | 'signs'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
-  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
+  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}), quiet: true };
 }
 
 /** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */

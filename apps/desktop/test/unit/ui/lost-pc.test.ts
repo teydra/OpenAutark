@@ -8,7 +8,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
+import { heldElsewhere, leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
 import { staying } from '../../../src/ui/chat/call/stay.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
@@ -295,4 +295,17 @@ test('the call left the list and the phone app has no channel to ask why: the ca
   rpc.status.value = 'open';
   await flush();
   assert.equal(app.arrived, 1, 'the PC that still holds this device in the call hears it');
+});
+
+test('8.1.22: a voice that did not connect gives its call up only when the PC names another device as the holder', async () => {
+  const ME = 'dev_b/device:dev_phone';
+  const says = (answer: () => unknown) => (async () => answer()) as unknown as typeof rpc.call;
+  const held = (holder: string, more: object = {}) => says(() => ({ calls: [{ callId: 'call_other', state: 'running', holder: 'dev_b/device:pc' }, { callId: CALL, state: 'running', holder, ...more }] }));
+  assert.equal(await heldElsewhere(held('dev_a/device:pc'), CALL, ME), true);
+  assert.equal(await heldElsewhere(held(ME), CALL, ME), false, 'it holds the call itself');
+  assert.equal(await heldElsewhere(held('dev_a/device:dev_phone'), CALL, ME), false, 'the same phone, by another PC of the company');
+  assert.equal(await heldElsewhere(held('dev_a/device:pc', { state: 'ringing' }), CALL, ME), false);
+  assert.equal(await heldElsewhere(says(() => ({ calls: [] })), CALL, ME), false, 'not listed');
+  assert.equal(await heldElsewhere(says(() => ({ sdp: 'v=0' })), CALL, ME), false, 'an answer it cannot read');
+  assert.equal(await heldElsewhere(says(() => { throw new Error(NOT_SENT_PHONE); }), CALL, ME), false, 'no answer');
 });

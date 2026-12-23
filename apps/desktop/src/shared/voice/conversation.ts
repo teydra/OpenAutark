@@ -18,7 +18,7 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// quietly, without calls.end, also while the row keeps it as that person's `quiet` leg (8.1.22); one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
 // once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
 // device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.

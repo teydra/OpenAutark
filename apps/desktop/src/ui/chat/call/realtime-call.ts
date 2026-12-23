@@ -13,7 +13,7 @@
 
 import { effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
-import { REALTIME_RATE } from '../../../shared/model/call.ts';
+import { REALTIME_RATE, TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
@@ -27,7 +27,7 @@ import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { heldElsewhere, leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
 import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
@@ -371,9 +371,11 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
       },
     });
   } catch (error) {
+    const elsewhere = !ended && await heldElsewhere(deps.call, started.callId, started.holder); // shown as connecting until the PC said so
     release();
     if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
     ended = true;
+    if (elsewhere) { discardRealtimeOutput(output); onEnd(TAKEN_OVER); return; } // no other voice may take it back
     throw failed((error as Error)?.message || 'The live voice did not connect.');
   }
 }
