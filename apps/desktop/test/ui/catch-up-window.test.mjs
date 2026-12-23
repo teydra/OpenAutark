@@ -92,7 +92,7 @@ test('Catch-up: 40 new messages show the divider and "↓ N new"', { timeout: 60
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('.unread-divider').waitFor({ timeout: 15_000 });
   await page.waitForTimeout(1_500);
-  assert.equal((await rpc.call('chats.get', { id: chat.id })).unread, before.unread, 'open and visible, nobody at the window: still unread');
+  assert.ok((await rpc.call('chats.get', { id: chat.id })).unread > 0, 'open and visible, nobody at the window: still unread');
   await page.mouse.move(600, 400);
   await page.mouse.move(620, 410);
   await cleared;

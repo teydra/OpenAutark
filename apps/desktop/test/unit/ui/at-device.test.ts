@@ -3,15 +3,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AtDevice, HAND_MS } from '../../../src/ui/lib/at-device.ts';
+import { AGENT_PAUSE_MS, ASK_EVERY_MS, AtDevice, HAND_MS } from '../../../src/ui/lib/at-device.ts';
 
 /** An open chat as ChatView marks it: `unread` lines, read when the person is here. */
-function stage(options: { phone?: boolean } = {}) {
+function stage(options: { phone?: boolean; agentInput?: () => Promise<boolean> } = {}) {
   const win = new EventTarget();
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', focused: true, hasFocus() { return this.focused; } });
   let now = 1_000_000;
   let stop = () => {};
-  const device = new AtDevice({ win, doc, now: () => now, phone: () => options.phone === true } as never);
+  const device = new AtDevice({ win, doc, now: () => now, phone: () => options.phone === true, ...(options.agentInput ? { agentInput: options.agentInput } : {}) } as never);
   const chat = { unread: 0, marked: 0 };
   const read = () => { if (chat.unread > 0) { chat.unread = 0; chat.marked += 1; } };
   return {
@@ -49,16 +49,73 @@ test('a PC window that opened by itself had no hand on it yet', () => {
   assert.equal(s.chat.unread, 0);
 });
 
-test('a PC window without the focus: unread, also with the mouse over it; read once it has the focus again', () => {
+test('a PC window without the focus: unread; read once it has the focus again within the minute', () => {
   const s = stage();
   s.input('keydown');
   s.focus(false);
   s.line();
-  s.input('pointermove', 1, 1);
-  s.input('pointermove', 2, 2);
   assert.equal(s.chat.unread, 1);
   s.focus(true);
   assert.equal(s.chat.unread, 0);
+});
+
+test('a mouse that only passes over a window without the focus is no hand on it; a click is', () => {
+  const s = stage();
+  s.focus(false);
+  s.line();
+  s.input('pointermove', 1, 1);
+  s.input('pointermove', 2, 2);
+  s.input('wheel');
+  s.focus(true);
+  assert.equal(s.chat.unread, 1, 'the focus fell to it as the window in front closed');
+  s.focus(false);
+  s.input('pointerdown');
+  s.focus(true);
+  assert.equal(s.chat.unread, 0);
+});
+
+const answered = () => new Promise((resolve) => setImmediate(resolve));
+
+test("an agent's mouse and keys on this PC are nobody's hand: the lines wait for the person's", async () => {
+  let agent = true;
+  let asked = 0;
+  const s = stage({ agentInput: async () => { asked += 1; return agent; } });
+  s.line();
+  for (let x = 0; x < 50; x++) { s.input('pointermove', x, 10); if (x % 10 === 0) await answered(); }
+  s.input('keydown');
+  await answered();
+  assert.equal(s.chat.unread, 1);
+  assert.equal(asked, 1, 'a glide asks once, not at each move');
+  agent = false;
+  s.later(AGENT_PAUSE_MS);
+  s.input('pointermove', 60, 10);
+  await answered();
+  assert.equal(s.chat.unread, 0);
+});
+
+test("an agent's mouse does not keep the person at a window they left", async () => {
+  let agent = false;
+  const s = stage({ agentInput: async () => agent });
+  s.input('keydown');
+  await answered();
+  s.line();
+  assert.equal(s.chat.unread, 0, 'they are there');
+  agent = true;
+  s.later(HAND_MS - 1000);
+  s.input('pointerdown');
+  await answered();
+  s.later(1000);
+  s.line();
+  assert.equal(s.chat.unread, 1, 'a minute after their own last hand');
+});
+
+test('the person keeps their place while they go on, asked about now and then; no answer counts as theirs', async () => {
+  let asked = 0;
+  const s = stage({ agentInput: async () => { asked += 1; throw new Error('an older runtime'); } });
+  for (let i = 0; i < 90; i++) { s.input('keydown'); await answered(); s.later(1000); }
+  s.line();
+  assert.equal(s.chat.unread, 0);
+  assert.equal(asked, 90_000 / ASK_EVERY_MS);
 });
 
 test('a focus that comes by itself, as another window closes, is nobody', () => {
