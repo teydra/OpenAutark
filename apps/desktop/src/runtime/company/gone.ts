@@ -66,11 +66,16 @@ export class Gones {
     return fresh || numbers.deviceByRef(gone.ref)?.removedAt !== undefined ? 'ended' : 'known';
   }
 
-  /** Keeps a goodbye; whether it is new here. */
+  /**
+   * Keeps a goodbye; whether it is new here and stays. Every PC keeps the same ones, the newest by their own time: two with a full list
+   * that each let the oldest arrival go would bring each other the missing ones back without end.
+   */
   private keep(gone: Gone): boolean {
     const before = this.list();
     if (before.some((entry) => entry.ref === gone.ref)) return false;
-    new KvRepo(this.deps.db).set(NS, 'gone', [gone, ...before].slice(0, MAX_GONE), this.deps.now());
+    const kept = [gone, ...before].sort((a, b) => b.at - a.at || (a.ref < b.ref ? 1 : -1)).slice(0, MAX_GONE);
+    if (!kept.includes(gone)) return false;
+    new KvRepo(this.deps.db).set(NS, 'gone', kept, this.deps.now());
     return true;
   }
 

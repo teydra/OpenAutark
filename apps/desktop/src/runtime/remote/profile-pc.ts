@@ -68,17 +68,25 @@ export const dirOf = (app: App, entry: CompanyEntry) => companyFolder(app, entry
 /** `folder` is another company of this one's local profile here (profiles.standing asks only from there). */
 export const isSibling = (app: App, folder: string): boolean => siblings(app)?.others.some((entry) => entry.folder === folder) ?? false;
 
-/** The linked PC `record` when it is this company's own person's – listed under their number, not removed or revoked –, with its name in the list and that person's. */
-export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
-  const { numbers } = here;
+/**
+ * The linked PC `record` as the devices list has it: this company's own person's PC, listed, not removed or revoked, with
+ * its name there and that person's (it may be empty). The list alone proves nothing (a member's PC can add an entry to it):
+ * what tells of the person's other companies also needs their word, kept here (plan-offers.ts).
+ */
+export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked): { pub: string; name: string; person: string } | undefined {
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
   const listed = numbers.deviceByKey(pub);
   const owner = numbers.user(user);
   if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
-  const person = owner.name.trim();
-  return person ? { pub, name: listed.name, person } : undefined;
+  return { pub, name: listed.name, person: owner.name.trim() };
+}
+
+/** That PC, when its person has a name: a company here is asked for them by it. */
+export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
+  const own = listedAsOwn(here, record);
+  return own?.person ? own : undefined;
 }
 
 const grantOf = (reply: unknown): PcGrant => {
@@ -181,6 +189,7 @@ function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): bo
 }
 
 const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
+const WAS_REMOVED = 'This company was removed from this PC. Close this window and open Autark again.';
 
 /** This folder is made for a company that is being added to it right now (remote.state `adding`). */
 export function addingHere(app: App): boolean {
@@ -190,15 +199,20 @@ export function addingHere(app: App): boolean {
 
 /**
  * The person is about to set this company up, or to join one in it, by hand: why that cannot be now – the add this folder
- * was made for still runs –, else undefined, and what is left of an add that broke off is off it: the folder is theirs.
+ * was made for still runs, or the folder was removed while it started (tidyFollows: it goes to the bin once it ends) –, else
+ * undefined, and what is left of an add that broke off is off it: the folder is theirs.
  */
 export function useByHand(app: App): string | undefined {
+  const refusal = () => (existsSync(path.join(app.dataDir, REMOVED_FILE)) ? WAS_REMOVED : undefined);
   const mark = followMarkAt(app.dataDir);
-  if (!mark || !app.companies) return undefined;
+  if (!mark || !app.companies) return refusal();
   const lock = lockOf(app.companies.dir, mark.key);
   if (!takeLock(lock)) return BEING_ADDED;
-  try { unlinkSync(path.join(app.dataDir, FOLLOW_FILE)); } finally { freeLock(lock); }
-  return undefined;
+  try {
+    const removed = refusal(); // looked at under the lock: the tidying removes under it too
+    if (!removed) unlinkSync(path.join(app.dataDir, FOLLOW_FILE));
+    return removed;
+  } finally { freeLock(lock); }
 }
 
 /** The same before the person's own first run goes on here (settings.update, onboarding.start): refused while the add runs. */
@@ -287,7 +301,8 @@ export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remov
     const lock = lockOf(root, mark.key);
     if (!takeLock(lock)) continue;
     try {
-      if (stillEmpty(dir, read)) await deps.remove?.({ id });
+      const still = followMarkAt(dir); // read again: until the lock was held the person may have taken the folder (useByHand)
+      if (still?.key === mark.key && still.from === own && stillEmpty(dir, read)) await deps.remove?.({ id });
     } catch (error) {
       deps.log.warn('a folder whose add broke off stays', { folder: folderOf({ id }), error: errorText(error) });
     } finally { freeLock(lock); }

@@ -82,6 +82,7 @@ final class PhoneChrome extends WebChromeClient {
             String permission = PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource) ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA;
             granted &= activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
         }
+        if (granted && java.util.Arrays.asList(resources).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) com.teydralab.autark.android.phoneuse.UseService.microphone();
         if (granted) request.grant(resources); else request.deny();
         resources = new String[0];
     }

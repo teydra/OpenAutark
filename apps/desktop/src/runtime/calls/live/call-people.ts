@@ -6,8 +6,8 @@
 // Owns: those readings of a row and its `present`. Never: the rest of the row, the hub's state or a call's transport.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { callDevices, isOutsideLeg, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
-import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
+import { callDevices, isNobodysLeg, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
+import type { CallAgentState, CallPersonState, CallRole } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
@@ -18,9 +18,9 @@ export interface LegOwner { personId?: string; name?: string; pc?: string }
 /** The owner of this PC, as ownLeg compares them. */
 export const ownerHere = (s: RuntimeServices): LegOwner => ({ personId: ownerPersonId(s), name: quiet(() => s.settings.get().profile?.name?.trim(), undefined), pc: thisPc(s) });
 
-/** Whether a leg is this PC's owner: by the proven person, else – an older row – by its name, and without one by its PC. The seat in an outside meeting is nobody's, also on the owner's PC. */
+/** Whether a leg is this PC's owner: by the proven person, else – an older row – by its name, and without one by its PC. The seat in an outside meeting and an agent's picture are nobody's, also on the owner's PC. */
 export const ownLeg = (leg: CallJoin, me: LegOwner): boolean =>
-  !isOutsideLeg(leg) && (leg.personId && me.personId ? leg.personId === me.personId : leg.person ? leg.person === me.name : !leg.pc || !me.pc || leg.pc === me.pc);
+  !isNobodysLeg(leg) && (leg.personId && me.personId ? leg.personId === me.personId : leg.person ? leg.person === me.name : !leg.pc || !me.pc || leg.pc === me.pc);
 
 /**
  * The people on a call row's legs: this PC owner's legs (ownLeg) as HUMAN_ID, every other person by their name, without
@@ -42,6 +42,9 @@ export function callPeople(record: CallRecord, fallbackName: string, me: LegOwne
   if (!out.some((person) => person.id === HUMAN_ID)) out.unshift({ id: HUMAN_ID, name: fallbackName, state: 'left', devices: [] });
   return out;
 }
+
+/** Whether the people have this agent before them: it is in, or it listens in a meeting, where everyone there has a tile (3.1.184). Elsewhere who listens is in the background. */
+export const agentSeen = (s: RuntimeServices, conversationId: string, role: CallRole | undefined): boolean => role === 'in' || (role === 'listening' && isRoomChat(s, conversationId));
 
 /**
  * The hub's roles changed: the agents in now go onto the call's row (the lead first) – in a meeting also those listening,

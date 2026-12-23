@@ -12,7 +12,7 @@
 // - A leave that does not list this PC's key, though this PC's own list says that it is the leaving person's: whose it is
 //   may have changed while it was off (company/give.ts), and the new owner's company must stay. So the leave is kept, and a
 //   linked CEO's PC that has it says first whose this PC is (devices/sync/lists.ts; whose a device is counts only from a
-//   CEO's). Until one is linked nothing happens: every link-up brings the leave, and with it the question, again.
+//   CEO's, and that it is one its own list must say: this PC's may be from before). Until one is linked nothing happens: every link-up brings the leave, and with it the question, again.
 // - A leave of another person, or one my phone wished before this PC was added: kept and passed on; the live phones it names
 //   hear {t:'left'}; a CEO user's PC ends a member's access (people/service.ts revoke), unless that member was let in again
 //   since – then they have a device the leave does not name. Their devices' rows stay: each PC's goodbye takes its own.
@@ -45,8 +45,8 @@ export interface LeavingDeps {
   numbers(): Numbers | undefined;
   /** The linked PCs (devices/mesh.ts): who is online, and the goodbye to every live link. */
   mesh: { online(deviceId: string): boolean; bye(reason: ByeReason): Promise<void> };
-  /** Takes the lists of the linked PC `deviceId` now: who is in the company and whose each device is (devices/sync/lists.ts). */
-  lists(deviceId: string): Promise<void>;
+  /** Takes the lists of the linked PC `deviceId` now: who is in the company and whose each device is (devices/sync/lists.ts). True when that PC is a CEO's by its own list. */
+  lists(deviceId: string): Promise<boolean>;
   /** The other devices' rows here (devices/repo.ts): row id, kind and key. */
   rows(): Array<{ id: string; kind: string; key?: string }>;
   /** These phones' live channels hear the leave; answers with those that said they heard it (rendezvous/phone.ts). */
@@ -193,7 +193,7 @@ export class Leaving {
     for (const row of this.deps.rows()) {
       const before = this.deps.numbers();
       if (!before || row.kind !== 'pc' || !row.key || !has.has(row.key) || !isCeoDevice(before, row.key) || !this.deps.mesh.online(row.id)) continue;
-      try { await this.deps.lists(row.id); } catch (error) {
+      try { if (!await this.deps.lists(row.id)) continue; } catch (error) {
         this.deps.log.debug('whose this PC is was not told', { deviceId: row.id, error: errorText(error) });
         continue;
       }

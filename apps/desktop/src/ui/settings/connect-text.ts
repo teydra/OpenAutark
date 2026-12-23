@@ -334,7 +334,7 @@ export function memberNote({ online, hold, waiting, stuck, problems }: FolderMem
   return [
     online && hold ? hold : '',
     online && !hold && stuck && !named.some(({ why }) => why === stuck.why) ? stuck.why : '',
-    !online || hold ? (waiting ? `${count(waiting, 'file waits', 'files wait')} for it.` : '') : '',
+    (!online || hold) && waiting ? `${count(waiting, 'file', 'files')} still to come.` : '',
     problems ? `${count(problems, 'file cannot', 'files cannot')} be synced from here.` : '',
   ].filter(Boolean).join(' ');
 }

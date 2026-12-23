@@ -23,7 +23,8 @@ import type { Dispatcher, RunJournal } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
 import type { SplitCore } from './core.ts';
-import { FROM_HANDOVER, partEnd, wakesOrigin } from './ended.ts';
+import { COMMAND_WAIT } from './commands.ts';
+import { FROM_HANDOVER, partEnd, waitsForCommand, wakesOrigin } from './ended.ts';
 import { returned } from './gather.ts';
 import { releaseEnded } from './release.ts';
 import { endedItself } from './results.ts';
@@ -98,6 +99,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
   const changed = new Set<string>();
   const now = core.now();
 
+  core.commands.recover(); // 2.1.177: what a part's background command brought is unknown now – its part, or its origin, reads that
   for (const split of core.repo.listSplits({ statuses: ['running'] })) {
     if (lanes.has(split.id) || runner.busy(split.id)) continue;
     const last = runsOf(core, split.id).at(-1);
@@ -105,6 +107,9 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
     const end = over ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
     if (end && 'goesOn' in end) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
+      out.requeued++;
+    } else if (over && !end && core.commands.open(split.id) && waitsForCommand(core.deps.runs, split.id, last.id)) {
+      core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       out.requeued++;
     } else if (over) { // journaled as done, or its own end was; the app stopped before the part was told (or committed)
       const outcome = end ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };

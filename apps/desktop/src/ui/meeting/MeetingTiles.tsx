@@ -1,10 +1,12 @@
 // 3.1.184: the tiles of a meeting's stage in the app – its faces and icons on the shared markup (stage.ts), and this
-// device's own shared screen.
+// device's own shared screen or what an agent shows, both with Stop.
 // Owns: those. Never: who is here or which layout (meeting-model.ts), the pictures themselves (MeetingView.tsx).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { StopPicture } from '../calls/AgentPicture.tsx';
 import { Face } from '../calls/Roster.tsx';
 import { ShareStrip } from '../calls/ShareStrip.tsx';
+import { agentPictures } from '../chat/call/agent-pictures.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { Avatar, AgentAvatar } from '../lib/avatar.tsx';
 import type { IconName } from '../lib/icons.tsx';
@@ -26,6 +28,8 @@ export const look: Look<IconName> = { icon: Icon, face: TileFace };
  */
 export function ScreenTile(props: { tile: StageTile; conversationId: string }) {
   const { tile } = props;
+  const picture = agentPictures.value.find((one) => one.stream === tile.stream);
+  if (picture) return <div class="meeting-agent-screen"><BigScreen tile={tile} /><StopPicture picture={picture} /></div>;
   if (!tile.stream || tile.stream !== callShare.value?.stream) return <BigScreen tile={tile} />;
   return (
     <div class="meeting-own-screen" data-tile={tile.key}>

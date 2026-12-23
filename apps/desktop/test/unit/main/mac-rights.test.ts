@@ -244,7 +244,7 @@ test('what was left off is kept in a file; a broken or strange one counts as not
 function system(answers: (command: string, args: string[]) => string | undefined, overrides: Partial<MacSystemDeps> = {}) {
   const ran: string[] = [];
   const deps: MacSystemDeps = {
-    run: async (command, args) => { ran.push([command, ...args].join(' ')); const stdout = answers(command, args); return { code: stdout === undefined ? 1 : 0, stdout: stdout ?? '' }; },
+    run: async (command, args) => { ran.push([command, ...args].join(' ')); const stdout = answers(command, args); return { code: stdout === undefined ? 1 : 0, stdout: stdout ?? '', stderr: stdout === undefined && command === '/usr/bin/head' ? 'head: TCC.db: Operation not permitted' : '' }; },
     trusted: () => { ran.push('trusted?'); return false; }, seesScreen: () => false, askScreen: async () => { ran.push('ask screen'); return []; }, disk: () => 'missing',
     openUrl: async url => { ran.push(url); }, trash: async file => { ran.push(`trash ${file}`); }, names: () => { throw new Error('ENOENT'); },
     helper: '/helper', home: '/Users/ada', bundle: '/Applications/Autark.app', languages: () => ['de-AT'], ...overrides,
@@ -275,6 +275,9 @@ test('the look: what a new process has, and where System Settings is; what none 
   assert.deepEqual(seen, { rights: { control: true, screen: false, files: true }, settings });
   for (const answer of [undefined, 'not JSON', '{"protocol":4}']) {
     assert.deepEqual(await system(command => (command === '/helper' ? answer : undefined), { seesScreen: () => true }).system.look(), { rights: { files: false } });
+  }
+  for (const stderr of ['', 'head: TCC.db: No such file or directory']) { // it hung and was ended, or there is no such file: no entry is removed for that
+    assert.deepEqual(await system(() => '', { run: async () => ({ code: 1, stdout: '', stderr }) }).system.look(), { rights: {} });
   }
   assert.equal(system(() => '', { disk: () => undefined }).system.has('files'), true, 'where nothing can be told nothing is claimed to be off');
 });

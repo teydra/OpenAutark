@@ -5,13 +5,14 @@
 // runtime/calls/call-log.ts): the rows of its lines fold into it, wherever they stand, and its transcript sheet shows them
 // (callEntries); every other row – a line typed during the call, an answer that came after it ended – stays a row.
 // Quests 20.11.2026: a task thread's line that keeps a person's whole line (quoteOf – the line that started the to-do)
-// is a row of its own, never folded into a burst.
+// is a row of its own, never folded into a burst; so is the line about a turn that waits for a tap (HeldLine.tsx, 3.1.37).
 // Owns: the grouping, what a burst shows, which rendered line a message is found under and a call bubble's entries. Never: renders, scrolls or reads the DOM (MessageList.tsx looks the line up).
 
 import { callLine, callRecord, type CallLine } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
+import { heldOf } from '../../shared/model/held-turn.ts';
 
 /** The call a call's line belongs to (its meta.call id, or a join/leave note's details.callId). */
 const lineCallId = (message: Message): string | undefined => {
@@ -112,7 +113,7 @@ export function groupRows(list: readonly Message[]): Row[] {
     if (into) { into.messages.push(message); continue; }
     if (callLine(message)) continue;
     const last = rows[rows.length - 1];
-    if (message.kind === 'status' && !quoteOf(message) && !isWaitLine(message)) {
+    if (message.kind === 'status' && !quoteOf(message) && !isWaitLine(message) && !heldOf(message)) {
       if (last?.kind === 'status') last.messages.push(message);
       else rows.push({ kind: 'status', messages: [message] });
     } else rows.push({ kind: 'message', message });

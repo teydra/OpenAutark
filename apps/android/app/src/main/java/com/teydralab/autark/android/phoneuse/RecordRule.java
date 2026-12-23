@@ -218,7 +218,7 @@ public final class RecordRule {
      * The steps that touch or change the phone – a notification's action can open an app over the one being recorded: refused
      * while a recording is open, so only the person's touches reach the app (21.12.2026).
      */
-    static final List<String> TOUCHING = Collections.unmodifiableList(Arrays.asList("tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action"));
+    static final List<String> TOUCHING = Collections.unmodifiableList(Arrays.asList("tap", "bubble_tap", "swipe", "type", "key", "gesture", "let_through", "open", "notification_action"));
 
     /**
      * The service's notificationTimeout while a recording reads the apps' events (counting) and after it. Android holds an

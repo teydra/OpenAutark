@@ -3,9 +3,10 @@
 // Use / Not here, no account until Use; Use is one click; (2) every account row carries its On/Off switch and a visible "…"
 // button whose menu holds Sign in / Sign out and Remove (one confirm); (3) a plan login has the switch for the provider's
 // paid extra usage – off by default, its cost line shows once on; (4) with other people in the company it has "Share with
-// team" (off = only the person's own PCs).
+// team" (off = only the person's own PCs); (5) a login on another PC of the person is offered with that PC's name, without Use while
+// it is off, and a PC whose owner is not known yet is asked about here or named with what to do there (2.1.164).
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
-// and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / remove
+// and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / planPc / remove
 // from a small in-page state and pushes the runtime events (account.upserted / account.removed / person.upserted); every other
 // call reaches the runtime. The runtime rules themselves are unit-tested (test/unit/accounts/consent.test.ts). Nothing is
 // signed in or removed.
@@ -42,6 +43,7 @@ const FAKE = `(() => {
       { key: 'codex:default', provider: 'codex', where: 'this-pc' },
       { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', company: 'Studio', email: 'lena@example.com' },
     ],
+    planPcs: undefined,
   };
   let port = null;
   const deliver = (data) => dispatch.call(port, new MessageEvent('message', { data }));
@@ -51,8 +53,17 @@ const FAKE = `(() => {
     deliver({ event: 'account.upserted', data: account });
   };
   const addColleague = () => deliver({ event: 'person.upserted', data: { id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 } });
-  Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague } });
-  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove']);
+  /** The person's other PCs come up: one login on a PC that is on, one on a PC that is off, one PC to vouch for, one that waits. */
+  const addPcs = () => {
+    state.found = [
+      { key: 'device:laptop:claude:acc_studio', provider: 'claude', where: 'other-device', device: 'Laptop', company: 'Studio', email: 'studio@example.com' },
+      { key: 'device:desk:codex:default', provider: 'codex', where: 'other-device', device: 'Desk', cli: true, email: 'desk@example.com', off: true },
+    ];
+    state.planPcs = { asks: [{ device: 'mini', name: 'Mini', added: Date.UTC(2026, 11, 14, 12) }], waits: ['Mini'] };
+    upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
+  };
+  Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague, addPcs } });
+  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.remove']);
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
     if (!FAKED.has(method)) return post.call(this, frame, ...rest);
@@ -62,7 +73,7 @@ const FAKE = `(() => {
     if (method !== 'accounts.list' && method !== 'accounts.detect') calls.push({ method, params });
     if (method === 'accounts.list') return answer(state.accounts);
     if (method === 'accounts.detect') {
-      return answer({ checkedAt: Date.now(), localServers: [], envKeys: [], found: state.found,
+      return answer({ checkedAt: Date.now(), localServers: [], envKeys: [], found: state.found, ...(state.planPcs ? { planPcs: state.planPcs } : {}),
         clis: [{ provider: 'codex', path: 'codex.cmd', loggedIn: true, method: 'ChatGPT' }, { provider: 'claude', path: 'claude.exe', loggedIn: true, method: 'claude.ai' }, { provider: 'gemini-cli', path: 'gemini.cmd' }] });
     }
     if (method === 'accounts.update') {
@@ -85,6 +96,10 @@ const FAKE = `(() => {
     }
     if (method === 'accounts.declineFound') {
       state.found = state.found.map((entry) => entry.key !== params.key ? entry : { ...entry, declined: true });
+      return answer({ ok: true });
+    }
+    if (method === 'accounts.planPc') {
+      state.planPcs = { ...state.planPcs, asks: [], said: [{ device: params.device, name: 'Mini', mine: params.mine }] };
       return answer({ ok: true });
     }
     state.accounts = state.accounts.filter((entry) => entry.id !== params.id); // accounts.remove
@@ -258,6 +273,44 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#settings-models .account-row.provider-gemini-cli'));
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.remove', params: { id: 'acc-gemini' } });
+
+  // ---- (5) the person's other PCs: whose login, on which PC; no Use while that PC is off; the question about a PC
+  await page.evaluate(() => window.__wfConsent.addPcs());
+  const laptop = found.filter({ hasText: 'studio@example.com' });
+  await laptop.waitFor({ timeout: 10_000 });
+  const desk = found.filter({ hasText: 'desk@example.com' });
+  assert.equal(await laptop.locator('.set-row-hint').textContent(), 'Studio on Laptop');
+  assert.ok(await laptop.getByRole('button', { name: 'Use' }).isEnabled());
+  assert.equal(await desk.locator('.set-row-hint').textContent(), 'CLI on Desk · Off: turn Desk on to use it');
+  assert.ok(await desk.getByRole('button', { name: 'Use' }).isDisabled(), 'the login is on a PC that is off');
+  const asked = found.filter({ hasText: 'Is Mini your PC?' });
+  assert.match((await asked.locator('.set-row-hint').textContent()) ?? '', /^Added .*2026.*If yes, you can use the plans/, 'when that PC came, so that an unknown one stands out');
+  assert.deepEqual(await asked.locator('.button').allTextContents(), ["Yes, it's mine", 'No']);
+  assert.equal(await found.filter({ hasText: 'Plans on Mini' }).locator('.button').count(), 0, 'said at that PC, not here');
+  await laptop.scrollIntoViewIfNeeded();
+  await fits('1280 other PCs');
+  await shot('07-other-pcs-1280-light');
+  await size(390, 844);
+  await fits('390 other PCs');
+  await laptop.scrollIntoViewIfNeeded();
+  await shot('08-other-pcs-390-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('09-other-pcs-390-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await size(1280, 820);
+  await asked.getByRole('button', { name: "Yes, it's mine" }).click();
+  await asked.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: true } });
+  // The answer stays on the page and can be changed.
+  const said = found.filter({ hasText: 'Mini is your PC' });
+  await said.getByRole('button', { name: 'Not mine' }).click();
+  await found.filter({ hasText: 'Mini is not your PC' }).waitFor({ timeout: 10_000 });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: false } });
+  await size(390, 844);
+  await fits('390 answered');
+  await found.filter({ hasText: 'Mini is not your PC' }).scrollIntoViewIfNeeded();
+  await shot('10-answered-390-light');
+  await size(1280, 820);
 
   await fits('1280 end');
   // Width alone does not activate coarse-pointer CSS. Verify the touch targets in the emulated mode.

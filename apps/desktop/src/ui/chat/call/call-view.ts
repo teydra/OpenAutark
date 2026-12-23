@@ -6,7 +6,7 @@
 // uploads it as a JPEG attachment of that line. The voice hears that a picture came with the line; the agent's work, which
 // reads images, looks at it. A cut-out goes out once, then the whole picture again.
 // An agent also sees it when it asks (call.look, in every voice): `lookFrames` takes the pictures then,
-// with the same grab and the marked cut-out, which stays marked.
+// with the same grab and the marked cut-out, which stays marked; with others' videos in one picture: seen-video.ts.
 // Desktop: Electron grants camera and screen only right after armMedia (main/session-guards.ts picks the primary screen).
 // The Android app: its screen comes from the app itself (phone-screen.ts); a phone's camera is the front or the back one.
 // Owns: the share's stream, its signals and the pictures that go out. Never: decides a call or sends a line itself.
@@ -154,19 +154,35 @@ function jpegWithin(canvas: HTMLCanvasElement): string | undefined {
   return undefined;
 }
 
-/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped. */
-export async function lookFrames(conversationId: string, count: number): Promise<LookFrame[]> {
-  const share = callShare.peek();
-  if (share?.conversationId !== conversationId) return [];
+/** One picture of a look before it is packed. */
+export type Taken = { canvas: HTMLCanvasElement } & Pick<LookFrame, 'cut' | 'drawn'>;
+
+/** `count` pictures for call.look, one a second; `take` gives undefined when there is none right now, null when none comes any more. */
+export async function pictures(count: number, take: () => Promise<Taken | undefined | null>): Promise<LookFrame[]> {
   const frames: LookFrame[] = [];
   for (let nth = 0; nth < Math.min(count, LOOK_FRAMES_MAX); nth++) {
     if (nth) await new Promise((resolve) => setTimeout(resolve, 1_000));
-    if (callShare.peek() !== share) break;
-    const cut = callCut.peek() ?? undefined;
-    const canvas = await grab(share, cut);
-    if (!canvas || callShare.peek() !== share) continue;
+    const taken = await take();
+    if (taken === null) break;
+    if (!taken) continue;
+    const { canvas, ...more } = taken;
     const dataBase64 = jpegWithin(canvas);
-    if (dataBase64) frames.push({ mime: 'image/jpeg', dataBase64, width: canvas.width, height: canvas.height, at: Date.now(), ...(cut ? { cut: true } : {}) });
+    if (dataBase64) frames.push({ mime: 'image/jpeg', dataBase64, width: canvas.width, height: canvas.height, at: Date.now(), ...more });
   }
   return frames;
+}
+
+/** What this device shows on `conversationId`'s call right now, only the marked part when one is marked. */
+export async function shownNow(conversationId: string): Promise<Taken | undefined> {
+  const share = callShare.peek();
+  if (share?.conversationId !== conversationId) return undefined;
+  const cut = callCut.peek() ?? undefined;
+  const canvas = await grab(share, cut);
+  return canvas && callShare.peek() === share ? { canvas, ...(cut ? { cut: true } : {}) } : undefined;
+}
+
+/** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped. */
+export async function lookFrames(conversationId: string, count: number): Promise<LookFrame[]> {
+  const share = callShare.peek();
+  return pictures(count, async () => (share?.conversationId === conversationId && callShare.peek() === share ? shownNow(conversationId) : null));
 }

@@ -1,5 +1,5 @@
 ---
-description: "I open this when a phone without the Autark app is reached over ADB (USB or wireless debugging) on this PC or a linked PC – installing adb, pairing, ui_tree, tap/swipe/type with checks, maintenance tools (install, settings, apps, logcat, emulator), disconnecting."
+description: "I open this when I need ADB to a phone – through its Autark app with Full access, or over USB or wireless debugging on this PC or a linked PC – my own adb commands, installing adb, pairing, ui_tree, tap/swipe/type with checks, maintenance tools (install, settings, apps, logcat, emulator), disconnecting."
 ---
 
 <!--
@@ -9,15 +9,30 @@ minApp: 0.3.77
 # Phone control via ADB
 
 A phone linked through the Autark app needs no ADB: my `phone.*` steps reach it by themselves (knowledge.open devices/phone-use).
-ADB is the way to any other phone, and what a second screen beside the person's needs (knowledge.open
-devices/second-screen).
+ADB is the way to any other phone, and what a second screen (knowledge.open devices/second-screen), maintenance and my
+own adb commands need.
 The phone is the human's personal device: I stay within the task and stop when they say so.
 `device` reaches a phone connected to a linked PC (`devices.list`).
+
+## ADB through the Autark app
+With Full access on (a switch in the settings of the Autark app on the phone, set up once by the person) the app carries
+ADB over its own link, from anywhere: no cable, no pairing, no shared network. The steps that need it open it themselves.
+- For my own commands I call `phone.connect {phone: <its number in devices.list>}`. It answers with the command to use,
+  `<adb> -s <serial>`, and `shell`, `exec-out`, `push`, `pull`, `install`, `logcat` or `forward` after it run in my shell
+  on that PC. Only this form runs there; for a phone on USB or wireless debugging I use the phone tools.
+- `shell` runs commands; it is no real terminal. Programs that draw on the screen (vi, top) and arrow keys or history do not
+  work, so I give the whole command at once and edit a file by pull and push. `reverse`, `root`, `remount`, `tcpip`, `usb` and
+  `jdwp` are refused.
+- It closes after ten idle minutes, and `phone.connect` opens it again, then with a new serial.
+- After a restart of the phone it comes back at the next Wi-Fi the phone knows; until then the answer says what it waits for.
+- Over the meeting server there is little room per day. Big files wait until phone and PC reach each other directly, or
+  go over USB.
+- Without Full access the way is USB or wireless debugging, as below. adb itself has to be on the PC in both cases.
 
 ## 1. Is a phone there?
 I call `phone.status` first. It lists connected phones with their state and phones nearby that
 offer pairing or a connect port. A phone listed with "Autark app" is the person's own, linked through the app: a step
-without `serial` goes to it, and the page devices/phone-use is the one for it. ADB is the way for any other phone.
+without `serial` goes to it, and the page devices/phone-use is the one for it.
 - **adb is not installed**: I install it with my shell – Windows `winget install --id Google.PlatformTools -e`
   (then adb is on the PATH of new processes), macOS `brew install android-platform-tools`, Linux the
   `android-tools-adb` / `android-tools` package. Then I call `phone.status` again.
@@ -42,7 +57,6 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
   discovery, otherwise I ask the human for it.
 - USB: cable + "USB debugging" + accept the prompt on the phone. Android 10 and older have no pairing
   code: I keep the USB connection unless the operator has already configured a Wi-Fi debugging endpoint.
-  I do not run adb through my shell.
 - Menu names differ by manufacturer; when a step does not match, I ask the human for a screenshot.
 - Codes work only while the pairing dialog is open. I keep codes out of my messages.
 
@@ -64,8 +78,8 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - When the screen changed in a way I did not cause, the human is using the phone: I wait and look again.
 
 ## Finish
-- When the task is done, I disconnect a wireless phone (`phone.connect` with `off`: its serial) and tell the human they can turn
-  wireless debugging off.
+- When the task is done, I disconnect a phone on wireless debugging (`phone.connect` with `off`: its serial) and tell the
+  human they can turn wireless debugging off. ADB through the Autark app closes by itself.
 
 ## Pitfalls
 - Coordinates differ by device and orientation - I take them from a fresh tree each time.
@@ -83,9 +97,9 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 `phone.status` and `phone.logcat` also work over the Autark link on an app phone with Phone use on: no
 ADB, no cable, mobile data is enough. Status gives battery, charging, screen, network, free storage and
 versions; logcat gives Autark's own log only (redacted, no `package`), not the whole phone's.
-Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.status` (and `device`
-for a linked PC). On an app-only phone it says so and sends nothing. If the matching phone is also linked
-through the app and Phone use is off, the person turns it on in the app on that phone first (Settings › Devices).
+Every other maintenance tool works over ADB: I pass the `serial` from `phone.status` (and `device` for a linked
+PC). For a phone with the Autark app that is the app's serial, and Full access carries the step; where it is
+off, the answer says so and nothing was sent. With Phone use off in the app, the person turns that on first (Settings › Devices).
 
 - `phone.status` over ADB checks the connection; `waitS` waits for ADB without waking the screen. The reported
   display state comes from Android; it does not independently verify the physical panel.

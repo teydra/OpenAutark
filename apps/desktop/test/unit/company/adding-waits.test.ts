@@ -3,7 +3,8 @@
 // no folder; what a restart broke off is tidied away. Two made-up PCs (account-rig.ts) on a clock of their own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -107,6 +108,45 @@ test('a folder left by an add that broke off is the person\'s once they use it b
   const { id } = await two.offers(a2Dir).addHere(b) as { id: string };
   assert.notEqual(id, left);
   assert.equal(hasMark(two, left), false);
+});
+
+test('a folder the person takes by hand in the moment the tidying looks at it stays', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-tidy');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  let taken = false;
+  const real = fs.existsSync;
+  t.mock.method(fs, 'existsSync', (file: string) => { // after the tidying read the mark, before it holds the lock
+    if (!taken && file === path.join(app.dataDir, REMOVED_FILE)) { taken = true; claimByHand(app); }
+    return real(file);
+  });
+  syncBuiltinESMExports();
+  try { await two.offers(a2Dir).tidyNow(); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(taken);
+  assert.ok(two.ids().includes(left), 'the folder is theirs');
+  assert.equal(hasMark(two, left), false);
+});
+
+test('a folder the tidying removed while it started is not set up by hand: what is done in it would go to the bin', async () => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-late');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  deps.remove = async ({ id }: { id: string }) => { writeFileSync(path.join(two.dir(id), REMOVED_FILE), '{}'); }; // it still starts: nothing ends it, the bin waits
+  try { await two.offers(a2Dir).tidyNow(); } finally { deps.remove = remove; }
+  assert.throws(() => claimByHand(app), /was removed from this PC/);
+  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
+  rmSync(path.join(app.dataDir, FOLLOW_FILE));
+  assert.throws(() => claimByHand(app), /was removed from this PC/, 'also without the mark of the add');
 });
 
 test('a folder that holds a company is never used for another one, also with a mark that was left in it', async () => {

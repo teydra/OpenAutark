@@ -20,7 +20,8 @@
 // An "Only me" task is the person's to do: I add notes, a time, its quest around it, but never give it to an agent or
 // close it, nor its quest while it is open (tasks/service.ts onlyMeLine, refused here before anything changes).
 // 02.12.2026 (task_52zcqqxn): done or dropped on a task someone else already ended is an error naming who ended it and
-// why (tasks/taken.ts endedLine) – no silent success.
+// why (tasks/taken.ts endedLine) – no silent success. 3.1.46: another result on one I closed myself replaces the old one, any
+// other result that would go nowhere is refused with what to do (tasks/result-again.ts).
 // 04.12.2026: (A3) an ask says what and why – its question as the title, its context in notes (catalog.ts askProblem,
 // refused here) – and stands as my line in its room, the to-do anchored to it (tasks/human.ts postAsk); (A4) a give to a
 // colleague carries doneWhen (GIVE_NEEDS_DONE_WHEN); (A5) a stamp in a wait line is a task only when one has that id;
@@ -54,6 +55,7 @@ import { similarOpen } from '../../tasks/related.ts';
 import { dueText, profileZone } from '../../context/time.ts';
 import { listTool } from './tasks-list.ts';
 import { endedLine } from '../../tasks/taken.ts';
+import { resultStands } from '../../tasks/result-again.ts';
 
 /** A4 (04.12.2026): the refusal of a give to a colleague without the outcome in one line. */
 export const GIVE_NEEDS_DONE_WHEN = 'A task I give needs doneWhen: the outcome in one line – what exists or changed when it is done.';
@@ -278,6 +280,12 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   const ending = args.status === 'done' || args.status === 'dropped';
   const ended = ending ? endedLine(ctx.services, current, ctx.agent.id) : undefined;
   if (ended) return failure(ended); // task_52zcqqxn: no silent success on work someone else already ended
+  // 3.1.46: what came out goes with the close, or replaces what I said at my own close; it is never dropped without a word
+  const says = Boolean(args.result?.trim() || args.evidence?.length || args.alsoHandled?.length);
+  if (says && !ending && !isFinished(current.status)) return failure('Nothing was changed: result, evidence and alsoHandled go with the close, status done or dropped.');
+  const again = says && isFinished(current.status);
+  const stands = again ? resultStands(ctx.services, current, ctx.agent.id, args.status) : undefined;
+  if (stands) return failure(stands);
   const to = args.for === undefined ? undefined : receiverOf(ctx, args.for);
   if (to !== undefined && typeof to !== 'string') return failure(to.refused);
   const time = timeOf(ctx, args.at, 'at');
@@ -333,8 +341,13 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   }
   let askBack: string | undefined;
   let rate: string | undefined;
-  if (ending) {
-    const alsoHandled = (args.alsoHandled ?? []).map((line) => line.trim()).filter(Boolean);
+  let result: string | undefined;
+  const alsoHandled = (args.alsoHandled ?? []).map((line) => line.trim()).filter(Boolean);
+  if (again) {
+    const { rev } = current;
+    current = ctx.services.tasks.newResult(current.id, { summary: args.result, evidence: evidenceOf(args.evidence ?? []), alsoHandled }, ctx.agent.id);
+    if (current.rev !== rev) result = 'The new result stands in place of the old one. Whoever heard the old one is not told again.';
+  } else if (ending) {
     const followUps = followUpsOf(ctx, current);
     current = ctx.services.tasks.finish(current.id, {
       status: args.status as 'done' | 'dropped', summary: args.result!.trim(), evidence: evidenceOf(args.evidence ?? []),
@@ -347,7 +360,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   }
   const round = args.status === 'done' && !isFinished(current.status) && current.at !== undefined
     ? { repeats: `Done for this round; it comes again ${dueText(current.at, profileZone(ctx.services), ctx.services.clock.now())}. Dropping it or repeat "" ends it.` } : {};
-  return json(answer(ctx, current, { ...round, ...(later.watch ? watchMade(current.id, later.watch.on, ctx) : {}), ...(patch.status === 'waiting' ? nothingWakes(current) : {}), ...(askBack ? { askBack } : {}), ...(rate ? { rate } : {}), ...(given ? { given } : {}) }));
+  return json(answer(ctx, current, { ...round, ...(later.watch ? watchMade(current.id, later.watch.on, ctx) : {}), ...(patch.status === 'waiting' ? nothingWakes(current) : {}), ...(askBack ? { askBack } : {}), ...(rate ? { rate } : {}), ...(result ? { result } : {}), ...(given ? { given } : {}) }));
 }
 
 /** Under tasks.add (and the near guess tasks.create) a call always made a new one: it names no id, and its title stays required. */
@@ -375,7 +388,7 @@ const saveTool = defineTool<SaveArgs>({
       effort: { ...EFFORT_PROPERTY, description: 'With for a colleague: the effort their work runs at from its first turn.' },
       ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands under the notes in the task's chat, and their answer comes back there as their message. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open brings it back. waiting needs its line (waiting), which alone marks it.' },
-      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why.' },
+      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why. On one I closed before, it replaces that result.' },
       evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref is a path, a link or a check's output. passed says whether a check passed on exactly this build or target; only a passed check shows as Verified." },
       alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes done on the way that the team should know, one line each.' },
       fact: { type: 'string', maxLength: 500, description: "One decision or finding that later turns build on instead of reopening, in one sentence of up to 500 characters. It joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
