@@ -10,9 +10,10 @@ import type { FoundPage } from './read.ts';
 /** A page as far as it is known when the list is made: `asked` the question it answers, `known` a listed place (places.ts), `shut` one that lets no program in, `stars` a repository. */
 export interface Found extends SearchResult { asked?: string; page?: FoundPage; known?: boolean; shut?: boolean; stars?: number }
 
-/** Where people talk to each other: the address says so, in most languages with the same few words. */
-const FORUM = /(?:^|[./-])(?:forum|foren|forums|community|communities|boards?|discuss|discussions?|talk|threads?|topics?|showthread|viewtopic|questions?|frage|gutefrage|reddit|stackexchange|stackoverflow|superuser|serverfault|mumsnet|metafilter|ycombinator|lemmy|indiehackers)(?:[./-]|$)/i;
-const isForum = (url: string): boolean => FORUM.test(url.replace(/^https?:\/\//, ''));
+/** Where people talk to each other: the address says so, in most languages with the same few words, or the site is known for it. A site's name counts as the host alone: who sells "Reddit marketing" has it in his path. */
+const FORUM = /(?:^|[./-])(?:forum|foren|forums|community|communities|boards?|discuss|discussions?|talk|threads?|topics?|showthread|viewtopic|questions?|frage)(?:[./-]|$)/i;
+const FORUM_SITE = /(?:^|\.)(?:reddit|gutefrage|stackexchange|stackoverflow|superuser|serverfault|mumsnet|metafilter|ycombinator|lemmy|indiehackers)\.[a-z.]+$/i;
+const isForum = (url: string): boolean => FORUM.test(url.replace(/^https?:\/\//, '')) || FORUM_SITE.test(new URL(url).hostname);
 
 /** So often for each 1,000 characters, and at least so often at all: a page that speaks mostly of itself. */
 const OWN_NAME = 1.2;

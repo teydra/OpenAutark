@@ -108,7 +108,16 @@ test('every search also asks for those it went wrong for, in each wording: a lis
   assert.match(wordings, /For whom it went wrong \("followed[^"]*", "filled[^"]*"\):\n3\. Page e\n {3}\S+ \[people among themselves\]\n {3}Snippet of Thread\n[^\n]*\n4\. Closed\n {3}\S+ \[people among themselves, lets no program in: these are the search page's words\]\n {3}Snippet of Closed\n5\. Page c/);
   assert.ok(two.asked.some((url) => /q=followed.*forum/.test(url)), 'asked where people tell such things');
   const none = textOf(await findToolsWith(both(() => new Response('anomaly-modal', { status: 202 })))[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
-  assert.match(none, /1\. Page a[\s\S]*No one for whom it went wrong was found/, 'the first list stands, and the answer says what is not in it');
+  assert.match(none, /1\. Page a[\s\S]*Missing here: "followed[^\n]*" got no answer \(DuckDuckGo: a bot check/, 'the first list stands, and the answer says what is not in it');
+  assert.doesNotMatch(none, /No one for whom/, 'nobody answered, so nothing is said about whether there is one');
+  const empty = both(ddg([]));
+  assert.match(textOf(await findToolsWith(empty)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /1\. Page a[\s\S]*(?:No one for whom|Missing here)/);
+  const strays = both(() => new Response('anomaly-modal', { status: 202 }));
+  const mixed = textOf(await findToolsWith({ ...strays, fetch: async (url, init) => (url.startsWith('https://www.bing.com/')
+    ? new Response('<li class="b_algo"><h2><a href="https://told.example/c">ChatGPT followed: wall crack forum</a></h2><p>came back</p></li>') : strays.fetch(url, init)) })[0]
+    .run({ query: QUERY, wrong: WRONG, public: true }, context()));
+  assert.match(mixed, /1\. Page a[\s\S]*Missing here: "followed/);
+  assert.doesNotMatch(mixed, /told\.example/, 'a page that mixes in what nobody asked for is no witness');
   const refused = both(ddg([['Told', 'https://told.example/c']]));
   let open = 0, most = 0;
   const order: string[] = [];
@@ -139,6 +148,8 @@ test('the order: open source before a page that speaks mostly of itself; for who
   assert.equal(whoSpeaks(advert), 'says its own name 20 times');
   assert.equal(whoSpeaks({ ...advert, asked: 'what to post, example by example' }), '', 'a name that is a word of the question is the subject, no advert');
   assert.equal(whoSpeaks(found('https://blog.example.net/a')), '', 'nothing is said where nothing can be seen');
+  assert.deepEqual(['https://seller.example.net/reddit-marketing/food', 'https://old.reddit.com/r/a/1', 'https://seller.example.net/forum/2'].map((url) => whoSpeaks(found(url))),
+    ['', 'people among themselves', 'people among themselves'], 'the name of a forum in somebody else\'s path is what he sells');
   const closed = { shut: true, page: undefined };
   assert.deepEqual(at(toldList([
     [found('https://seller.example.org/1'), found('https://www.reddit.com/r/a/2', closed), found('https://forum.example.org/3'), found('https://closedforum.example.org/forum/4', closed)],

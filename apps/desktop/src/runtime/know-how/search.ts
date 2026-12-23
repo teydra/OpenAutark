@@ -3,9 +3,10 @@
 // "forum" behind it. Each page is read once, so the agent chooses by what a page says of itself, and one read here opens at once.
 // Measured on 50 everyday tasks, blind. The craft (22.12.2026): the best text came from here in 45, from the catalogue of 20,000
 // skills in 5. For whom it went wrong (23.12.2026): among the first five hits somebody told his own case in 32 tasks, before in 8 or
-// 9 by the wording; in the 25 tasks nothing was tuned on 17, before 5 or 7. A second judge on another model: 29, before 7 or 10. The
-// order (order.ts) brought 10 of the 32, "forum" and two wordings the rest. Left out: lists of words by which a teller speaks ("I lost", "habe ich") found 34 instead of 32, on the
-// 25 tasks 18 instead of 17; the word "reddit" in the question, Hacker News, Marginalia and Bing found less.
+// 9 by the wording; in the 25 tasks nothing was tuned on 17, before 5 or 7. A second judge on another model: 29, before 7 or 10.
+// Both are generous: read by hand, 7 of 14 tasks held a report where the first judge saw 10. The order (order.ts) brought 10 of the
+// 32, "forum" and two wordings the rest. Left out: lists of words by which a teller speaks ("I lost", "habe ich") found 34 instead
+// of 32, on the 25 tasks 18 instead of 17; the word "reddit" in the question, Hacker News, Marginalia and Bing found less.
 // Everything found is a stranger's text: hidden characters go, and it is named as what it is (shared/text/external.ts).
 // Owns: what is asked, the pages read lately, and the lines. Never: which hit comes first (order.ts), gets round a bot check (the
 // next page is read instead), or reaches a host outside the open web (public-host.ts).
@@ -121,14 +122,17 @@ export async function askOutside(ctx: ToolContext, out: Outside, craft: string, 
   const ask = (question: string, where = ''): Promise<Asked> => {
     const answer = last.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal));
     last = Promise.race([answer.catch(() => undefined), wait(NEXT_MS, undefined, { ref: false })]);
-    return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, question, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
+    return answer.then(async ({ results, strays, note }) => {
+      if (where && strays) throw new Error(note ?? 'the first page found nothing'); // Bing and Seznam brought book shops and a pharmacy under these words, and no case (23.12.2026)
+      return { question, note, found: await look(ctx, out, question, results) };
+    }).catch((failed: Error) => ({ question, failed, found: [] }));
   };
   const [repos, web, ...bad] = await Promise.all([
     findRepos(query, asker(ctx, out, LOOK_MS, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
     ask(query), ...wordings.map((each) => ask(each, ' forum')),
   ]);
   if (ctx.signal.aborted) throw new Error('The search was stopped.');
-  const how = craftList([...web.found, ...repos]).slice(0, limit);
+  const how = craftList([...web.found, ...repos]).slice(0, limit + repos.length); // a repository takes no page's place
   const told = toldList(bad.map((each) => each.found)).filter((hit) => !how.some((other) => other.url === hit.url)).slice(0, Math.min(limit, WRONG_HITS));
   if (!how.length && !told.length && web.failed) throw web.failed;
   const asked = [web, ...bad];
@@ -139,7 +143,7 @@ export async function askOutside(ctx: ToolContext, out: Outside, craft: string, 
     ...how.map((hit, index) => `${index + 1}. ${hitLines(hit, false)}`),
     ...(told.length ? [`For whom it went wrong (${wordings.map((each) => `"${clip(each, 160)}"`).join(', ')}):`, ...told.map((hit, index) => `${how.length + index + 1}. ${hitLines(hit, true)}`)] : []),
     how.length || told.length ? 'knowledge.open {id: "<address>"} reads one.' : 'Nothing readable. The craft\'s own words, or another language, may find more.',
-    ...(told.length ? [] : ['No one for whom it went wrong was found: other words for `wrong`, as they would tell it, may find some.']),
+    ...(told.length || bad.some((each) => each.failed) ? [] : ['No one for whom it went wrong was found: other words for `wrong`, as they would tell it, may find some.']),
     ...(gaps.length ? [`Missing here: ${gaps.join('; ')}. The same call later, or my engine's own web search, may find more.`] : []),
     ...(shut.size ? [`Not read, as they let no program in or hold no text: ${[...shut].slice(0, 3).join(' ')}`] : []),
   ].join('\n');

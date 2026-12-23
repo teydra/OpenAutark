@@ -269,8 +269,8 @@ function resultsText(query: string, source: string, results: readonly SearchResu
 const problemText = (error: unknown): string => (error instanceof SearchProblem ? error.message
   : (error as Error)?.name === 'AbortError' || (error instanceof WorkforceError && error.code === 'timeout') ? 'timed out' : 'network error');
 
-/** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `note`: what failed before it. */
-export interface WebAnswer { results: SearchResult[]; by: string; note?: string }
+/** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `strays`: a page that mixes in what nobody asked for; `note`: what failed before it. */
+export interface WebAnswer { results: SearchResult[]; by: string; strays: boolean; note?: string }
 
 /** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). */
 export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal): Promise<WebAnswer> {
@@ -298,7 +298,7 @@ export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, do
   try {
     // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).
     const { value, by } = await tryWays(ways, { signal, totalMs: SEARCH_TIMEOUT_MS, accept: (results, way) => results.length > 0 || way === provider?.label });
-    return { results: value, by, ...(by === provider?.label || !notes.length ? {} : { note: notes.join('; ') }) };
+    return { results: value, by, strays: KEYLESS.some((source) => source.strays === true && source.name === by), ...(by === provider?.label || !notes.length ? {} : { note: notes.join('; ') }) };
   } catch (error) {
     if (signal.aborted) throw error;
     const timedOut = error instanceof NoWay && error.misses.some((miss) => miss.error instanceof WorkforceError && miss.error.code === 'timeout');
