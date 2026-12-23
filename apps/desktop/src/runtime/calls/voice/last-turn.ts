@@ -60,9 +60,12 @@ export class LastTurn {
   /** One is wanted (whoever says so first); without this there is none. */
   want(ask: LastAsk | undefined): void { this.ask ??= ask; }
 
-  /** The last words' wait and then the last turn as one promise, the same for every caller. `tell` gives the voice the ask. */
-  after(words: Promise<void>, later: Later, tell: (text: string) => void): Promise<void> {
-    return (this.whole ??= words.then(() => this.start(later, tell)));
+  /**
+   * The last words' wait and then the last turn as one promise, the same for every caller. `tell` gives the voice the ask;
+   * `atEnd` runs before the voice goes: what was heard meanwhile is a line only while the call still takes one.
+   */
+  after(words: Promise<void>, later: Later, tell: (text: string) => void, atEnd: () => void): Promise<void> {
+    return (this.whole ??= words.then(() => this.start(later, tell)).then(atEnd));
   }
 
   private start(later: Later, tell: (text: string) => void): Promise<void> | undefined {

@@ -160,6 +160,54 @@ test('hung up with an open request: the call is over at once, the voice hands it
   assert.equal(w.avaTurns().length, before + 1, 'its "yes" for Ava starts nothing a second time');
 });
 
+test('the voice handed the last words over by itself (as the real one does): it is not asked again, the agent starts once, the session closes', async () => {
+  const w = world();
+  const socket = await w.call();
+  await w.hangUp();
+  await w.pass(800);
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Und schick Ben die Datei' });
+  handsOver(socket, 'Und schick Ben die Datei'); // 0.8 to 2.2 s after the hang-up, 0.4 to 1.1 s before the turn's own end
+  await w.flush();
+  assert.ok(w.voice.sessionOf('call_1'), 'the rest of that turn may still come');
+  await w.pass(700);
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Und schick Ben die Datei' } });
+  await w.flush();
+  assert.equal(w.asks(socket).length, 0, 'asked now, the real voice hands the same over again, up to three times');
+  assert.equal(w.avaTurns().length, 1, 'Ava starts once');
+  assertClosed(w, socket);
+});
+
+test('a second sentence that comes in after the voice handed the first over is a line of the call, and the voice is asked for it', async () => {
+  const w = world('Ava: no');
+  const socket = await w.call();
+  await w.hangUp();
+  await w.pass(700);
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Der Bericht soll bis Freitag fertig sein' });
+  handsOver(socket, 'Der Bericht soll bis Freitag fertig sein');
+  await w.pass(500);
+  says(socket, 'Und schick Ben die Datei');
+  await w.flush();
+  assert.ok(w.lines().some((line) => line.includes('schick Ben die Datei')));
+  assert.equal(w.asks(socket).length, 1, 'this one is still open');
+  await w.pass(LAST_TURN_QUIET_MS);
+  assertClosed(w, socket);
+  assert.match(w.asked[0], /schick Ben die Datei/, 'and the check after the call reads it');
+});
+
+test('a piece heard during the last turn, without the end of its turn, is a line of the call when the voice goes', async () => {
+  const w = world('Ava: no');
+  const socket = await w.call();
+  says(socket, 'Hallo Ava');
+  await w.flush();
+  await w.hangUp();
+  await w.pass(LAST_WORDS_MS);
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Und schick Ben die Datei' });
+  await w.pass(LAST_TURN_QUIET_MS);
+  assertClosed(w, socket);
+  assert.ok(w.lines().some((line) => line.includes('schick Ben die Datei')));
+  assert.match(w.asked[0], /schick Ben die Datei/, 'the check after the call reads it');
+});
+
 test('hung up with nothing open: the voice stays silent, nothing starts, nobody reads anything, the session closes after a few seconds', async () => {
   const w = world('Ava: no\nBen: no\nSummary: A greeting.');
   const socket = await w.call();

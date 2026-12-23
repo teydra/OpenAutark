@@ -248,7 +248,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.made.pass();
         this.spokeOn.passed();
         events.delegated(asked, 'now');
-        if (this.last.on) { this.last.end(); this.turn.sign('handed'); }
+        if (this.last.on) this.turn.sign('handed'); // the last words' wait goes on to this turn's own end: more of it can still come
         return;
       }
       case 'usage.updated': {
@@ -413,11 +413,12 @@ export class LiveSideband implements LiveVoiceSession {
   /**
    * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said; the wait
    * ends when their last turn went out as a heard line, or at `maxMs`. Then its last turn when `ask` wants one
-   * (last-turn.ts): still cut, no word of it kept, only what the voice hands over goes out.
+   * (last-turn.ts): still cut, no word of it kept, only what the voice hands over goes out. It is asked only while their
+   * last line is not handed over: a hand-over always carries that line, so asked after it the voice can only repeat it.
    */
   drain(maxMs: number, ask?: LastAsk): Promise<void> {
     if (this.closed) return Promise.resolve();
-    this.turn.want(ask);
+    this.turn.want(ask && (() => (this.newHeard ? ask() : undefined)));
     if (!this.last.on) {
       this.cutTimer?.stop();
       this.cutTimer = null;
@@ -426,7 +427,7 @@ export class LiveSideband implements LiveVoiceSession {
       if (this.answering) this.finishAnswer(''); // heard as far as it got: a line of the call (its turn.done comes too late)
     }
     const wait = this.options.later ?? later;
-    return this.turn.after(this.last.start(maxMs, wait, () => this.flushHeard()), wait, (text) => this.context(text, 'speakable', null));
+    return this.turn.after(this.last.start(maxMs, wait, () => this.flushHeard()), wait, (text) => this.context(text, 'speakable', null), () => this.flushHeard());
   }
 
   close(): void { this.end(); }
