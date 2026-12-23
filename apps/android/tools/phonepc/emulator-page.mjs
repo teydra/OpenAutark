@@ -82,13 +82,17 @@ export class Page {
       return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
     })()`);
   }
+  /** Down and up go out together: each is let through by the page's next frame, so one after the other the finger rested 752 ms on Send
+   *  on a slow emulator and opened its long-press menu (23.12.2026). */
   async tap(x, y) {
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await sleep(60);
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Promise.all([
+      this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }),
+      this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    ]);
   }
   /** Taps what `spot` found last. Gives how many pixels it had moved away when the tap missed it (the keyboard slides in, the page
-   *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. */
+   *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. A tap that gave
+   *  no click anywhere never came: at least 1, also when the keyboard slid out again and the button stands where it stood. */
   async tapAimed({ x, y }) {
     await this.eval(`void (() => { const came = window.tapCame = { on: null }; addEventListener('click', (event) => { came.on = event.composedPath().includes(window.aimedAt); }, { capture: true, once: true }); })()`);
     await this.tap(x, y);
@@ -102,7 +106,7 @@ export class Page {
       const el = window.aimedAt;
       if (!el?.isConnected || !el.getClientRects().length) return 0;
       const box = el.getBoundingClientRect(), far = Math.hypot(box.left + box.width / 2 - ${x}, box.top + box.height / 2 - ${y});
-      return far > 2 ? Math.round(far) : 0;
+      return far > 2 ? Math.round(far) : window.tapCame?.on === null ? 1 : 0;
     })()`);
   }
   /** Into the field that has the focus, in place of what stands there, as a keyboard's word comes; gives what the field holds then. */

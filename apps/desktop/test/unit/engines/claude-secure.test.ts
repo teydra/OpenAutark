@@ -129,9 +129,9 @@ test('claude on a phone (2.1.101): Secure mode still asks the gate, and a helper
 // 23.12.2026, real Claude Code 2.1.356: a line that comes while an answer ends is replayed after that answer's result and answered on
 // its own; with its input ended the CLI cannot ask and refuses every step of it ("Tool permission request failed: AbortError: Stream closed").
 const done = (text: string) => ({ type: 'result', subtype: 'success', is_error: false, result: text });
-async function lateLine(lateLineMs?: number) {
+async function lateLine(lateLineMs?: number, signal?: AbortSignal) {
   const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'git status' })] }, { security: fakeSecurity({ gate: () => ({ ok: true }) }).lookup, lateLineMs });
-  const running = h.engine.run(input().input);
+  const running = h.engine.run(input(signal ? { signal } : {}).input);
   await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length === 1);
   const { child } = h.cli.of('turn')[0]!;
   assert.equal(await h.engine.steer('run_1', 'And write it down'), true);
@@ -187,6 +187,37 @@ test('claude secure: a late line the CLI never takes holds the turn for a moment
   child.exit(0);
   assert.equal((await running).stop, 'done');
 });
+test('claude secure: a Stop while a late line waits withdraws it over the open input, and the turn takes no more', async () => {
+  const stop = new AbortController();
+  const { h, running, child, line } = await lateLine(undefined, stop.signal);
+  child.send(done('Clean.'));
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false, 'the CLI still has a line to answer');
+  child.onLine = () => {}; // like the CLI: an interrupt ends the answer, not the process
+  stop.abort();
+  await until(() => child.lines.some((one: any) => one?.request?.subtype === 'interrupt'));
+  assert.deepEqual(child.lines.slice(-2).map((one: any) => one.request), [{ subtype: 'cancel_async_message', message_uuid: line.uuid }, { subtype: 'interrupt' }], 'a line nobody waits for is withdrawn too');
+  assert.equal(await h.engine.steer('run_1', 'Too late'), false, 'the next turn reads it');
+  child.exit(0);
+  assert.equal((await running).stop, 'interrupted');
+});
+
+test('claude secure: a Stop while a late line is answered ends the turn with that answer, and nothing is withdrawn', async () => {
+  const stop = new AbortController();
+  const { running, child, line } = await lateLine(undefined, stop.signal);
+  child.send(done('Clean.'));
+  child.send({ ...line, isReplay: true });
+  child.send({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Writing' } } });
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  child.onLine = () => {};
+  stop.abort();
+  await until(() => child.lines.some((one: any) => one?.request?.subtype === 'interrupt'));
+  assert.equal(child.lines.some((one: any) => one?.request?.subtype === 'cancel_async_message'), false, 'the CLI is on it already');
+  child.send({ type: 'result', subtype: 'error_during_execution', is_error: true });
+  assert.equal((await running).stop, 'interrupted');
+  child.exit(0);
+});
+
 test('claude secure: a helper turn keeps --permission-prompts none in Secure mode', async () => {
   const fake = fakeSecurity();
   const h = claudeSetup({}, { security: fake.lookup });

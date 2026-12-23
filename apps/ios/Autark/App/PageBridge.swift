@@ -51,6 +51,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     let webView: WKWebView
     private(set) var origin: String?
     private var lastCompanies: String?
+    private(set) var lastOffers: String?
     private var lastStatus: String?
     private var lastLinkState: String?
     private var lastPushToken: String?
@@ -193,6 +194,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard let text = encode(message) else { return }
         switch message["t"] as? String {
         case "companies": lastCompanies = text
+        case "offers": lastOffers = text
         case "status": lastStatus = text
         case "link.state": lastLinkState = text
         case "push.token": lastPushToken = text
@@ -232,6 +234,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         helloTries += 1
         webView.evaluateJavaScript("window.__autarkBridge && window.__autarkBridge.hello()", completionHandler: nil)
         if let companies = lastCompanies { post(companies) }
+        if let offers = lastOffers { post(offers) }
         if let status = lastStatus { post(status) }
         if let state = lastLinkState { post(state) }
         if let token = lastPushToken { post(token) }

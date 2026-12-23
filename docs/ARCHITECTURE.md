@@ -129,7 +129,10 @@ company quits on a loopback request, and the sweep – after its runtime ended �
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
 removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
 and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+typed. **Delete from this device** also takes the device off the company's list (2.1.181, `runtime/company/gone.ts`): it signs a
+goodbye for its own row, hands it to a linked PC, and with none online leaves it as a parcel beside the companies; a goodbye
+ends only the row it names, never a person, and one that comes late never meets the row of a device added again.
+**Remove <person> from <company>** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
 devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
 so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
 leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
@@ -742,7 +745,12 @@ ends its turn with the call where the engine can; `end: "wake"` wakes the origin
 its next step or turn. The choice is the row's `notify`, which starts as the origin's wish (`agents.split` `notify`), so it
 survives a restart; plain last words follow that wish. A part that did not finish always wakes, and so does the group's last
 end (one wake with the counts). The origin calls a working part back early with `agents.split_tell {to: n, end}`: the part
-reads at its next step that it ends now with what it has. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+reads at its next step that it ends now with what it has. **A part's background command reports to that part**
+(`splits/commands.ts`, 2.1.177), never to the agent's main turn: at work it reads the end at its next step; with its turn
+over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
+ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
+result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
+keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1209,6 +1217,16 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
+  - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
+    teammates (`knowledge/saved-runs.ts`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
+    take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
+    and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
+    task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
+    (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
+    whole, its output from the stored copy. A colleague's run shows its calls to the shell, files and the web whole
+    (`OPEN_TOOLS`); of every other call, also one of a new tool, only where it went: what it read or wrote there may be
+    for that agent alone.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
@@ -1596,7 +1614,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. Between two PCs that were apart
   the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
   about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
-  0.3.76-beta.6 counts nothing, so its newer row still brings them whole.
+  0.3.76-beta.7 counts nothing, so its newer row still brings them whole.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -2082,11 +2100,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`shared/company/codes.ts`; the meeting server and the phone apps derive the same bytes). A **certificate** is the company
   key's signature over `{device n, user n, device key}` (`shared/company/proofs.ts`): it proves membership to strangers.
   **Link trust = the devices list** (`trust.ts`): a handshake succeeds when the other key is in my list and not removed; a
-  device I have not heard of shows its own list row, signed by a device of my list, and is taken. **Authority**
+  device I have not heard of shows its own list row, signed by a device of my list that may bring it, and is taken. **Authority**
   (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept), renames itself and sets its
   own switch "Agents may work on this device"; roles, managers of existing users and **removals** are taken only from a CEO
   user's device. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
-  themselves (`addsOwn`). Removals are signed rows
+  themselves (`addsOwn`). The entry of a device not held here is taken only from who may bring it – by the lists, the sync
+  or a row in a hello (`mayPlace`). Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
   use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again. Whose a device is and a person's role are a sync kind of their own (`assigned`, devices/sync/kinds/assigned.ts): its version counts only these decisions, so a rename or a profile edit made elsewhere never undoes one. A person's rights and manager are a line of their own there (`rights:<ref>`), which goes only between CEO users' devices: an edit of them never changes a role, in any order. Two devices exchange no row until both name the same person and role for each other (`who` in sync.lists and feed.pull; `differs` in serve.ts, `agree` in pull.ts): until then the pull says why and goes again, and what was held back follows. Gifts and removals made apart that together would leave a person without a device end the same way on every PC: the gift made last does not hold (devices/sync/keep-one.ts). A PC below link protocol 5 (0.3.67 and older) knows none of this and gets an update-only link (`LINK_FLOOR`, devices/floor.ts).
@@ -2104,6 +2123,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off).
+* **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
+  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
+  Companies lists what the person's other PCs hold and this device does not: `companies.offers` asks the linked PCs of the same
+  person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
+  (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
+  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
+  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
@@ -2876,6 +2903,16 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  `call.show` fills the agent's picture (22.12.2026): its look until then, one screen, window, area, image or video after.
+  Who may is who the people see there: an agent that is in, in a meeting also one that listens (`agentSeen`, `live/call-people.ts`).
+  `calls/pictures.ts` holds one picture per agent and call as a leg of its own, `picture-<agentId>` (`shared/model/picture-leg.ts`:
+  nobody's device, so no row, roster or recording counts it); `call-peer.ts` links it with every device in any kind of call,
+  phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
+  captures (`main/capture-source.ts`, shared with `call.outside`) and sends it as an ordinary participant's video; without a
+  source there is no window and no traffic. It ends with the video, the shown window, the agent's place in the call, the call,
+  or a person's Stop (signal `stop`). A video's sound goes to everyone in the call, also into an outside meeting the call has
+  joined; the picture itself does not go there. A bridge to another service reads it per agent among the call's members
+  (`bridge-page.ts`).
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
   takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
   wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.
@@ -2917,8 +2954,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       `phoneuse/BubblePull.java`). One bubble at a time.
     * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
       and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
-      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder), else by the
-      PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
+      at a link to a PC while it has less than five of its ten days left, `upToDate`), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
@@ -3576,7 +3613,7 @@ All commands run in `code/apps/desktop`.
 | Bundle everything into `app/` | `npm run build` |
 | Start the desktop app | `npx electron .` (demo engine and an isolated profile: `WORKFORCE_FAKE_ENGINE=1 WORKFORCE_TEST_DATA=<dir>`) |
 | Headless runtime | `node app/runtime-cli.mjs --data <dir> [--port n] [--fake] [--log] [--peer lan\|tailscale\|off]` – prints `{port, token}` |
-| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
+| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |

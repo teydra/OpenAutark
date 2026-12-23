@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { findToolsWith } from '../../../src/runtime/tools/builtin/find.ts';
@@ -16,7 +18,7 @@ import { githubFiles, stackQuestion } from '../../../src/runtime/know-how/read.t
 import { subjectWords } from '../../../src/runtime/know-how/github.ts';
 import { parsePlaces, placed, placesOf } from '../../../src/runtime/know-how/places.ts';
 import { goodPlaceText, keepGoodPlace, placeOf, placesFile, readGoodPlace } from '../../../src/runtime/know-how/report.ts';
-import { publicAddress, publicHost, publicName } from '../../../src/runtime/know-how/public-host.ts';
+import { openWebAgent, publicAddress, publicHost, publicName, type AddressesOf } from '../../../src/runtime/know-how/public-host.ts';
 import type { FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -148,7 +150,41 @@ test('a name does not tell: fritz.box, a public name for a private address and a
   assert.deepEqual(['8.8.8.8', '2606:4700::1111', '172.32.0.1', '172.16.0.1', '169.254.169.254', '0.0.0.0', '224.0.0.1', '::', 'fd00::1', 'router'].map(publicAddress), [true, true, true, false, false, false, false, false, false, false]);
   // an IPv4 address inside an IPv6 one: as an IPv6-only network writes it, 6to4, and the old plain form
   assert.deepEqual(['64:ff9b::808:808', '64:ff9b::c0a8:1', '64:ff9b::7f00:1', '2002:c0a8:1::1', '::192.168.0.1'].map(publicAddress), [true, false, false, false, false]);
+  // reserved ranges, and the old translated form; an address some VPN apps give every name stays open
+  assert.deepEqual(['192.0.0.1', '::ffff:0:10.0.0.1', '2001:db8::1', '198.18.0.1'].map(publicAddress), [false, false, false, true]);
   await assert.rejects(publicHost('slow.example', () => new Promise(() => undefined), AbortSignal.timeout(20)), 'a name that is looked up for ever ends with the page\'s time');
+});
+
+test('a name that answers differently the second time reaches no address inside, neither at once nor by a redirect (3.1.41)', async (t) => {
+  let reached = 0;
+  const device = http.createServer((_request, response) => { reached++; response.end('switched'); });
+  await new Promise<void>((resolve) => device.listen(0, '127.0.0.1', resolve));
+  t.after(() => { device.closeAllConnections(); device.close(); });
+  const url = `http://turns.example:${(device.address() as AddressInfo).port}/reboot`;
+  const turning = (): { asked: string[]; addresses: AddressesOf } => {
+    const asked: string[] = [];
+    return { asked, addresses: async (host) => { asked.push(host); return asked.filter((each) => each === host).length === 1 ? ['93.184.216.34'] : ['127.0.0.1']; } };
+  };
+  const real: FetchFn = (to, init) => fetch(to, init);
+
+  // the way is a real one: the connection takes the address this lookup hands over, and nothing else knows the name
+  const anywhere = openWebAgent(async () => ['127.0.0.1'], () => true);
+  assert.ok(anywhere, 'this Node gives its fetch\'s agent');
+  assert.equal(await (await fetch(url, { dispatcher: anywhere } as RequestInit)).text(), 'switched');
+  assert.equal(reached, 1);
+
+  const open = (out: { fetch: FetchFn; addresses: AddressesOf }, id: string) => findToolsWith(out)[1].run({ id }, context());
+  const straight = turning();
+  const first = await open({ fetch: real, addresses: straight.addresses }, url);
+  assert.equal(first.isError, true);
+  assert.match(textOf(first), /turns\.example is no public site/);
+  assert.deepEqual(straight.asked, ['turns.example', 'turns.example'], 'judged before the request, and again by its connection');
+
+  const hop = turning();
+  const second = await open({ addresses: hop.addresses, fetch: (to, init) => (to.startsWith('https://leads.example/') ? Promise.resolve(new Response('', { status: 302, headers: { location: url } })) : real(to, init)) }, 'https://leads.example/x');
+  assert.match(textOf(second), /turns\.example is no public site/);
+  assert.deepEqual(hop.asked, ['leads.example', 'turns.example', 'turns.example']);
+  assert.equal(reached, 1, 'the device was not asked');
 });
 
 test('a page that does not answer stays with the search page\'s words; a secret in the question reaches no search engine', async () => {

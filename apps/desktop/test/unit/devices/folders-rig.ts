@@ -49,7 +49,8 @@ export class Device {
     return this;
   }
   remove(rel: string): this { rmSync(this.file(rel)); return this; }
-  read(rel: string): string | undefined { return existsSync(this.file(rel)) ? readFileSync(this.file(rel), 'utf8') : undefined; }
+  /** undefined while it is not there, also in the moment the sync puts a new version in its place. */
+  read(rel: string): string | undefined { try { return readFileSync(this.file(rel), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } }
   tree(): Record<string, string> { return treeOf(this.root); }
   conflicts(): string[] { return this.folders.list().flatMap((folder) => folder.conflicts.map((one) => one.path)); }
 }
@@ -78,8 +79,8 @@ export async function calm(...devices: Device[]): Promise<void> {
   }
 }
 
-/** Until it is so by itself: unlike calm(), nothing is looked at anew here. Far below the 30 s of the next try. */
-export async function until(check: () => boolean, what: string, ms = 8_000): Promise<void> {
+/** Until it is so by itself: unlike calm(), nothing is looked at anew here. Below the 30 s of the next try, with room for a busy test machine (8 s were too few there). */
+export async function until(check: () => boolean, what: string, ms = 20_000): Promise<void> {
   for (const end = Date.now() + ms; !check(); await sleep(20)) assert.ok(Date.now() < end, `not within ${ms} ms: ${what}`);
 }
 /** Devices of one person, all linked with each other. */

@@ -30,7 +30,8 @@ import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground, waitHeld } from './command.ts';
+import { runInBackground, stopBackground, waitBackground } from './background.ts';
+import { commandAction, DEFAULT_BACKGROUND_SECONDS, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_BACKGROUND_SECONDS, MAX_COMMAND_SECONDS, runCommand, waitHeld } from './command.ts';
 import { BATCH_HINT, BATCH_PROPERTIES, batchAction, batchFolders, batchRefusal, batchWire, runList, type ShellArgs } from './command-batch.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
@@ -396,10 +397,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         ...BATCH_PROPERTIES,
         why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they see it when the app asks them first.' },
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. Before that, after the time its kind gets, the call answers with its output so far while it runs on. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
-        background: { type: 'boolean', description: 'true: it returns at once with an id and a log file, and I am woken with the exit code and last lines when it ends. The way for servers, builds and whatever outlasts the time limit.' },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_BACKGROUND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}, at most ${MAX_COMMAND_SECONDS}; with background default ${DEFAULT_BACKGROUND_SECONDS}, at most ${MAX_BACKGROUND_SECONDS}. Before that, after the time its kind gets, the call answers with its output so far while it runs on. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
+        background: { type: 'boolean', description: 'true: it returns at once with an id and a log file, and its exit code and last lines wake me when it ends (a part of me goes on with them). The way for servers, builds and whatever outlasts the time limit.' },
         stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, or of one a "Timeout reached" answer named, to end it.' },
-        wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named: waits on for that command\'s result.' },
+        wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named, or of a background command of mine: waits on for its result.' },
         seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long to wait on; default the same time again.' },
       },
       additionalProperties: false,
@@ -411,8 +412,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? `Wait for command ${clip(args.wait, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
-      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
-      if (args.wait) return waitHeld(args.wait, ctx, args.seconds);
+      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '', ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
+      if (args.wait) return (await waitBackground(args.wait, ctx, args.seconds)) ?? waitHeld(args.wait, ctx, args.seconds);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);
       const cwd = commandCwd(ctx, args.cwd);

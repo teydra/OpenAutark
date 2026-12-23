@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
+import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, peopleWatching, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
@@ -48,7 +48,7 @@ function pair() {
     peer: () => { const peer = new FakePeer(true); own.peers.push(peer); return peer; },
     mic: async () => own.stream,
     play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
-    media: (id, media) => { own.media.push(media); if (hears) seen.media(`call_1 ${id}`, 'call_1', CHAT, hears, media); },
+    media: (id, media) => { own.media.push(media); if (hears) seen.media(`call_1 ${id}`, 'call_1', CHAT, hears, media, { from: id, name: own.name }); },
     stream: (one) => ({ id: (one as unknown as { id: string }).id, getTracks: () => [one] }) as unknown as MediaStream,
     send: async (_to, data) => {
       own.sent.push(data);
@@ -454,4 +454,27 @@ test('a slot knows its role only by place and kind: a fifth m-line and a wrong k
   assert.equal(media.role(slots[1], 'video'), null);
   assert.equal(media.role(slots[2], 'audio'), null);
   assert.equal(media.role(undefined, undefined), 'mic');
+});
+
+test('who sees a video goes to that peer alone over the media channel, once per change, and ends with the connection', async () => {
+  const h = pair();
+  const names = () => peopleWatching.value.get(CHAT);
+  h.alex.setSeen((id) => (id === B ? ['Ava'] : [])); // chosen before the connection stands
+  await h.connect();
+  assert.deepEqual(h.b.media.at(-1)?.seenBy, ['Ava']);
+  assert.deepEqual(names(), ['Ava']);
+  const heard = h.b.media.length;
+  h.alex.setSeen(() => ['Ava']);
+  assert.equal(h.b.media.length, heard, 'nothing new, nothing sent');
+  h.alex.setSeen(() => []);
+  assert.equal(h.b.media.at(-1)?.seenBy, undefined);
+  assert.equal(names(), undefined);
+  const channel = h.a.peers.at(-1)!.channel!;
+  channel.send('seen:["  Ben\\n ",7,""]');
+  assert.deepEqual(names(), ['Ben'], 'only names, on one line');
+  for (const odd of ['seen:{"a":1}', 'seen:[', `seen:["${'x'.repeat(1_000)}"]`]) channel.send(odd);
+  assert.deepEqual(names(), ['Ben'], 'what is no list of names changes nothing');
+  channel.other!.close();
+  assert.equal(names(), undefined);
+  await h.close();
 });

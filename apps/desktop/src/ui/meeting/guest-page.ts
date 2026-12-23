@@ -6,7 +6,7 @@
 
 import { h, render, type ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { AI_VOICE_NOTICE, recordingNotice } from '../../shared/model/call.ts';
+import { AI_VOICE_NOTICE, recordingNotice, seenNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
 import { browserMedia, GuestRoom } from './guest-room.ts';
@@ -99,12 +99,14 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   useEffect(() => { if (chat) setSeen(lines.length ? Number(lines[lines.length - 1].key) : 0); }, [chat, lines]);
   const scene = room.scene();
   const sharing = picture?.kind === 'screen';
+  const seenBy = room.seenBy();
   const unread = !chat && lines.some((line) => Number(line.key) > seen && !line.own);
   const notice = problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
   return h('div', { class: 'meeting-body' },
     h('section', { class: 'meeting-stage', 'aria-label': 'Meeting' },
       h('div', { class: 'meeting-top' }, h('p', { class: 'meeting-notice', role: 'status' }, notice), h(About, null)),
       recording && h('p', { class: 'meeting-notice recording', role: 'status' }, recordingNotice(recording)),
+      picture && seenBy.length > 0 && h('p', { class: 'meeting-notice', role: 'status' }, seenNotice(seenBy, picture.kind)),
       scene.stage
         ? h(SharedStage<Icon>, { look, tiles: scene.tiles, screen: scene.stage.self ? h(OwnScreen, { tile: scene.stage }) : h(BigScreen, { tile: scene.stage }) })
         : h(TileGrid<Icon>, { look, phone, tiles: scene.tiles }),

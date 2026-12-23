@@ -189,13 +189,17 @@ public final class ShellWiringTest {
         // Android 12 needs the person after every restart, on any Wi-Fi: away from it the page and the agent said "by itself" there too
         int twelve = back.indexOf("if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; }");
         check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
-        check(setup.contains("text(Build.VERSION.SDK_INT < 33 ? \"It ended with the restart. On Wi-Fi, tap Connect, then Allow.\""), "the page says so from its first second, before the app has looked");
+        check(setup.contains("text(ShellWords.idle(Build.VERSION.SDK_INT, why));"), "the page says so from its first second, before the app has looked (the words: ShellWordsTest)");
+        check(setup.contains("text(ShellWords.hand(ShellState.byHand(this)));"), "\"Android lets only you\" only where this version of Android does");
         check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
         // Read in the review of 23.12.2026: one search that missed the port was told as a switch that is off
         int through = back.indexOf("private static void through("), reach = back.indexOf("private static AdbClient reach("), port = back.indexOf("if (port != 0) return AdbClient.connect(port, key);", reach);
         check(back.substring(through, reach).contains("catch (AdbFailure only) { refused = only; was = true; }"), "refused by Android, the app still looks whether the person has switched it on");
-        check(port > 0 && port < back.indexOf("if (refused != null) throw refused;", reach), "\"still off\" is said only when no port shows");
-        check(back.indexOf("on ? AdbFailure.Kind.TIMEOUT : AdbFailure.Kind.NOT_THERE", reach) > 0, "on, and only its port missed: that is tried again instead of \"Debugging is off on this phone\"");
+        check(port > 0 && port < back.indexOf("throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);", reach), "refused or off is said only when no port shows (which of them: ShellWhyTest)");
+        String look = back.substring(back.indexOf("private static void look("), through);
+        check(look.contains("why = why.then(ShellWhy.of(failed, --left));") && look.contains("if (why != ShellWhy.NOTHING || left == 0) return;"), "only the last of the three tries says that debugging does not answer");
+        check(look.contains("seen = false;\n            for (int left = 3; ; ) {") && back.substring(through, reach).contains("boolean was = seen || wireless(") && back.substring(through, reach).contains("seen = was;"),
+            "seen on by the first try, wireless debugging is the person's own for the next ones too, also when their search misses it");
         // Switched off: what the app was allowed goes back, now or on the next known Wi-Fi, and a switch-on in the same moment is not lost
         String clear = back.substring(back.indexOf("private static void clear("), back.indexOf("private static boolean givenBack(") < 0 ? back.indexOf("private static void later(") : back.indexOf("private static boolean givenBack("));
         int again = clear.indexOf("if (!givenBack(app) || ShellState.any(app)) return;");
@@ -203,16 +207,30 @@ public final class ShellWiringTest {
         check(state.contains("if (!key.startsWith(GRANT)) edit.remove(key);") && !state.contains(".clear().commit()"), "clearing up never takes a switch-on that came meanwhile");
         check(back.contains("if (!ShellState.any(context)) { if (ShellState.owes(context)) clear(context); return; }") && back.contains("!ShellState.any(of) && !ShellState.owes(of)) return;"), "what could not be given back is tried at each start of the app and each Wi-Fi");
         String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
-        check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi));") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
+        check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi), ") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
         // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
         check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS")
             && back.contains("AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0") && back.contains("stays != null ? stays : wireless(context, QUIET_MS)"), "where nobody waits, the search takes its time before it says the person had it off");
+        // Switched off, and on again within these seconds: the person had to pair twice (3.1.62)
+        int revoke = clear.indexOf("ShellDoor.run(\"pm revoke \""), on = clear.indexOf("if (ShellState.any(app)) return;", revoke), held = clear.indexOf("if (mayWrite(app)) { later(Cause.JOINED, LATER_MS); return; }", revoke), unpair = clear.indexOf("ShellDoor.unpair(");
+        check(revoke > 0 && revoke < on && on < held && held < unpair && unpair < clear.indexOf("ShellDoor.run(\"settings put global \" + USB + \" 0\")"), "the right goes first; the pairing only when nobody switched it on again and the right is really gone");
+        check(give.indexOf("if (ShellState.any(app)) return false;") > 0 && give.indexOf("if (ShellState.any(app)) return false;") < give.indexOf("adb.run(\"pm revoke \""), "and so over adbd, right before the right goes");
+        String care = back.substring(back.indexOf("private static void care("), back.indexOf("private static void renew("));
+        check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("if (wifi == null) return;"), "what was given back in between the helper gives again, on any network");
+        check(setup.contains("ShellReturn.wanted(this);") && back.contains("if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);"), "and at once, not at the next Wi-Fi");
+        // Android 12 and the beta after 17: only the helper can take the right, and one that came after twelve seconds found the door closed (3.1.62)
+        int late = clear.indexOf("if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; }");
+        check(late > 0 && late < clear.indexOf("Settings.Global.putInt(app.getContentResolver(), USB, 0)") && late < clear.indexOf("ShellState.clear(app)"), "it stays owed for a late helper, and USB debugging on, without which that helper would end");
+        check(give.contains("SystemClock.uptimeMillis() - Process.getStartUptimeMillis()"), "counted from the start of the process, so it ends");
         int first = clear.indexOf("why = ShellWhy.NOTHING;");
         check(first > 0 && first < clear.indexOf("AdbKey.forget()"), "after switching off, the next set-up is a first one, not \"Please pair it again\"");
         // "Turn on" did nothing at all while the phone had no link
-        check(setup.contains("refusal = null;\n        if (!current()) { refused(AWAY); return; }".replace("\n", setup.contains("\r\n") ? "\r\n" : "\n")), "Turn on without a link says so");
-        check(setup.contains("if (!current()) { refused(AWAY); return; } // the link went while the finger was asked for"), "and so does a finger given after the link went");
-        check(setup.contains("if (refusal != null) text(refusal);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
+        check(setup.contains("ShellWords.off(refusal, current(), ShellReturn.owed(this))"), "Turn on without a link says so, and what the app still owes stands there too");
+        check(setup.contains("if (!current()) { under(); return; } // the link went while the finger was asked for"), "and so does a finger given after the link went");
+        check(setup.contains("under = text(\"\", 15);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
+        String approve = setup.substring(setup.indexOf("private void approve() {"), setup.indexOf("private void approved() {")), refuse = setup.substring(setup.indexOf("private void refused("));
+        check(approve.indexOf("refused(null);") > 0 && approve.indexOf("refused(null);") < approve.indexOf("new BiometricPrompt.Builder") && refuse.indexOf("under();") < refuse.indexOf("}") && refuse.indexOf("under();") > 0, "a new tap takes the old line away at once, so Cancel leaves none");
+        check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
     }
 
     private static String source(String name) throws Exception {

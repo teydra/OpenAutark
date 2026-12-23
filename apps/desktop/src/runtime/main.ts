@@ -18,6 +18,7 @@ import type { RuntimeServices } from './contracts.ts';
 import type { Host } from './host.ts';
 import type { RpcConnection } from './rpc/connection.ts';
 import { createPaths, ensurePaths } from './system/paths.ts';
+import { laps } from './system/laps.ts';
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
@@ -43,6 +44,7 @@ import { askedStart } from './devices/connect.ts';
 import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
+import { startRouteAnswers } from './agents/route-ask.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startTones } from './accounts/tones.ts';
@@ -113,6 +115,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreAt = Date.now(); // 20.12.2026: 'runtime ready' says where a slow start went (the database, the core, the reconciliation)
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });
   const coreMs = Date.now() - coreAt;
+  const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
@@ -121,25 +124,34 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   }, () => log.warn('Could not read the local profile'));
   const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
   const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
+  links.lap('network');
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
   // listeners come first, so what the reconciliation changes (a run's row stopped or removed) travels like any change;
   // the link-ups follow the mesh below.
   const watcher = s.rootWatcher;
   const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
+  links.lap('sync');
   const offTones = startTones({ db: s.db, bus: s.bus, log }); // 2.1.118: every login's own colour – after the sync listens, so it reaches the other devices
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
   const offMoves = startMoves(s, { mesh: core.mesh }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
+  startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
 
   // ---- reconciliation after a crash, update or power loss (before anything runs)
+  links.lap('agents');
   const reconcileAt = Date.now();
+  const steps = laps();
   const stopped = s.chats.reconcileStreaming();
+  steps.lap('streaming');
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
-  const { runs, wakes, stuck } = recoverTurns(s);
+  steps.lap('calls');
+  const { runs, wakes, stuck } = recoverTurns(s, steps.lap);
+  steps.lap('wakes');
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
+  steps.lap('asks');
   const reconcileMs = Date.now() - reconcileAt;
-  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
+  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks, ms: steps.ms });
   void finishRecordings(s).then((found) => { if (found) log.info('recordings left by the last stop', { found }); }, (error: unknown) => log.warn('recordings not finished', { error: String(error) })); // C38
   try { log.info('resumed pending deliveries', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // First run: the Manager. Rebuild B step 1 (12.12.2026): the Manager's 1:1 – untitled, named after the agent, so the person can
@@ -259,7 +271,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   core.dispatcher.start();
-  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, reconcileMs });
+  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
   if (process.platform === 'win32') {

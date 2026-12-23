@@ -11,7 +11,7 @@ import { withinPlan } from '../../accounts/paid-lock.ts';
 import { holdOf } from '../../accounts/plan-hold.ts';
 import { profileZone, stampText } from '../../context/time.ts';
 import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from '../realtime/setup.ts';
-import { personSource } from '../live/stop-detector.ts';
+import { personSource } from '../../../shared/model/call-live.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
 import { LIVE_ONLY_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';

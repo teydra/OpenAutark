@@ -4,9 +4,10 @@
 // lines – in the chat") and never adds what the call did not hold.
 // Owns: these texts and the token budget. Never: which lines are new (bridge.ts), times' zone (the caller's `time`).
 
-import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine, type CallStopState } from '../../../shared/model/call-live.ts';
+import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { oneLine } from '../../../shared/text/step-label.ts';
+import { sharesLine } from './seen.ts';
 
 /** About four characters a token – the budget's estimate. */
 export const CHARS_PER_TOKEN = 4;
@@ -20,8 +21,6 @@ export interface DeltaView {
   person: string;
   /** "14:02:11" in the person's zone. */
   time(ms: number): string;
-  /** Names for the stop's agents. */
-  nameOf(agentId: string): string;
   /** Someone else is on the line (a caller, another app's audio): they hear the voice. */
   outside?: true;
 }
@@ -69,7 +68,7 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
     case 'agent':
       return line.name === view.selfName ? `I posted: ${quote(line.text)}` : `${line.name} posted: ${quote(line.text)}`;
     default:
-      return `– ${clip(line.text, 300)}`;
+      return `– ${clip(line.text)}`;
   }
 }
 
@@ -85,12 +84,6 @@ export function fitLines(lines: CallDeltaLine[], view: DeltaView, budget: number
     used += cost;
   }
   return { texts: texts.reverse(), collapsed: 0 };
-}
-
-function stopText(stop: CallStopState | undefined, view: DeltaView): string {
-  if (!stop) return 'none';
-  const who = stop.agents.length ? ` – ${stop.agents.map(view.nameOf).join(', ')} on hold` : '';
-  return `${view.person} stopped the work at ${view.time(stop.at)} by ${stop.by === 'word' ? 'saying stop' : stop.by === 'button' ? 'the Stop button' : 'the voice'}${who}`;
 }
 
 function readText(delta: CallDelta): string | undefined {
@@ -113,7 +106,7 @@ function body(delta: CallDelta, view: DeltaView, budget: number): string[] {
   ];
 }
 
-const TOOLS_LINE = 'What the person should hear from me I send to this chat – my voice speaks it, so it is spoken words; what is for reading (a list, a table, a draft) I send there quiet: it stands in the chat, unsaid. What I say aloud is at most two short sentences, without my name in front, and only what I know: I promise nothing I have not done. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer from me. My own notes about them stay in my run log. call.say speaks from anywhere; call.invite brings someone in; call.leave steps out; call.look sees a shared screen or camera.';
+const TOOLS_LINE = 'What the person should hear from me I send to this chat – my voice speaks it, so it is spoken words; what is for reading (a list, a table, a draft) I send there quiet: it stands in the chat, unsaid. What I say aloud is at most two short sentences, without my name in front, and only what I know: I promise nothing I have not done. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer from me. My own notes about them stay in my run log. call.say speaks from anywhere; call.invite brings someone in; call.leave steps out; call.look sees a shared screen or camera; call.show fills my own picture with a screen, a window, an area, an image or a video.';
 const LISTEN_LINE = "I am listening in the background; the call's lines reach me at my next turn.";
 
 /** The "## Live call" section at a turn's start (§3.1). */
@@ -122,9 +115,9 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
   const lines = [
     `## Live call (in ${head})`,
     `${view.role === 'in' ? 'I am in the call – my voice speaks for me.' : LISTEN_LINE} ${delta.roster}`.trim(),
-    `${view.person} is on: ${view.devices.length ? view.devices.join(', ') : '–'}. Work stop: ${stopText(delta.stop, view)}.`
+    `${view.person} is on: ${view.devices.length ? view.devices.join(', ') : '–'}.`
       + (delta.wordsSpokenTotal ? ` Words my voice spoke this call: ${delta.wordsSpokenTotal}.` : ''),
-    ...(view.shares.length ? [`${view.person} shares: ${view.shares.map((share) => `${share.kind} (${share.name})`).join(', ')} – call.look sees it.`] : []),
+    ...(view.shares.length ? [sharesLine(view.shares, view.person)] : []),
     ...body(delta, view, CALL_DELTA_TOKENS),
   ];
   if (view.outside) lines.push(`Someone other than ${view.person} is on the line and hears my voice: what I post here or give call.say, they hear.`);
@@ -138,9 +131,8 @@ export function renderSteer(delta: CallDelta, view: DeltaView & { chatTitle: str
     ? `[Live call in "${clip(view.chatTitle, 80)}": my voice passes this on now] I take it into account in this work now.`
     : wake
       ? `[Live call in "${clip(view.chatTitle, 80)}": my voice hands this to me]`
-      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] Nothing of it has to stop my work.`;
-  const stop = delta.stop ? [`Work stop: ${stopText(delta.stop, view)}.`] : [];
-  return [head, ...stop, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
+      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] I decide what it means for this work: carry on, change it or stop.`;
+  return [head, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
 }
 
 /** The lines after a cursor as the end block of a call (§5.3 listening agents). */

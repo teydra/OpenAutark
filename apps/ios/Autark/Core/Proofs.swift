@@ -3,9 +3,10 @@
 // "wf-cert-v1|C|device|user|K" –, whether a device's certificate proves a typed code (the Company ID of its company key, or the
 // Personal ID of the user it answers for), the role text the pairing transcript covers ('company' or 'personal:<user>') and the
 // sealed grant (AES-256-GCM under HKDF-SHA256(session key, transcript, "wf-pair-v2 grant"), counter 0, tag appended); and what proves
-// that a person left on all their devices: a PC's signature over "wf-left-v1|user|keys|at|by".
+// that a person left on all their devices: a PC's signature over "wf-left-v1|user|keys|at|by". And the texts this phone signs with its
+// own key: its goodbye (gone), a tap on a company its person has elsewhere (add), and coming back after a goodbye (back).
 // Vectors: Tests/CoreTests/CompanyVectors.swift (the desktop's company-v1.json).
-// Never: signs a certificate or a row (a phone holds none to sign with), stores anything, or decides trust beyond these checks.
+// Never: signs a certificate or a row (a phone holds no company key to sign with), stores anything, or decides trust beyond these checks.
 import Foundation
 
 public enum Proofs {
@@ -76,6 +77,17 @@ public enum Proofs {
         guard keys.count == list.count, keys.allSatisfy({ b64($0, 43) }), keys.contains(own), pins.contains(by) else { return false }
         return Crypto.verify(publicKey: Crypto.fromB64url(by), message: Crypto.utf8(leaveText(user: user, keys: keys, at: Int64(at), by: by)), signature: Crypto.fromB64url(sig))
     }
+
+    // MARK: this phone's own goodbye, the tap on an offer, coming back
+
+    /// Signed by the key that goes: the device of row `ref` with `key` went at `at` (epoch ms).
+    public static func goneText(ref: String, key: String, at: Int64) -> String { "wf-gone-v1|\(ref)|\(key)|\(at)" }
+
+    /// Signed by the key of the link it goes over: this phone joins `company` with its fresh key `pub`.
+    public static func addText(company: String, pub: String) -> String { "wf-add-v1|\(company)|\(pub)" }
+
+    /// Signed by the key that went: the same device comes back with its fresh key `pub`.
+    public static func backText(ref: String, key: String, at: Int64, pub: String) -> String { "wf-back-v1|\(ref)|\(key)|\(at)|\(pub)" }
 
     // MARK: the sealed grant
 

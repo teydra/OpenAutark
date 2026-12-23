@@ -267,6 +267,7 @@ public final class PhonePc {
             prefs(app).edit().clear().commit();
             OwnStart.gone();
         } catch (IOException e) { Log.w("PhonePc", "the phone's PC was not removed whole; the app's next start goes on", e); }
+        WorkFiles.changed(app); // also where a file stayed: the place in the Files app may be gone already
         say(PcRun.Status.of(PcRun.State.OFF));
     }
 
@@ -299,7 +300,7 @@ public final class PhonePc {
         private LinuxHome linux() throws IOException { if (linux == null) linux = AndroidPhone.linux(app); return linux; }
 
         @Override public void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException {
-            try { linux().prepare(progress); }
+            try { linux().prepare(progress); WorkFiles.changed(app); }
             catch (LinuxFailure known) { throw known; }
             catch (IOException e) { throw new LinuxFailure(LinuxFailure.Reason.OTHER, "no folder for the phone's Linux", e); }
         }

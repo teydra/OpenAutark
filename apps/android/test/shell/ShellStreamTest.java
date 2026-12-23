@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** The numbered calls of one ADB stream over a real socket: order, waiting reads, back-pressure and every way it ends. */
 public final class ShellStreamTest {
     private static int checks;
+    private static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
 
     /** What a call was told: its bytes, or ENDED. */
     private static final byte[] ENDED = {};
@@ -37,7 +38,8 @@ public final class ShellStreamTest {
                 app = new Socket(door.getInetAddress(), door.getLocalPort());
                 helper = door.accept();
             }
-            stream = new ShellStream(app.getInputStream(), app.getOutputStream(), () -> { app.shutdownInput(); app.shutdownOutput(); }, () -> {
+            // As in the app; on Linux, and so on Android, that wakes a read that already waits, on Windows only closing does.
+            stream = new ShellStream(app.getInputStream(), app.getOutputStream(), () -> { app.shutdownInput(); app.shutdownOutput(); if (WINDOWS) app.close(); }, () -> {
                 freed.incrementAndGet();
                 try { app.close(); } catch (java.io.IOException ignored) { /* gone */ }
             }).start();

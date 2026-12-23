@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionService, RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { dropThread, threadEvent, threadNews, threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { dropThread, othersRead, threadEvent, threadNews, threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { chatTitleFor } from '../../../src/runtime/chat/titles.ts';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { chatOverview } from '../../../src/runtime/context/chat-overview.ts';
@@ -50,6 +50,21 @@ test('a task\'s thread is the conversation with the task\'s id, made on demand: 
   const left = h.tasks.create({ title: 'Old invoice', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
   h.db.run('UPDATE tasks SET created_by = ?, assigned_by = ? WHERE id = ?', ['per_gone0001', 'per_gone0001', left.id]); // made by a colleague who left since
   assert.deepEqual(h.members(threadOf(h.s, left.id).id), ['ag_tom'], 'a colleague no longer in the organisation is no member');
+});
+
+test('whether somebody else reads a task\'s room: who is in it, and whom its next line brings in – a part\'s is its top task\'s', () => {
+  const h = setup();
+  const colleague = 'per_12345678';
+  assert.equal(othersRead(h.s, h.mine.id), false, 'the person and their agent');
+  assert.equal(othersRead(h.s, h.given.id), false, 'agents\' work');
+  assert.equal(othersRead(h.s, 'task_zz9zz9zz'), false);
+  const part = h.tasks.create({ title: 'Cut the first minute', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_tom', parentId: h.mine.id });
+  assert.equal(othersRead(h.s, part.id), false);
+  threadOf(h.s, h.mine.id);
+  h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)", [h.mine.id, colleague]);
+  assert.equal(othersRead(h.s, h.mine.id), true, 'a colleague joined, though the task is an agent\'s');
+  assert.equal(othersRead(h.s, part.id), true, 'and reads what is said about a part of it');
+  assert.equal(othersRead(h.s, h.given.id), false);
 });
 
 test('a task\'s thread is named by its task – a person\'s first line never renames it', () => {

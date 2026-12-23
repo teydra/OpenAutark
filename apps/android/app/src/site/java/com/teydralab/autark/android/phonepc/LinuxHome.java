@@ -51,11 +51,21 @@ final class LinuxHome {
     /** Told on the thread that prepares. `done` of `total` bytes; total 0 where nobody knows it. Another server begins the step again. */
     interface Progress { void at(Step step, long done, long total); }
 
+    /** Below <no_backup>/phonepc; WorkFolders looks there too, without making anything. */
+    static final String HOME = "home", READY = "ready";
     private static final String RUNTIME = "autark-runtime";
     private static final String TOOLS = "phonepc";
     private static final long MB = 1024 * 1024;
     /** 118 MB lie there afterwards (docs/PHONE_RUNTIME.md); the packages pass through once more, and a first task needs room as well. */
     private static final long ROOM_LINUX = 350 * MB, ROOM_RUNTIME = 60 * MB, ROOM_LEFT = 16 * MB;
+
+    /**
+     * git's settings for the whole Linux, written at each start so that a phone set up earlier has them too. git writes each object
+     * under a second name first, which here would make three files of one; renaming it does the same work. A phone has nobody's name
+     * for commits, so they carry the one Autark's own commits fall back to on a PC (runtime/git/worktree-ops.ts); a name in
+     * ~/.gitconfig or in a repository goes before it.
+     */
+    static final String GIT = "[core]\n\tcreateObject = rename\n[user]\n\tname = Autark\n\temail = autark@localhost.invalid\n";
 
     final File root;
     /** People's work: the runtime's data, workspaces, clones, sign-ins. Beside root, so no rebuild touches it; inside it is LinuxCommand.HOME. */
@@ -75,12 +85,12 @@ final class LinuxHome {
         this.nativeLibraries = nativeLibraries;
         this.phone = phone;
         root = new File(base, "root");
-        home = new File(base, "home");
+        home = new File(base, HOME);
         links = new File(base, "links");
         temp = new File(base, "tmp");
         logs = new File(base, "logs");
         incoming = new File(base, "incoming");
-        ready = new File(base, "ready");
+        ready = new File(base, READY);
         runtime = new File(base, "runtime");
         folders();
     }
@@ -102,6 +112,7 @@ final class LinuxHome {
                 fresh = false;
             }
             refreshNames();
+            write(new File(root, "etc/gitconfig"), GIT);
             String shipped = shipped();
             if (!says(runtime, shipped)) {
                 runtime(progress);
@@ -205,8 +216,6 @@ final class LinuxHome {
 
         began = System.nanoTime();
         packages(image, progress);
-        // git writes each object under a second name first, which here would make three files of one; renaming it does the same work.
-        write(new File(root, "etc/gitconfig"), "[core]\n\tcreateObject = rename\n");
         note("packages " + String.join(" ", LinuxImage.PACKAGES) + ": " + since(began));
         note("bash started directly: " + direct(new File(root, "bin/bash")));
         run(Collections.singletonList("/bin/sync"), new File(logs, "sync.log")); // or a phone that loses power now keeps the mark and not the files

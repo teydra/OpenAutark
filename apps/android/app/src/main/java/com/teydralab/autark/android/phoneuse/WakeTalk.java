@@ -32,7 +32,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
-        void send(String text, Consumer<Boolean> sent);
+        void send(SpokenTurn.Request request, Consumer<Boolean> sent);
         /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
         void over(boolean keep);
     }
@@ -56,7 +56,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final SpokenTurn turn;
     private final PhoneSpeech voice;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private final ExecutorService reader = Executors.newCachedThreadPool(); // a new look does not wait for the old one's answer
     private final Runnable ticking = this::tick;
     private final Runnable voiceLate = this::voiceEnded;
     private boolean over;
@@ -102,36 +102,51 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
 
-    private void answer(Object said) {
-        if (!over) turn.answer(said, SystemClock.elapsedRealtime(), take.spokeAt());
+    private void answer(int look, Object said) {
+        if (!over) turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
-    @Override public void look(boolean last, String action, List<String> among) {
+    @Override public void look(boolean last, String action, List<String> among, String about) {
+        int look = turn.looks();
         take.soFar((words) -> {
             if (over) return;
-            if (words == null) { answer(null); return; } // the PC did not hear all of it now
+            if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
             heard = words.length();
             String since = words.substring(Math.min(from, heard)).trim();
-            if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(Json.map("kind", "request", "text", "")); return; }
-            Map<String, Object> params = Json.map("words", since, "final", last);
-            if (action != null) params.put("asked", Json.map("action", action, "among", among));
+            if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
+            Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
+            if (action != null) {
+                Map<String, Object> asked = Json.map("action", action, "among", among);
+                if (!about.isEmpty()) asked.put("text", about);
+                params.put("asked", asked);
+            }
             try {
                 reader.execute(() -> {
                     Object said = null;
-                    try { said = link.request("calls.said", params, READ_MS); }
+                    try { said = said(params); }
                     catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : "")); }
                     catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
                     catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
                     Object read = said;
-                    main.post(() -> answer(read));
+                    main.post(() -> answer(look, read));
                 });
             } catch (RuntimeException shutDown) { /* left meanwhile */ }
         });
     }
 
     @Override public void fresh() { from = heard; }
+
+    /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops. */
+    private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
+        try { return link.request("calls.said", params, READ_MS); }
+        catch (UseLink.Refused refused) {
+            if (!"bad_request".equals(refused.code)) throw refused;
+            params.remove("places");
+            return link.request("calls.said", params, READ_MS);
+        }
+    }
 
     /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
     @Override public void ready() {
@@ -177,8 +192,8 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void hangUp() { host.hangUp(); }
 
-    @Override public void send(String text) {
-        host.send(text, (kept) -> { if (!over) turn.sent(kept); });
+    @Override public void send(SpokenTurn.Request request) {
+        host.send(request, (kept) -> { if (!over) turn.sent(kept); });
     }
 
     @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }

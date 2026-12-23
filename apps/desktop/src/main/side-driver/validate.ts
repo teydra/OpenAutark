@@ -85,7 +85,7 @@ function step(value: unknown, index: number): SideActStep {
   if (action === 'type' && !val) fail(`${at}: type needs a value.`);
   if (action === 'press' && !key) fail(`${at}: press needs a key (for example Enter, Tab, Escape, ArrowDown, Control+A).`);
   if (action === 'select' && val === undefined && !values?.length) fail(`${at}: select needs a value or values.`);
-  return given({ action, ref, x, y, toRef, toX, toY, value: val, values, key, dx, dy, expect });
+  return given({ action, ref, x, y, toRef, toX, toY, value: val, secret: bool(value.secret, `${at} secret`), values, key, dx, dy, expect });
 }
 
 /** The call checked field by field, or the sentence why not. */

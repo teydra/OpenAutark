@@ -149,6 +149,11 @@ public final class UseLinkThreadTest {
         switches();
         check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
+        // T62: with every link the login the phone hears with by itself is made ready for a time without the PC, off the link's thread.
+        int attached = link.indexOf("call(\"phoneUse.attach\"");
+        int answered = link.indexOf("@Override public void error(", attached);
+        check(attached > 0 && answered > attached && link.substring(attached, answered).contains("readyWithoutPc();"));
+        check(link.contains("Thread worker = new Thread(() -> {\n            try { hearing().upToDate(); }"));
         // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
         check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", this::received);"));
         check(!link.contains("public static boolean call(")); // p22: no fire-and-forget call – Decline waits for the PC's answer (IncomingCallsTest)

@@ -73,7 +73,7 @@ export interface SettingsService {
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
   drainAdopted?(): string[];
-  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the picture the person chose here (CARRIED). */
+  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the person's picture, time zone and notes changed here (CARRIED). */
   drainCarried?(): string[];
   /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
   valueBefore?(key: string): unknown;
@@ -261,6 +261,8 @@ export interface Dispatcher {
   accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
   tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<unknown>;
+  /** A person waits on the running turn `runId` (awaited-line.ts): its heavy commands never queue for memory (agents/heavy-queue.ts). */
+  awaited?(runId: string): boolean;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
@@ -271,10 +273,6 @@ export interface Dispatcher {
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
   relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
-  /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
-  hold?(agentId: string, key: string, ms?: number): void;
-  /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */
-  release?(agentId: string, key: string): boolean;
   /** The person's emergency stop (agents/work-stop.ts): no new turn while halted. */
   setHalted?(halted: boolean): void;
   /** Aborts every running turn at once as the person's Stop; their runs and when they ended. */
@@ -343,6 +341,8 @@ export interface RuntimeServices {
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
+  /** When a build, a test or a type check of an agent may start (compose/pc-memory.ts); absent in narrow tests: at once. */
+  heavyCommands?: import('./agents/heavy-queue.ts').HeavyQueue;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

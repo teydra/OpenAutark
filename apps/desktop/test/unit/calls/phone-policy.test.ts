@@ -65,7 +65,7 @@ test('calls.phone is checked strictly; hours merge and clear; it never travels t
   assert.equal(merged.calls.phone?.answer, false);
   assert.equal(merged.calls.phone?.receivingNumber, valid.receivingNumber);
   assert.equal(travels('calls.phone'), false);
-  assert.equal(travels('calls.stopWords'), true);
+  assert.equal(travels('calls.floor'), true);
 });
 
 test('carrier codes: GSM no-answer with timer, busy, unreachable, each with check and erase as tel: links', () => {

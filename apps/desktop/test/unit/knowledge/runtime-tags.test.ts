@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setup } from '../tools/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Tagger, TURNS_FROM, TURN_BATCH } from '../../../src/runtime/knowledge/tagger.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -24,6 +25,7 @@ function world(t: { after(fn: () => void): void }) {
   const services = h.services as RuntimeServices & { splitHelper?: Helper };
   const knowledge = new KnowledgeStore({ db: h.db, clock: h.clock, bus: h.bus, root, services: () => services });
   services.knowledge = knowledge;
+  services.runs = new Journal({ db: h.db, clock: h.clock, bus: h.bus });
   services.skills = { list: () => [], every: () => [], indexFor: () => [], get: () => undefined } as unknown as RuntimeServices['skills'];
   const now = h.clock.now();
   h.db.run(`INSERT OR IGNORE INTO spaces (id, name, kind, created_at) VALUES ('sp_a', 'sp_a', 'company', ?)`, [now]);
@@ -94,8 +96,8 @@ test('an agent\'s turns are tagged once enough of them wait; a hit opens its tur
 
   const mate = await knowledge.search('Fähre', 5, { agentId: 'ag_mia' });
   assert.equal(mate[0]?.id, hit.id, 'a teammate finds the note too');
-  assert.doesNotMatch(knowledge.open('ag_mia', hit.id).text, /My turns then/, 'but not the turns themselves');
-  // Recall keeps to what knowledge.open shows: my own runtime range brings its best turns, a teammate's its summary only.
+  assert.match(knowledge.open('ag_mia', hit.id).text, /Its turns then:\n[\s\S]*knowledge\.open turn:run_1/, 'and its turns (2.1.133)');
+  // Recall, unasked, stays short: my own runtime range brings its best turns, a teammate's its summary only.
   const own = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_tom' })).find((piece) => piece.id === hit.id);
   assert.match(own?.text ?? '', /boat leaves Split/);
   const theirs = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_mia' })).find((piece) => piece.id === hit.id);

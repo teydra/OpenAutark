@@ -334,8 +334,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 5,
-   "sha256": "3c7a9c52414f698b4884394d74bc3853937a626335f14142a1d62d812f807e49",
+   "v": 6,
+   "sha256": "42474cb66f83432fae0fb98ae8e06bd974423ca8ea9f9b50ce79ba88e6d52060",
    "minApp": "0.3.76",
    "uses": [
     "accounts.update",
@@ -418,8 +418,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 2,
-   "sha256": "53c239ac945f360556c30bdcb637b7d73c55e27d9cf178de92f84b8d0191b69d",
+   "v": 3,
+   "sha256": "5d603fdb55d82ac7cfd66aacf8e407c17903ab0f6a755e3b5e7fa1c827daa23c",
    "minApp": "0.3.75",
    "uses": [
     "agents.list",
@@ -427,6 +427,7 @@
     "call.invite",
     "call.leave",
     "call.ring",
+    "call.show",
     "chat.open",
     "chat.update",
     "knowledge.open",
@@ -543,7 +544,7 @@
   },
   "skills/devices/phone-app.md": {
    "v": 4,
-   "sha256": "91a22e9858181d2b3e51a0bba1bc912e232ea7ee570fca108190db0cb4c1d8b9",
+   "sha256": "e6041c103dd067177eb9813c9b485837e4d0067341599dfd85197f4f4f25f7b2",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -661,8 +662,8 @@
    "minApp": "0.3.27"
   },
   "skills/learning-a-field/SKILL.md": {
-   "v": 3,
-   "sha256": "8670a4456c57125e36425f1bdd7082317163d77e464e96d1a9707cc07093c573",
+   "v": 4,
+   "sha256": "add8242ba6b093511e9695a35f3ce333fd3d686597a3b5a320bbaa7dd8bdbc65",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -763,8 +764,8 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 3,
-   "sha256": "a4110943dd242516f6f37d523dd242a6053713cacf9aa89aa1f535d4f2d6a04a",
+   "v": 4,
+   "sha256": "35829dc5382ce089c7d14a16208426becbbf62ce36cfea8aead40db8338adb78",
    "minApp": "0.3.76",
    "uses": [
     "agents.split",
@@ -776,8 +777,8 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 5,
-   "sha256": "14577d195d04aec1f13002ea318dc545f922d62842eecca461fd74233d09ce07",
+   "v": 8,
+   "sha256": "d1842b9a890e868e79736d9e04cfbbdc12dc4eef89f7b8563831792077048bab",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find",

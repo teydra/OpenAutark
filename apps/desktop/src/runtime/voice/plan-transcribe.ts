@@ -18,7 +18,8 @@
 // encrypted with a key of the Android Keystore, between its starts (apps/android phoneuse/KeptLogins.java, 29.11.2026). The
 // app never refreshes a token itself (refresh tokens rotate, a second client would log Codex out): on a rejection – here
 // or on the phone, which then asks for a fresh login – the account's own Codex server is asked to refresh (account/read
-// refreshToken) and the file is read once more.
+// refreshToken) and the file is read once more. The phone asks for one too while its copy and the login here have less than
+// five days left, once in twelve hours (PlanHearing.upToDate): its copy has to last while this PC is off.
 // The answer names the uploaded audio as an asset with a 30-day lifetime (asset_ttl, measured 10.11.2026): the ChatGPT
 // side keeps the take that long, like a dictation made in ChatGPT itself. The owner was told on 10.11.2026.
 // Owns: which login is used, the request, the one refresh-and-retry and the phone's copy of the login. Never: logs or
@@ -138,7 +139,7 @@ export function tokenExpiry(token: string): number | undefined {
 
 /**
  * The plan login for the person's own phone (the caller checked it is that phone): read like a dictation here; `fresh`
- * – the phone's copy was rejected – or a token about to expire is refreshed by the account's own Codex server first.
+ * – the phone's copy was rejected or is ageing – or a token about to expire is refreshed by the account's own Codex server first.
  * Throws a user-safe error (no login, no refresh) and the phone sends its take to the PC as before.
  */
 export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number): Promise<PhoneLogin> {

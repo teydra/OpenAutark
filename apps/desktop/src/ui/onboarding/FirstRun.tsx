@@ -11,6 +11,7 @@
 // (shell/views.ts tabTitle), so the layer draws its header row on the desktop only.
 // Owns: the layer's frame and the card switch. Never: a card's choices (the cards), the step rules
 // (first-run-model.ts) or the tour itself (ui/tour).
+// 23.12.2026: a company made by "Add to this device" shows the waiting card (AddingCard.tsx) until it is here.
 
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
@@ -23,6 +24,7 @@ import { toastError } from '../lib/toasts.ts';
 import { FIRST_RUN_TITLE, TOUR_STEP, madeForKnownUser, nextStep, startPreset, stepText } from './first-run-model.ts';
 import { goStep, newCompany } from './first-run.ts';
 import { AboutCard } from './AboutCard.tsx';
+import { AddingCard, useAdding } from './AddingCard.tsx';
 import { AiCard } from './AiCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
 import { ConnectCard } from './ConnectCard.tsx';
@@ -52,7 +54,8 @@ export function FirstRun() {
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step, connecting.value]);
   const connect = platform === 'desktop' && can('remote.connect') ? () => { connecting.value = true; } : undefined;
-  const card = step === TOUR_STEP
+  const adding = useAdding();
+  const card = adding ? <AddingCard key="adding" /> : step === TOUR_STEP
     ? (connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <ChoiceCard key="choice" onConnect={connect} />)
     : step === 'ai' ? <AiCard key="ai" /> : <AboutCard key="about" />;
   return (
@@ -60,7 +63,7 @@ export function FirstRun() {
       {!isMobile.value && <Header zone="main" class="first-run-header" title={FIRST_RUN_TITLE} />}
       <div class="first-run-scroll" ref={scroll}>
         <div class="first-run-column">
-          <p class="first-run-step" aria-live="polite">{stepText(step)}</p>
+          <p class="first-run-step" aria-live="polite">{adding ? '' : stepText(step)}</p>
           {card}
         </div>
       </div>

@@ -6,6 +6,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.SocketException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -73,8 +74,18 @@ final class AdbWire {
         return new Packet(command, first, second, data);
     }
 
-    void hello() throws IOException {
-        send(CNXN, VERSION, LONGEST, "host::features=shell_v2,cmd".getBytes(StandardCharsets.US_ASCII));
+    /** Says hello and agrees on TLS. False: adbd hung up before its first word, so nothing was asked and nothing was refused. */
+    boolean asksForTls() throws IOException {
+        Packet asked;
+        try {
+            send(CNXN, VERSION, LONGEST, "host::features=shell_v2,cmd".getBytes(StandardCharsets.US_ASCII));
+            asked = read();
+        } catch (EOFException | SocketException hungUp) {
+            return false;
+        }
+        if (asked.command != STLS) throw new AdbFailure(AdbFailure.Kind.PROTOCOL, "adbd answered " + asked.name() + " instead of asking for TLS");
+        send(STLS, STLS_VERSION, 0, new byte[0]);
+        return true;
     }
 
     /** Runs one command in adbd's shell and waits for its end. Not for two threads at once. */

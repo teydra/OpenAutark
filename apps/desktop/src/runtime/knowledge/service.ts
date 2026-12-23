@@ -1,6 +1,6 @@
 // Memory: a folder tree of Markdown notes (memory-tree.ts, <data>/memory). The files are the only truth: any app may edit them, they
 // travel between the person's PCs as files, and a note's one summary line and tags make it findable. search() is the one search over
-// notes, skills, secrets, chats and earlier answers (search.ts); a note's id is its path ('/' written ':').
+// notes, skills, secrets, chats and saved runs (search.ts); a note's id is its path ('/' written ':').
 // Owns: reading and writing notes. Never: a list of memory in a prompt, a second copy of a note in the database, a model call.
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';

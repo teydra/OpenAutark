@@ -19,8 +19,11 @@ export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
   ['full_autark', 'signed'],
 ];
 
-/** kv namespaces of this PC alone: the person's word for each of their PCs and what those offered (remote/plan-offers.ts). */
-export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard'];
+/**
+ * kv namespaces of this PC alone: the person's word for each of their PCs and what those offered (remote/plan-offers.ts), and
+ * their Accepts here for devices of their own (remote/profile-pc.ts).
+ */
+export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard', 'profile-pc', 'profile-phone'];
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
 

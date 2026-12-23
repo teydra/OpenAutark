@@ -7,7 +7,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanSpeakerName, isPlaceholder, nextPlaceholder, parseSpeakerAnswer, renamedLines, resolvedSpeaker, speakerAt, speakerTag } from '../../../src/shared/voice/speaker.ts';
-import { callParticipants, followParticipants, labelHeard, participantsText, renameSpeaker, resetSpeakers, speakersNote, speakersOf } from '../../../src/runtime/calls/live/speakers.ts';
+import { callNames, callParticipants, followParticipants, labelHeard, participantsText, renameSpeaker, resetSpeakers, speakersNote, speakersOf } from '../../../src/runtime/calls/live/speakers.ts';
 import { engineConfig, RENAME_SPEAKER_TOOL } from '../../../src/runtime/calls/voice/socket-voice.ts';
 import { OpenAiRealtime, SPEAKER_EVENT, speakerAsk } from '../../../src/runtime/calls/realtime/openai.ts';
 import type { VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
@@ -136,6 +136,36 @@ test('participants: the people and agents in the call, deduped, else the person;
   assert.equal(participantsText([' ', ''], []), '');
 });
 
+test('participants: who shows a video and which agent sees it; the voice hands every look, and its end, to the agent', () => {
+  const people = [{ name: 'Stanislaus', state: 'in' }, { name: 'Mia', state: 'in' }];
+  const shares = [
+    { device: 'pc', name: 'Stanislaus\'s PC', kind: 'screen', seenBy: ['Ava'] },
+    { device: 'dev_mia/device:pc', name: 'Mia', kind: 'camera', person: 'Mia' },
+    { device: 'guest:7', name: 'Kim (guest)', kind: 'camera', person: 'Kim (guest)' },
+  ];
+  const text = callParticipants({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Stanislaus');
+  assert.match(text, /\nShow a video: Stanislaus \(screen, seen by Ava\), Mia \(camera\), Kim \(guest\) \(camera\)\. My voice sees none of it/);
+  assert.match(text, /"Stop looking" is not the "Stop" that ends my talking/, 'or the voice says "Stopped." and the agent sees on (22.12.2026)');
+  assert.doesNotMatch(callParticipants({ people, agents: [], shares: [] } as never, 'Stanislaus'), /Show a video/);
+  const names = callNames({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Stanislaus');
+  assert.match(names, /Agents: Ava\./);
+  assert.doesNotMatch(names, /Show a video|I hand over/, 'the model that tells the voices apart gets the names only');
+});
+
+test('followParticipants: a video that starts, ends or is seen reaches the voices too', () => {
+  let listener: ((state: never) => void) | undefined;
+  const told: string[] = [];
+  const entry = { voices: new Map([['shared', { inform: (text: string) => told.push(text) }]]) } as unknown as LiveEntry;
+  followParticipants({ onChange: (fn) => { listener = fn as never; return () => undefined; }, entry: () => entry, person: () => 'Stanislaus' });
+  const state = (...shares: object[]) => ({ callId: CALL, people: [{ name: 'Mia', state: 'in' }], agents: [], shares }) as never;
+  const mia = { device: 'dev_mia/device:pc', name: 'Mia', kind: 'camera', person: 'Mia' };
+  listener!(state());
+  listener!(state(mia));
+  listener!(state(mia));
+  listener!(state({ ...mia, seenBy: ['Ava'] }));
+  listener!(state());
+  assert.deepEqual(told.map((text) => /Show a video: (.*?)\. My/.exec(text)?.[1]), ['Mia (camera)', 'Mia (camera, seen by Ava)', undefined]);
+});
 test('followParticipants: a changed list of people reaches every voice of the call as one inform, not the first list or a same one', () => {
   let listener: ((state: never) => void) | undefined;
   const told: Array<[string, string, string | undefined]> = [];

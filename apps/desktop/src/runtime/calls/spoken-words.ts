@@ -10,6 +10,8 @@ import { END_WORD } from '../../shared/model/call-spoken.ts';
 
 /** A command is short; what is longer is a request, whatever verb stands in it. */
 export const COMMAND_WORDS = 14;
+/** So short is a stop of its own at the end of a longer dictation: "Stopp.", "Forget it", "laisse tomber". */
+export const STOP_WORDS = 4;
 /** The verb stands near the start ("could you please call …") or at the very end ("ich will Thomas anrufen"). */
 const LEAD = 5;
 /** The end word as endings() gives the last words: small letters, in one piece. */
@@ -27,8 +29,6 @@ const END_NEAR = 18;
 const HALVES = plain(END_WORD).map((word, at) => ({ word, sure: at ? 5 : 4 }));
 /** A recognizer writes it in up to so many pieces; three only as a reason to ask ("the mission is complete"). */
 const END_PARTS = 3;
-/** "Oh no cancel": a sentence that may be the stop word's. A longer one that ends with it is a request ("… and if it fails, stop"). */
-const STOP_WORDS = 3;
 
 const STOP = new Set(['stop', 'stopp', 'abbrechen', 'abbruch', 'cancel']);
 const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
@@ -36,8 +36,10 @@ const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'a
 const TALK = new Set(['talk', 'speak', 'reden', 'sprechen']);
 const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
 const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
+/** The verbs that ring somebody or open a meeting. */
+export const RINGS: ReadonlySet<string> = new Set([...CALL, ...JOIN]);
 /** Words around a name that say nothing of their own. */
-export const FILLER = new Set([...CALL, ...JOIN, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ein', 'eine', 'einen', 'einer', 'ich', 'i', 'will',
+export const FILLER = new Set([...RINGS, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ein', 'eine', 'einen', 'einer', 'ich', 'i', 'will',
   'want', 'to', 'mochte', 'mit', 'with', 'can', 'could', 'you', 'kannst', 'du', 'me', 'mich', 'in', 'ins', 'bei', 'dann', 'then', 'so', 'okay', 'ok', 'und', 'and', 'would', 'like', 'zu', 'zum', 'zur', 'im', 'hey', 'autark']);
 
 /** "ruf", "tritt", "call", "join" and the stop words as they were heard, or a sound beside it. */
@@ -45,7 +47,7 @@ const RUF = /^[bcdfgkpt]{0,2}r(u|ue|o|oo|ou)(f+|ph|gh|v|w)(e|en|t|st)?$/;
 const TRITT = /^(3|[bdt]?r[ei]t+(e|en|er|es|s|st)?)$/;
 const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|ld|lled|lls|lling)$/;
 const JOI = /^(joi?n(s|ed|ing)?|joh?n|joan|coin|gin)$/;
-const STOP_LIKE = /^(s(ch)?to[bp]+(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
+const STOP_LIKE = /^(s(ch)?t[oa]([bfp]+|ch)(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
 
 export function plain(text: string): string[] {
   return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -145,17 +147,18 @@ export function lastSentence(words: string): { before: string; last: string } {
 }
 
 /**
- * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was
- * said. Behind a comma it stops a command ("Call Thomas, stop"); in a longer dictation it belongs to its sentence ("… and if it
- * fails, stop"), and nothing dictated is dropped for it.
+ * The last thing said is a stop word and nothing else, also said twice ("Stopp Stopp"). One that only sounds like it ("Abwischen.", "Stoff.") counts when it is all
+ * that was said and stands in no chat's name (`names`). Behind a comma it stops a command ("Call Thomas, stop"); in a longer
+ * dictation it belongs to its sentence ("… and if it fails, stop"), and nothing dictated is dropped for it. Only these words
+ * themselves drop a longer dictation: what the model takes for a stop there stays a draft on the phone.
  */
-export function stops(words: string): boolean {
+export function stops(words: string, names: readonly string[] = []): boolean {
   const said = words.replace(/[\s.!?…,;]+(bitte|please)[\s.!?…]*$/iu, '');
   const last = plain(said.split(/[.!?…,;]+/u).filter((part) => part.trim()).at(-1) ?? '');
-  if (last.length !== 1) return false;
+  if (!last.length) return false;
   const all = plain(said).length;
-  if (all === 1 && STOP_LIKE.test(last[0])) return true;
-  return STOP.has(last[0]) && (all <= COMMAND_WORDS || plain(lastSentence(said).last).length <= STOP_WORDS);
+  if (all === 1 && !STOP.has(last[0]) && STOP_LIKE.test(last[0])) return !names.some((name) => plain(name).includes(last[0]));
+  return last.every((word) => STOP.has(word)) && (all <= COMMAND_WORDS || plain(lastSentence(said).last).length <= STOP_WORDS);
 }
 
 /** The verb of a short command, and as it was heard where it is one only with nothing else around it: a bent one, or "talk to". `names`: where an exact name starts; a bent English verb counts only right before one. */
@@ -174,13 +177,4 @@ export function verb(said: readonly string[], names: readonly number[] = []): { 
     if (at >= 0) return { kind, heard: lead[at] };
   }
   return undefined;
-}
-
-/** What the last words may be meant as: a command word stands in them, though it may as well belong to a request ("… and call Thomas"). */
-export function mayMean(last: readonly string[]): { call: boolean; stop: boolean } {
-  const end = last.at(-1) ?? '';
-  return {
-    call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
-    stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
-  };
 }
