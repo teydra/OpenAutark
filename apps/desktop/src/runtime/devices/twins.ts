@@ -1,7 +1,8 @@
 // Which rows of the devices list are one and the same device (2.1.163, 22.12.2026). A phone that is installed again, or that
 // got a second place in a company it already had, came in under a new key and stood there twice. Two rows are one device
 // when they carry the same device mark (marks.ts), belong to one person and are of one kind – never because of a name: two
-// phones of one model have the same name, and one phone two people use has two rows on purpose.
+// phones of one model have the same name, and one phone two people use has two rows on purpose. The one exception is a row
+// no phone ever used and that can never say a mark (neverTaken): there the name only tells which row its phone does use.
 // Which of them stays is read from use, not from age: the one the device linked with last. The others go only when it is
 // plain that the device no longer uses them; where that is not plain, both stay – a row too many is a blemish, a real device
 // cut off is a loss.
@@ -12,6 +13,8 @@ export interface TwinRow {
   key: string;
   user: number;
   kind: 'pc' | 'phone';
+  /** Its name in the list; it counts only for a row that was never used (neverTaken). */
+  name?: string;
   addedAt: number;
   /** The device mark kept for this key; a row without one is nobody's twin. */
   mark?: string;
@@ -38,6 +41,8 @@ export interface Merge { end: string; into: string }
  * both go on linking.
  */
 export const SETTLE_MS = 10 * 60_000;
+/** How long a row without a mark may wait for its first link before it counts as one no phone ever took. */
+export const UNUSED_MS = 24 * 60 * 60_000;
 
 /** Whether `old` is a row the device has left for `kept`, which it links with now. */
 function left(old: TwinRow, kept: TwinRow): boolean {
@@ -54,6 +59,26 @@ function left(old: TwinRow, kept: TwinRow): boolean {
   return kept.linkedAt > Math.max(old.addedAt, old.knownAt ?? 0) + SETTLE_MS;
 }
 
+/**
+ * Rows left from before marks (23.12.2026): when a phone paired with one company, each other company of its person made a
+ * second row for it, under a key it threw away. No link ever comes from such a row, so no mark either. It goes when nothing
+ * linked with it for a day, while that person's phone of the same name, whose mark is known, is in use. Only a PC that was in
+ * the company when the row was made decides it: a newer one may not have heard of a link from before.
+ */
+function neverTaken(rows: readonly TwinRow[]): Merge[] {
+  const since = rows.find((row) => row.self)?.addedAt ?? Infinity;
+  const phones = rows.filter((row) => row.kind === 'phone').sort((a, b) => (a.key < b.key ? -1 : 1));
+  const used = phones.filter((row) => row.mark && row.name && row.linkedAt !== undefined)
+    .sort((a, b) => b.linkedAt! - a.linkedAt! || (a.key < b.key ? -1 : 1));
+  const out: Merge[] = [];
+  for (const old of phones) {
+    if (old.mark || old.online || old.linkedAt !== undefined || old.seenAt !== undefined || old.addedAt < since) continue;
+    const kept = used.find((row) => row.user === old.user && row.name === old.name);
+    if (kept && kept.linkedAt! > Math.max(old.addedAt, old.knownAt ?? 0) + UNUSED_MS) out.push({ end: old.key, into: kept.key });
+  }
+  return out;
+}
+
 /** The rows that end, each with the row that stays for the same device; the same answer on every PC that knows the same. */
 export function mergesOf(rows: readonly TwinRow[]): Merge[] {
   const groups = new Map<string, TwinRow[]>();
@@ -62,7 +87,7 @@ export function mergesOf(rows: readonly TwinRow[]): Merge[] {
     const id = `${row.kind}|${row.user}|${row.mark}`;
     groups.set(id, [...groups.get(id) ?? [], row]);
   }
-  const out: Merge[] = [];
+  const out = neverTaken(rows);
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const [kept, ...others] = [...group].sort((a, b) => (b.linkedAt ?? -1) - (a.linkedAt ?? -1) || b.addedAt - a.addedAt || (a.key < b.key ? -1 : 1));
