@@ -56,6 +56,7 @@ final class ShellReturn {
     private static volatile long came;
     private static volatile String wifi;
     private static volatile ShellWhy why = ShellWhy.NOTHING;
+    private static volatile boolean undoing;
 
     private ShellReturn() { }
 
@@ -118,26 +119,34 @@ final class ShellReturn {
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
     }
 
-    /** The last company is switched off: Android forgets Autark's key, the app gives back what it was allowed, the helper ends. */
+    /** The last company is off, and its helper still has to clear up: until then the door lets it in. */
+    static boolean undoing() { return undoing; }
+
+    /** The last company is switched off: Android forgets Autark's key, the app gives back what it was allowed, the helper ends. Only
+     *  the helper can do the first two, so one that is away for the seconds of a new app process is waited for. */
     static void undo(Context of) {
         Context app = of.getApplicationContext();
-        WORK.execute(() -> {
-            if (ShellState.any(app)) return; // switched on again meanwhile
-            boolean usb = ShellState.switchedUsb(app);
-            if (ShellDoor.here()) {
-                try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
-                try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
-                try {
-                    ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
-                        + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
-                } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
-                ShellDoor.exit();
-            } else if (usb) {
-                try { Settings.Global.putInt(app.getContentResolver(), USB, 0); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
-            }
-            try { AdbKey.forget(); } catch (AdbFailure failed) { Log.w(TAG, "the key stays", failed); return; } // the next start tries again
-            ShellState.clear(app);
-        });
+        undoing = true;
+        WORK.execute(() -> { try { clear(app); } finally { undoing = false; } });
+    }
+
+    private static void clear(Context app) {
+        boolean here = ShellDoor.await(COMES_MS);
+        if (ShellState.any(app)) return; // switched on again meanwhile
+        boolean usb = ShellState.switchedUsb(app);
+        if (here) {
+            try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
+            try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
+            try {
+                ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
+                    + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
+            } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
+            ShellDoor.exit();
+        } else if (usb) {
+            try { Settings.Global.putInt(app.getContentResolver(), USB, 0); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
+        }
+        try { AdbKey.forget(); } catch (AdbFailure failed) { Log.w(TAG, "the key stays", failed); return; } // the next start tries again
+        ShellState.clear(app);
     }
 
     private static void later(Cause cause, long ms) { WORK.schedule(() -> look(cause), ms, TimeUnit.MILLISECONDS); }
@@ -146,7 +155,7 @@ final class ShellReturn {
 
     private static void look(Cause cause) {
         try {
-            if (!ShellState.any(context)) return;
+            if (context == null || !ShellState.any(context)) return; // without one the helper only comes to clear up
             long now = SystemClock.elapsedRealtime();
             if (ShellDoor.await(began + COMES_MS - now)) { care(); return; }
             if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them

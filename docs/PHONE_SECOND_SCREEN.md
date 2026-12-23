@@ -196,6 +196,10 @@ Tried on emulators, "user" builds, Android 12, 14, 16 and 17:
 So full access needs USB debugging on: the set-up switches it on and switching off sets it back. That opens nothing by itself,
 because a computer on the cable still has to be allowed on the phone.
 
+Up to Android 13 the phone's mDNS service ends ten seconds after the last search, and what `adbd` announced ends with it. `adbd`
+announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
+page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).
+
 ### After a restart
 
 | | What happens | Source |
@@ -224,7 +228,9 @@ restart the helper is still there and renews the pairing itself.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
   command of an agent carries a mark in its environment, and the helper ends all that have it when full access, agents or phone use
   is switched off, or when Autark is removed or force-stopped (`AgentProcesses`). Each time the helper comes back to the app it ends
-  what belongs to a company that may not work here any more, so a switch in the seconds without it counts too. Not found is what a
+  what belongs to a company that may not work here any more, so a switch in the seconds without it counts too. When that was
+  the last company's switch, the app waits up to twelve seconds and lets the helper in once more (`ShellReturn.undo`): only the helper
+  can take Autark's key out of Android's list and the right to settings from the app. Not found is what a
   command starts with an emptied environment (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the
   page says so.
 - Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
