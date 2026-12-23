@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 
 final class ShellPairing {
     private static final long LOOK_MS = 5 * 60_000;
+    private static final String WAITING = "Waiting for the pairing code on Android's page…";
     /** "192.168.1.20:37215", an IPv6 address in brackets, or a name as "Android_EVO8L6OI.local:46297" (Android 17). */
     private static final Pattern CODE = Pattern.compile("[0-9]{6}"), ADDRESS = Pattern.compile("[0-9A-Za-z._:%\\[\\]-]+:([0-9]{4,5})");
     private static volatile Thread looking;
@@ -32,11 +33,14 @@ final class ShellPairing {
 
     static String doing() { return looking == null ? null : doing; }
 
+    /** No code yet: whoever is back in Autark by now still needs the steps (Android closes its page when developer options are off). */
+    static boolean waiting() { return WAITING.equals(doing()); }
+
     static String failed() { return failed; }
 
     static synchronized void begin(Context context, String device) {
         stop();
-        doing = "Waiting for the pairing code on Android's page…";
+        doing = WAITING;
         Context app = context.getApplicationContext();
         Thread thread = looking = new Thread(() -> look(app, device), "full-access-pairing");
         thread.setDaemon(true);
