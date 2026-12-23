@@ -144,7 +144,7 @@ test('Delete… asks: from this device, or the person from the company – on th
     const leaves = () => page.evaluate(() => window.shellMessages.filter(({ t }) => t === 'leave' || t === 'forget' || t === 'switch'));
 
     await ask();
-    assert.equal(await dialog.getByRole('radio', { name: /Delete from this phone/ }).isChecked(), true, 'this phone is picked first');
+    assert.equal(await dialog.getByRole('radio', { name: /Delete from this device/ }).isChecked(), true, 'this phone is picked first');
     assert.match((await dialog.textContent()) ?? '', /one that is off now deletes it when it next connects/);
     await pick(dialog, 'Remove Kim from Northlight Studio');
     await shoot(page, 'phone-delete-question');
@@ -171,7 +171,7 @@ test('Delete… asks: from this device, or the person from the company – on th
     await page.getByRole('menuitem', { name: /Delete…/ }).click();
     const long = page.getByRole('dialog');
     await long.getByRole('radio', { name: `Remove ${person} from ${company}` }).waitFor({ state: 'attached', timeout: 5000 });
-    assert.match((await long.textContent()) ?? '', /add it to this phone again/);
+    assert.match((await long.textContent()) ?? '', /add it to this device again/);
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role=dialog] *')].some((el) => el.getBoundingClientRect().right > innerWidth)), false);
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });

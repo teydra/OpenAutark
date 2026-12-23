@@ -20,7 +20,7 @@ import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
 import { personOf } from '../actor.ts';
-import { mayReadFile, personFileView } from '../../people/access.ts';
+import { mayFetchFile, personFileView } from '../../people/access.ts';
 import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -73,14 +73,14 @@ function fileOrThrow(services: RuntimeServices, fileId: string): FileRef {
 
 /**
  * The file `id` names as the caller may read it: the owner and his phones every stored file; a person (point 22) one they
- * may read – an attachment of their chats from their visible time on, an avatar, their own upload (people/access.ts) – else
+ * may read – an attachment of their chats from their visible time on, an avatar, the company's logo, their own upload (people/access.ts) – else
  * 'not found' with no hint that it exists, under the name they know it by.
  */
 function readable(ctx: HandlerContext, params: unknown): FileRef {
   const person = personOf(ctx);
   const ref = fileOrThrow(ctx.services, text(input(params), 'id', { max: 64 }));
   if (!person) return ref;
-  if (!mayReadFile(ctx.services.db, person.id, ref.id)) notFound('File', { id: ref.id });
+  if (!mayFetchFile(ctx.services, person.id, ref.id)) notFound('File', { id: ref.id });
   return personFileView(ctx.services.db, person.id, ref);
 }
 

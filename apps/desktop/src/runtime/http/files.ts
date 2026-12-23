@@ -18,7 +18,7 @@ import { needBlob } from '../devices/sync/blobs.ts';
 import { BASE_HEADERS, sendError } from './body.ts';
 import { bearerToken } from './security.ts';
 import type { Authenticate, RequestInfo } from './types.ts';
-import { mayReadFile, personFileView } from '../people/access.ts';
+import { mayFetchFile, personFileView } from '../people/access.ts';
 
 /**
  * User content may be HTML or SVG: the CSP keeps it inert and in an opaque origin, so a stored
@@ -59,7 +59,7 @@ export async function serveFile(
   const files = deps.services().files;
   const ref = files.get(id);
   // F-52: a person fetches only files of messages they may read (runtime/people/access.ts).
-  if (ref && scope.kind === 'person' && !mayReadFile(deps.services().db, scope.personId, id)) {
+  if (ref && scope.kind === 'person' && !mayFetchFile(deps.services(), scope.personId, id)) {
     sendError(res, 404, 'not_found', 'This file does not exist.');
     return;
   }

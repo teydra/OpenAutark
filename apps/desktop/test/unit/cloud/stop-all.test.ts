@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
-import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
@@ -40,6 +40,20 @@ test('"Stop all" ends the job that runs and the one behind it; each tells its ag
   a.restart('jobs first');
   await a.end();
   assert.deepEqual(notes(a), both);
+});
+
+test('5.1.19: this device left its company: its cloud jobs end too, for that reason, and then the work of its turns', async (t) => {
+  const { a } = stage(t);
+  const order: string[] = [];
+  const runs = await a.start();
+  const waits = await a.start(undefined, { name: 'Build', behind: true });
+  Object.assign(a.w.lanes, { haltAll: () => ({ runIds: [], endWork: () => order.push(a.jobs().get(waits.id)!.state) }) });
+  endWork(a.w.services, 'this device was removed from the company');
+  assert.deepEqual(order, ['stopped'], 'after the jobs');
+  await a.until('stopped', runs.id);
+  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel')], [false, true]);
+  assert.equal(notes(a).length, 2);
+  for (const note of notes(a)) assert.match(note, /: this device was removed from the company\./);
 });
 
 test('a job that was stopped before says nothing more, and a part is stopped with its job', async (t) => {

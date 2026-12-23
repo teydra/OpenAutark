@@ -29,7 +29,7 @@ export interface CompanyRow { action: CompanyAction; label: string; description?
 export function companyMenu(entry: CompanyEntry, options: { canExport: boolean }): CompanyRow[] {
   const rows: CompanyRow[] = entry.current ? [
     { action: 'profile', label: 'Company', description: 'Company name and settings' },
-    { action: 'devices', label: 'Devices', description: 'This PC, linked PCs and phones' },
+    { action: 'devices', label: 'Devices', description: 'This device, linked PCs and phones' },
     { action: 'models', label: 'Models & sign-ins', description: 'The plans and keys the agents use' },
   ] : [];
   if (options.canExport) rows.push({ action: 'export', label: 'Export…', description: 'A copy to open in Autark elsewhere', disabled: !entry.current && entry.running === false });
@@ -61,13 +61,13 @@ function comesBack(entry: CompanyEntry, others: readonly CompanyEntry[]): boolea
 
 /** What "Delete…" asks on the PC for this company; `others`: the other companies here. */
 export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntry[]): DeleteQuestion {
-  const body = 'Its agents, chats, tasks and files on this PC go to the recycle bin.'
+  const body = 'Its agents, chats, tasks and files on this device go to the recycle bin.'
     + (entry.id === null ? ' Its workspace folder in your user folder stays.' : '')
     + (!others.length ? ' This window closes and an empty Autark opens.' : entry.current ? ' This window closes and another company opens.' : '');
   const here = !entry.linkedPcs ? 'Other devices that have it keep it.'
     : !entry.linkedPcs.length ? 'No other PC has its files, so use Export… first to keep a copy.'
     : !ownPcs(entry).length ? 'No other PC of yours has it, so use Export… first to keep a copy.'
-    : comesBack(entry, others) ? 'Your other devices keep it, and you can add it again in Settings › Devices.' : 'Your other devices keep it.';
+    : comesBack(entry, others) ? 'Your other devices keep it. If they run a current Autark, you can add it again in Settings › Devices.' : 'Your other devices keep it.';
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }
 
@@ -75,9 +75,9 @@ export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntr
 export function phoneDeleteQuestion(name: string, person: string | undefined, { pc, again }: { pc: boolean; again: boolean }): DeleteQuestion {
   return {
     title: `Delete ${name}?`,
-    body: `Its unsent messages and drafts on this phone go too.${pc ? ' If this phone is a PC of it, its Linux and every file agents kept there go too.' : ''}`,
+    body: `Its unsent messages and drafts on this device go too.${pc ? ' If agents work on it, its Linux and every file agents kept there go too.' : ''}`,
     choices: [
-      { value: 'here', label: 'Delete from this phone', hint: `Your other devices keep it${again ? ', and you can add it to this phone again' : ''}.` },
+      { value: 'here', label: 'Delete from this device', hint: `Your other devices keep it.${again ? ' If they run a current Autark, you can add it to this device again.' : ''}` },
       leaveChoice(person, name),
     ],
   };

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
-import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { recoverBackground, stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -65,6 +65,16 @@ test('"Stop all" ends a background command whose turn is over; its agent reads t
   h.executor.last().finish();
   await flush();
   assert.equal(wakes().length, 0);
+  await h.dispatcher.stop();
+});
+
+test('5.1.19: this device left its company: its background command ends for that reason, not as the person\'s stop, and wakes nobody', async (t) => {
+  const { h, children, start, wakes } = stage(t);
+  await start();
+  endWork(h.services, 'This device was removed from the company.');
+  assert.equal(children[0].signal.aborted, true, 'at once');
+  await flush(20);
+  assert.deepEqual([h.executor.calls.length, wakes().length], [0, 0]);
   await h.dispatcher.stop();
 });
 
