@@ -99,6 +99,26 @@ test('the relaying PC drops out: the next ask gets the logins at another one', a
   assert.equal(await desk.login({ ...CALL, leg: ME }), undefined, 'nobody relays: said as it is');
 });
 
+test('a PC that dropped out is asked again as soon as no other one relays, not only after its pause', async (t) => {
+  const { desk, state, pcs, asked } = rig(t, { 'pc-me': { up: true, proven: true }, 'pc-office': { up: true } });
+  await desk.login({ ...CALL, leg: ME });
+  pcs['pc-me'].offer = { no: 'off' }; // switched off by its person, and on again a moment later
+  pcs['pc-me'].relays = false;
+  state.now += 11_000;
+  await desk.login({ ...CALL, leg: ME });
+  assert.equal(desk.relayOf(CALL.callId), 'pc-office');
+  pcs['pc-me'] = { up: true, proven: true };
+  state.now += 11_000;
+  await desk.login({ ...CALL, leg: ME });
+  assert.equal(desk.relayOf(CALL.callId), 'pc-office', 'while another one relays it keeps its pause');
+  pcs['pc-office'].up = false;
+  state.now += 11_000;
+  asked.length = 0;
+  assert.ok(await desk.login({ ...CALL, leg: ME }), 'the meeting is not left without a relay');
+  assert.equal(desk.relayOf(CALL.callId), 'pc-me');
+  assert.deepEqual(asked, ['pc-office hold', 'pc-office end', 'pc-me offer', 'pc-me hold'], 'the one that just failed is not asked twice');
+});
+
 test('a PC nobody reached from outside makes room for the next, once', async (t) => {
   const { desk, state, pcs, names } = rig(t, { 'pc-me': { up: true }, 'pc-office': { up: true } });
   await desk.login({ ...CALL, leg: ME });

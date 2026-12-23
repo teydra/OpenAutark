@@ -4,8 +4,9 @@
 // It asks the company's PCs that are linked and online, this one among them, takes the one people outside reach best and
 // gives it the meeting's logins: one for each device in the call and one for each guest who was let in. A login ends when
 // its device leaves, its guest is put out or the meeting ends. When that PC drops out, the next login that is asked for
-// comes from another one; whoever is connected directly notices nothing. A PC nobody from outside has reached yet makes
-// room for the next after a while, because a router may say yes and the network behind it no.
+// comes from another one, and only when no other one relays from the first again; whoever is connected directly notices
+// nothing. A PC nobody from outside has reached yet makes room for the next after a while, because a router may say yes
+// and the network behind it no.
 // Owns: that choice and the meeting's logins. Never: a relay's port (relay-host.ts), or a word about whose sound is heard.
 
 import { randomBytes } from 'node:crypto';
@@ -26,8 +27,10 @@ const FRESH_MS = 10_000;
 const BEAT_MS = 60_000;
 const OFFER_MS = 4_000;
 const HOLD_MS = 12_000;
-/** A PC that failed, or that nobody reached, is left out of this meeting for so long. */
+/** A PC that offered and then did not relay is left out of this meeting for so long. */
 const NO_MS = 10 * 60_000;
+/** One that relayed and dropped out comes last for so long: it may be back in a moment, and then be the only one. */
+const AWAY_MS = 60_000;
 /** Nobody relays now: asked again after this. */
 const NONE_MS = 20_000;
 const DOUBT_MS = 45_000;
@@ -163,10 +166,12 @@ export class RelayDesk {
     if (meeting.pc && !changed && now - meeting.heldAt < FRESH_MS) return true;
     if (meeting.pc) {
       if (await this.hold(meeting, meeting.pc)) return true;
+      const gone = meeting.pc;
       this.deps.log().info('meeting relay: the PC that passed the sound on is away, another one is looked for');
-      meeting.no.set(meeting.pc, this.deps.now() + BEAT_MS);
+      meeting.no.set(`${gone} away`, this.deps.now() + AWAY_MS);
       await this.leave(meeting);
       meeting.noneUntil = 0;
+      return this.choose(meeting, undefined, gone);
     }
     return this.choose(meeting);
   }
@@ -176,11 +181,23 @@ export class RelayDesk {
     return !!meeting.place && !meeting.place.proven && now - meeting.since > DOUBT_MS && !meeting.no.has(`${meeting.pc} doubt`);
   }
 
-  private async choose(meeting: Meeting, instead?: string): Promise<boolean> {
+  /** `instead`: a better one than this, which goes on until then. `gone`: it failed just now. */
+  private async choose(meeting: Meeting, instead?: string, gone?: string): Promise<boolean> {
     const now = this.deps.now();
     if (instead) meeting.no.set(`${instead} doubt`, now); // once: without a better one it stays
     else if (now < meeting.noneUntil) return false;
-    const pcs = this.deps.pcs().filter((pc) => pc !== instead && (meeting.no.get(pc) ?? 0) <= now).slice(0, MAX_ASKED);
+    const pcs = this.deps.pcs().filter((pc) => pc !== instead && pc !== gone && (meeting.no.get(pc) ?? 0) <= now);
+    const away = (pc: string) => (meeting.no.get(`${pc} away`) ?? 0) > now;
+    if (await this.take(meeting, pcs.filter((pc) => !away(pc)), instead)) return true;
+    if (instead) return false;
+    if (await this.take(meeting, pcs.filter(away))) return true; // a round of its own: one that is still off costs OFFER_MS
+    meeting.noneUntil = this.deps.now() + NONE_MS;
+    return false;
+  }
+
+  /** The best of these PCs relays from now on. */
+  private async take(meeting: Meeting, all: readonly string[], instead?: string): Promise<boolean> {
+    const pcs = all.slice(0, MAX_ASKED);
     const offers = await Promise.all(pcs.map(async (pc, order) => {
       const offer = await this.deps.ask(pc, 'offer', {}, OFFER_MS).catch(() => undefined) as RelayOffer | { no: RelayNo } | undefined;
       return offer && !('no' in offer) ? { pc, rank: (offer.proven ? 200 : 0) + (offer.mapped ? 100 : 0) - order } : undefined;
@@ -196,8 +213,6 @@ export class RelayDesk {
       }
       meeting.no.set(pc, this.deps.now() + NO_MS);
     }
-    if (instead) return false;
-    meeting.noneUntil = this.deps.now() + NONE_MS;
     return false;
   }
 
