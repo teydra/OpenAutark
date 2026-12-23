@@ -106,8 +106,10 @@ Measured with the app's own classes. Hits, without the gate → with it:
 | the quiet of the owner's phone, from half as loud to 32 times | 7 | 0 → 0 | 0 → 0 |
 | **all that is no call**, 7.6 hours | | **13 → 3** | **22 → 7** |
 
-A call it hears is heard at the same block as before. What still starts the phone has a voice in it: a cough, a sneeze, sighs with a tone.
-The text check behind takes those back, as before.
+A call it hears is heard at the same block as before. What still starts the phone mostly has a voice in it: a cough, a sneeze, sighs with a tone.
+The text check behind takes those back, as before. Two sounds from outside this table, played at six places in a room's noise, show the
+rest: a man's sigh (Freesound 215380) at 0.12 of its loudness came through once lit and four times locked, a breath in through the nose
+(219176) at 0.3 once each; at full loudness and at 0.1 every hit of that breath was let go.
 
 The rule was chosen on one half of the sounds and calls, all versions of a recording in the same half, and then looked at on the other: lit 8 → 1
 and 5 → 2, locked 13 → 2 and 9 → 5, whispers 29 → 26 and 27 → 25. So few hits say that it helps, not how often in a hundred. Because the
