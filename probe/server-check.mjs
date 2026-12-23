@@ -103,7 +103,15 @@ if (live > 0) {
   same('a recording is heard, by the language it came with', await ask('voice.transcribe', { fileId: file.id, language: 'pl' }), { text: 'heard 48044' });
   same('the moment the phone has sent it is in the log', log().filter((line) => line.startsWith('SOUND')).map((line) => JSON.parse(line.slice(6))), [{ fileId: file.id, seconds: 1.5 }]);
   same('and it is kept to listen to', readFileSync(path.join(out, 'sound', file.id + '.wav')).length, 48044);
-  same('the log names it', log().filter((line) => line.startsWith('HEARD')).map((line) => { const { ms, ...more } = JSON.parse(line.slice(6)); return typeof ms === 'number' && more; }), [{ seconds: 1.5, hint: 'pl', text: 'heard 48044' }]);
+  same('the log names it', log().filter((line) => line.startsWith('HEARD')).map((line) => { const { ms, ...more } = JSON.parse(line.slice(6)); return typeof ms === 'number' && more; }), [{ fileId: file.id, seconds: 1.5, hint: 'pl', text: 'heard 48044' }]);
+  // two looks side by side, the second answered first: every line says whose it is
+  const from = log().length - 1; // behind the last line break
+  reads = { want: 'stop', sure: 0.99 }; slow = 1_500;
+  const older = said('Lass das jetzt lieber sein.');
+  await new Promise((resolve) => setTimeout(resolve, 600)); slow = 0;
+  await said('Lass das jetzt lieber sein, bitte.'); await older;
+  const both = log().slice(from).map((line) => /^(CALL calls\.said|MODEL|READ) (.*)/.exec(line)).filter(Boolean).map((line) => [line[1].slice(0, 4), JSON.parse(line[2]).look]);
+  same('looks side by side can be told apart', both, [['CALL', id - 1], ['CALL', id], ['MODE', id], ['READ', id], ['MODE', id - 1], ['READ', id - 1]]);
   reads = { want: 'stop', sure: 0.99 }; lose = 1;
   same('one lost request is asked again', (await said('Ach vergiss das wieder.')).kind, 'stop');
   same('and stands in the log', log().filter((line) => line.startsWith('RIG')).slice(1), ['RIG /read 530 from the tunnel, once more']);

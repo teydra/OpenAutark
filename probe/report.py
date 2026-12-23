@@ -18,7 +18,7 @@ def count(some, verdict):
 
 print('# Spoken to a locked phone: what it did\n')
 print(f'{len(rows)} sentences. "Right" is judged on what the phone did, not on what the model answered. Seconds run from the end of speech to the deed (or to the answer), through the rig\'s tunnel.\n')
-print('| language | sentences | right | asked back or kept | sent without its place | wrong | failed | name not heard | the rig failed | the model\'s last reading fits |')
+print('| language | sentences | right | asked back or kept | sent without its place | wrong | failed | name not heard | the rig failed | the model\'s reading behind it fits |')
 print('|---|---|---|---|---|---|---|---|---|---|')
 for name, some in [*((lang, [row for row in rows if row['lang'] == lang]) for lang in langs), ('**all**', rows)]:
     woke = [row for row in some if row['verdict'] not in ('not heard', 'rig')]
@@ -34,6 +34,9 @@ for name, values in [('a call opens', [row['seconds'] for row in woke if row.get
                      ('only an answer', [row['seconds'] for row in woke if row.get('deed') == '' and row.get('seconds') is not None])]:
     print(f'| {name} | {len(values)} | {at(0.5, values)} | {at(0.95, values)} |')
 
+twice = [row for row in woke if (row.get('looks') or 0) > 1]
+print(f'\nThe phone has the words so far read at every pause, sometimes side by side. In {len(twice)} of {len(woke)} sentences it did so more than once before the deed (at most {max([row.get("looks") or 0 for row in woke], default=0)} times); the hearing and the reading below are those of the look whose answer led to it.')
+
 print('\n## Where the seconds go\n')
 print('Middle value (95 of 100 within) of every part, from the last word to the deed or the answer. "Its own" is what the reader needed on its PC; the rest of that way is the tunnel and the phone\'s link.\n')
 timed = [row for row in woke if row.get('parts') and row.get('seconds') is not None]
@@ -41,17 +44,17 @@ kinds = [('everything', timed)] + [(name, [row for row in timed if row.get('deed
 both = lambda values: f'{at(0.5, values)} ({at(0.95, values)})' if values else '–'
 print('| part | ' + ' | '.join(f'{name} ({len(some)})' for name, some in kinds) + ' |')
 print('|---|' + '---|' * len(kinds))
-names = dict(sends='until the phone has sent the sound', hears='hearing, the whole way', hears_own='– its own', reads='reading, the whole way', reads_own='– its own', acts='from there until the deed')
+names = dict(sends='until the phone has sent the sound', hears='hearing, the whole way', hears_own='– its own', waits='until the phone has them read', reads='reading, the whole way', reads_own='– its own', acts='from there until the deed')
 for part in score.PARTS:
     print(f'| {names[part]} | ' + ' | '.join(both([row['parts'][part] for row in some if row['parts'].get(part) is not None]) for _, some in kinds) + ' |')
 print('| **all of it** | ' + ' | '.join(both([row['seconds'] for row in some]) for _, some in kinds) + ' |')
 print('\nThe middles of the parts need not add up to the middle of the whole. Sentence by sentence they do, the slowest first:\n')
-print('| language | said | the phone | all | sent | hearing (own) | reading (own) | until the deed |')
-print('|---|---|---|---|---|---|---|---|')
+print('| language | said | the phone | all | sent | hearing (own) | looks | wait | reading (own) | until the deed |')
+print('|---|---|---|---|---|---|---|---|---|---|')
 short = lambda value: '–' if value is None else f'{value:.1f}'
 for row in sorted(timed, key=lambda row: -row['seconds']):
     p = row['parts']
-    print('| ' + ' | '.join(cell(one) for one in [row['lang'], row['words'], row['did'], short(row['seconds']), short(p['sends']), f'{short(p["hears"])} ({short(p["hears_own"])})',
+    print('| ' + ' | '.join(cell(one) for one in [row['lang'], row['words'], row['did'], short(row['seconds']), short(p['sends']), f'{short(p["hears"])} ({short(p["hears_own"])})', row.get('looks', '–'), short(p.get('waits')),
                                                     f'{short(p["reads"])} ({short(p["reads_own"])})', short(p['acts'])]) + ' |')
 
 misses = [row for row in rows if row['verdict'] not in ('right', 'not heard', 'rig')]

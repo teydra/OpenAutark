@@ -199,13 +199,13 @@ def sentence(case):
     else:
         events, end = last['events'], last['end']
         verdict, why, at = score.judge(case, events)
-        heard, model, read = score.of('HEARD', events), score.of('MODEL', events), score.of('READ', events)
+        heard, model, way = score.of('HEARD', events), score.of('MODEL', events), score.lead(events, at)
         did = score.deeds(events)
         stands = next((when for when, line in events if line.startswith('PHONE page: call stands: connected')), None)
-        row.update(verdict=verdict, why=why, cause=score.cause(case, verdict, events), did=score.in_short(events),
+        row.update(verdict=verdict, why=why, cause=score.cause(case, verdict, events, at, end), did=score.in_short(events),
                    seconds=round(at - end, 1) if at else None, parts=score.parts(events, end, at) if at else None, deed=did[0]['kind'] if did else '', stands=round(stands - end, 1) if stands else None,
-                   heard=[one['text'] for one in heard], hint=sorted({str(one['hint']) for one in heard}), like=max([score.likeness(case['words'], one['text']) for one in heard], default=0),
-                   model=model, model_fits=score.model_fits(case, model[-1] if model else None), read=read[-1] if read else None, after=state())
+                   heard=[one['text'] for one in heard], hint=sorted({str(one['hint']) for one in heard}), like=score.arrived(case, events, at), looks=score.looks(events, at),
+                   model=model, model_fits=score.model_fits(case, way['models'][-1] if way['models'] else None), read=way['read'][1] if way['read'] else None, words_read=way['ask'][1].get('words') if way['ask'] else None, after=state())
     row['takes'] = [dict(one, heard=[what['text'] for what in score.of('HEARD', one['events'])], events=[(round(at - one['end'], 2), line[:1500]) for at, line in one['events']], end=round(one['end'], 2)) for one in takes]
     results.append(row)
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:

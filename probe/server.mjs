@@ -98,12 +98,12 @@ async function reader(path, body, type, patience, by = Infinity) {
 }
 
 /** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
-const modelBy = (by) => async (ask) => {
+const modelBy = (by, look) => async (ask) => {
   try {
     const { reading, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
-      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), sure: reading.sure, ms, final: ask.final }
-      : { want: null, ms }));
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), sure: reading.sure, ms, final: ask.final, look }
+      : { want: null, ms, look }));
     return reading ?? undefined;
   } catch { return undefined; } // the RIG line says why
 };
@@ -113,7 +113,7 @@ const files = new Map();
 let deaf = '', away = 0; // what the PC cannot do now (driver)
 let phone, next = 0, draft = { store: 'probe', rev: 0, text: '', attachments: [] };
 
-async function answer(method, params) {
+async function answer(method, params, look) {
   switch (method) {
     case 'todos.speechLanguage': return { language: lang };
     case 'ui.state': return { lastChatId: 'builder' };
@@ -143,13 +143,13 @@ async function answer(method, params) {
       const wav = files.get(params.fileId);
       if (!wav) throw new Error('No such file');
       const heard = await reader('/hear?lang=' + (/^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang), wav, 'audio/wav', 25_000);
-      log(`HEARD ${JSON.stringify({ seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms })}`);
+      log(`HEARD ${JSON.stringify({ fileId: params.fileId, seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms })}`);
       return { text: heard.text };
     }
     case 'calls.said':
       if (deaf === 'said') throw new Error('no reading now');
       if (deaf === 'late') return new Promise(() => {});
-      return spokenCommand(services, params, chats, new Set(), modelBy(Date.now() + TOTAL_MS));
+      return spokenCommand(services, params, chats, new Set(), modelBy(Date.now() + TOTAL_MS, look));
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
     default: return {};
@@ -173,9 +173,10 @@ net.createServer((socket) => {
       if (said.log !== undefined) { log('PHONE ' + said.log); continue; }
       const params = said.params ?? {};
       if (typeof params.slotAt === 'number') log('AT ' + local(params.slotAt)); // before the line it belongs to
-      if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(params)}`);
-      answer(said.method, params).then(
-        (result) => { if (said.method === 'calls.said') log('READ ' + JSON.stringify(result)); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },
+      // looks run side by side since 23.12.: the request's number ties its CALL, MODEL and READ lines together
+      if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(said.method === 'calls.said' ? { ...params, look: said.id } : params)}`);
+      answer(said.method, params, said.id).then(
+        (result) => { if (said.method === 'calls.said') log('READ ' + JSON.stringify({ ...result, look: said.id })); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },
         (error) => { log(`REFUSED ${said.method} ${error.message}`); socket.write(JSON.stringify({ id: said.id, error: error.message }) + '\n'); });
     }
   });

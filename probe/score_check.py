@@ -87,11 +87,33 @@ own = lambda kind, ms: kind + ' ' + json.dumps(dict(ms=ms, text='x'))
 way = [(8.0, 'PHONE woke, dark true'), (9.0, 'SOUND {"fileId": "a"}'), (9.1, 'CALL voice.transcribe {"fileId": "a"}'), (9.8, own('HEARD', 500)),  # a first piece, while he still speaks
        (11.0, 'SOUND {"fileId": "b"}'), (11.1, 'CALL voice.transcribe {"fileId": "b"}'), (12.5, own('HEARD', 900)), (12.6, 'CALL calls.said {"words": "x"}'),
        (13.5, own('MODEL', 700)), (14.5, own('MODEL', 800)), (14.6, 'READ {"kind": "call"}'), (15.0, 'PHONE page: call #/chat/thomas?call=1')]
-same('the seconds, part by part', score.parts(way, 10.0, 15.0), dict(sends=1.0, hears=1.5, hears_own=0.9, reads=2.1, reads_own=1.5, acts=0.4))
-same('what was over before the last word costs nothing', score.parts(way, 13.0, 15.0), dict(sends=0.0, hears=0.0, hears_own=0.9, reads=1.6, reads_own=1.5, acts=0.4))
-same('an answer without a reading', score.parts(way[:7] + [(20.0, 'PHONE says: I did not understand that.')], 10.0, 20.0), dict(sends=1.0, hears=1.5, hears_own=0.9, reads=None, reads_own=None, acts=7.5))
+same('the seconds, part by part', score.parts(way, 10.0, 15.0), dict(sends=1.0, hears=1.5, hears_own=0.9, waits=0.1, reads=2.0, reads_own=1.5, acts=0.4))
+same('what was over before the last word costs nothing', score.parts(way, 13.0, 15.0), dict(sends=0.0, hears=0.0, hears_own=0.9, waits=0.0, reads=1.6, reads_own=1.5, acts=0.4))
+same('an answer without a reading', score.parts(way[:7] + [(20.0, 'PHONE says: I did not understand that.')], 10.0, 20.0), dict(sends=1.0, hears=1.5, hears_own=0.9, waits=None, reads=None, reads_own=None, acts=7.5))
 same('a log without SOUND lines begins at the request', score.parts([one for one in way if 'SOUND' not in one[1]], 10.0, 15.0)['sends'], 1.1)
 same('nothing heard, no parts', score.parts(way[:1], 7.0, 9.0), None)
+# looks side by side: the first at a breath, the second at the end; the first one's answer comes last
+says = lambda word, **what: word + ' ' + json.dumps(what)
+def two(first, second, last):  # (its kind, when it is answered) of both looks, and the lines after them
+    return sorted([(9.0, says('SOUND', fileId='a')), (9.1, says('CALL voice.transcribe', fileId='a')), (9.8, says('HEARD', fileId='a', text='Ruf Thomas', ms=500)), (9.9, says('CALL calls.said', words='Ruf Thomas', look=5)),
+                   (10.7, says('SOUND', fileId='b')), (10.8, says('CALL voice.transcribe', fileId='b')), (11.8, says('HEARD', fileId='b', text='an.', ms=800)), (11.9, says('CALL calls.said', words='Ruf Thomas an.', look=6)),
+                   (first[1] - 0.1, says('MODEL', want='call', place='clara', sure=0.9, ms=3000, look=5)), (first[1], says('READ', kind=first[0], look=5)),
+                   (second[1] - 0.1, says('MODEL', want='call', place='thomas', sure=0.9, ms=700, look=6)), (second[1], says('READ', kind=second[0], look=6))] + last)
+opens = [(13.2, 'PHONE page: call #/chat/thomas?call=1')]
+late = two(('call', 13.1), ('call', 12.8), opens)
+same('the newest look led, though an older answer came last', score.lead(late, 13.2)['read'], (12.8, dict(kind='call', look=6)))
+same('and the seconds are its own', score.parts(late, 10.0, 13.2), dict(sends=0.7, hears=1.1, hears_own=0.8, waits=0.1, reads=0.9, reads_own=0.7, acts=0.4))
+same('as is the model behind it', score.model_fits(case, score.lead(late, 13.2)['models'][-1]), True)
+same('an older end word acts all the same', score.lead(two(('send', 12.5), ('more', 14.0), [(12.7, line())]), 12.7)['read'][1]['look'], 5)
+same('also when the newest was answered just before', score.lead(two(('stop', 12.9), ('more', 12.8), [(13.0, 'PHONE says: Stopped.')]), 13.0)['read'][1]['look'], 5)
+same('an answer between the end word and the line that leaves changes nothing', score.lead(two(('send', 12.5), ('more', 12.6), [(12.9, line())]), 12.9)['read'][1]['look'], 5)
+same('what came after the deed does not count', score.looks(late + [(15.0, says('CALL calls.said', words='x', look=7))], 13.2), 2)
+same('a sentence heard in two pieces was heard', score.arrived(case, late, 13.2), 1.0)
+half = dict(case, words='Ruf Thomas an und sag ihm bitte, dass ich morgen erst um elf komme.')
+rest = late + [(14.0, says('HEARD', fileId='c', text='und sag ihm bitte, dass ich morgen erst um elf komme.', ms=1))]
+same('a deed on part of the sentence is named', [score.cause(half, 'wrong', rest, 13.2, 10.0), score.cause(half, 'wrong', rest, 13.2, 16.0), score.cause(half, 'wrong', late, 13.2, 10.0)], ['did it on part of the sentence', 'did it before the last word', 'heard badly'])
+same('a last look at words heard long before is a wait, no reading', score.parts([*way[4:7], (32.0, says('CALL calls.said', words='x', look=9)), (33.0, says('READ', kind='more', look=9)), (33.1, 'PHONE says: Not sent.')], 10.0, 33.1),
+     dict(sends=1.0, hears=1.5, hears_own=0.9, waits=19.5, reads=1.0, reads_own=None, acts=0.1))
 same('in short', score.in_short([(0, one) for one in ['AT 2026-12-23T09:00', line(slotAt=1), 'PHONE says: Sent.']]), 'a line for the router at 2026-12-23T09:00')
 print(f'{bad} BAD' if bad else 'the scorer stands')
 sys.exit(1 if bad else 0)

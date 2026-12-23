@@ -12,7 +12,7 @@ SILENT = re.compile(r'^(Autark does not answer|Autark antwortet nicht)')
 CALLING = re.compile(r'^(Calling|Joining|Ich rufe|Ich gehe in) ')
 SENT = re.compile(r'^(Sent|Gesendet)\.')
 VERDICTS = ['right', 'asked', 'no place', 'wrong', 'failed']  # beside them, for no count of the app: 'not heard', where the phone never woke, and 'rig', where the rig itself failed
-PARTS = ['sends', 'hears', 'hears_own', 'reads', 'reads_own', 'acts']  # where the seconds after the last word go; sends + hears + reads + acts are all of them
+PARTS = ['sends', 'hears', 'hears_own', 'waits', 'reads', 'reads_own', 'acts']  # where the seconds after the last word go; all but the two "own" together are all of them
 
 
 def said_by_phone(events):
@@ -124,28 +124,66 @@ def of(kind, events):
     return [json.loads(line[len(kind) + 1:]) for _, line in events if line.startswith(kind + ' ')]
 
 
-def parts(events, end, at):
-    """Where the seconds between the last word and the deed (at) went, back along the way that led to it: until the phone had sent the sound,
-    the hearing (from there until its words were on the PC) and the reading (from there until the PC answered the phone), each with the
-    reader's own part of it, and what came after. What was over before the last word costs nothing. A step that did not happen is None."""
-    def last(pattern, before):
-        return next(((when, line) for when, line in reversed(events) if when <= before and re.match(pattern, line)), None)
+def lead(events, at=None):
+    """The look whose answer led to the deed at `at` (None: to the end of the turn). Looks run side by side, so it is neither the first nor the
+    last line of the log: as in SpokenTurn.answer the newest look counts, and of an older one only the end word and a stop, when that came last.
+    ask, read: (when, JSON) of its request and its answer, None when no words were read; heard: the hearing it read; models: its MODEL lines."""
+    before = [(when, line) for when, line in events if at is None or when <= at]
+    pick = lambda start: [(when, json.loads(line[len(start):])) for when, line in before if line.startswith(start)]
+    asks, reads, heard, best = pick('CALL calls.said '), pick('READ '), pick('HEARD '), None
+    for n, (when, read) in enumerate(reads):
+        # a log from before 23.12. has no numbers; there one look came after the other
+        mine = next((i for i, ask in enumerate(asks) if 'look' in read and ask[1].get('look') == read['look']), None)
+        if mine is None:
+            mine = max((i for i, ask in enumerate(asks) if ask[0] <= when), default=-1)
+        acts = read.get('kind') in ('send', 'stop')
+        if best is None or mine >= best[0] or acts and n == len(reads) - 1:
+            best = (mine, when, read)
+            if acts:
+                break  # done at once: what is answered after it changes nothing
+    ask = asks[best[0]] if best and best[0] >= 0 else None
+    heard = [one for one in heard if one[0] <= (ask[0] if ask else best[1] if best else float('inf'))]
+    if best and 'look' in best[2]:
+        models = [model for _, model in pick('MODEL ') if model.get('look') == best[2]['look']]
+    else:
+        models = [model for when, model in pick('MODEL ') if best is None or (heard[-1][0] if heard else 0) <= when <= best[1]]
+    return dict(ask=ask, read=best and best[1:], heard=heard[-1] if heard else None, models=models)
 
-    own = lambda line: json.loads(line.partition(' ')[2]).get('ms', 0) / 1000
-    read = last('READ ', at)
-    said = read and last(r'CALL calls\.said ', read[0])
-    heard = last('HEARD ', said[0] if said else read[0] if read else at)
-    asked = heard and last(r'CALL voice\.transcribe ', heard[0])
-    file = asked and json.loads(asked[1].partition('transcribe ')[2]).get('fileId')
-    sound = asked and (next((one for one in events if one[1].startswith('SOUND ') and json.loads(one[1][6:]).get('fileId') == file), None) or asked)
-    if not heard or not sound:
+
+def looks(events, at=None):
+    """How often the words so far were given to the PC to read, up to the deed."""
+    return sum(line.startswith('CALL calls.said ') and (at is None or when <= at) for when, line in events)
+
+
+def arrived(case, events, at=None):
+    """How much of the sentence arrived: in one piece, in all pieces together, or in the words that were read. A sentence is heard in pieces."""
+    texts = [one['text'] for one in of('HEARD', [one for one in events if at is None or one[0] <= at])]
+    ask = lead(events, at)['ask']
+    return max([likeness(case['words'], text) for text in [*texts, ' '.join(texts), *([str(ask[1].get('words', ''))] if ask else [])] if text], default=0)
+
+
+def parts(events, end, at):
+    """Where the seconds between the last word and the deed (at) went, back along the look that led to it: until the phone had sent the sound,
+    the hearing (from there until its words were on the PC), the wait until the phone had them read (long only when it looked once more at
+    words heard long before), the reading (from there until the PC answered the phone), each with the reader's own part of it, and what came
+    after, the rest of the pause that the phone waits for before it acts among it. What was over before the last word costs nothing. A step
+    that did not happen is None. None at all: nothing was heard, or it acted before the last word."""
+    way = lead(events, at)
+    if not way['heard'] or at < end:
         return None
+    ask, read, heard = way['ask'], way['read'], way['heard']
+    asked = [(when, json.loads(line.partition('transcribe ')[2]).get('fileId')) for when, line in events if when <= heard[0] and line.startswith('CALL voice.transcribe ')]
+    mine = [one for one in asked if one[1] == heard[1].get('fileId')] or asked
+    if not mine:
+        return None
+    sound = next((when for when, line in events if line.startswith('SOUND ') and json.loads(line[6:]).get('fileId') == mine[-1][1]), mine[-1][0])
     clip = lambda when: min(max(when, end), at)
-    models = [own(line) for when, line in events if read and line.startswith('MODEL ') and heard[0] <= when <= read[0]]
-    done = clip(read[0]) if read else None
     cut = lambda value: None if value is None else round(value, 2)
-    return dict(sends=cut(clip(sound[0]) - end), hears=cut(clip(heard[0]) - clip(sound[0])), hears_own=cut(own(heard[1])),
-                reads=cut(done - clip(heard[0])) if read else None, reads_own=cut(sum(models)) if models else None, acts=cut(at - (done if read else clip(heard[0]))))
+    begun = clip(ask[0]) if ask else clip(heard[0])
+    done = clip(read[0]) if read else None
+    return dict(sends=cut(clip(sound) - end), hears=cut(clip(heard[0]) - clip(sound)), hears_own=cut(heard[1].get('ms', 0) / 1000), waits=cut(begun - clip(heard[0])) if read else None,
+                reads=cut(done - begun) if read else None, reads_own=cut(sum(one.get('ms', 0) for one in way['models']) / 1000) if read and way['models'] else None,
+                acts=cut(at - (done if read else clip(heard[0]))))
 
 
 def model_fits(case, reading):
@@ -160,15 +198,17 @@ def model_fits(case, reading):
         (case.get('at') is None or (reading.get('at') or '') == case['at'])
 
 
-def cause(case, verdict, events):
+def cause(case, verdict, events, at=None, end=None):
     """Where a sentence that did not come out right went off: in the hearing, in the model's reading, or after it."""
     if verdict in ('right', 'not heard', 'rig'):
         return ''
-    heard, readings = of('HEARD', events), of('MODEL', events)
-    if not heard:
+    readings = lead(events, at)['models']
+    if not of('HEARD', events):
         return 'nothing was heard'
-    if max(likeness(case['words'], one['text']) for one in heard) < 0.8:
-        return 'heard badly'
+    if None not in (at, end) and at < end:
+        return 'did it before the last word'
+    if arrived(case, events, at) < 0.8:
+        return 'did it on part of the sentence' if arrived(case, events) >= 0.8 else 'heard badly'
     if any(re.match(r'RIG /\w+ TimeoutError$', line) for _, line in events):
         return 'the model took too long'
     if not readings:
