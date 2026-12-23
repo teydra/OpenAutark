@@ -90,10 +90,10 @@ export function stopHeldOf(taskId: string): number {
   for (const [id, one] of holds) { held.delete(id); one.stop(); }
   return holds.length;
 }
-const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
+export const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 
 /** The promise's value, or undefined after ms, or 'aborted' when the signal ends the wait first. */
-async function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | undefined | 'aborted'> {
+export async function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | undefined | 'aborted'> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort = () => {};
   try {

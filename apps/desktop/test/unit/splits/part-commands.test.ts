@@ -107,6 +107,29 @@ test('a part whose turn is over waits for its command, holds no lane and goes on
   assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /All tests are green\./);
 });
 
+test('a part that waits for its command inside its turn reads the end there, and nobody reads it again', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  const offered = hears(w);
+  const { run, start } = shell(w);
+  const bg = await start(a);
+  assert.match(await run({ wait: bg.id, seconds: 0.01 }, a), new RegExp(`^${bg.id} still runs after 0 s; it has not ended\\. I need not wait for it: its end comes to me by itself\\. Output so far:\\n\\(none yet\\)`));
+  const waits = run({ wait: bg.id }, a);
+  await bg.end(0, 'stock 7341');
+  assert.match(await waits, new RegExp(`^${bg.id} ended after 0 s\\.`));
+  assert.equal(offered.length, 0, 'the wait brought it');
+  w.lanes.end(a, 'done', { answer: 'Stock: 7341.' });
+  assert.equal(statusOf(w, a), 'done', 'nothing is open');
+  // Somebody else's wait shows how it stands and takes the end from nobody.
+  const other = await start(b);
+  const looks = run({ wait: other.id });
+  await other.end(1, 'broken');
+  assert.match(await looks, /ended after 0 s/);
+  assert.equal(offered.length, 1, 'its own part reads it all the same');
+  assert.equal(wakesOf(w), 0);
+});
+
 test('an end the turn did not read is in the part\'s next input, also after a failed attempt', async () => {
   const w = world();
   splitAndEnd(w, [part('A')]);

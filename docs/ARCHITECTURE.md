@@ -744,7 +744,7 @@ end (one wake with the counts). The origin calls a working part back early with 
 reads at its next step that it ends now with what it has. **A part's background command reports to that part**
 (`splits/commands.ts`, 2.1.177), never to the agent's main turn: at work it reads the end at its next step; with its turn
 over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
-ends or a note reaches it. A part that ended itself or was called back is finished: the command stands as a line under its
+ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
 result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
 keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
