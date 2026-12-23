@@ -120,7 +120,8 @@ public final class ShellSetup extends Activity {
      *  does not show (a helper that came back, run 51270176509) changes in any second. */
     private void watch() {
         main.removeCallbacks(watch);
-        if (two.late(SystemClock.elapsedRealtime())) { two.end(); refusal = ShellWords.LATE; }
+        String over = two.agent(UseService.acted()) ? ShellWords.AGENT : two.late(SystemClock.elapsedRealtime()) ? ShellWords.LATE : null;
+        if (over != null) { two.end(); refusal = over; }
         if (!current()) two.end();
         TextView stands = under;
         Button holds = hold;
@@ -325,6 +326,7 @@ public final class ShellSetup extends Activity {
         if (auth != null && !auth.isCanceled()) return;
         refused(null);
         if (!current()) return;
+        if (!two.begin(SystemClock.elapsedRealtime(), UseService.acted())) { refused(ShellWords.AGENT); return; }
         if (!getSystemService(KeyguardManager.class).isDeviceSecure()) { two.ask(SystemClock.elapsedRealtime()); watch(); return; }
         auth = new CancellationSignal();
         try {
@@ -395,6 +397,7 @@ public final class ShellSetup extends Activity {
     private void held() {
         main.removeCallbacks(held);
         if (!front || !hasWindowFocus()) two.up();
+        if (two.agent(UseService.acted())) { watch(); return; } // it ends the attempt and says why
         long now = SystemClock.elapsedRealtime();
         if (two.done(now)) {
             getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);

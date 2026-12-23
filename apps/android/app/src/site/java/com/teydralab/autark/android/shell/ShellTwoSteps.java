@@ -3,21 +3,34 @@ package com.teydralab.autark.android.shell;
 /**
  * Turning on full access without a fingerprint: two steps of one attempt. First the phone's screen lock, then a button or a volume key
  * held down by a hand. Only the second one proves that a person is there: an agent may know the lock.
- * Owns: which step it is, how long an attempt and a hold last, and that a hold is one hand's from its first to its last moment.
+ * Owns: which step it is, how long an attempt and a hold last, that a hold is one hand's from its first to its last moment, and that no
+ * agent touched the phone during the attempt: it could do the first step and wait until a person holds a volume key for the sound.
  * Never: Android (the host test reads it) – what counts as a hand ShellSetup sees at the event – or switching anything on.
  * Times are the clock's since the phone started, in ms.
  */
 final class ShellTwoSteps {
     static final long HOLD_MS = 3_000, OPEN_MS = 120_000;
+    /** An agent's tap may arrive as a click only a moment after its step was over. */
+    static final long AGENT_MS = 2_000;
 
     enum Step { NONE, ASK, HOLD }
 
     private Step step = Step.NONE;
-    private long until, since;
+    private long began, until, since;
     /** What is held down; null: nothing. */
     private String held;
 
     Step step() { return step; }
+
+    /** The tap that asks for this way. `acted`: when an agent last touched the phone, 0 for never. False: just now, so it may be its tap. */
+    boolean begin(long now, long acted) {
+        end();
+        began = now;
+        return acted == 0 || now - acted >= AGENT_MS;
+    }
+
+    /** An agent touched the phone since the attempt began. */
+    boolean agent(long acted) { return step != Step.NONE && acted > began; }
 
     /** A phone without a screen lock: Android has nothing to ask, so the page does. */
     void ask(long now) { go(Step.ASK, now); }

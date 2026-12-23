@@ -513,7 +513,13 @@ public final class UseService extends AccessibilityService {
         return answer;
     }
 
+    /** When an agent last touched this phone, typed or opened something, in ms since the phone started; 0: not since the app did. */
+    public static long acted() { return acted; }
+    private static volatile long acted;
+
     private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
+        boolean acts = RecordRule.TOUCHING.contains(op) && !forPerson(Json.str(args, "key"));
+        if (acts) acted = SystemClock.elapsedRealtime();
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
@@ -555,6 +561,7 @@ public final class UseService extends AccessibilityService {
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
+            if (acts) acted = SystemClock.elapsedRealtime(); // a long touch counts to its end
             if (lock != null) lock.touched();
             synchronized (state) { if (state.presenting(step)) show(); }
         }

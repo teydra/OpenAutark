@@ -29,6 +29,7 @@ public final class ShellWordsTest {
         has(ShellWords.SECOND, "three seconds, or hold down a volume key", "both ways are named from the start");
         has(ShellWords.NO_HAND, "volume keys for three seconds", "a touch that does not count gets the way that does");
         has(ShellWords.READER, "Turn it off for a moment, hold down one volume key for three seconds", "a screen reader keeps finger and keys from the page");
+        has(ShellWords.AGENT, "nothing was turned on", "an agent on the phone ends it, and the person knows how it stands");
         equal("Keep holding… 2", ShellWords.holding(2), "the button counts");
         equal(ShellWords.EARLY + "\n\n" + owed, ShellWords.off(ShellWords.EARLY, null, ShellGiveBack.WAIT), "why a hold ended stands under the button like every other line");
 

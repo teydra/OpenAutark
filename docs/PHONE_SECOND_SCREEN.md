@@ -231,8 +231,7 @@ restart the helper is still there and renews the pairing itself.
 ### Who may use it
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric or [without one](#without-a-fingerprint)
-  in two steps. An agent cannot do that: the page asks for the finger or a hand, gives no picture (`FLAG_SECURE`), and Autark's
-  own app is closed to an agent's touches.
+  in two steps. An agent cannot do that: it has no finger and no hand on the phone, and the page gives no picture (`FLAG_SECURE`).
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
@@ -282,8 +281,10 @@ that ends without a finger, "Turn on without a fingerprint" stands below it.
    came from. Only what the phone's own touch screen or keys report counts; what an accessibility service, another app or debugging's
    `input` sends has no such device. So this step is what keeps an agent out.
 
-Both belong to one attempt: letting go, Cancel, leaving the page, another company, a lost link or two minutes without a hold end it, and
-nothing is on. While the page is open, Android hides other apps' windows over it.
+Both belong to one attempt: Cancel, leaving the page, another company, a lost link or two minutes without a hold end it, and nothing is
+on; whoever lets go too early holds again. An agent that taps, types or opens something on the phone ends it too, and its own tap begins
+none (`UseService.acted`): so no agent does the first step and waits until a person holds a volume key for the sound. While the page is
+open, Android hides other apps' windows over it.
 
 What to know about it:
 

@@ -45,6 +45,20 @@ public final class ShellTwoStepsTest {
         two.down("key 24 of 5", true, 0);
         check(!two.down(KEY, true, 100) && !two.done(3_100), "both volume keys are Android's own shortcut, not this one");
 
+        // An agent on the phone: it may have done the first step, and waits for a person's hand on a volume key
+        two = new ShellTwoSteps();
+        check(two.begin(50_000, 0) && two.begin(50_000, 48_000) && !two.begin(50_000, 48_001) && !two.begin(50_000, 50_000), "an agent's own tap begins nothing, one of long ago is in nobody's way");
+        check(two.begin(50_000, 40_000) && !two.agent(60_000), "before the first step there is nothing to end");
+        two.first(55_000);
+        check(!two.agent(0) && !two.agent(40_000) && !two.agent(50_000), "what it did before the attempt does not count");
+        check(two.agent(50_001) && two.agent(54_000), "what it did during the first step does, although that one is over");
+        two.down(KEY, true, 56_000);
+        check(two.agent(57_000), "and during the hold");
+        two.end();
+        check(!two.agent(57_000) && !two.done(59_000), "said once, and the attempt is over");
+        two = first();
+        check(two.agent(1), "a first step nobody asked for has no time before it");
+
         // Let go
         two = first();
         two.down(FINGER, true, 0);

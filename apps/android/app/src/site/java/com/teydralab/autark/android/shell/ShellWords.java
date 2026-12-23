@@ -17,6 +17,7 @@ final class ShellWords {
     /** From late Android 16 on a finger reaches apps like an agent's while one is on, and TalkBack keeps the volume keys to itself. */
     static final String READER = "A screen reader is on, so Android does not show Autark that it is you. Turn it off for a moment, hold down one volume key for three seconds, then turn it on again.";
     static final String LATE = "That took more than two minutes. Please start again.";
+    static final String AGENT = "An agent is using this phone, so nothing was turned on. Please start again when it is done.";
 
     private ShellWords() { }
 
