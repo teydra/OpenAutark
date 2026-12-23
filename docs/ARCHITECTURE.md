@@ -2681,7 +2681,10 @@ receiver answers, the tunnel closes once the data channel opens and the mesh run
 `reach.ts`/`mesh.accept(socket, expect)`; a PC that failed goes straight to the tunnel for 30 min); the encrypted
 tunnel as the last fallback. The server (`services/remote-relay`) gives tunnels a daily budget per device key, per
 source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) and has an emergency stop
-(`RELAY_TUNNELS=off`); past a budget or while stopped a tunnel opens only as a 64 KiB signalling tunnel (one per
+(`RELAY_TUNNELS=off`). Past the budget of a device or a source nobody is cut off (23.12.2026): its tunnels stay and new ones
+open, but what it sends goes through the slow lane (`src/slow-lane.ts`), one small rate that all such devices share
+(24,000 bytes a second together, 16,000 for one; small frames before big ones, so a chat goes on beside a file). Past the
+total or while stopped a tunnel opens only as a 64 KiB signalling tunnel (one per
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public

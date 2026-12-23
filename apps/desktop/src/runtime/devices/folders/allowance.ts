@@ -1,5 +1,5 @@
 // How much the synced folders may carry over the meeting server. It gives each device a day's allowance for whatever has no
-// direct way (services/remote-relay limits.ts: per UTC day, then all its tunnels close until the next one) – the phone's
+// direct way (services/remote-relay limits.ts: per UTC day, then all its tunnels are slow until the next one) – the phone's
 // chats with this PC among it. So the folders of this PC take at most a quarter – the lists of a phone's folder count like
 // the contents –, and what does not fit in what is left of it waits for a direct link (the same network, a VPN, WebRTC
 // between PCs), where nothing is counted.
