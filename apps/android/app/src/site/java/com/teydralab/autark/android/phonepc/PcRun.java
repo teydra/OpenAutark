@@ -305,7 +305,7 @@ final class PcRun {
         }
         if (line.startsWith(DUE)) {
             Matcher time = TIME.matcher(line);
-            watcher.due(time.matches() ? Long.parseLong(time.group(1)) : 0);
+            synchronized (this) { if (!ending) watcher.due(time.matches() ? Long.parseLong(time.group(1)) : 0); } // one on its way out names a time too, and whoever ended it takes the alarm away after this
             return null;
         }
         Program program = Program.of(line);
