@@ -4,7 +4,7 @@
 // it and works as before. An app that starts again knows no stay, and its next Join makes a new one.
 // Owns: the ids and what of them goes along. Never: starts, ends or repeats a call (realtime-call.ts, lost-pc.ts).
 
-import type { SpeechMeta } from '../../../shared/model/call.ts';
+import type { SpeechMeta } from '../../../shared/model/chat.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 
