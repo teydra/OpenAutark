@@ -2,10 +2,11 @@
 // this does it: it hears the steps (UseService), the PC's sign of life and the run's real end (UseLink: alive, done with over),
 // ✕ and Pause, the screen and Android's word of an unlock, and looks itself every LOOK_MS while something is held, so it needs
 // neither the PC nor the net for the lock. An unlock of the AI always gets the cover, and is noted on the disk until the lock
-// screen was seen again: a service Android ended and started again locks at once, or watches on over a phone given to the person. A call or an alarm that rings, and the power
-// key on the phone that looks dark, are the person's: the cover goes, a phone the AI opened is locked first, and the lock
-// screen is lit for them. The key show gives them the phone the AI opened: the cover goes, the phone stays open for its own
-// display time, and is locked when its display goes off. The log (AutarkRelock) names each end.
+// screen was seen again: a service Android ended and started again locks at once, or watches on over a phone given to the
+// person. A call or an alarm that rings, and the power key on the phone that looks dark, are the person's: the cover goes, a
+// phone the AI opened is locked first, and the lock screen is lit for them. The key show gives them the phone the AI opened:
+// the cover goes, the phone stays open for its own display time, and is locked when its display goes off. The log
+// (AutarkRelock) names each end.
 // Never: locks a phone the person unlocked, shows a phone the AI opened unless the AI gives it to the person (show), or lights
 // the display except for the person.
 package com.teydralab.autark.android.phoneuse;
