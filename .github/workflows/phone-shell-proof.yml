@@ -1,7 +1,7 @@
 name: Phone shell proof (throwaway)
 on:
   push:
-    branches: ['ci/phone-shell-2']
+    branches: ['ci/phone-shell-3']
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
@@ -49,9 +49,9 @@ jobs:
           A=apps/android/app/src/main/java/com/teydralab/autark/android; E=apps/ios/Tools/e2e-pc.mjs
           sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://10.0.2.2:18080#' $A/ConnectionAddress.java
           sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
-          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#100 * 60_000#' $E
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#120 * 60_000#' $E
           sed -i "s#new WebSocketServer({ host: '127.0.0.1', port: 0 })#new WebSocketServer({ host: '0.0.0.0', port: 18080 })#; s#const relayUrl = .*#const relayUrl = 'ws://10.0.2.2:18080';#" $E
-          test "$(grep -c "runtimeToken\|100 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
+          test "$(grep -c "runtimeToken\|120 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
           grep -q '10.0.2.2:18080' $A/ConnectionAddress.java; grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java
           # A test profile takes a meeting server on 127.* only; here it stands on this machine's 10.0.2.2.
           M=apps/desktop/src/runtime/devices/meeting-address.ts; sed -i "s#hostname.startsWith('127.')#(hostname.startsWith('127.') || hostname === '10.0.2.2')#" $M; grep -q "10.0.2.2" $M
@@ -86,7 +86,7 @@ jobs:
           bash probe/build.sh
           cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
       - name: Proof
-        timeout-minutes: 75
+        timeout-minutes: 90 # shell-proof.mjs begins no new step that may not fit into 84
         env:
           API: ${{ matrix.api }}
           # The red one shows only that the steps 7, 8 and 10d find what goes on although it was switched off.
@@ -106,6 +106,7 @@ jobs:
           timeout 60 adb start-server || true
           echo "--- crashes"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|ANR in' | tail -30 || true
           echo "--- full access' own lines"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AutarkFullAccess|AutarkHelper' | tail -60 | cut -c1-260 || true
+          { echo '### Full phone access, Android ${{ matrix.api }}'; echo; cat out-proof/table.md 2>/dev/null || echo 'The proof did not begin.'; } >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
