@@ -29,6 +29,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         boolean locked();
         /** The phone locked in the middle of the turn. Whether all of it waits for the owner from now on (BubbleLock.KEEP). */
         boolean lock();
+        /** The phone locked, and its lock takes the bubble away (Off): the bubble ends the turn now, which does nothing more. */
+        boolean goes();
         /** The line the phone is saying, for the eye. */
         void shows(String line);
         /** The phone locked: where the panel still shows `before`, it shows `now`. */
@@ -49,7 +51,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private static final long READ_MS = 10_000;
     /** The loudspeaker's last sound is out of the room. */
     private static final long ECHO_MS = 250;
-    /** A voice that never says it is done (an engine that hangs): the turn goes on without it. */
+    /** A voice that never says it is done (an engine that hangs, or one still starting): it is stopped, and the turn goes on without it. */
     private static final long VOICE_MS = 9_000;
     /** A line that is shown and not said: the vibration is over, and the microphone hears the person again. */
     private static final long SHOWN_MS = 2 * WakeLine.BUZZ_MS;
@@ -67,7 +69,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService reader = Executors.newCachedThreadPool(); // a new look does not wait for the old one's answer
     private final Runnable ticking = this::tick;
-    private final Runnable voiceLate = this::voiceEnded;
+    private final Runnable voiceLate = this::voiceLate;
     private boolean over;
     /** The take's text so far (its length), and from where it is the answer to the phone's last line. */
     private int heard, from;
@@ -132,6 +134,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     private void tick() {
         if (over) return;
+        if (goes()) { main.postDelayed(ticking, TICK_MS); return; }
         lockedMeanwhile();
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
@@ -139,8 +142,12 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
 
+    /** Whether the lock ends the turn (Host.goes); then nothing is done with what comes now. */
+    private boolean goes() { return !locked && host.goes(); }
+
     private void answer(int look, Object said) {
         if (over) return;
+        if (goes()) { main.postDelayed(() -> answer(look, said), TICK_MS); return; } // for a phone that was unlocked again at once
         lockedMeanwhile();
         turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
@@ -231,6 +238,13 @@ final class WakeTalk implements SpokenTurn.Phone {
         lines++; // the end of the line that is cut off is not the end of this one
         voice.stop();
         say(line);
+    }
+
+    /** Taken as said: nothing of it may still be heard, least of all once the phone is locked. */
+    private void voiceLate() {
+        lines++; // its end is not the end of a later line
+        voice.stop();
+        voiceEnded();
     }
 
     private void voiceEnded() {

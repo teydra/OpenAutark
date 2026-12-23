@@ -140,6 +140,7 @@ final class SpokenTurn {
     private int looks; // which look is the newest one
     private int stale; // up to this one they were asked for before the phone locked: their answers do not know what has to wait
     private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
+    private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
@@ -218,7 +219,7 @@ final class SpokenTurn {
     /** The same for a take that ends in the middle – the microphone or the link went, its limit: somebody spoke, and nobody said yet
      *  that it was not for Autark. That "no" ends the turn itself, and nothing of it is kept. */
     boolean waits(long spokeAt) {
-        return keeps() || phase != Phase.OVER && (talked || spokeAt > since) && (!nothing || spokeAt > looked);
+        return keeps() || phase != Phase.OVER && (talked || spokeAt > since) && (!nothing || spokeAt > empty);
     }
 
     /** Words that were not sent stay as a draft – on the locked phone only of a take that somebody meant (Dictation.sure). When
@@ -347,6 +348,7 @@ final class SpokenTurn {
         if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
         nothing = kind.equals("request") && text.isEmpty();
+        empty = looked;
         if (!read.isEmpty() && !nothing) after = null;
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
@@ -391,6 +393,7 @@ final class SpokenTurn {
         if ("no".equals(read.get("meant")) || kind.equals("other")) { finish(null, null); return; } // "other": talk to somebody else
         boolean words = string(read.get("text")) != null || !kind.equals("request");
         nothing = !read.isEmpty() && !words;
+        empty = looked;
         if (kind.equals("stop")) { unsure = string(read.get("text")) != null; finish(null, unsure ? "" : null); return; }
         if (!read.isEmpty() && words) unsure = true;
         if (last && talked && read.isEmpty()) unsure = true; // no answer is not a no
