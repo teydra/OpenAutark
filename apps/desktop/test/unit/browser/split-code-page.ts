@@ -24,6 +24,7 @@ export class Text {
 }
 
 const PART = /^([a-z0-9]+|\*)?((?:\[[^\]]+\])*)$/i;
+const BY_KEY = /^([#.])([\w-]+)$/;
 const ATTR = /\[([\w-]+)(?:([*^$~]?=)"?([^"\]]*?)"?\s*(i)?)?\]/g;
 
 export class El {
@@ -61,6 +62,8 @@ export class El {
   setAttribute(name: string, value: string): void { this.attrs[name] = value; }
   matches(selector: string): boolean {
     return selector.split(',').some((part) => {
+      const key = BY_KEY.exec(part.trim());
+      if (key) return key[1] === '#' ? this.id === key[2] : (this.attrs.class ?? '').split(' ').includes(key[2]!);
       const [, tag, attrs] = PART.exec(part.trim()) ?? [];
       if (attrs === undefined) throw new Error(`the fake page does not know the selector ${part}`);
       if (tag && tag !== '*' && tag.toUpperCase() !== this.tagName) return false;
@@ -262,6 +265,7 @@ export const asContext = (context: SplitContext): ContextLike => context as unkn
 
 /** What must not be in anything an agent reads: a code in any spelling, or one of its digits as a field's value or alone on a line. */
 export function leak(text: string): string | undefined {
+  if (typeof text !== 'string') return 'nothing was read';
   for (const code of [CODE, SECOND]) if (new RegExp([...code].join('[^A-Za-z0-9]{0,12}')).test(text)) return `the code ${code} shows`;
   return /^\s*(?:[-+−] .*)?textbox\b[^\n]*:\s*"?\d{1,6}"?\s*$/m.exec(text)?.[0] ?? /^\s*(?:[-+−]\s+(?:text|generic|paragraph)[^\n]*:\s*)?"?\d"?\s*$/m.exec(text)?.[0];
 }
