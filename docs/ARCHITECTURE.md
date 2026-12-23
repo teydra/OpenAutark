@@ -139,8 +139,11 @@ share one updater (18.12.2026, `updates/update-share.ts` over the local socket o
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
 when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
 has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
-most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
-streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
+most every 15 min), 30 s after a wake and every 6 h in the background, every hour with beta versions on (failed checks back
+off to 30 min and log once per streak; `updates/update-service.ts`, 30.11.2026); also while an update is ready, and once more
+right before the automatic restart, so a newer version takes its place. That restart (`updates/restart-gate.ts`, 23.12.2026)
+waits for the person as long as they use the PC, are in a call or type on any device (`compose/restart-readiness.ts`), and for
+agents at work at most 15 min: then their turns end cleanly and go on after the start; a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
 their linked PCs. The PC's one install has one channel: betas when any running company wants them, so the checking company

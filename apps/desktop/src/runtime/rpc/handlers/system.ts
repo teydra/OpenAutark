@@ -266,6 +266,7 @@ export function register(table: HandlerTable): void {
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
     ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
     rememberConversation(ctx, conversationId);
+    if (draft && isPersonScope(ctx.scope)) ctx.extras.system.personTyped(); // 2.1.190: no update restarts Autark while they type, on whichever device
     return { ok: true };
   });
 

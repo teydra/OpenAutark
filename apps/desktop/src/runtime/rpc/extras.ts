@@ -71,8 +71,10 @@ export interface OnboardingApi {
 export interface SystemApi {
   info(): SystemInfo;
   resources(): ResourceState;
-  /** May the app restart for an update now without losing work? */
-  restartReadiness(): { ready: boolean; reasons: string[] };
+  /** May the app restart for an update now without losing work? `personBusy`: a person is in a call or types – an update waits for them as long as it takes, for agents only a while (main/updates/restart-gate.ts). */
+  restartReadiness(): { ready: boolean; reasons: string[]; personBusy: boolean };
+  /** A person typed on one of their devices just now (ui.saveDraft). */
+  personTyped(): void;
   /** Pause new wakes, checkpoint runs, flush WAL (cancel resumes). B-080: `to` – the update's version, answered at the next start. */
   prepareRestart(cancel?: boolean, to?: string): Promise<void>;
 }

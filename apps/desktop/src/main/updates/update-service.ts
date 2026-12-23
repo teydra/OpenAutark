@@ -8,7 +8,7 @@
 // PC on a newer version asks for one throttled check (siblingVersion); a version whose install did not land here
 // (installFailed) is neither downloaded nor restarted for by itself again – a click still does.
 // A check runs at start, when the window gains focus (at most once per FOCUS_GAP_MS), WAKE_DELAY_MS after a wake, when
-// a linked device runs a newer version, and once every CHECK_INTERVAL_MS in the background – a PC whose window nobody
+// a linked device runs a newer version, and once every CHECK_INTERVAL_MS (with betas on BETA_INTERVAL_MS) in the background – a PC whose window nobody
 // opens must still update (below the identity rebuild's version floor it stops syncing). Failed checks widen the gap on the work pace (againIn, 15 → 30 min) for the
 // focus and the background retry. A failure has one path (the rejected call; the updater's 'error' event only while no
 // call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
@@ -16,7 +16,9 @@
 // a growing gap, and a pressed Update (`wanted`) holds through it up to the install; on a full disk it waits for the next
 // click, and only the slow background check tries again by itself. With beta() on, a check also sees GitHub prereleases
 // (X.Y.Z-beta.N); turned off, a beta on its way is let go and an installed one stays until a newer official version.
-// Owns: UpdateState, check/download/install/apply/defer, when to check, the automatic-restart countdown.
+// 2.1.190 (23.12.2026): checks go on while an update is ready, and one more comes right before the automatic restart: a newer
+// version takes the place of the one that waits, so one restart brings the newest (auto-restart.ts).
+// Owns: UpdateState, check/download/install/apply/defer, when to check.
 // Never: an import of electron or electron-updater (both are injected), a relaunch before prepareInstall() drained the app.
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
@@ -25,14 +27,14 @@ import { isBeta } from '../../shared/model/autark-releases.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
 import { diskFull, failureText, MESSAGES, type UpdaterCall } from './failures.ts';
 import { openManualDownload } from './manual-download.ts';
-import { COUNTDOWN_MS, evaluateGate } from './restart-gate.ts';
+import { AutoRestart } from './auto-restart.ts';
 import type { GateInput } from './restart-gate.ts';
 import { downloadURL } from './release.ts';
 import { NamedTimers } from './timers.ts';
 import type { TimerHooks } from './timers.ts';
 import { InstallRefused, type AuthorizedInstall, type Updater } from './updater.ts';
 
-type GateFacts = Omit<GateInput, 'packaged' | 'automaticInstall' | 'autoDownload' | 'deferred'>;
+type GateFacts = Omit<GateInput, 'packaged' | 'automaticInstall' | 'autoDownload' | 'deferred' | 'readyMs'>;
 
 export interface UpdateServiceOptions extends TimerHooks {
   packaged: boolean;
@@ -64,6 +66,8 @@ export const CHECK_THROTTLE_MS = 30_000;
 export const FOCUS_GAP_MS = 15 * 60_000;
 /** The slow background check after a good one, window open or not. */
 export const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
+/** The same with beta versions on: they come several times a day, to be tried the same day. */
+export const BETA_INTERVAL_MS = 60 * 60_000;
 /** After a wake the check waits this long: the network comes back a few seconds after the system. */
 export const WAKE_DELAY_MS = 30_000;
 export const INSTALL_WATCHDOG_MS = 20_000;
@@ -90,7 +94,7 @@ export class UpdateService {
   private brokenDownloads = 0;
   /** Update was pressed: it holds through a failed check or download up to the install, so one click is enough. */
   private wanted = false;
-  private evaluating = false;
+  private readonly auto: AutoRestart;
   private disposed = false;
   /** F25: the version whose install did not land here (this start's notice) – a click installs it, nothing else does. */
   private failedVersion: string | undefined;
@@ -109,6 +113,17 @@ export class UpdateService {
       downloadURL: this.link(),
       ...(options.deb && updater.authorizeInstall ? { needsPassword: true } : {}),
     };
+    this.auto = new AutoRestart({
+      timers: this.timers,
+      ready: () => this.value.status === 'downloaded' && !this.busy,
+      input: () => this.gateInput(),
+      restartAt: () => this.value.restartAt,
+      announce: (restartAt) => this.emit({ restartAt }),
+      stale: () => this.timers.now() - this.lastCheck >= FOCUS_GAP_MS,
+      check: () => { void this.run('background'); },
+      install: () => this.install(true),
+      log: (line) => options.log?.(line),
+    });
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;
     updater.allowPrerelease = false;
@@ -172,7 +187,7 @@ export class UpdateService {
     if (this.busy) return this.state;
     if (this.unwantedBeta) {
       this.wanted = false;
-      this.timers.clear('restart');
+      this.auto.letGo();
       this.emit({ status: 'idle', availableVersion: undefined, downloadURL: this.link(), percent: 0, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
     }
     return this.lastCheck === -Infinity ? this.state : this.run('background');
@@ -183,7 +198,7 @@ export class UpdateService {
   private link(version?: string): string | undefined { return downloadURL(this.options.platform, this.options.arch, this.options.deb, version) ?? undefined; }
 
   private async run(by: CheckBy): Promise<UpdateState> {
-    if (!this.active || this.busy || ['downloading', 'downloaded', 'installing'].includes(this.value.status)) return this.state;
+    if (!this.active || this.busy || ['downloading', 'installing'].includes(this.value.status)) return this.state;
     this.busy = true;
     this.running = 'check';
     this.lastCheck = this.timers.now();
@@ -197,7 +212,9 @@ export class UpdateService {
     const download = this.pendingDownload || (this.wanted && this.value.automaticInstall);
     this.pendingDownload = false;
     if (beta !== this.options.beta()) return this.channelChanged(); // switched while it checked
-    if (download) await this.download();
+    if (this.value.status === 'downloaded' && !this.busy) { // still the version that was ready before: a click that came meanwhile installs it, else the restart is looked at again
+      if (this.wanted) await this.install(false).catch(() => {}); else void this.evaluateRestart();
+    } else if (download) await this.download();
     return this.state;
   }
 
@@ -246,7 +263,8 @@ export class UpdateService {
       if (!found) return this.state; // a failed check is retried as a check; the next click updates
     }
     if (this.value.status === 'available' && !this.value.automaticInstall) return this.openDownload();
-    if (this.value.status === 'downloaded') await this.install(false);
+    if (this.value.status === 'downloaded' && this.busy) this.wanted = true; // a check runs: its end installs, the newer version if it finds one
+    else if (this.value.status === 'downloaded') await this.install(false);
     else if (this.value.availableVersion && this.value.status !== 'installing') {
       if (this.value.message === MESSAGES.diskFull && !this.busy) return this.state; // still full within this click
       this.wanted = true;
@@ -281,9 +299,10 @@ export class UpdateService {
         this.emit({ message: undefined });
       }
       await this.options.prepareInstall(version);
-      if (automatic && !(await this.gateOpen())) {
+      if (automatic && !(await this.auto.open())) {
         this.options.cancelInstall?.();
         this.emit({ status: 'downloaded' });
+        this.auto.later();
         return;
       }
       if (this.disposed) throw new Error('The app quits.');
@@ -293,6 +312,7 @@ export class UpdateService {
       authorized?.abort();
       if (error instanceof InstallRefused) {
         this.refused(error);
+        if (automatic) this.auto.later();
         if (error.quiet) return;
         throw new Error(error.message);
       }
@@ -312,32 +332,8 @@ export class UpdateService {
     else this.emit({ status: 'downloaded', message: refusal.message, ...(refusal.quiet ? { cancelled: true, failure: undefined } : { failure: 'restart' }) });
   }
 
-  /** Re-evaluates the automatic restart: on every relevant event (download finished, renderer readiness changed) and by its own timer. */
-  async evaluateRestart(): Promise<void> {
-    if (this.disposed || this.evaluating) return;
-    this.evaluating = true;
-    try {
-      this.timers.clear('restart');
-      if (this.value.status !== 'downloaded' || this.busy) return;
-      const decision = evaluateGate(await this.gateInput());
-      if (this.value.status !== 'downloaded' || this.busy) return;
-      if (decision.action !== 'restart') {
-        if (this.value.restartAt) this.emit({ restartAt: undefined });
-        if (decision.action === 'wait' && decision.recheckMs !== null) this.armRestart(decision.recheckMs);
-        return;
-      }
-      if (!this.value.restartAt) {
-        this.emit({ restartAt: this.timers.now() + COUNTDOWN_MS });
-        this.armRestart(COUNTDOWN_MS);
-        return;
-      }
-      const left = this.value.restartAt - this.timers.now();
-      if (left > 0) { this.armRestart(left); return; }
-      await this.install(true).catch(() => {});
-    } finally {
-      this.evaluating = false;
-    }
-  }
+  /** Looks at the automatic restart again (auto-restart.ts): on every relevant event and by its own timer. */
+  async evaluateRestart(): Promise<void> { if (!this.disposed) await this.auto.evaluate(); }
 
   /** Manual install: one browser open per click (a second click while it opens does nothing; a running check does not block it). */
   private async openDownload(): Promise<UpdateState> {
@@ -351,18 +347,21 @@ export class UpdateService {
   private onEvent(event: string, value: unknown): void {
     if (this.disposed) return;
     const info = (value ?? {}) as { version?: string; percent?: number };
+    // A check while an update is ready: only a newer version takes its place.
+    if (this.value.status === 'downloaded' && (event === 'update-not-available' || (event === 'update-available' && !this.newer(info.version)))) return;
     // A beta published without the prerelease mark is in the official feed: with the switch off it is no update.
     if (event === 'update-available' && isBeta(info.version) && !this.options.beta()) event = 'update-not-available';
     if (event === 'manual-only') this.emit({ automaticInstall: false });
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
       if (info.version !== this.value.availableVersion) this.options.log?.(`update available: ${info.version ?? 'unknown version'}`);
-      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version, downloadURL: this.link(info.version) });
+      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, restartAt: undefined, availableVersion: info.version, downloadURL: this.link(info.version) });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
     if (event === 'update-not-available') { this.wanted = false; this.emit({ status: 'current', availableVersion: undefined, downloadURL: this.link(), percent: 0, message: undefined, failure: undefined }); }
     if (event === 'download-progress') this.emit({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(info.percent ?? 0))) });
     if (event === 'update-downloaded') {
+      this.auto.arrived();
       this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
       queueMicrotask(() => { void this.evaluateRestart(); });
     }
@@ -392,7 +391,7 @@ export class UpdateService {
     const failure = installing ? 'restart' : call ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
     const quiet = call === 'check' && by === 'background' && this.failures > 1;
     if (!quiet) this.options.log?.(`update ${failure} failed${typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? ` (${code})` : ''}`);
-    if (call === 'check' && this.value.status === 'available') return; // the found update stays offered
+    if (call === 'check' && (this.value.status === 'available' || this.value.status === 'downloaded')) return; // the found update stays offered
     this.emit({ status: installing ? 'downloaded' : 'error', failure, restartAt: undefined, message: installing ? MESSAGES.restart : full ? MESSAGES.diskFull : failureText(call, this.value) });
   }
 
@@ -406,7 +405,12 @@ export class UpdateService {
     this.updater.quitAndInstall(true, true); // silent, relaunch afterwards (Windows/Linux: install-helper.ts, Mac: mac-self-update.ts)
   }
 
-  private async gateInput(): Promise<GateInput> {
+  /** `version` is newer than the one that is ready to install. */
+  private newer(version: string | undefined): boolean {
+    return version !== undefined && compareAppVersions(version, this.value.availableVersion ?? this.options.version) > 0;
+  }
+
+  private async gateInput(): Promise<Omit<GateInput, 'readyMs'>> {
     const base = {
       packaged: this.options.packaged,
       automaticInstall: this.value.automaticInstall,
@@ -416,18 +420,16 @@ export class UpdateService {
     try {
       return { ...base, ...(await this.options.facts()) };
     } catch {
-      return { ...base, rendererReady: false, idleSeconds: 0, runtimeReady: false };
+      return { ...base, rendererReady: true, idleSeconds: 0, runtimeReady: false, personBusy: false }; // no answer (a PC short of memory): the timer asks again, no window event would
     }
   }
-
-  private async gateOpen(): Promise<boolean> { return evaluateGate(await this.gateInput()).action === 'restart'; }
 
   /** The least time between a check and a focus's check: FOCUS_GAP_MS, after failures `max(gap, againIn(failures, PACE.work))`. */
   private gap(): number { return this.failures > 0 ? Math.max(FOCUS_GAP_MS, againIn(this.failures, PACE.work)) : FOCUS_GAP_MS; }
 
-  /** The next background check: CHECK_INTERVAL_MS after a good check, the widening gap after a failed one. */
+  /** The next background check: CHECK_INTERVAL_MS after a good check (BETA_INTERVAL_MS with betas on), the widening gap after a failed one. */
   private next(): number {
-    if (this.failures === 0) return CHECK_INTERVAL_MS;
+    if (this.failures === 0) return this.options.beta() ? BETA_INTERVAL_MS : CHECK_INTERVAL_MS;
     return this.wanted ? againIn(this.failures, PACE.send) : this.gap(); // someone waits for a pressed Update
   }
 
@@ -436,8 +438,6 @@ export class UpdateService {
     if (this.disposed) return; // a check that ends after dispose arms nothing
     this.timers.set('check', () => { void this.run('background').finally(() => { if (!this.timers.has('check')) this.armCheck(this.next()); }); }, ms);
   }
-
-  private armRestart(ms: number): void { this.timers.set('restart', () => { void this.evaluateRestart(); }, ms); }
 
   private emit(change: Partial<UpdateState>): void {
     const next = { ...this.value, ...change };
