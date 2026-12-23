@@ -154,6 +154,7 @@ final class SpokenTurn {
     private boolean unsure; // the PC read words in doubt and did not say that they are none for Autark: they are kept
     private long hinted, hintLooked = -HINT_GAP_MS; // when the live ear last heard an order's word that no look has read yet (0: none), and the last look for one
     private boolean hint; // the look that is out was asked for by it
+    private boolean amid; // … and falls into the middle of talk: the words are cut off there
     private String order; // the order the PC read while somebody still spoke: it acts when it is read again
 
     SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
@@ -195,7 +196,7 @@ final class SpokenTurn {
         if (phase != Phase.LISTENING || !looking && noted == null) return;
         stale = looks;
         if (looking && hint) hinted = now;
-        look(now, looking && last && (limit || spokeAt <= looked));
+        look(now, spokeAt, looking && last && (limit || spokeAt <= looked));
     }
 
     /** The person tapped Send or the mic: the words are meant, whatever the hearing made of their beginning. */
@@ -231,7 +232,7 @@ final class SpokenTurn {
             if (now - since >= END_MS) close(); // a reading that does not come
             else if (looking) return;
             else if (now - since >= (more ? STOP_MAX_MS : chance)) close();
-            else if (more && quiet >= PAUSE_MS / 2) look(now, false); // was that "stopp"?
+            else if (more && quiet >= PAUSE_MS / 2) look(now, spokeAt, false); // was that "stopp"?
             return;
         }
         if (early && phase == Phase.LISTENING && (spokeAt > looked || quiet >= PAUSE_MS)) {
@@ -248,7 +249,7 @@ final class SpokenTurn {
         }
         if (doubt && now - doubtAt >= DOUBT_MS && !(looking && last && spokeAt <= looked)) { // else all of it is being judged already
             limit = true;
-            look(now, true);
+            look(now, spokeAt, true);
             return;
         }
         if (looking && spokeAt <= looked) { // else the person went on and pauses again: a new look, and the one still out is an old one
@@ -256,18 +257,19 @@ final class SpokenTurn {
             return;
         }
         if (!looking && spokeAt <= looked) hinted = 0; // nobody near spoke since the last look: it read that word, or the word was the room's
-        if (hinted > 0 && !looking && (order != null || now - hintLooked >= HINT_GAP_MS) && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, false); return; }
+        if (hinted > 0 && !looking && (order != null || now - hintLooked >= HINT_GAP_MS) && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, spokeAt, false); return; }
         long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
-        if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, action != null); // an answer to a question is short: read whole at once
-        else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
+        if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, spokeAt, action != null); // an answer to a question is short: read whole at once
+        else if (first && !spoke && quiet >= FIRST_MS) look(now, spokeAt, false);
         else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
-        else if (quiet >= end) look(now, true);
+        else if (quiet >= end) look(now, spokeAt, true);
     }
 
-    private void look(long now, boolean end) {
+    private void look(long now, long spokeAt, boolean end) {
         hint = hinted > 0;
         if (hint) hintLooked = now;
         hinted = 0;
+        amid = hint && !end && now - spokeAt < EARLY_MS;
         looks++;
         early = false;
         soon = null;
@@ -280,6 +282,9 @@ final class SpokenTurn {
 
     /** The number of the look that was just asked for: its answer brings it back. */
     int looks() { return looks; }
+
+    /** Whether that look falls into running talk, so the PC must not take the words for a sentence that is still to end (calls.said `amid`). */
+    boolean amid() { return amid; }
 
     /** The PC's reading of the words so far (calls.said's answer; null: none came). When the person went on speaking meanwhile, or
      *  a newer look replaced this one, only the end word still counts: it was said, whatever came after it. A stop does not:

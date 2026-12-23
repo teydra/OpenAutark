@@ -25,6 +25,7 @@ public final class SpokenTurnTest {
         final boolean locked;
         long now = 1_000, spokeAt;
         boolean sure = true;
+        boolean amid; // the last look fell into running talk
         int fresh; // how often what was read is left out of the next look
 
         Fake(boolean german, boolean locked) { this(german, locked, false); }
@@ -35,7 +36,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about, String after) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -465,9 +466,9 @@ public final class SpokenTurnTest {
     private static void hints() {
         // speech that does not stop: the look comes HINT_MS after the word, the order is read twice, and then it is done
         Fake f = hint(talking(false));
-        check(f.speak(2_800).told().isEmpty() && f.speak(200).told().equals("look"), "the order is said first, then it is looked at");
+        check(f.speak(2_800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "the order is said first, then it is looked at, as words cut out of running talk");
         Map<String, Object> kept = said("call", "conversationId", "c1", "name", "Thomas", "text", "The offer is ready.");
-        check(f.speak(2_000).answer(kept).told().isEmpty() && f.speak(800).told().isEmpty() && f.speak(200).told().equals("look"), "it may go on: read once more with what was said since");
+        check(f.speak(2_000).answer(kept).told().isEmpty() && f.speak(800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "it may go on: read once more with what was said since");
         check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "it still stands: it rings, and what was said before it is kept");
         check(hint(f).quiet(1_000).told().isEmpty() && hint(f.spoken()).quiet(1_000).told().isEmpty(), "a hint while the phone speaks or the call starts asks for nothing");
         check(f.quiet(1_000).told().equals("over") && hint(f).speak(20_000).told().isEmpty(), "nor one after the end");
@@ -475,7 +476,7 @@ public final class SpokenTurnTest {
         // "call Thomas … back tomorrow", and a sentence that only has the word in it
         f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000);
         check(f.told().equals("look | look") && f.speak(2_000).answer(said("note", "text", "Call Thomas back tomorrow")).told().isEmpty(), "the second reading knows better: nobody is called");
-        check(f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look"), "and the turn goes on as without the hint");
+        check(f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "and the turn goes on as without the hint");
         f = hint(talking(false)).speak(3_000).speak(2_000).answer(said("more"));
         check(f.told().equals("look") && f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && f.answer(said("send", "text", "All of it")).told().startsWith("send All of it"), "no order: nothing is lost, and nothing else happens");
         f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000).speak(2_000).answer(said("call", "conversationId", "c2", "name", "Clara")).speak(1_000);
@@ -485,7 +486,7 @@ public final class SpokenTurnTest {
 
         // a breath after the order: looked at there, and it waits for the whole pause as any look
         f = hint(talking(false)).speak(600).quiet(600);
-        check(f.told().equals("look") && f.answer(thomas()).told().isEmpty() && f.quiet(600).told().equals("say Calling Thomas. | call c1"), "at a breath already, and the call after the pause");
+        check(f.told().equals("look") && !f.amid && f.answer(thomas()).told().isEmpty() && f.quiet(600).told().equals("say Calling Thomas. | call c1"), "at a breath already, and the call after the pause");
         f = hint(talking(false)).speak(600).quiet(600).answer(thomas()).quiet(200).speak(1_800);
         check(f.told().equals("look") && f.speak(1_000).told().equals("look") && f.answer(said("more")).speak(5_000).told().isEmpty(), "who goes on after the breath is heard for HINT_MS before anything rings");
 
@@ -672,11 +673,11 @@ public final class SpokenTurnTest {
     /** The PC does not know a question yet (SpokenRead): what it could not be asked is never taken for a yes. */
     private static void olderPc() throws Exception {
         // which parameters this PC knows; it refuses the others at once, without saying which
-        for (String known : new String[] { "after places", "places", "", "after places doubt locked" }) {
+        for (String known : new String[] { "after places", "places", "", "after places doubt locked", "after places doubt locked amid" }) {
             List<Map<String, Object>> asked = new ArrayList<>();
             SpokenRead.Pc pc = (params) -> {
                 asked.add(new HashMap<>(params));
-                for (String one : new String[] { "after", "places", "doubt", "locked" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
+                for (String one : new String[] { "after", "places", "doubt", "locked", "amid" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
                 return known.contains("locked") ? said("send", "text", "Build it", "meant", "yes") : said("send", "text", "Build it");
             };
             Map<?, ?> read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "places"));
@@ -685,6 +686,10 @@ public final class SpokenTurnTest {
             check(read.get("hold") == null && (read.get("meant") != null) == known.contains("doubt"), "in doubt it stays a doubt: " + known + read);
             read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "doubt", "after", "places"));
             check(read.get("kind").equals(known.contains("after") ? "send" : "other") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "after a miss, locked and in doubt: " + known + read);
+            int before = asked.size();
+            read = (Map<?, ?>) SpokenRead.said(pc, question("amid", "places"));
+            check(read.get("text").equals("Build it") && read.get("hold") == null && (!known.contains("places") || asked.size() - before == (known.contains("amid") ? 1 : 2)), "running talk is read by an older PC too: " + known + read);
+            asked.subList(before, asked.size()).clear();
             check(asked.size() <= 3 * 3, "at most three times for one reading: " + asked.size());
             check(!Boolean.TRUE.equals(((Map<?, ?>) SpokenRead.said(pc, question("places"))).get("hold")), "the unlocked phone holds nothing: " + known);
         }

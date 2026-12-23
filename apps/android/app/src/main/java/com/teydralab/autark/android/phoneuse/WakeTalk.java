@@ -146,6 +146,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void look(boolean last, String action, List<String> among, String about, String after) {
         int look = turn.looks();
+        boolean amid = turn.amid();
         take.soFar((words) -> {
             if (over) return;
             if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
@@ -158,6 +159,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             if (locked) params.put("locked", true);
             if (doubt) params.put("doubt", true);
+            else if (amid) params.put("amid", true);
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
                 if (!about.isEmpty()) asked.put("text", about);
