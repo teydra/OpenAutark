@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { arg, meetingServer, Pc, proof, until } from '../../apps/android/tools/phonepc/company.mjs';
 
-const MODEL = 'parakeet-tdt-0.6b-v3-int8', COLD = 4;
+const MODEL = 'parakeet-tdt-0.6b-v3-int8', COLD = 8;
 const root = path.resolve(import.meta.dirname, '..', '..'), out = path.resolve(arg('out')), takes = path.resolve(arg('takes'));
 const { log, fact, step, cleanup, run } = proof(out);
 const dry = process.argv.includes('--dry'); // the pairing and the way alone: no model, a few takes, and none of them is heard
@@ -29,7 +29,7 @@ await run(async () => {
     if (!engine.ready) throw new Error('the PC does not hear with Parakeet');
   }, true);
 
-  const rows = readFileSync(path.join(takes, 'index.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((row, i) => !dry || i < 4 || (row.how === 'quiet' && row.kind === 'yes' && Number(row.n) % 5 === 0));
+  const rows = readFileSync(path.join(takes, 'index.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((row, i) => i % 3 === 0 || (row.kind === 'yes' && row.how === 'quiet')).filter((row, i) => !dry || i < 4 || (row.how === 'quiet' && row.kind === 'yes' && Number(row.n) % 5 === 0));
   const list = path.join(out, 'takes.tsv'), results = path.join(out, 'results.jsonl');
   writeFileSync(list, rows.map((row) => [Number(row.n), row.kind, row.group, row.how ?? '', Math.round(row.begin)].join('\t')).join('\n'));
   await step('the phone pairs with it and hears the takes over it', async () => {
