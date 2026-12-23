@@ -66,6 +66,13 @@ public final class WakePaceTest {
         dark.may(lost + 1_000, true, false, false);
         check(dark.may(lost + 1_500, true, true, false), "screen off or locked, then on: it tries at once");
 
+        // run 51199462408: silence, opened anew, silence again – once the listener gives sound, the losses before count no more
+        WakePace sounds = new WakePace();
+        lost = lostThrice(sounds, 0);
+        sounds.heard();
+        check(!sounds.may(lost + 1_000, true, true, false), "sound alone opens no second one");
+        check(sounds.may(lost + 300_000, true, true, false) && sounds.lost(lost + 300_000) == WakePace.AGAIN_MS, "but the next loss is a first one");
+
         // a hit: the microphone works, the next loss is a first one
         WakePace hit = new WakePace();
         hit.lost(0);
@@ -76,9 +83,49 @@ public final class WakePaceTest {
         // the dark phone and a PC that is away: awake for a short drop, asleep after it, awake again once it is back
         WakePace away = new WakePace();
         check(!away.awake(1_000, false), "a PC that was never there keeps nobody awake");
-        check(away.awake(2_000, true) && away.awake(2_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
-        check(!away.awake(2_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
+        check(away.awake(2_000, true) && away.awake(3_000, false) && away.awake(3_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
+        check(!away.awake(3_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
         check(away.awake(9_100_000, true), "back: awake");
+        // on a still phone the look before it may be minutes old (WakeLook): the drop begins with the look that finds it
+        long night = 9_100_000 + 60 * 60_000;
+        check(away.awake(night, false) && away.awake(night + WakePace.AWAY_MS - 1, false) && !away.awake(night + WakePace.AWAY_MS, false),
+                "the last look was an hour ago: a short drop is still one");
+
+        // what is due by the clock alone: a still phone is looked at then, and at nothing else
+        WakePace due = new WakePace();
+        check(due.due(0) == Long.MAX_VALUE, "nothing lost, nobody away: nothing is due");
+        due.awake(1_000, true);
+        check(due.due(1_000) == Long.MAX_VALUE, "the PC is there: nothing either");
+        due.lost(1_000);
+        check(due.due(1_000) == 1_000 + WakePace.AGAIN_MS && due.due(1_000 + WakePace.AGAIN_MS) == Long.MAX_VALUE, "the next try, until it came");
+        due.awake(2_000, false);
+        check(due.due(2_000) == 1_000 + WakePace.AGAIN_MS && due.due(20_000) == 2_000 + WakePace.AWAY_MS, "the PC went too: whichever is first");
+        due.awake(2_000 + WakePace.AWAY_MS, false);
+        check(due.due(2_000 + WakePace.AWAY_MS) == Long.MAX_VALUE, "it stayed away: nothing more, its return or the alarm tells");
+
+        // the alarm of a phone whose PC stays away (review of 23.12.2026): asleep it would try nothing by itself
+        WakePace asks = new WakePace();
+        asks.awake(1_000, true);
+        check(asks.rings(1_000, true) == WakePace.NONE, "the PC is there: no alarm");
+        asks.awake(2_000, false);
+        long rings = asks.rings(2_000, true);
+        check(rings == 2_000 + WakePace.ASK_MS, "it went: one alarm");
+        asks.awake(4_000, false);
+        check(asks.rings(4_000, true) == rings && asks.rings(rings + 60_000, true) == rings, "each look leaves it its time, a late one too");
+        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked or no company: no alarm");
+        rings = asks.rings(5_000, true);
+        check(rings == 5_000 + WakePace.ASK_MS, "and a new one after that");
+        check(!asks.awake(rings, false) && asks.due(rings) == Long.MAX_VALUE, "until it rings the phone sleeps");
+        asks.rang(rings);
+        check(asks.awake(rings, false) && asks.awake(rings + WakePace.TRY_MS - 1, false), "it rang: awake for one try");
+        check(asks.due(rings) == rings + WakePace.TRY_MS, "whose end has its exact time");
+        check(asks.rings(rings, true) == rings + WakePace.ASK_MS, "and the next alarm stands");
+        check(!asks.awake(rings + WakePace.TRY_MS, false) && asks.due(rings + WakePace.TRY_MS) == Long.MAX_VALUE, "nobody there: asleep again");
+        long lostAlarm = rings + WakePace.ASK_MS;
+        check(asks.rings(lostAlarm + WakePace.ASK_MS, true) == lostAlarm + 2 * WakePace.ASK_MS, "one that never came is set anew");
+        asks.awake(lostAlarm + WakePace.ASK_MS + 1, true);
+        check(asks.rings(lostAlarm + WakePace.ASK_MS + 1, true) == WakePace.NONE, "the PC is back: none any more");
+        check(WakePace.TRY_MS * 20 <= WakePace.ASK_MS, "a PC away all night costs at most a twentieth of it");
         System.out.println("WakePaceTest: " + assertions + " assertions passed");
     }
 }

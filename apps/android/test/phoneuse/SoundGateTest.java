@@ -151,6 +151,48 @@ public final class SoundGateTest {
         }
     }
 
+    /** The microphone gave digital silence for a minute (switched off in Android's quick settings) and is there again: the first room noise
+     *  after it stands out from nothing at all, and words may come with it or right after. */
+    private static void afterNothing(byte[] net) throws Exception {
+        short[] clip = sound("kerstin-1.wav");
+        int quiet = RATE * 60 + 77;
+        for (int behind : new int[] { 0, RATE / 4, RATE * 2, RATE * 6 }) {
+            short[] room = in(room(behind + clip.length + RATE, 40, 9), plain(clip), 900, behind);
+            short[] sound = new short[quiet + room.length];
+            System.arraycopy(room, 0, sound, quiet, room.length);
+            int hits = same(net, sound, "a minute of digital silence, " + behind + " samples of room, then the words");
+            check(behind < RATE * 2 || hits == 2, "heard " + behind + " samples after digital silence: " + hits);
+        }
+        WordEar ear = new WordEar(net);
+        heard(new SoundGate(ear), new short[quiet]);
+        check(runs(ear) == 0, "nothing at all is nothing to run for: " + runs(ear));
+    }
+
+    /** What the phone's log says of it: a word nobody heard shows there whether the gate opened at all. */
+    private static void tally(byte[] net) throws Exception {
+        double[] knock = new double[RATE / 20];
+        for (int i = 0; i < knock.length; i++) knock[i] = Math.sin(i * 0.3) * Math.exp(-i / 100.0);
+        WordEar ear = new WordEar(net);
+        SoundGate gate = new SoundGate(ear);
+        check(gate.tally().equals("the net ran for 0 of 0 rows, the gate opened 0 times"), "nothing yet: " + gate.tally());
+        short[] still = in(room(RATE * 10, 6, 7), knock, 0, 0), once = in(room(RATE * 10, 6, 7), knock, 2_000, RATE * 5);
+        heard(gate, still);
+        String before = gate.tally();
+        int opened = number(before, 2), given = number(before, 0), seen = number(before, 1);
+        check(seen == still.length / WordEar.HOP - 1 || seen == still.length / WordEar.HOP, "every row counts: " + before);
+        for (int i = 1; i <= 3; i++) {
+            heard(gate, once);
+            check(number(gate.tally(), 2) == opened + i, "a knock opens it once: " + gate.tally());
+        }
+        check(number(gate.tally(), 1) >= seen + 3 * (once.length / WordEar.HOP), "and the rows go on: " + gate.tally());
+        int more = number(gate.tally(), 0) - given;
+        check(more > 3 * SoundGate.HOLD && more <= 3 * (SoundGate.HOLD + 2 * SoundGate.ROWS), "the net ran for the knocks alone: " + gate.tally());
+        check(number(gate.tally(), 0) <= runs(ear), "the rows it was spared and got later count as spared");
+        check(new WakeEar(null, gate, 0).tally().equals(gate.tally()), "the listener hands it on");
+    }
+
+    private static int number(String tally, int which) { return Integer.parseInt(tally.replaceAll("[^0-9]+", " ").trim().split(" ")[which]); }
+
     /** How often the net runs in a minute without a voice, with one knock, and while somebody talks all the time. */
     private static void spared(byte[] net) throws Exception {
         int minute = RATE * 60;
@@ -249,6 +291,8 @@ public final class SoundGateTest {
         byte[] net = Files.readAllBytes(ROOT.resolve("app/src/main/res/raw/hey_autark.bin"));
         words(net);
         afterQuiet(net);
+        afterNothing(net);
+        tally(net);
         spared(net);
         anyNet();
         String hotword = new String(Files.readAllBytes(ROOT.resolve("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java")), StandardCharsets.UTF_8);

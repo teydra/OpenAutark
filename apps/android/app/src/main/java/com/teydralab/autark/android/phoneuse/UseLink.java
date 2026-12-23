@@ -71,6 +71,7 @@ public final class UseLink {
     static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
+    private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
 
     private final Context context;
@@ -121,11 +122,19 @@ public final class UseLink {
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
     public static void onLinked(Runnable listener) { linkChanged = listener; }
 
+    /** `listener` hears (any thread) when reachable() changed: the way to the device ended or stands again. */
+    static void onReach(Runnable listener) { reachChanged = listener; }
+
     /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
     static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
 
     private static void tellLinked() {
         Runnable listener = linkChanged;
+        if (listener != null) listener.run();
+    }
+
+    private static void tellReach() {
+        Runnable listener = reachChanged;
         if (listener != null) listener.run();
     }
 
@@ -146,8 +155,10 @@ public final class UseLink {
         AgentsHere.link(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
+        link.onLinked(UseLink::tellReach); // told apart from what the link does then: "Hey Autark" hears it whatever that comes to
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
         link.onUnlinked(this::unlinked);
+        link.onUnlinked(UseLink::tellReach);
         if (link.linked()) steps.post(this::attach);
         linked = this;
         tellLinked();

@@ -40,7 +40,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
 
     Mic(Context context) { this(context, false); }
 
-    /** `listener`: "Hey Autark"'s, for which a microphone that stays silent after every try is lost (LiveMic). */
+    /** `listener`: "Hey Autark"'s, read seldom (LiveMic), so its recorder keeps more. */
     Mic(Context context, boolean listener) {
         this.context = context;
         this.bytes = listener ? LISTENER_BYTES : LiveMic.BLOCK * 8;

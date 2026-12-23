@@ -403,7 +403,12 @@ final class TodoButton {
     };
     private boolean wakeHushed; // Android gives the app's own recording silence now
     private final Runnable wakeLate = this::stopWake;
-    private final Runnable wakeCheck = this::followWake;
+    /** When followWake looks again; and the look that comes then. */
+    private final WakeLook wakeLook = new WakeLook();
+    private final Runnable wakeCheck = () -> { wakeLook.byTime(); followWake(); };
+    private final WakeAlarm wakeAlarm;
+    /** Ends the listening for the phone's audio mode, null where Android does not tell it (before 12). */
+    private Runnable modeOver;
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
      *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
@@ -547,6 +552,7 @@ final class TodoButton {
         this.kept = new BubbleDraft(outbox, draftWork);
         this.sound = new BubbleSound(new File(service.getFilesDir(), BubbleSound.FOLDER));
         this.takes = new File(service.getFilesDir(), HeldAudio.FOLDER);
+        this.wakeAlarm = new WakeAlarm(service, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
@@ -580,6 +586,12 @@ final class TodoButton {
         place.registerOnSharedPreferenceChangeListener(lockChoice);
         AudioManager audio = service.getSystemService(AudioManager.class);
         if (audio != null) audio.registerAudioRecordingCallback(recordings, main);
+        if (audio != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { // a phone or internet call begins or ends
+            AudioManager.OnModeChangedListener mode = now -> followWake();
+            audio.addOnModeChangedListener(main::post, mode);
+            modeOver = () -> audio.removeOnModeChangedListener(mode);
+        }
+        UseLink.onReach(this::voiceChanged);
         sync();
     }
 
@@ -587,6 +599,7 @@ final class TodoButton {
     void close() {
         UseLink.onLinked(null);
         UseLink.onDraft(null);
+        UseLink.onReach(null);
         DotCall.PHONE.watch(null);
         main.removeCallbacks(callCheck);
         work.shutdownNow();
@@ -602,7 +615,8 @@ final class TodoButton {
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
             AudioManager audio = service.getSystemService(AudioManager.class);
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
-            main.removeCallbacks(wakeCheck); stopWake();
+            if (modeOver != null) modeOver.run();
+            main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close();
             stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
@@ -3732,9 +3746,10 @@ final class TodoButton {
 
     /** Hotword: the listener runs while the switch is on, whatever is on the screen, and while the phone is locked or dark if the
      *  person switched that on too – then only while the PC can be reached: it reads what was said, and calls, meetings and agents
-     *  are there, so a dark phone alone could do nothing (WakeWhen names what keeps it from listening). Looked at again every
-     *  Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on); each change is one line in the
-     *  phone's log, and the notice says it too. */
+     *  are there, so a dark phone alone could do nothing (WakeWhen names what keeps it from listening). Each state it reads calls it when it
+     *  changes; between those events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
+     *  ever on a dark phone where nothing happens. A state added here needs its event, or that phone stays deaf until the rare look. Each
+     *  change is one line in the phone's log, and the notice says it too. */
     private void followWake() {
         main.removeCallbacks(wakeCheck);
         if (putAway()) return; // sync came by here
@@ -3743,34 +3758,78 @@ final class TodoButton {
         boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();
         if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
         AudioManager audio = service.getSystemService(AudioManager.class);
-        if (micWatch.call(audio != null && audio.getMode() != AudioManager.MODE_NORMAL)) wakePace.free(); // a call is over: the microphone is there again
+        boolean calling = audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
+        if (micWatch.call(calling)) wakePace.free(); // a call is over: the microphone is there again
         WakeWhen state = WakeWhen.now(on, Mic.allowed(service), pc != null, dark, darkToo, reached, micBusy());
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
         wakeSeenDark = dark;
-        boolean mute = wake != null && !wakeTake && wake.mute();
-        if (mute && !micWatch.others()) wakeLost(wake); // open and deaf, and nobody else has the sound
+        // open and deaf, and nobody else has the sound: it stays open, as the sound may come back, and is opened anew when the pace says so
+        boolean mute = wake != null && !wakeTake && wake.mute(), deaf = mute && !micWatch.others();
+        if (deaf) wakeDeaf = true;
         boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);
+        if (deaf && may) wakeLost(wake);
         if (!state.may()) stopWake();
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
             if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
-        if (wake != null && wake.sounds()) wakeDeaf = false;
+        if (wake != null && wake.sounds()) { wakeDeaf = false; wakePace.heard(); }
         boolean taken = wake != null && !wakeTake && (mute || wakeHushed) && micWatch.others();
-        wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
-        if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();
-        if (on || summoned && root != null) main.postDelayed(wakeCheck, Hotword.CHECK_MS);
+        boolean news = wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
+        if (wakeLook.rare() && wake != null) wakeTally(wake, "still listening");
+        long now = SystemClock.elapsedRealtime();
+        boolean would = on && darkToo && pc != null, hold = wakePace.awake(now, reached) && would;
+        wakeAlarm.at(wakePace.rings(now, would));
+        boolean opening = wake != null && !wake.sounds() && !wake.mute(); // it gives sound soon, turns mute or is lost
+        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), wakePace.due(now));
+        main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
+        if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
+        if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();
     }
 
-    /** What the listener does now, for the phone's log (once per change) and the notice. */
-    private void wakeNow(WakeWhen state, boolean dark) {
+    /** The PC of the locked phone has been away for long and the alarm rang (main thread): one try to reach it, the processor on until it is
+     *  through (WakePace.rang). It takes nothing else up: the PC being there again is an event of its own. */
+    private void wakeTry() {
+        if (closed) return;
+        wakePace.rang(SystemClock.elapsedRealtime());
+        UseLink pc = UseLink.linked();
+        android.util.Log.i("autark", "Hey Autark: out of reach for long, one try now");
+        if (pc != null) pc.reconnect();
+        followWake();
+    }
+
+    /** What the listener did, for the phone's log: words nobody heard leave no other trace. */
+    private void wakeTally(WakeWord listener, String when) {
+        String tally = listener.tally();
+        if (!tally.isEmpty()) android.util.Log.i("autark", "Hey Autark: " + when + "; " + tally + "; " + wakeLook.looks() + " looks so far");
+    }
+
+    /** Somebody may be at the phone: what changes there need not be told. Exactly what the screen broadcasts tell of – PhoneReport.lit
+     *  is another matter, its display may follow later; without those broadcasts no phone counts as left alone. */
+    private boolean inUse() {
+        PowerManager power = service.getSystemService(PowerManager.class);
+        return !watchingLock || power == null || power.isInteractive();
+    }
+
+    /** Something of "Hey Autark" ended or begins: a look soon, also where none was due for minutes. */
+    private void lookSoon() {
+        if (closed) return;
+        wakeLook.stir();
+        main.removeCallbacks(wakeCheck);
+        main.postDelayed(wakeCheck, WakeLook.CHECK_MS);
+    }
+
+    /** What the listener does now, for the phone's log (once per change) and the notice; whether it changed. */
+    private boolean wakeNow(WakeWhen state, boolean dark) {
         String line = state == WakeWhen.OFF ? "" : state.line(dark, appFront, root != null);
-        if (line.equals(wakeLine)) return;
+        if (line.equals(wakeLine)) return false;
         wakeLine = line;
-        if (state == WakeWhen.OFF) return;
+        if (state == WakeWhen.OFF) return true;
         android.util.Log.i("autark", "Hey Autark: " + line);
+        if (wakeLook.rare()) android.util.Log.w("autark", "Hey Autark: only the rare look found that, no event told of it");
         KeepAlive.hears(state.notice);
+        return true;
     }
 
     /** A bubble the words called out goes again once nothing of that is left: no take, no call, nothing on its way, no draft. */
@@ -3783,14 +3842,21 @@ final class TodoButton {
     }
 
     /** The dark phone's processor stays on from one look to the next: while it listens, during a turn, and in the moment between the
-     *  turn's microphone and the call's, when nothing else holds it. By its time limit it ends by itself. */
-    private void stayAwake() {
+     *  turn's microphone and the call's, when nothing else holds it. By its time limit it ends by itself. An open microphone keeps the
+     *  processor on anyway (Android's audio server holds "AudioIn" for it, RecordThread in audioflinger/Threads.cpp), so this one costs
+     *  nothing beside it – it is there for the moments without one: a microphone that opens, is opened anew or is tried again later,
+     *  and a PC that went for a moment. */
+    private void stayAwake(long limit) {
         if (wakeAwake == null) {
             PowerManager power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
             wakeAwake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:hotword");
             wakeAwake.setReferenceCounted(false); // each look starts the limit anew
         }
-        wakeAwake.acquire(3 * Hotword.CHECK_MS);
+        wakeAwake.acquire(limit);
+    }
+
+    private void letSleep() {
+        if (wakeAwake != null && wakeAwake.isHeld()) wakeAwake.release();
     }
 
     private PowerManager.WakeLock wakeAwake;
@@ -3805,20 +3871,22 @@ final class TodoButton {
         wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
-        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }))) { wake = listener; TestLink.log("listening, dark " + dark); }
+        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),
+                () -> main.post(() -> { if (wake == listener) followWake(); }))) { wake = listener; TestLink.log("listening, dark " + dark); } // it gives sound now, or fell silent
         else wakeLost(listener);
     }
 
-    /** The microphone went, could not be had or gave only silence: one line in the phone's log says which (review of PR 837:
+    /** The microphone went, could not be had or gives only silence: one line in the phone's log says which (review of PR 837:
      *  a deaf listener said nothing), and it is asked for again later, each time after a longer pause, so its green dot does
-     *  not go on and off. */
+     *  not go on and off. A silent one is opened anew right now (followWake) and stays open through that pause. */
     private void wakeLost(WakeWord listener) {
         String why = listener.why();
+        boolean anew = listener.mute();
         wakeDeaf = true;
         stopWake();
         long pause = wakePace.lost(SystemClock.elapsedRealtime());
         android.util.Log.w("autark", "Hey Autark: the microphone " + (why != null ? why : "went") + " (service holds microphone: " + KeepAlive.micTypeHeld()
-                + "); again in " + pause / 1000 + " s");
+                + "); " + (anew ? "opened anew, if it stays silent again in " : "again in ") + pause / 1000 + " s");
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
@@ -3831,7 +3899,11 @@ final class TodoButton {
     void microphone() {
         micWatch.given(SystemClock.elapsedRealtime());
         stopWake();
+        voiceChanged();
     }
+
+    /** One of the things followWake reads changed (any thread): it looks once this is through. */
+    void voiceChanged() { main.post(this::followWake); }
 
     /** The listener ends; its microphone is released when this returns (WakeEar.stop). One a take took over stays the take's. */
     private void stopWake() {
@@ -3839,13 +3911,18 @@ final class TodoButton {
         wakeTake = false;
         WakeWord listener = wake;
         wake = null;
-        if (listener != null) { listener.stop(); TestLink.log("listener stopped"); }
+        if (listener == null) return;
+        listener.stop(); TestLink.log("listener stopped");
+        wakeTally(listener, "the listener ends");
+        lookSoon(); // whoever stopped it need not think of starting it again
     }
 
     /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
     private void woke() {
         TestLink.log("woke, dark " + locked());
         if (wakeTake) return;
+        wakeTally(wake, "the words were heard");
+        lookSoon(); // the take has the microphone from here on: the listener comes back after it
         boolean dark = guarded();
         if (closed || micBusy()) { stopWake(); return; }
         if (!dark && root == null) { // put away: it comes out for what is said now
@@ -5059,6 +5136,7 @@ final class TodoButton {
         renderCall();
         long wait = DotCall.PHONE.overIn(SystemClock.elapsedRealtime());
         if (wait >= 0) main.postDelayed(callCheck, wait);
+        voiceChanged();
     }
 
     private void checkCall() {
