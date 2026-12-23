@@ -17,7 +17,7 @@ import java.util.List;
  * Owns: the one rule. A document is named "work" or "work/<name>/<name>"; each name on the way is an ordinary file or folder, never a
  * link and never hidden (a leading dot: .git, .env, .claude, task worktrees). While the phone's Linux is not set up there is nothing.
  * Never: shows the runtime's data, sign-ins or keys – they lie beside the work folder in home, and what is not below it has no name
- * here; follows a link; writes over a file that is there; deletes a repository, whose history nobody sees here.
+ * here; follows a link; writes over a file that is there; lets what it does not show vanish when a folder is moved away (delete).
  * It keeps other apps out, not the agents: their programs are this app's own
  * Android user, so one that swaps a folder for a link between the look and the opening wins nothing it could not read itself.
  */
@@ -111,13 +111,16 @@ final class WorkFolders {
     }
 
     /**
-     * For good, a folder with all that is in it. Not one with a repository in it: to move a folder to another app, the Files app copies
-     * what it sees and then deletes it here, and the history would be gone unseen. An agent deletes a repository. The top itself stays.
+     * For good, a folder with all that is in it. To move one to another app, the Files app copies and deletes what it sees, file by file,
+     * and each folder after what was in it (DocumentsUI, MoveJob.processDocument). What it does not see would be gone unseen, so two stay:
+     * a folder with a repository in it, whose history that is, and one that looks empty and is not (.env, a link). With its files still in
+     * it, it is the person who deletes it. An agent deletes those two. The top itself stays.
      */
     void delete(String id) throws IOException {
         parent(id);
         Path gone = of(id);
         if (history(gone)) throw new IOException("a repository is in it");
+        if (onlyHidden(id, gone)) throw new IOException("it looks empty and is not");
         LinuxFiles.remove(gone);
     }
 
@@ -132,6 +135,12 @@ final class WorkFolders {
             for (Path one : list) if (history(one)) return true;
         }
         return false;
+    }
+
+    /** A folder that shows nothing and is not empty: what is left of one when all it showed was moved away. */
+    private boolean onlyHidden(String id, Path at) throws IOException {
+        if (!folder(at) || !within(id).isEmpty()) return false;
+        try (DirectoryStream<Path> list = Files.newDirectoryStream(at)) { return list.iterator().hasNext(); }
     }
 
     static boolean isBelow(String parent, String id) { return id.startsWith(parent + "/"); }

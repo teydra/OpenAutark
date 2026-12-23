@@ -28,6 +28,7 @@ public final class WorkFoldersTest {
             onlyTheWork(base.resolve("b"));
             links(base.resolve("c"));
             changes(base.resolve("d"));
+            movedAway(base.resolve("e"));
         } finally {
             for (Path junction : JUNCTIONS) Files.deleteIfExists(junction); // Java takes one for a folder and would walk in a circle
             LinuxFiles.remove(base);
@@ -159,6 +160,39 @@ public final class WorkFoldersTest {
         work.delete("work/Plans (1)");
         check(names(work, "work").isEmpty() && !Files.exists(top.resolve("Plans (1)")), "a deleted folder is gone whole");
         check(WorkFolders.isBelow("work/a", "work/a/b") && !WorkFolders.isBelow("work/a", "work/ab") && !WorkFolders.isBelow("work/a", "work/a"), "below means below");
+    }
+
+    /** A folder moved to another app: what the Files app shows goes along, and what it does not show is never lost. */
+    private static void movedAway(Path phonepc) throws Exception {
+        WorkFolders work = set(phonepc);
+        Path top = phonepc.resolve("home/Workforce"), app = Files.createDirectories(phonepc.resolve("another app"));
+        file(top.resolve("Plain/a.txt"), "one");
+        file(top.resolve("Plain/deep/b.txt"), "two");
+        Files.createDirectories(top.resolve("Plain/empty"));
+        moveOut(work, "work/Plain", app);
+        check(!Files.exists(top.resolve("Plain")) && text(app.resolve("Plain/deep/b.txt")).equals("two") && Files.isDirectory(app.resolve("Plain/empty")), "a folder that shows all it has goes whole");
+        file(top.resolve("App/deep/.env"), "hidden");
+        file(top.resolve("App/deep/b.txt"), "two");
+        refused(() -> moveOut(work, "work/App", app), "with something hidden the move ends at the folder that holds it");
+        check(text(top.resolve("App/deep/.env")).equals("hidden") && text(app.resolve("App/deep/b.txt")).equals("two"), "what was shown went along, the rest is still here");
+        refused(() -> work.delete("work/App/deep"), "a folder that looks empty and is not stays");
+        file(top.resolve("Code/repo/.git/config"), "history");
+        file(top.resolve("Code/repo/main.ts"), "work");
+        refused(() -> moveOut(work, "work/Code", app), "a repository in it ends it too");
+        check(text(top.resolve("Code/repo/.git/config")).equals("history"), "and its history is still here");
+        file(top.resolve("App/deep/c.txt"), "three");
+        work.delete("work/App");
+        check(!Files.exists(top.resolve("App")), "the person deletes a folder that shows something: it goes with what is hidden in it");
+    }
+
+    /** Android's own order (DocumentsUI, MoveJob.processDocument): each thing is copied, then deleted, a folder after what it shows; a refusal ends it all. */
+    private static void moveOut(WorkFolders work, String id, Path into) throws IOException {
+        Path from = work.of(id), to = into.resolve(from.getFileName().toString());
+        if (Files.isDirectory(from)) {
+            Files.createDirectory(to);
+            for (String name : names(work, id)) moveOut(work, id + "/" + name, to);
+        } else Files.copy(from, to);
+        work.delete(id);
     }
 
     private static WorkFolders set(Path phonepc) throws IOException {

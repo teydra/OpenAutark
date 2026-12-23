@@ -160,17 +160,21 @@ Commits carry the name git is told, as on a PC; where nobody told it one, "Autar
 
 **How the token travels.** It is the same on a phone and on a PC. `engines/git-signin.ts` names `wf git-credential` to git as the helper for
 `https://github.com`, through git's own variables, in every agent's shell. git runs it, it asks the runtime (`github.credential`), and the runtime
-answers only the named, proven session of an agent. In Trust mode the agent just works; in Secure mode the person is asked under the
-switch for sign-ins. The token goes through git's pipe as a ready header that git keeps from every other helper: it is in no
-file, no log, no argument and no environment. Another host, `http` or a redirect gets nothing. git 2.46 or newer can take it so; the phone has
-one, and an older git on a PC works as it did before. **What this does not hide:** an agent may run the helper itself. What comes back to
-its model is masked like every stored secret, but a command it writes can use the token. The switch is the control.
+answers only an agent of its own company, by the proof that agent's shell carries until the runtime restarts. In Trust mode the agent just
+works; in Secure mode the person is asked under the switch for sign-ins. The token goes through git's pipe as a ready header marked as not to
+be kept: Autark puts it in no file, log, argument or environment, and git's own `store` and `cache` leave it alone. Any other helper that git
+has for github.com is handed it with that mark. Another host, `http` or a redirect gets nothing. git 2.46 or newer can take it so; the phone
+has one, and an older git on a PC works as it did before. **What this does not hide:** an agent may run the helper itself. Autark's own shell
+masks the token on its way to the model like every stored secret; the shells of Claude Code and Codex do not, and any command an agent writes
+can use it. The switch is the control.
 
 **The Files app.** While the phone's Linux is set up, Android's own Files app has "Autark" among its places: the agents' work folder
 (`Workforce`), to open, copy in and out, make a folder, rename and delete. `WorkFolders.java` holds the one rule. The runtime's data, sign-ins and keys lie
 beside that folder and have no name there. A name that begins with a dot and a link are not shown and not followed. So a repository
-copied out comes without its `.git`: to take a whole one along, let the agent push or pack it. Moving to another app is a copy and then a delete
-([MoveJob]), so a repository, or a folder with one in it, is not deleted there: its history would be gone unseen. An agent deletes it.
+copied out comes without its `.git`: to take a whole one along, let the agent push or pack it. Moving to another app copies and deletes file
+by file, each folder after what was in it ([MoveJob]), and what is not shown would be gone unseen. So two kinds of folder are not deleted there:
+one with a repository in it, and one that looks empty and is not (a `.env`). Moving such a folder takes along files that are shown and stops
+there; the hidden ones stay on the phone, and in a repository `git restore .` brings the committed files back. An agent deletes what stayed.
 A clone an agent puts elsewhere in its home folder is not shown.
 
 ## What was measured

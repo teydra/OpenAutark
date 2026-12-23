@@ -31,7 +31,7 @@ const modules = path.join(root, 'node_modules');
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const bundle = path.join(root, 'app', 'runtime-cli.mjs');
 const built = JSON.parse(await readFile(path.join(root, 'app', 'build.json'), 'utf8').catch(() => {
-  throw new Error('app/runtime-cli.mjs is not built: run node scripts/build.mjs --only cli first');
+  throw new Error('app/runtime-cli.mjs is not built: run node scripts/build.mjs --only cli,wf first');
 }));
 await stat(bundle);
 const wf = path.join(root, 'app', 'wf.mjs');

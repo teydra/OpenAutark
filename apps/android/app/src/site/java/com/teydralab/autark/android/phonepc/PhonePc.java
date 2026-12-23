@@ -199,9 +199,9 @@ public final class PhonePc {
             LinuxHome linux = AndroidPhone.linux(app);
             linux.removeWork(); // the keys first
             linux.removeLinux();
-            WorkFiles.changed(app);
             prefs(app).edit().clear().commit();
         } catch (IOException e) { Log.w("PhonePc", "the phone's PC was not removed whole; the app's next start goes on", e); }
+        WorkFiles.changed(app); // also where a file stayed: the place in the Files app may be gone already
         say(PcRun.Status.of(PcRun.State.OFF));
     }
 

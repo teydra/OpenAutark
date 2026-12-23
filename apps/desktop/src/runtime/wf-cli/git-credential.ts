@@ -1,9 +1,10 @@
 // `wf git-credential get|store|erase` (2.1.101): the credential helper git itself runs in an agent's shell (engines/git-signin.ts
 // names it to git, for https://github.com alone). `get` asks the runtime for the stored GitHub sign-in (github.credential) and
 // answers in git's own words (git-scm.com/docs/git-credential); `store` and `erase` do nothing: the sign-in lives in Autark.
-// The answer is a ready Authorization header marked ephemeral, which git keeps from every other helper. As user name and password
-// git handed it on, and a second helper such as `store` wrote it to its file (tried 23.12.2026 with git 2.43 and 2.56). So a git
-// that cannot take the header gets no token, but a sentence.
+// The answer is a ready Authorization header marked ephemeral. git hands it to every other helper it has for github.com with that
+// mark, and its own `store` and `cache` keep none of it (git 2.46, credential-store.c, credential-cache--daemon.c). As user name and
+// password `store` wrote it to its file (tried 23.12.2026 with git 2.43 and 2.56). So a git that cannot take the header gets no
+// token, but a sentence.
 // Owns: reading git's question strictly, and the answer. Never: answers for another address, or prints the token anywhere but to git.
 
 import { isGitHubGit } from '../../shared/model/github.ts';
