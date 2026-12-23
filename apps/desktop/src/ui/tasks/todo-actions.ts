@@ -29,22 +29,4 @@ export function todoActions(task: Pick<Task, 'assigneeKind' | 'createdBy' | 'wid
   };
 }
 
-/** What the row's check sends as the answer (tasks.finish); `answer` undefined = a plain "Done". */
-export interface CheckAnswer { answer?: unknown }
-
-/** The answer a single tick gives this to-do, or undefined when only its widget can finish it. */
-export function checkAnswer(task: Pick<Task, 'assigneeKind' | 'createdBy' | 'widget' | 'status'>): CheckAnswer | undefined {
-  if (task.assigneeKind !== 'human' || isFinished(task.status) || appWidgetOf(task.widget)) return undefined;
-  const widget = task.widget;
-  switch (widget?.type) {
-    case undefined: return {};
-    case 'confirm': return { answer: { done: true } };
-    case 'timer': return { answer: { event: 'done' } };
-    case 'checklist': {
-      const items = Array.isArray(widget.items) ? widget.items : [];
-      const texts = items.map((item: unknown) => (typeof item === 'string' ? item : typeof (item as { text?: unknown })?.text === 'string' ? (item as { text: string }).text : '')).filter(Boolean);
-      return { answer: { checked: texts, open: [] } };
-    }
-    default: return undefined;
-  }
-}
+export { checkAnswer, type CheckAnswer } from '../../shared/model/task-check.ts';

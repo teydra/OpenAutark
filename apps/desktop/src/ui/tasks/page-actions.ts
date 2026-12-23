@@ -12,11 +12,12 @@ import type { DayView } from '../lib/day-store.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
-import { rpc } from '../lib/rpc.ts';
+import { platform } from '../lib/platform.ts';
+import { desktopPort, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { dropTask, putTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { checkAnswer } from './todo-actions.ts';
+import { checkAnswer, tickRow } from '../../shared/model/task-check.ts';
 
 export async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
   try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
@@ -45,6 +46,10 @@ export async function sendLine(text: string, choice: PhraseChoice, files: readon
 export async function tick(task: Task): Promise<boolean> {
   const check = checkAnswer(task);
   if (!check) return false;
+  if (platform === 'desktop') {
+    if (!desktopPort?.peek()) return false; // never queue a check across a desktop reconnect
+    return Boolean(await act(() => rpc.call('todos.tickDesktop', { ...tickRow(task), clientId: newId('up') }), 'Could not complete'));
+  }
   return Boolean(await act(() => rpc.call('tasks.finish', { id: task.id, clientId: newId('up'), ...(check.answer === undefined ? {} : { answer: check.answer }) }), 'Could not complete'));
 }
 
