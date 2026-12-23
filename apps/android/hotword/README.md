@@ -162,14 +162,18 @@ were right, 10 asked back, 7 waited for more words, none did a wrong thing. All 
 ### Once more, without the name
 
 After "I did not understand that." the phone listens for 8 seconds more, once in a turn, and nobody has to say the name again. Others
-may be talking there, so the PC is first asked whether the words go on with that line (`calls.said` with `after`,
-`spoken-after.ts`): two answers side by side, and only two sure ones (0.9 each) let them count. Else the turn ends without a word
-and keeps nothing. After a question back ("Call whom?") the question stays open and nobody is asked: only an answer to it counts.
+may be talking there, so the PC is first asked whether the words go on with that line (`calls.said` with `after`, `spoken-after.ts`):
+two answers side by side, and only two sure ones (0.9 each) let them count. The question knows none of the person's chats and tasks,
+so words count as well when the reading is sure (0.95) of a chat or a task they name. Else the turn ends without a word and keeps
+nothing. After a question back ("Call whom?") the question stays open and nobody is asked: only an answer to it counts.
 
 Measured on 23 December 2026 with computer voices, half of them with noise or a second voice behind, English and German: of 40
-requests said after that line 35 were taken (likely 74 to 95 %), of 80 lines of everyday talk and films 4. The answer takes 1.5 s
-in the middle, one in ten over 2.6 s, beside the reading and not after it. The same question after "Sent." and "Stopped." took under half of the requests, so
-there the phone does not listen on. How often others speak in those 8 seconds is not measured.
+requests said after that line 35 were taken (likely 74 to 95 %), of 80 lines of everyday talk and films 4. The answer takes 1.5 s in
+the middle, one in ten over 2.6 s, beside the reading and not after it. The same question after "Sent." and "Stopped." took under half
+of the requests, so there the phone does not listen on. Of 54 more requests, written and not spoken, most to a chat or a task, the
+question alone took 30 and together with the reading 47, and of all 124 unrelated lines still 4. Missed is mostly what names nobody
+("Somebody should order paper"); taken by mistake is "Do you know if Clara is free?" said to somebody else, when an agent is called
+Clara. How often others speak in those 8 seconds is not measured.
 
 ## Made from
 

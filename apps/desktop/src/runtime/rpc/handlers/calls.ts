@@ -34,8 +34,8 @@ import { autoCall } from '../../calls/auto-target.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
-import { isAfter } from '../../calls/spoken-after.ts';
-import { afterModel, nameModel, spokenModel } from '../../calls/spoken-model.ts';
+import { saidAfter } from '../../calls/spoken-after.ts';
+import { afterModel, nameModel, spokenModel, type ReadSpoken } from '../../calls/spoken-model.ts';
 import { isNamed } from '../../calls/spoken-name.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
@@ -227,10 +227,9 @@ export function register(table: HandlerTable): void {
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
     const after = optText(o, 'after', { max: 200 });
-    const read = spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, spokenModel(ctx.services));
-    if (!after) return read;
-    const [said, forMe] = await Promise.all([read, isAfter(after, words, afterModel(ctx.services))]); // side by side: the person waits
-    return forMe || said.kind === 'send' ? said : { kind: 'other' }; // who says the end word means Autark
+    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, model);
+    const model = spokenModel(ctx.services);
+    return after ? saidAfter(after, words, afterModel(ctx.services), model, read) : read(model);
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',

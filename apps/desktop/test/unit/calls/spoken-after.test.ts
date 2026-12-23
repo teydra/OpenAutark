@@ -4,9 +4,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AFTER_SURE, afterInput, afterSure, isAfter } from '../../../src/runtime/calls/spoken-after.ts';
+import { AFTER_SURE, afterInput, afterSure, isAfter, PLACE_SURE, saidAfter } from '../../../src/runtime/calls/spoken-after.ts';
 import { NAME_CHARS } from '../../../src/runtime/calls/spoken-name.ts';
 import { afterModel } from '../../../src/runtime/calls/spoken-model.ts';
+import type { SpokenReading } from '../../../src/runtime/calls/spoken-reading.ts';
+import type { SpokenCommand } from '../../../src/shared/model/call-spoken.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
@@ -28,6 +30,28 @@ test('the words are for Autark only when two answers are a sure yes', async () =
   assert.equal(await isAfter(LINE, 'Then I will believe you.', says(0.99, 0)), false, 'one answer alone lets nothing in');
   assert.equal(await isAfter(LINE, 'Call Thomas.', says(0.99, undefined)), false, 'nor one whose second never came');
   assert.equal(await isAfter(LINE, 'Call Thomas.', says(undefined, undefined)), false, 'no answer');
+});
+
+test('a chat or task the reading is sure of counts as well, and so does the end word', async () => {
+  const thomas = { kind: 'chat', id: 'c1', name: 'Thomas', label: 'Thomas' } as const;
+  const command = { kind: 'note', text: 'Ask Thomas whether the customer has answered.' } as const;
+  const asked = (reading: SpokenReading | undefined, sure: number | undefined, said: SpokenCommand = command) =>
+    saidAfter(LINE, command.text, async () => sure, async () => reading, async (model) => { await model({ words: command.text, places: [thomas], now: 0 }); return said; });
+  assert.deepEqual(await asked({ want: 'tell', place: thomas, sure: PLACE_SURE }, 0), command, 'the question alone knows no Thomas');
+  assert.deepEqual(await asked({ want: 'tell', place: thomas, sure: PLACE_SURE - 0.01 }, 0), { kind: 'other' }, 'a doubt about the place');
+  assert.deepEqual(await asked({ want: 'task', sure: 1 }, 0), { kind: 'other' }, 'something to do that names nobody is said between people too');
+  assert.deepEqual(await asked({ want: 'task', sure: 1 }, 1), command);
+  assert.deepEqual(await asked(undefined, 0), { kind: 'other' }, 'no reading');
+  assert.deepEqual(await asked(undefined, 0, { kind: 'send', text: 'x' }), { kind: 'send', text: 'x' });
+  const broken = saidAfter(LINE, 'Order paper.', async () => { throw new Error('no plan'); }, async () => undefined, async () => ({ kind: 'more' }));
+  assert.deepEqual(await broken, { kind: 'other' }, 'a question that breaks is a no');
+});
+
+test('the second reading of the same words decides about the place, not the first', async () => {
+  const thomas = { kind: 'chat', id: 'c1', name: 'Thomas', label: 'Thomas' } as const;
+  const readings: SpokenReading[] = [{ want: 'call', place: thomas, sure: 1 }, { want: 'talk', sure: 1 }];
+  const ask = { words: 'x', places: [], now: 0 };
+  assert.deepEqual(await saidAfter(LINE, 'x', async () => 0, async () => readings.shift(), async (model) => { await model(ask); await model(ask); return { kind: 'more' }; }), { kind: 'other' });
 });
 
 test('line and words reach the model as one quoted string each, and only the start of the words', async () => {
