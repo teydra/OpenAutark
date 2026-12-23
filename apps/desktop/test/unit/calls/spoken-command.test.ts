@@ -286,10 +286,14 @@ test('command words bent by a metre of air still count right after "Hey Autark" 
   for (const words of ['Dritte Montagsrunde bei.', '3. Montagsrunde bei.', 'Joined the Montagsrunde']) {
     assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-monday', name: 'Montagsrunde' }, words);
   }
-  for (const words of ['Abwischen.', 'Cunts.']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  for (const words of ['Abwischen.', 'Cunts.', 'Stoff', 'Stoch.', 'Stab!', 'Stach.']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  for (const words of ['Stoff für die Vorhänge', 'Stock', 'Stadt', 'Dach']) assert.deepEqual(await read({ words, final: true }, none), { kind: 'request', text: words }, words);
   for (const words of ['Rufe Annammeier an.', 'Ruf eine Meier an.', 'Rufe an der Meier an.']) { // the name in one word, or only its end
     assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, words);
   }
+  const staff = [...chats, chat('c-staff', 'Staff', ['otto', 'mia'])];
+  assert.deepEqual(await read({ words: 'Staff.', asked: { action: 'call', among: [] } }, nobody, [], staff), { kind: 'call', conversationId: 'c-staff', name: 'Staff' }, 'a chat of that name is no stop');
+  assert.deepEqual(await read('Stoff.', nobody, [], staff), { kind: 'stop' }, 'one that only sounds like the chat still is');
   assert.deepEqual(await read({ words: 'It is cold, Thomas is ill', final: true }, none), { kind: 'request', text: 'It is cold, Thomas is ill' }, 'a bent word in a sentence is only a word');
 });
 

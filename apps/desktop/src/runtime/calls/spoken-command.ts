@@ -115,8 +115,8 @@ function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[], said
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. */
 export async function spokenCommand(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken): Promise<SpokenCommand> {
   const words = opened(input.words);
-  if (stops(words)) return { kind: 'stop' };
   const all = callTargets(s, chats, running);
+  if (stops(words, all.map((target) => target.name))) return { kind: 'stop' };
   /** An agent's own chat says what it does: "the one who does the taxes". */
   const roleOf = (chatId: string): string | undefined => {
     const agents = chats.find((chat) => chat.id === chatId)?.members.filter((member) => member.kind === 'agent' && member.leftAt === undefined) ?? [];
