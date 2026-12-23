@@ -1,5 +1,5 @@
 // Calls rebuilt (DESIGN 07.12.2026 §9.1): fixed live states of a call for the screens' unit and window tests and for a
-// look at the screens without a running call (dev): two agents in, ten listening and one knocking; the same call stopped;
+// look at the screens without a running call (dev): two agents in, ten listening and one knocking; the same call
 // a quiet voice; the call floor (who is next, who wants to speak); a ringing agent's call; recent calls. Names are the tests' usual ones (Ava, Ben …), never real people.
 // A window shows one of them when localStorage 'autark.demoCall' names it (call-live-store.ts) – nothing else reads them.
 // Owns: these values. Never: reaches the runtime, starts audio.
@@ -42,18 +42,12 @@ function base(conversationId: string, now: number): CallLiveState {
 }
 
 /** The demo states by name (localStorage 'autark.demoCall'). */
-export const DEMO_STATES = ['normal', 'stopped', 'quiet', 'api', 'floor', 'meeting', 'meeting-away', 'meeting-share'] as const;
+export const DEMO_STATES = ['normal', 'quiet', 'api', 'floor', 'meeting', 'meeting-away', 'meeting-share'] as const;
 export type DemoState = (typeof DEMO_STATES)[number];
 
 /** A running call in `conversationId` as `name` shows it, its clock `now`. */
 export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, now = T0): CallLiveState {
   const state = base(conversationId, now);
-  if (name === 'stopped') {
-    state.agents = state.agents.map((agent) => (agent.agentId === 'agent-ava' ? { ...agent, held: true, working: false, speaking: false } : agent));
-    state.stop = { at: now - 4_000, by: 'word', agents: ['agent-ava'], doing: { 'agent-ava': 'running tests' } };
-    state.caption = [{ at: now - 4_000, from: 'person', name: 'You', text: 'Stop. Nein, stop.', source: 'person-mic' }, { at: now - 3_000, from: 'voice:agent-ava', name: 'Ava', text: 'Gestoppt.' }];
-    state.seq = 2;
-  }
   if (name === 'quiet') {
     state.voice = { ...state.voice!, mode: 'quiet' };
     state.agents = state.agents.filter((agent) => agent.role !== 'knocking').map((agent) => ({ ...agent, speaking: false }));

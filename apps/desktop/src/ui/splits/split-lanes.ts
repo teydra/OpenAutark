@@ -22,6 +22,11 @@ export interface Lane<T> {
 
 export interface LaneRow<T> { from: number; to?: number; lanes: Lane<T>[] }
 
+/** Each part's newest row, by its `from` – what a part waits for now stands there alone, not in its earlier rows (2.1.189). */
+export function newestRows<T>(rows: readonly LaneRow<T>[]): ReadonlyMap<string, number> {
+  return new Map(rows.flatMap((row) => row.lanes.map((lane) => [lane.partId, row.from] as const)));
+}
+
 /** The rows of a group's parts (idx order inside a row) and the parts still waiting to start. */
 export function laneRows<T extends { createdAt: number }>(parts: readonly LanePart[], itemsOf: (partId: string) => readonly T[]): { rows: LaneRow<T>[]; waiting: LanePart[] } {
   const started = parts.filter((part) => part.startedAt !== undefined).sort((a, b) => a.idx - b.idx);

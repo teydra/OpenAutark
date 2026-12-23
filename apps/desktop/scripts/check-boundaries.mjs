@@ -45,12 +45,14 @@ export const ENTRIES = [
   'src/main/index.ts',
   'src/preload/index.ts',
   'src/preload/meeting.ts', // 19.12.2026: the preload of an agent's meeting window (app/meeting.cjs, main/meeting-window.ts)
+  'src/preload/site.ts', // 23.12.2026: the preload of the person's website tabs (app/site.cjs, main/workspace-browser.ts)
   'src/runtime/entry-electron.ts',
   'src/runtime/cli.ts',
   'src/runtime/engines/codex/release.ts', // release validation imported by scripts/codex-watch.mjs
   'src/runtime/texts/feed-keys.ts', // 19.12.2026: these three by scripts/texts-feed.mjs, which signs with the app's own code
   'src/runtime/texts/manifest.ts',
   'src/runtime/texts/signature.ts',
+  'src/shared/model/local-speech-models.ts', // 23.12.2026: the pinned speech models scripts/speech-models-watch.mjs holds against their source
   'src/runtime/wf-cli/wf.ts',
   'src/ui/main.tsx',
   'src/ui/pwa/sw.ts',
@@ -58,6 +60,13 @@ export const ENTRIES = [
   'src/ui/lib/pcm-worklet.ts', // D13: the microphone's AudioWorklet module, bundled as its own file (app/ui/pcm-worklet.js)
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
+  'src/runtime/calls/relay/relay-main.ts', // 22.12.2026: the meeting relay's own process (app/relay.mjs, calls/relay/relay-process.ts)
+  'src/runtime/calls/relay/firewall.ts', // from here to the bridge page by scripts/meeting-relay-check.mjs, which runs the relay without the app
+  'src/runtime/calls/relay/relay-host.ts',
+  'src/runtime/calls/relay/relay-process.ts',
+  'src/runtime/http/pinhole.ts',
+  'src/runtime/http/portmap.ts',
+  'src/ui/meeting/picture-page.ts', // 22.12.2026: the page that sends what an agent shows in a call (app/call-picture-page.js, main/picture-window.ts)
   'src/ui/meeting/bridge-page.ts', // 19.12.2026: the page that carries a call's sound into an outside meeting (app/meeting-bridge-page.js, main/bridge-window.ts)
   'src/ui/meeting/guest-page.ts', // 18.12.2026: the guest's meeting page in a browser, shipped by apps/website (build.mjs /meet)
 ];

@@ -2,7 +2,7 @@
 // phone linked through the Autark app answer over the app's own encrypted link – no ADB, no cable, works on mobile data. Read-only,
 // no new Android permission: the status is what Android's plain APIs give, the log is Autark's own (the phone reads its own
 // process's log and masks tokens, keys, passwords, e-mail addresses and phone numbers before a line leaves it). Every other
-// maintenance tool has no link route yet and says so. The result keeps the ADB route's shape where the fields overlap; a field the
+// maintenance tool needs ADB (through the app, app-shell.ts, or on this PC) and says so. The result keeps the ADB route's shape where the fields overlap; a field the
 // app cannot read is left out, not faked. drivers.ts decides which route a call takes; this file only does the link route's part.
 // Owns: the link route's requests, answers (shape-checked, bounded again here) and refusal lines. Never: picks ADB or the app, or runs an ADB command.
 
@@ -21,9 +21,9 @@ export const MAINTENANCE_OFF = 'Phone use is off. Turn on Phone use in the Autar
 
 const OLD_APP = (what: string) => `This Autark app version cannot ${what} yet – update the Autark app on that phone (it updates itself); no read ran.`;
 
-/** Says in one line what is true for a tool with no link route: it works over ADB, not yet over the Autark link. */
+/** Says in one line what is true for a tool with no link route: it needs ADB, and what gives it. */
 export const noLinkRoute = (kind: Maintenance['kind']) => new WorkforceError('unavailable',
-  `phone.${kind} works over ADB, not yet over the Autark link. This phone is linked through the Autark app, and no ADB phone here is surely the same one: pass its ADB serial from phone.status as device or set ADB up (knowledge.open devices/adb). No command was sent.`);
+  `phone.${kind} needs ADB. The person switches on Full access in the settings of the Autark app on the phone, once; after that it works from anywhere. Else pass the ADB serial from phone.status as device: no ADB phone here is surely this one (knowledge.open devices/adb). No command was sent.`);
 
 /** What the link itself can answer; everything else needs ADB. */
 export const overLink = (kind: Maintenance['kind']): boolean => kind === 'status' || kind === 'logcat';
@@ -49,6 +49,7 @@ export function statusOf(serial: string, raw: unknown): Record<string, unknown> 
   put(out, 'display', DISPLAYS.has(from.display) ? from.display : undefined);
   put(out, 'interactive', flag(from.interactive));
   put(out, 'locked', flag(from.locked));
+  put(out, 'covered', from.covered === true ? true : undefined); // Autark's black cover: the display is on and looks black
   put(out, 'batteryPercent', whole(from.batteryPercent, 100));
   put(out, 'charging', flag(from.charging));
   put(out, 'androidVersion', text(from.androidVersion, 80));

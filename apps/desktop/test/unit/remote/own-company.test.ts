@@ -210,7 +210,7 @@ test('what the phone hears when no link came of it, and what the log then says',
   assert.deepEqual(logs, []);
   // What the link hears about the phone: it is the one that runs this company, and its mark where the app has one.
   const about: unknown[] = [];
-  const heard = { linkPhone: async (...said: unknown[]) => { about.push(said[3]); return {}; } } as unknown as Parameters<typeof linkOwnPhone>[0];
+  const heard = { linkPhone: async (...said: unknown[]) => { about.push(said[2]); return {}; } } as unknown as Parameters<typeof linkOwnPhone>[0];
   for (const phone of [newPhone(), { ...newPhone(), mark: 'm1' }]) await linkOwnPhone(heard, phone, () => undefined);
   assert.deepEqual(about, [{ here: true }, { here: true, mark: 'm1' }]);
   const broken = await ask(async () => { throw new TypeError(`cannot sign ${secret}`); });

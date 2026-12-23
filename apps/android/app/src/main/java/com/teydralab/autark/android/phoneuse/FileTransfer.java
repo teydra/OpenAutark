@@ -39,6 +39,9 @@ final class FileTransfer {
         }
     }
 
+    /** Whether a copy is under way: only then is there something to sweep. */
+    synchronized boolean open() { return !active.isEmpty(); }
+
     synchronized void sweep() {
         active.values().removeIf(t -> {
             if (t.connected.getAsBoolean() && now.getAsLong() < t.deadline) return false;

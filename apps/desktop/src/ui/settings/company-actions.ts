@@ -1,9 +1,10 @@
 // What a company on this PC offers in the profile menu's ⋯ beside it (20.11.2026 – owner: "ein Drei-Punkte-Menü ... neben
 // der Firma ... wie Account-Einstellung"): the line under its name and the menu's rows – for the company open here its
 // account pages (Company, Devices, Models & sign-ins: Settings pages that exist), then Export… and, for any (CEO
-// 17.12.2026: no Leave or Delete by role), one "Delete…". Stanislaus 21.12.2026: it asks one question – only this device
-// (others keep it) or all my devices (the person leaves: every PC and phone of theirs deletes it, one that is off when it
-// next connects; runtime/company/leaving.ts) – and says plainly what each means; the phone's company list asks the same.
+// 17.12.2026: no Leave or Delete by role), one "Delete…". Stanislaus 21. and 23.12.2026: it asks one question – "Delete from
+// this device" (the others keep it and take this one off their list; runtime/devices/gone.ts) or "Remove <person> from
+// <company>" (the person leaves: every PC and phone of theirs deletes it, one that is off when it next connects; runtime/
+// company/leaving.ts) – each with one plain sentence; the phone's company list asks the same.
 // Owns: these rules and texts. Never: calls the runtime, opens a page or asks the person (shell/ProfileMenu.tsx does).
 
 import type { CompanyEntry } from '../../shared/model/companies.ts';
@@ -43,33 +44,41 @@ export interface DeleteQuestion {
   choices: Array<{ value: 'here' | 'all'; label: string; hint: string }>;
 }
 
-/** The sentences under "All my devices": who goes, who keeps it. Always two, each with its period (the hint rule for several sentences). */
-function allSentences(employee: boolean | undefined): string {
-  const goes = 'It goes from all your PCs and phones – one that is off now deletes it when it next connects.';
-  const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy.'
-    : employee ? ' You leave the company: it takes you off its people.' : ' The people who work in it keep their copy.';
-  return goes + who;
+/** The second choice, by name: the person leaves the company, on every device they have. */
+const leaveChoice = (person: string | undefined, company: string): DeleteQuestion['choices'][number] => ({
+  value: 'all', label: `Remove ${person || 'yourself'} from ${company}`,
+  hint: 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects',
+});
+
+/** The person's own other PCs of a company; another person's PC neither keeps it for them nor offers it to them. */
+const ownPcs = (entry: CompanyEntry): string[] => (entry.linkedPcs ?? []).filter((pc) => !pc.others).map((pc) => pc.name);
+
+/** Whether "Companies" in Settings › Devices can offer it again: a PC of the person that keeps it shares another company with this one. */
+function comesBack(entry: CompanyEntry, others: readonly CompanyEntry[]): boolean {
+  const keep = new Set(ownPcs(entry));
+  return others.some((other) => ownPcs(other).some((name) => keep.has(name)));
 }
 
-/** What "Delete…" asks on the PC for this company; `only`: it is the only one here. */
-export function deleteQuestion(entry: CompanyEntry, only = false): DeleteQuestion {
+/** What "Delete…" asks on the PC for this company; `others`: the other companies here. */
+export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntry[]): DeleteQuestion {
   const body = 'Its agents, chats, tasks and files on this PC go to the recycle bin.'
     + (entry.id === null ? ' Its workspace folder in your user folder stays.' : '')
-    + (only ? ' This window closes and an empty Autark opens.' : entry.current ? ' This window closes and another company opens.' : '');
-  const here = 'Your other devices keep it. To keep a copy, use Export… first.'
-    + (entry.running === false ? ' It does not run, so linked devices are not told – open it first to leave them cleanly.' : '');
-  const all = allSentences(entry.role === undefined ? undefined : entry.role === 'employee');
-  return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Only this device', hint: here }, { value: 'all', label: 'All my devices', hint: all }] };
+    + (!others.length ? ' This window closes and an empty Autark opens.' : entry.current ? ' This window closes and another company opens.' : '');
+  const here = !entry.linkedPcs ? 'Other devices that have it keep it.'
+    : !entry.linkedPcs.length ? 'No other PC has its files, so use Export… first to keep a copy.'
+    : !ownPcs(entry).length ? 'No other PC of yours has it, so use Export… first to keep a copy.'
+    : comesBack(entry, others) ? 'Your other devices keep it, and you can add it again in Settings › Devices.' : 'Your other devices keep it.';
+  return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }
 
-/** What "Delete…" asks in the phone app's company list (its Forget for this phone, or the leave a PC of it carries out). `pc`: this phone may be a PC of it. */
-export function phoneDeleteQuestion(name: string, pc = false): DeleteQuestion {
+/** What "Delete…" asks in the phone app's company list (the app does it). `pc`: this phone may be a PC of it; `again`: the app can offer it again. */
+export function phoneDeleteQuestion(name: string, person: string | undefined, { pc, again }: { pc: boolean; again: boolean }): DeleteQuestion {
   return {
     title: `Delete ${name}?`,
-    body: `Its pairing, unsent messages and drafts on this phone go.${pc ? ' If this phone is a PC of it, its Linux and every file agents kept there go too.' : ''}`,
+    body: `Its unsent messages and drafts on this phone go too.${pc ? ' If this phone is a PC of it, its Linux and every file agents kept there go too.' : ''}`,
     choices: [
-      { value: 'here', label: 'Only this phone', hint: 'Your PCs keep it, and this phone is taken off its devices' },
-      { value: 'all', label: 'All my devices', hint: allSentences(undefined) },
+      { value: 'here', label: 'Delete from this phone', hint: `Your other devices keep it${again ? ', and you can add it to this phone again' : ''}.` },
+      leaveChoice(person, name),
     ],
   };
 }

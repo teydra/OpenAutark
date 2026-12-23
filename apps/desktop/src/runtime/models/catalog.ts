@@ -12,7 +12,7 @@
 // without one is asked then, the others when their 2 h are over (22.12.2026, 2.1.119: no process per plan while the app opens).
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
-import type { ModelCatalog, RuntimeServices } from '../contracts.ts';
+import type { ModelCatalog, RuntimeServices, Strength } from '../contracts.ts';
 import { type Account, type EngineId, type ModelInfo, DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type ProviderId } from '../../shared/model/providers.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -57,7 +57,7 @@ const RELIST_AFTER_START_MS = 10 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
-const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
+export const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
 const isCli = (account: Account): boolean => CLI_ENGINES.has(engineFor(account.provider) ?? 'fake');
 const UPSERT = `INSERT INTO models (id, provider, model, name, engine, efforts, default_effort, caps, scores, tier, strengths, accounts, available, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -116,6 +116,10 @@ export class Catalog implements ModelCatalog {
 
   get(id: string): ModelInfo | undefined {
     return this.load().byId.get(id);
+  }
+
+  strength(model: string): Strength {
+    return this.deps.priors.strengthOf(model);
   }
 
   private load(): { list: ModelInfo[]; byId: Map<string, ModelInfo> } {

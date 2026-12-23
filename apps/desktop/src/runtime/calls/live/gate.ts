@@ -10,14 +10,14 @@
 //      newest final the pass read, so a stale pass is dropped there. With a floor the pass also runs when the voice finished
 //      an answer (answered); only bids count then.
 //   3. A slow, failing or nonsense answer: the lead keeps speaking, nobody new ('timeout' or 'error').
-// Only the person's own voice reaches it (stop-detector.ts personSource). Who comes in is also bound by calls-chat.ts mayJoin.
+// Only the person's own voice reaches it (personSource). Who comes in is also bound by calls-chat.ts mayJoin.
 // A 1:1 has no Gate; a call without listening agents asks no model. One ask per call in flight; an ask behind a newer sentence
 // is skipped, and an answer a newer sentence overtook changes nothing. A call that ends while the model thinks gets no
 // decision. A name said right after the model picked someone else is logged as a miss.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
 // (the Bridge), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
 
-import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, RosterCard } from '../../../shared/model/call-live.ts';
+import { personSource, type AudioSource, type CallAgentState, type CallLiveHub, type CallLiveState, type RosterCard } from '../../../shared/model/call-live.ts';
 import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../../../shared/model/call-floor.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
@@ -25,7 +25,6 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
-import { personSource } from './stop-detector.ts';
 import { flat } from '../voice-text.ts';
 
 /**

@@ -120,6 +120,12 @@ export class GuestRoom {
     });
   }
 
+  /** The agents that see this guest's picture, as the members' windows say it (another guest's word does not count). */
+  seenBy(): string[] {
+    const guests = new Set(this.state.people.filter((person) => person.guest).map((person) => person.id));
+    return this.state.picture ? [...new Set([...this.far].flatMap(([id, media]) => (guests.has(id) ? [] : media.seenBy ?? [])))] : [];
+  }
+
   /** Asks to come in. The microphone is asked for here, inside the person's own click; a refusal only leaves it off. */
   async join(fragment: string, name: string): Promise<void> {
     if (this.state.phase !== 'join' && this.state.phase !== 'over') return;
@@ -190,8 +196,9 @@ export class GuestRoom {
     this.audio?.update(this.you, this.state.people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })), late);
   }
 
+  /** Another login than before, too: the PC that relayed is gone, and whoever has no connection now gets one over the next. */
   private relayed(servers: readonly MediaRelay[]): void {
-    const late = !this.relays.length && servers.length > 0;
+    const late = servers.length > 0 && JSON.stringify(servers) !== JSON.stringify(this.relays);
     this.relays = servers;
     if (late) this.follow(true);
   }

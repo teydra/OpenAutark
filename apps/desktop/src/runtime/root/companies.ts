@@ -136,7 +136,7 @@ export async function withOtherFacts(app: CompanyApp, entries: CompanyEntry[], o
       const own = ((reply as { companies?: unknown } | null)?.companies as Array<Partial<CompanyEntry>> | undefined ?? []).find((item) => item?.current === true);
       const linked: unknown = own?.linkedPcs;
       const pcs = Array.isArray(linked)
-        ? (linked as Array<{ name?: unknown; online?: unknown }>).filter((pc) => typeof pc?.name === 'string' && typeof pc.online === 'boolean').map((pc) => ({ name: (pc.name as string).slice(0, 120), online: pc.online as boolean }))
+        ? (linked as Array<{ name?: unknown; online?: unknown; others?: unknown }>).filter((pc) => typeof pc?.name === 'string' && typeof pc.online === 'boolean').map((pc) => ({ name: (pc.name as string).slice(0, 120), online: pc.online as boolean, ...(pc.others === true ? { others: true as const } : {}) }))
         : undefined;
       const title = typeof own?.title === 'string' ? own.title.slice(0, 160) : '';
       return { ...entry, running: true, ...(own?.role && ROLES.has(own.role) ? { role: own.role } : {}), ...(title ? { title } : {}), ...(pcs ? { linkedPcs: pcs } : {}) };

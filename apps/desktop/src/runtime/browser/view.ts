@@ -20,7 +20,8 @@ import { hooked, type TimerHooks, type Timers } from '../../shared/flow/timers.t
 import { realTimers } from '../flow/timers.ts';
 import type { BrowserFrame, BrowserInput, BrowserSessionInfo, BrowserSteer, BrowserTakeoverRequest, BrowserViewState } from '../../shared/model/browser.ts';
 import type { BrowserChange, BrowserService, ViewSession } from './service.ts';
-import { drawSelects, hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
+import { drawSelects, hostOf, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
+import { passwordValues } from './page-secrets.ts';
 import { NO_LIVE, steerBrowser } from './view-steer.ts';
 import { frameMeta, sendInput, type FrameMeta } from './view-input.ts';
 import { keepPasswords, UNWATCHED_MS, wakeAfterTakeover } from './takeover.ts';

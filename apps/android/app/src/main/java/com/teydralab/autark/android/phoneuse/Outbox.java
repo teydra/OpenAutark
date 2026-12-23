@@ -140,7 +140,7 @@ final class Outbox {
     synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException { return put(place, text, parts, now, null); }
 
     /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet).
-     *  `chat`: the chat it goes into (BubbleNow.to), also with `spoken` (BubbleChat.spokenAt) – without a chat, or null: it is a task. */
+     *  `chat`: the chat it goes into (BubbleNow.to), also with `spoken` (BubbleChat.spokenAt) – without a chat, or null: it is a task, with `slotAt` when its time was said. */
     synchronized Entry put(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
@@ -310,10 +310,10 @@ final class Outbox {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
         if ("chat".equals(entry.kind)) return toChat(entry, wire);
-        Object result, spoken = entry.fields == null ? null : entry.fields.get("spoken");
-        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire), spoken)); }
-        catch (Refused refused) { // files of before, or an Autark from before 2.1.114: it takes no spoken words with a task
-            if (!staleFiles(refused, entry) && !(spoken != null && "bad_request".equals(refused.code))) throw refused;
+        Object result, spoken = entry.fields == null ? null : entry.fields.get("spoken"), at = entry.fields == null ? null : entry.fields.get("slotAt");
+        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire), spoken, at)); }
+        catch (Refused refused) { // files of before, or an older Autark that takes no spoken words (before 2.1.114) or no time with a task: its words arrive either way
+            if (!staleFiles(refused, entry) && !((spoken != null || at != null) && "bad_request".equals(refused.code))) throw refused;
             result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire)));
         }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");

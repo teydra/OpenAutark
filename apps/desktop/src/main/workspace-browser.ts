@@ -1,5 +1,5 @@
 // The person's browser: native website tabs (WebContentsView) in one separate persistent session, sandboxed renderers,
-// no preload, no Node, non-web navigation refused. Tabs live in spaces – global (the person's pane), one per chat (its
+// a preload that only holds back passkey windows nobody clicked for (preload/site.ts), no Node, non-web navigation refused. Tabs live in spaces – global (the person's pane), one per chat (its
 // area above the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
 // space shows one tab on its slot (workspace-shown.ts): the pane and a chat's area show pages at the same time.
 // <data>/side-tabs.json keeps the spaces; main owns it and re-reads it when an AI or an editor changes it (workspace-tabs.ts).
@@ -49,6 +49,7 @@ export interface WorkspaceBrowserOptions {
   onTab?(id: string, contents: WebContents | null): void;
   keep?(id: string): boolean; // B-076: someone watches the page from another PC or a phone – it stays loaded
   pick?(id: string, on: boolean): void; // B-081: the Pin button – main/side-driver switches the tab's picker (workspace-chrome.ts)
+  sitePreload?: string; // app/site.cjs (preload/site.ts)
   guard?: TabGuardHooks; // 25.11.2026: Secure mode's guard on a tab an agent drives (workspace-guard.ts)
 }
 
@@ -74,11 +75,11 @@ export class WorkspaceBrowser {
   /** The space whose next shown tab gets the keyboard (the page there that had it went). */
   private focusNext: string | null = null;
   private readonly onTab: WorkspaceBrowserOptions['onTab'];
-  private readonly watched: WorkspaceBrowserOptions['keep']; private readonly guard: TabGuards;
+  private readonly watched: WorkspaceBrowserOptions['keep']; private readonly guard: TabGuards; private readonly sitePreload: string | undefined;
 
   constructor(getWindow: () => BrowserWindow | null, options: WorkspaceBrowserOptions = {}) {
     this.getWindow = getWindow;
-    this.onTab = options.onTab; this.watched = options.keep; this.guard = new TabGuards(options.guard);
+    this.onTab = options.onTab; this.watched = options.keep; this.sitePreload = options.sitePreload; this.guard = new TabGuards(options.guard);
     this.saved = new PersonalTabs({ file: options.tabsFile, oldFile: options.oldTabsFile });
     if (options.tabsFile) watchTabsFile(options.tabsFile, () => this.fileChanged());
     this.rules = new WorkspaceSession(this.browserSession, { tabOf: (contents) => this.idOf(contents), changed: () => this.publish() }, {
@@ -230,7 +231,8 @@ export class WorkspaceBrowser {
     if (!this.saved.ids().includes(id) && this.saved.sizeOf(space) >= MAX_TABS) throw new Error('Close a browser tab before opening another.');
     const view = new WebContentsView({ webPreferences: {
       session: this.browserSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
-      nodeIntegrationInSubFrames: false, webSecurity: true, webviewTag: false, safeDialogs: true,
+      ...(this.sitePreload ? { preload: this.sitePreload } : {}), nodeIntegrationInSubFrames: true, // with nodeIntegration off: only the preload, in a page's frames too
+      webSecurity: true, webviewTag: false, safeDialogs: true,
       navigateOnDragDrop: false, backgroundThrottling: true,
     } });
     const tab: Tab = { view, iconAsk: 0 };

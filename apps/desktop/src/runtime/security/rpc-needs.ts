@@ -9,13 +9,15 @@
 //   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
 //   (exportNeed), the outside link of a chat's meeting (chatNeed), a change of my own agent (ownAgent), a company's
-//   removal (crossCompany), the security part of settings.update and paid use switched on there (settingsNeed);
+//   removal (crossCompany), the security part of settings.update and paid use switched on there (settingsNeed),
+//   the GitHub sign-in for git (githubGitNeed);
 // - `click` beside a switch: while paid use is off, only the person's own click switches it on, in every mode (person-click.ts).
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { MEETING_NAMES, meetingLink } from '../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
+import { isGitHubGit } from '../../shared/model/github.ts';
 import type { AskAbout } from '../../shared/text/permission-words.ts';
 
 /** A declared need, resolved for one call. `ask`: what the person's ask says the step does, when its switch's own sentence would not. */
@@ -46,6 +48,11 @@ export const filePath = (capability: 'read' | 'write'): RpcNeed => (params) => (
 
 /** chats.export: into a folder it names, the write switch for that folder; else the company's own exports folder. */
 export const exportNeed: RpcNeed = (params) => (typeof params.dir === 'string' ? { kind: 'switch', capability: 'write', path: params.dir } : OPEN);
+
+/** github.credential: the sign-ins' switch, and the ask names GitHub. Another address gets none (rpc/handlers/github-git.ts), so nobody is asked about it. */
+export const githubGitNeed: RpcNeed = (params) => (isGitHubGit(params.protocol, params.host)
+  ? { kind: 'switch', capability: 'accounts', ask: { text: 'GitHub sign-in for git', detail: 'git asks for your sign-in at https://github.com, to clone, pull or push.' } }
+  : OPEN);
 
 /**
  * chats.create and chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) –

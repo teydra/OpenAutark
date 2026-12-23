@@ -20,6 +20,8 @@ import { Recordings } from './recording.ts';
 import { Rings } from './ring.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
 import { stopOutside, wireOutside } from './outside/wiring.ts';
+import { stopMeetingRelay, wireMeetingRelay } from './relay/relay-wiring.ts';
+import { stopPictures, wirePictures } from './pictures.ts';
 import { stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
@@ -42,6 +44,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
+  log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)
   logs.set(services, log);
   realtimes.set(services, realtime);
   rings.set(services, ring);
@@ -53,6 +56,8 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireVoice(services, parts);
   wireAudioPort(services, parts);
   wireOutside(services, parts); // 19.12.2026: an agent's seat in a Meet, Teams or Zoom meeting
+  wireMeetingRelay(services, { log, rings: ring }); // 22.12.2026: a PC of the company passes a meeting's sound and pictures on
+  wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   return parts;
 }
@@ -87,6 +92,8 @@ export function stopCalls(services: object): void {
   stopPhone(services);
   stopAudioPort(services);
   stopOutside(services);
+  stopMeetingRelay(services);
+  stopPictures(services);
   stopVoice(services);
   stopGate(services);
   stopLive(services);

@@ -32,7 +32,7 @@ export const ARRIVAL = 'autark.voice_arrival';
 /** calls.voiceEvents event: how the phone's own sound stands during the call (its app's 'call.sound'), for the PC's log alone. */
 export const PHONE_SOUND = 'autark.phone_sound';
 /** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
-export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing'] as const;
+export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing', 'owner', 'routes', 'echo', 'view'] as const;
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.
@@ -50,7 +50,8 @@ export const MAX_MOUTHS = 1;
 export const SHARED_VOICE = '';
 /** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */
 export interface VoiceMouth { agentId: string; ear?: boolean }
-
+/** A voice that can be told that an agent looks at what the person asked about: until its answer comes, nothing it makes up is played or kept. */
+export interface VoiceHush { hush?(): void }
 
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;

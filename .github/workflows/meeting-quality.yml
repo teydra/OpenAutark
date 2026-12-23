@@ -1,7 +1,7 @@
 # Owns: measuring a meeting of two people on a good, a slow and a lossy line – words understood, delay of sound and
 # picture, how like the original the picture is, standstills – and one table of it (apps/desktop/test/e2e/meeting-quality).
 # Runs by hand, and on ci/meeting-quality-* branches: a measurement, no check that a pull request waits for.
-# Never: uses a secret, a real camera, microphone or meeting, or writes to the repository.
+# Never: uses a secret, a real camera or microphone, or writes to the repository; joins a real meeting only when given its link.
 name: Meeting quality
 
 on:
@@ -70,7 +70,7 @@ jobs:
         shell: bash
     env:
       LINE: ${{ matrix.line }}
-      RUNS: ${{ inputs.runs || '5' }}
+      RUNS: ${{ inputs.runs || '1' }}
       MEET_LINK: ${{ inputs.meet }}
       RIG: test/e2e/meeting-quality
     steps:

@@ -2,7 +2,7 @@
   "name": "autark",
   "productName": "Autark",
   "desktopName": "autark.desktop",
-  "version": "0.3.76-beta.5",
+  "version": "0.3.76-beta.7",
   "private": true,
   "description": "A small AI company on your own PC: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
@@ -96,6 +96,7 @@
       "app/wf.mjs",
       "app/meet.mjs",
       "app/sleeper.mjs",
+      "app/relay.mjs",
       "node_modules/sherpa-onnx-*/**",
       "node_modules/onnxruntime-web/**",
       "node_modules/onnxruntime-common/**"

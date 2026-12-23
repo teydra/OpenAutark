@@ -25,9 +25,30 @@ Android 15 was not run; the source it rests on is the same there.
 | Screen times out or is switched off mid-work | – | The agent's app goes on, the phone locks as always |
 | Somebody wakes the phone meanwhile | – | They stand before the lock screen and see nothing of the agent's app |
 | Restarted and not unlocked once | Nothing is opened | Nothing is opened: app data is still encrypted |
-| Cable or Wi-Fi link gone | – | The second screen and its apps end; nothing moves to the person's screen |
+| The link gone: cable, Wi-Fi or the app's | – | The second screen and its apps end; nothing moves to the person's screen |
 
-It needs an ADB link (USB or wireless debugging). Without one the app opens in front of the person as before.
+It needs ADB, and there are two ways to it. Without either the app opens in front of the person as before.
+
+1. **Through the Autark app**, from anywhere, once the person switched on "Full access" in it (next section). It comes first.
+2. **The PC's own ADB link**: USB, or wireless debugging on the same network.
+
+## ADB through the Autark app
+
+A helper on the phone, kept by the app, speaks the phone's side of the ADB protocol. The app carries its bytes over the
+encrypted link it already has, and the PC's own `adb` gets them as a device. So the second screen, the maintenance tools and
+an agent's own `adb -s <serial> …` (`phone.connect {phone}` gives the serial) run unchanged.
+
+- The calls between PC and phone: the step `shell` in `apps/desktop/src/shared/api/methods-phone.ts`.
+- The PC's side: `apps/desktop/src/runtime/phone/app-shell.ts`, the bytes in `app-shell-stream.ts`, the choice of the way in
+  `drivers.ts`.
+- The port for `adb connect` listens on 127.0.0.1 during that one command and takes one connection.
+- Where the runtime itself lives in the phone ([PHONE_RUNTIME.md](PHONE_RUNTIME.md)) there is no port: every app on a phone reaches
+  127.0.0.1. adb's server and each door are files in a folder of the app, and Autark fetches adb itself (`adb-here.ts` beside it). Only
+  `app-shell.ts` can hand adb such an address; what an agent names for `phone.connect` is still a host and a port, or a phone's number.
+- It closes after ten idle minutes, when the phone leaves, when the person switches off phone use or the agents for that
+  phone, and with Autark. All that runs on it ends then.
+- The direct channel between phone and PC carries it where there is one. Through the meeting server one phone's ADB may move
+  32 MB a day, and the second screen's pictures are smaller there.
 
 What the phone itself reported while the agent typed on, locked and dark (Android 16):
 
@@ -91,7 +112,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | The person opens an app that is open on the agent's screen only: it goes to them. If they have it open themselves, both keep their copy | The agent's next look finds its screen empty | tried on the emulator |
 | Sound comes out of the phone, and calls stay on the person's screen | `tel:` opens the dialer in front of them | one speaker, one microphone |
 | While the agent works in the dark, Android calls the phone awake (`isInteractive()` is true when any group is): apps are not told "screen off" and the phone does not doze | Costs battery. The PC closes the second screen after 10 minutes without a step; when the PC sleeps or is gone, the helper on the phone ends itself after 11 | [PowerManagerService][power] |
-| Samsung's Auto Blocker and Android's Advanced Protection may forbid adb | No ADB link, so the main screen | settings of the phone |
+| Samsung's Auto Blocker and Android's Advanced Protection may forbid adb | No ADB, on either way, so the main screen | settings of the phone |
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
 | An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
@@ -101,7 +122,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 ## What only a real phone can show
 
 The emulator runs Google's Android. Samsung's One UI has its own window manager parts (DeX, edge panels, its keyboard), its
-own launcher and its own battery rules. Two minutes on the phone settle it (Android 14 or newer, wireless debugging on):
+own launcher and its own battery rules. A few minutes on the phone settle it (Android 14 or newer, ADB in one of the two ways):
 
 1. Open a chat or a note on the phone and start typing. Ask the agent on the PC: "Open the clock on my phone and tell me
    which alarms are set." Type on. *Right:* your screen and keyboard do not move, a notification "… works on a second screen"
@@ -113,11 +134,156 @@ own launcher and its own battery rules. Two minutes on the phone settle it (Andr
 
 If a step goes differently, that step and the log line `second screen` with its `facts` are enough to find it.
 
+Full access through the app, on a phone with a fingerprint:
+
+5. In the Autark app: Settings › Devices › Full access, Turn on, finger, "Open Wireless debugging". There: switch it on, allow
+   the Wi-Fi with "Always", tap "Pair device with pairing code" and wait. *Right:* Autark comes to the front by itself and says
+   "It is on", and Wireless debugging is off again. (Do the switches react, or did Auto Blocker grey them out?)
+6. Switch Wi-Fi off, so that only mobile data is left. Repeat 1 and 2. *Right:* the same as before, a little slower.
+7. Leave the phone dark for an hour, put a charger in and out, then repeat 2. *Right:* it still works. Samsung phones are said
+   to end such helpers at screen off or when the cable changes; an emulator cannot show that.
+8. Restart the phone at home and unlock it. Wait a minute, switch Wi-Fi off, repeat 2. *Right:* it works without a tap.
+
+If one of these fails, the page says why, and the phone's log lines `AutarkFullAccess` and `AutarkHelper` say more.
+
 ## The phone without a PC
 
-The helper needs somebody who can start a process as `shell`. On the phone alone that is its own wireless debugging, the way
-[Shizuku](https://shizuku.rikka.app/) and LADB take it. The helper reads one JSON request per line from its input, so the same
-jar can be started from there; nothing in it knows of the PC.
+Android gives the rights of the user `shell` only to what its own debugging service `adbd` starts. An app may talk to that
+service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LADB take. "Full access" in the Autark app
+(Settings › Devices, website version only, Android 12 and later) does it like this:
+
+1. The person switches it on with their fingerprint and, once, opens Android's Wireless debugging and taps "Pair device with
+   pairing code". Phone use reads the six digits in that window, so nobody carries them over. The key is made on the phone and
+   stays in its key store.
+2. The app starts one helper process (`shell/ShellHelper`) through `adbd` and switches wireless debugging off again.
+3. The helper hands itself to the app over Binder and speaks the phone's side of the ADB protocol (`shell/AdbServer`). It opens
+   no port. The app carries the bytes to the PC over the link it already has, or to the runtime inside this phone.
+
+Tried on emulators only, on Android's "user" builds. The set-up (pairing, connecting, the helper's start) went through on Android
+13, 14, 16 and 17. On Android 12 the pairing went through; the connection after it is not shown on such a build. Android 11 cannot
+do it, and the page says so. Android 15 and every real phone are still to be tried.
+
+### Why a helper, not a tunnel to adbd
+
+A tunnel needs `adbd` to listen on the phone all the time, and neither of its two doors stays open safely:
+
+| Door of adbd | Without Wi-Fi | Only on the phone itself | After a restart |
+| --- | --- | --- | --- |
+| Wireless debugging | Closes ([AdbDebuggingManager 16][adm16], [17][adm17]: Wi-Fi off, disconnected, a new access point) | No, it listens on every network the phone is in | Off |
+| Classic TCP (`adb tcpip`) | Stays | No: `service.adb.listen_addrs` is refused to `shell`, so the port would be open to every network | Gone: `persist.adb.tcp.port` is refused to `shell` |
+
+The refusals are Android's SELinux rules ([property_contexts][props], [shell.te][shellte]) and were tried on emulators with
+Android 11, 12, 14, 16 and 17. Once it runs, the helper needs neither door.
+
+### What it does not do
+
+- `adb shell` runs commands but is no real terminal: no vi, no arrow keys, no history.
+- `reverse`, `root`, `remount`, `tcpip`, `usb` and `jdwp` are refused.
+- Autark leaves adb's burst mode (`delayed_ack`) off, because a PC has one adb server for all its phones and programs. The phone's
+  side has it (Android 12, 16 and 17, 210 MB each way with equal checksums), for a PC where someone switches it on. Without it a
+  transfer still reaches about 5 MB/s at a round trip of 150 ms, more than most mobile links carry.
+
+### What it survives
+
+Tried on emulators, "user" builds, Android 12, 14, 16 and 17:
+
+| Event | The helper | Why |
+| --- | --- | --- |
+| Wi-Fi off, mobile data only | Lives | It is a process, not a connection |
+| Wireless debugging off | Lives, as long as USB debugging is on | `adbd` stops only when both are off ([AdbService][adbservice17]) |
+| USB debugging off | Ends | Android stops `adbd`, and init ends everything in its control group ([service.cpp][init]). `shell` may not leave that group |
+| Autark crashes, is ended by Android, or is updated | Lives; after an update it starts itself anew from the new version | It belongs to `adbd`, not to the app |
+| Autark is force-stopped or removed, or the person switches full access off | Ends itself | `ShellHelper.stay` |
+| Restart of the phone | Ends | Every process does |
+
+So full access needs USB debugging on: the set-up switches it on and switching off sets it back. That opens nothing by itself,
+because a computer on the cable still has to be allowed on the phone.
+
+Up to Android 13 the phone's mDNS service ends ten seconds after the last search, and what `adbd` announced ends with it. `adbd`
+announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
+page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).
+
+Before it connects, the app tries the port and hangs up again (`AdbPort.answers`). On Android 14 `adbd` can drop the connection
+that follows at once together with that one. The app therefore tries a second time after 0.3 s (`AdbClient.connect`); before, it said
+"Please try again" right after a pairing that had worked (Android 14 on the emulator).
+
+### After a restart
+
+| | What happens | Source |
+| --- | --- | --- |
+| Android 13 and later, on a Wi-Fi where it was used before | It comes back by itself, without a tap: the app switches wireless debugging on, connects with its key, starts the helper and switches it off again | The set-up gave the app `WRITE_SECURE_SETTINGS`, and the network is trusted already ([AdbDebuggingManager 16][adm16]) |
+| The same on another Wi-Fi | Android would ask "Allow wireless debugging on this network?". The app does not cause that question by itself; the person taps Connect in Full access | as above |
+| Android 12 | Its list of trusted networks does not last over a restart, so Android asks each time: Autark's notification, Connect, Allow | tried on the emulator |
+| The beta after Android 17 (December 2026) | It lets no app switch wireless debugging on. The person does it once after each restart: Full access, Open Wireless debugging, switch it on, back, Connect | the refusal seen on the emulator; "What may stop it" |
+| No Wi-Fi at all since the restart | **Impossible.** Wireless debugging does not start without Wi-Fi, classic TCP is gone, and no other door was found. The agent hears that Android starts it again only on Wi-Fi, and works in the app's way until then | [AdbDebuggingManager 16][adm16], [17][adm17] |
+
+Android forgets a paired key seven days after the pairing, however often it is used ([AdbDebuggingManager 17][adm17],
+`adb_allowed_connection_time`). The helper therefore opens a new pairing once a day on a known Wi-Fi, without a window and with
+a code of its own, and the same key pairs again. It also tells Android each further access point of an allowed Wi-Fi, because
+up to 16 Android trusts access points, not networks.
+
+One case stays with the person: the phone was away from every allowed Wi-Fi for more than seven days **and** restarted in that
+time. The helper is gone, and so is the key. At the next allowed Wi-Fi the app tries once, sees that Android refuses the key,
+and says so in a notification: "Android has forgotten Autark. Tap to pair it again." The page has the button. Without the
+restart the helper is still there and renews the pairing itself.
+
+### Who may use it
+
+- Off until the person switches it on, on the phone, per company, with a strong biometric. An agent cannot do that: the page
+  asks for the finger, gives no picture (`FLAG_SECURE`), and Autark's own app is closed to an agent's touches.
+- Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
+  company gone ends at once what is open.
+- What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
+  command of an agent carries a mark in its environment, and the helper ends all that have it when full access, agents or phone use
+  is switched off, or when Autark is removed or force-stopped (`AgentProcesses`). Each time the helper comes back to the app it ends
+  what belongs to a company that may not work here any more, so a switch in the seconds without it counts too. When that was
+  the last company's switch, the app waits up to twelve seconds and lets the helper in once more (`ShellReturn.undo`): only the helper
+  can take Autark's key out of Android's list and the right to settings from the app. Not found is what a
+  command starts with an emptied environment (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the
+  page says so.
+- Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
+  access on anew.
+- The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`
+  alone. No port for adb is open on the phone, also where the runtime lives in it; on the PC there is one on 127.0.0.1, until adb
+  has come through it or some seconds after an `adb connect` that did not.
+- The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
+  the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
+  away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on
+  the next Wi-Fi it knows it switches wireless debugging on for some seconds, has the right revoked, switches it off and
+  deletes its key. No agent can use anything in between. The entry "Autark" in Android's list of paired devices then
+  stays; without the key nobody can use it. The right stays with the app where this way needs the person (Android 12, the beta after
+  17), or when Android has forgotten the key before such a Wi-Fi came: until full access is set up and switched off again, or Autark is removed.
+- Wireless debugging the person had on for themselves before the set-up stays on; what the set-up switched on goes off again.
+- On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
+  (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before. That rule reads the command as it
+  is written and keeps agents on the right phone; it is no wall against a program that starts `adb` by itself.
+- What it cannot keep apart: an agent with full access has the rights of `shell` on the whole phone, as over a cable. The page
+  says so before the finger.
+
+### What may stop it
+
+- **Android's Advanced Protection** (17 QPR2) can forbid debugging for the whole phone, and restricts accessibility services.
+  The page says when it is on.
+- **Samsung's Auto Blocker** may grey the switches out; an app cannot read its state. The page names it on Samsung phones.
+- Phones without a USB gadget service restart `adbd` when a cable changes the USB mode; "Default USB configuration" on "No data
+  transfer" helps ([UsbDeviceManager][usb]). By the source, not tried.
+- The beta after Android 17 (build DP21.261204.009, December 2026) refuses an app these settings even with the right to them: it
+  asks for `MANAGE_DEBUGGING`, which an app cannot get (seen on the emulator, not on 13, 14, 16 and 17; also
+  [Shizuku 2869](https://github.com/RikkaApps/Shizuku/issues/2869)). While the helper runs, it switches them for the app. After a
+  restart there is no helper yet, so the person switches wireless debugging on and taps Connect. The app remembers the refusal
+  (`ShellState.byHand`), and its page says so already before the restart.
+- **Google may close adbd to the phone itself.** Everything here needs `adbd` to accept a connection from the same phone. In July
+  2026 an ADB maintainer asked in Google's issue tracker (526109803) whether to bind it to `wlan0` only
+  ([Android Authority](https://www.androidauthority.com/google-android-on-device-adb-changes-discussion-3691371/),
+  [Kitsumed](https://kitsumed.github.io/blog/posts/android-may-soon-restrict-on-device-adb/)). As of 23 December 2026 we found no
+  decision; the tracker itself needs a sign-in and was not read. Android 17's `adbd` still listens on every interface
+  (`daemon/adb_wifi.cpp`, `android17-release`). If it came, neither the set-up nor the return after a restart would work.
+- From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers. When a
+  search misses the port there, the page says "Debugging is off on this phone" although it may be on; Connect helps in both cases.
+- Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
+  `adbd` will hold it is not known. Without it the start after a restart would stop working.
+- **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"
+  ([policy][play]). The Play version holds none of this code.
 
 [display-flags]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/display/feature/display_flags.aconfig
 [mapper17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/display/LogicalDisplayMapper.java
@@ -134,3 +300,12 @@ jar can be started from there; nothing in it knows of the PC.
 [secure]: https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android14-release/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp
 [auth]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/packages/SystemUI/src/com/android/systemui/biometrics/AuthController.java
 [scrcpy]: https://github.com/Genymobile/scrcpy/blob/v3.3.4/doc/virtual_display.md
+[adm16]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/adb/AdbDebuggingManager.java
+[adm17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/adb/AdbDebuggingManager.java
+[adbservice17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/adb/AdbService.java
+[usb]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+[settings17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/provider/Settings.java
+[props]: https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/android17-release/private/property_contexts
+[shellte]: https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/android17-release/private/shell.te
+[init]: https://android.googlesource.com/platform/system/core/+/refs/heads/android17-release/init/service.cpp
+[play]: https://support.google.com/googleplay/android-developer/answer/9888380

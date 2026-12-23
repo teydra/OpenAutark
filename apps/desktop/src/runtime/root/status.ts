@@ -38,6 +38,7 @@ import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone
 import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
 import { appsText } from '../system/memory-reading.ts';
 import { DISK_LIMITS, diskSpace } from '../system/device-info.ts';
+import { HELD_AT } from '../wakes/queue.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 import '../contracts/cloud.ts'; // RuntimeServices.cloud
 
@@ -88,10 +89,12 @@ export interface StatusFacts {
 const MEMORY_SHORT: Record<NonNullable<MemoryWaitState['short']>, string> = {
   ram: 'RAM is full', commit: "Windows' commit limit is nearly used up", pressure: 'the system reports memory pressure',
   busy: 'Autark is busy with many turns', budget: 'Autark uses all the memory it may',
+  programs: 'Android allows only a few programs at once',
 };
 
 function memoryLine(wait: MemoryWaitState): StatusLine {
   const minutes = Math.max(1, Math.round(wait.waitedMs / 60_000));
+  if (wait.short === 'programs') return line('waits', 'Programs', `${plural(wait.waiting, 'turn')} wait${wait.waiting === 1 ? 's' : ''} for a place, the oldest ${minutes} min (${MEMORY_SHORT.programs} on this phone) – each starts by itself when another turn ends`);
   const numbers = [
     ...(wait.short ? [MEMORY_SHORT[wait.short]] : []),
     `${(wait.freeMiB / 1024).toFixed(1)} GB RAM free`,
@@ -289,7 +292,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   });
   // Einfach-Runde 2 point 3: work waiting by itself – a turn's wake that went back (agents/dispatch-runs.ts) and a due wake the
   // account gate holds while no account can run a turn (agents/dispatch-gate.ts); the engine lines above say until when.
-  facts.retries = quiet(() => Number(s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE claimed_at IS NULL AND (attempts > 0 OR due_at <= ?)', [s.clock.now()])?.n ?? 0));
+  // A held turn (agents/held-turns.ts) waits for a person and does not count.
+  facts.retries = quiet(() => Number(s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE claimed_at IS NULL AND due_at < ? AND (attempts > 0 OR due_at <= ?)', [HELD_AT, s.clock.now()])?.n ?? 0));
   facts.devices = quiet(() => deviceFacts(s, now)); // identity-sync P9: one line per device, its link state and since when
   facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
   facts.sync = quiet(() => syncHealth(s).map((device) => ({ ...device, name: cleanLabel(device.name) }))); // identity-sync P6: who lags behind

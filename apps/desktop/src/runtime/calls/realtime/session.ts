@@ -127,7 +127,7 @@ export class RealtimeCalls {
           this.end(session, (error as Error).message); // no handle yet: still connecting
         }
       }));
-      // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so a spoken stop,
+      // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so
       // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
       const candidate = socketCandidate(choice.account, choice.model);
       const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
@@ -203,7 +203,7 @@ export class RealtimeCalls {
     if (!session) return;
     if (session.device.key !== deviceKey) throw new WorkforceError('forbidden', 'This realtime session belongs to another device.');
     this.end(session, 'Realtime voice ended.');
-    this.deps.log.end(session.callId, deviceKey); // the person ended the call on this device
+    this.deps.log.hangUp(session.callId, deviceKey); // the person ended the call on this device
   }
 
   stop(): void {

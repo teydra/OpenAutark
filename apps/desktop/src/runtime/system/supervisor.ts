@@ -16,10 +16,14 @@
 // its grace is an info line, and its end lists no processes (152 of 267 kill warnings were the two Claude check processes).
 // 08.12.2026: ending a sign-in closed the person's whole browser – none ran, so the sign-in CLI had started it as its own
 // child. A lease that may open a browser (Lease.mayOpenBrowser) is ended process by process, browsers left out.
+// 23.12.2026, on a phone (SupervisorDeps.phone, system/phone-programs.ts): a kill, any lease's own end and killAll end all it
+// started, also what took a group of its own, and wait for it – what stays counts towards Android's limit; an end by signal 9
+// nobody here asked for is told there. Only a server a program leaves on purpose stays (SpawnInput.leavesServer).
 // Never: decides *what* or *how many* to run (engines/accounts and the dispatcher do) or polls – timers are per lease and reset by activity.
 
 import { spawn as nodeSpawn } from '../../host/child-process.ts';
 import type { Readable, Writable } from 'node:stream';
+import { PROGRAM_MARK, type PhonePrograms } from './phone-programs.ts';
 
 /** The part of ChildProcess the runtime uses (fakes in tests implement just this). */
 export interface ChildLike {
@@ -83,6 +87,8 @@ export interface SpawnInput {
   idleMs?: number; onIdle?: () => void; group?: string;
   /** Started for an agent's turn (a Claude turn or call process); a long-lived engine server says so per turn (Lease.carriesTurn). */
   turn?: boolean;
+  /** It starts a server that is to outlive it (adb's): on a phone that one stays too. */
+  leavesServer?: boolean;
 }
 
 export function defaultOs(): OsLike {
@@ -98,6 +104,8 @@ export interface SupervisorDeps {
   log?: { warn(message: string, data?: Record<string, unknown>): void; info?(message: string, data?: Record<string, unknown>): void };
   /** I02: decorates every child's env (undefined = the inherited env); e.g. the safe git env. */
   env?: (env: NodeJS.ProcessEnv | undefined) => NodeJS.ProcessEnv;
+  /** Set when this runtime runs in a phone. */
+  phone?: Pick<PhonePrograms, 'markOf' | 'end' | 'endRest' | 'ended' | 'guardEnds'>;
   /**
    * BEFUND-RUNTIME-JAN §5 (17.11.2026): ends what a lease that carried a turn (an engine CLI) left running after it exited –
    * its orphaned children. Default: the real one with the real spawn (Windows: one process listing; POSIX: its group);
@@ -161,6 +169,7 @@ export class Supervisor {
   private readonly killTreeFn: (pid: number, spareBrowsers?: boolean) => Promise<void>;
   readonly log?: SupervisorDeps['log']; // B-052: also the Codex server's short notes
   private readonly envFn?: SupervisorDeps['env'];
+  private readonly phone?: SupervisorDeps['phone'];
   private readonly reapFn?: SupervisorDeps['reapOrphans'];
   private readonly active = new Map<number, Lease>();
   private readonly ends = new Set<(lease: LeaseInfo) => void>();
@@ -175,6 +184,7 @@ export class Supervisor {
     this.now = deps.now ?? Date.now;
     this.log = deps.log;
     this.envFn = deps.env;
+    this.phone = deps.phone;
     this.killTreeFn = deps.killTree ?? ((pid, spareBrowsers) => this.defaultKillTree(pid, spareBrowsers));
     this.reapFn = deps.reapOrphans ?? (deps.spawn ? undefined : (root) => this.defaultReap(root));
   }
@@ -235,13 +245,15 @@ export class Supervisor {
 
   /** Starts a child process as a lease. `idleMs` kills it after that long without `touch()`. */
   spawn(input: SpawnInput): Lease {
-    const env = this.envFn ? this.envFn(input.env) : input.env;
+    const id = ++this.sequence;
+    const mark = input.leavesServer ? undefined : this.phone?.markOf(id);
+    const given = this.envFn ? this.envFn(input.env) : input.env;
+    const env = mark ? { ...(given ?? process.env), [PROGRAM_MARK]: mark } : given;
     const posix = this.os.platform !== 'win32';
     const child = this.spawnFn(input.command, input.args, {
       cwd: input.cwd, env, stdio: input.stdio ?? ['pipe', 'pipe', 'pipe'], windowsHide: true,
       detached: posix, // own process group so the whole tree can be killed
     });
-    const id = ++this.sequence;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let released = false;
     let retiring: Promise<void> | undefined;
@@ -264,7 +276,7 @@ export class Supervisor {
         released = true;
         if (idleTimer) clearTimeout(idleTimer);
         if (child.exitCode === null && child.pid) {
-          try { await this.killTreeFn(child.pid, spareBrowsers); } catch (error) { this.log?.warn('kill tree failed', { owner: input.owner, error: String(error) }); }
+          try { await (this.phone ? this.phone.end(child.pid, mark) : this.killTreeFn(child.pid, spareBrowsers)); } catch (error) { this.log?.warn('kill tree failed', { owner: input.owner, error: String(error) }); }
         }
         if (child.exitCode === null) { try { child.kill(); } catch { /* already gone */ } }
         // Do not hang shutdown on a process that ignores signals.
@@ -289,15 +301,20 @@ export class Supervisor {
       if (ended) for (const listener of [...this.ends]) { try { listener(lease); } catch { /* a listener never breaks the end */ } }
       // BEFUND §5: a tree kill reaches a CLI's children only while the CLI lives; one that ended by itself (the normal
       // end after stdin closes) left its background shells, grep and rg running without a parent (12 found 17.11.).
-      // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing.
-      if (lease.turn && child.pid && this.reapFn) {
+      // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing. On a phone it
+      // does: a Codex that only read had fetched its plugin list with git, and three gits stayed each time (23.12.2026).
+      const reap = this.phone ? (root: { pid: number }) => this.phone!.end(root.pid, mark) : this.reapFn;
+      if ((lease.turn || this.phone) && child.pid && reap) {
         const root = { pid: child.pid, since: lease.startedAt, until: this.now(), spareBrowsers };
-        void this.reapFn(root).then((count) => {
-          if (count) this.log?.warn('ended processes a CLI left behind', { owner: input.owner, count });
+        void reap(root).then((count) => {
+          if (count) this.log?.[lease.turn ? 'warn' : 'info']?.('ended processes a CLI left behind', { owner: input.owner, count });
         }, () => undefined);
       }
     };
-    child.once('exit', (code) => finish(code));
+    child.once('exit', (code, signal) => {
+      this.phone?.ended(released ? null : code, signal, input.owner, child.pid); // released: its own code says nothing
+      finish(code);
+    });
     child.once('error', () => finish(null));
     this.active.set(id, lease);
     lease.touch();
@@ -314,6 +331,7 @@ export class Supervisor {
    */
   async endListed(processes: ReadonlyArray<{ pid: number; created?: number }>): Promise<number> {
     if (this.os.platform !== 'win32') {
+      this.phone?.guardEnds();
       return processes.filter(({ pid }) => { try { return process.kill(pid, 'SIGKILL'); } catch { return false; } }).length;
     }
     const named = processes.flatMap(({ pid, created }) => (created === undefined ? [] : [`@(${pid},${created})`]));
@@ -329,6 +347,7 @@ export class Supervisor {
   async killAll(): Promise<void> {
     this.stopping = true;
     await Promise.all([...this.active.values()].map((lease) => lease.release()));
+    await this.phone?.endRest();
   }
 
   private async defaultKillTree(pid: number, spareBrowsers = false): Promise<void> {

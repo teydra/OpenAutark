@@ -109,6 +109,7 @@ public final class OutboxTest {
             toChatFiles(new File(root, "chat-files"));
         spokenInChat(new File(root, "chat-spoken"));
         spokenInTask(new File(root, "task-spoken"));
+            saidTime(new File(root, "task-time"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                     source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
@@ -363,6 +364,26 @@ public final class OutboxTest {
         }
     }
 
+    /** "Remind me tomorrow at nine to call Mum" (2.1.169): the time is kept with the words and goes with the task; an Autark that takes none gets the words. */
+    private static void saidTime(File folder) throws Exception {
+        long nine = 1_798_012_800_000L;
+        for (boolean older : new boolean[] { false, true }) {
+            File place = new File(folder, older ? "older" : "now");
+            Outbox.Entry entry = new Outbox(place).putAll(HERE, "Call Mum", List.of(), 1, Json.map("slotAt", nine)).get(0);
+            check("task".equals(entry.kind), "a task: " + entry.kind);
+            List<Map<String, Object>> sent = new ArrayList<>();
+            Outbox.Round round = new Outbox(place).round((method, params) -> { // a new process
+                sent.add(params);
+                if (older && params.containsKey("slotAt")) throw new Outbox.Refused("Unknown parameter slotAt.", "bad_request");
+                return Json.map("tasks", List.of(Json.map("id", "task_1")), "failed", List.of());
+            }, HERE);
+            check(round.sent.size() == 1 && sent.size() == (older ? 2 : 1), "it went out: " + sent);
+            check(((Number) sent.get(0).get("slotAt")).longValue() == nine, "with its time: " + sent);
+            Map<String, Object> last = sent.get(sent.size() - 1);
+            check(last.containsKey("slotAt") != older && "Call Mum".equals(last.get("text")) && sent.get(0).get("clientId").equals(last.get("clientId")), "the words either way, once: " + last);
+        }
+    }
+
     /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */
     private static void toChatFiles(File folder) throws Exception {
         Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
@@ -510,8 +531,8 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
-                && button.contains("entry = put(company, text, said, page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to, at);")
+                && button.contains("entry = put(company, text, said, page, voice, choice, wasLocked, null, 0);"), "Send and the hold put an entry, the hold always a task");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");

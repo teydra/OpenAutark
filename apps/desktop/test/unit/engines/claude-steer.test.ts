@@ -2,7 +2,8 @@
 // is never left unanswered – when the CLI answers it as its own (a second result) the turn waits for
 // that answer; when the CLI took it into the running turn (one result) the turn ends with the CLI;
 // either way the input ends at the first result; after the turn no line is accepted. The usage of
-// several results adds up (tokens; the cost is the session's running total, the latest counts).
+// several results adds up (tokens; the cost is the session's running total, the latest counts). A Stop
+// takes the lines the CLI has not read back first, or it would answer them after the interrupt.
 // Owns: these assertions only. Never: a real Claude Code binary.
 
 import { test } from 'node:test';
@@ -131,6 +132,33 @@ test('claude: a steered line taken into the running turn (one result) – the ru
   const done = await running;
   assert.equal(done.stop, 'done');
   assert.equal(await h.engine.steer('run_1', 'after'), false);
+});
+
+test('claude: a Stop withdraws a steered line the CLI has not taken before it interrupts, and the interrupted answer ends the turn', async () => {
+  const h = claudeSetup({ exit: false, turn: () => [delta('Working')] });
+  const stop = new AbortController();
+  const t = input({ signal: stop.signal });
+  const running = h.engine.run(t.input);
+  await until(() => t.events.some((event: any) => event.type === 'text'));
+  let taken = 0;
+  await h.engine.steer('run_1', 'Taken in', () => { taken++; });
+  const { args, child } = h.cli.of('turn')[0];
+  child.send({ ...(child.lines.at(-1) as object), isReplay: true });
+  child.send(modelStart());
+  await until(() => taken === 1);
+  await h.engine.steer('run_1', 'Still queued', () => { taken++; });
+  const queued = child.lines.at(-1) as { uuid: string };
+  child.onLine = () => {}; // like the CLI: an interrupt ends the answer, not the process
+  stop.abort();
+  await until(() => child.lines.some((line: any) => line?.request?.subtype === 'interrupt'));
+  assert.deepEqual(child.lines.slice(-2).map((line: any) => line.request), [{ subtype: 'cancel_async_message', message_uuid: queued.uuid }, { subtype: 'interrupt' }], 'only the line it may still start on is withdrawn');
+  const written = child.lines.length;
+  assert.equal(await h.engine.steer('run_1', 'Too late', () => { taken++; }), false, 'a line after the Stop is not offered to this turn');
+  assert.equal(child.lines.length, written, 'nor written to its CLI');
+  child.send({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: args[args.indexOf('--session-id') + 1] });
+  assert.equal((await running).stop, 'interrupted', 'its result ends the turn: nothing waits for an answer to the withdrawn line');
+  assert.equal(taken, 1, 'not taken: the next turn reads it');
+  child.exit(0);
 });
 
 test('claude: a steered line answered as its own result – tokens add up, the cost is the session’s running total (the latest)', () => {

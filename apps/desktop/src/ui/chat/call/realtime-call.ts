@@ -6,7 +6,8 @@
 // takes it over, the session ends with TAKEN_OVER (no fallback). Mute sends silence of the same length (mute.ts); the levels
 // go to the card's meters (levels.ts); realtimePhase says connecting / listening / speaking. A new session starts unmuted.
 // startLive: when the chat's engine runs on WebRTC, the call opens (calls.start) and this device's media leg (media-leg.ts)
-// carries it; when the leg cannot connect, LiveFailed carries the call it opened, so the fallback takes that call.
+// carries it; when the leg cannot connect, LiveFailed carries the call it opened, so the fallback takes that call. A PC
+// that cannot be reached any more ends it here (lost-pc.ts), with CALL_LOST.
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
@@ -16,6 +17,7 @@ import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
@@ -25,7 +27,10 @@ import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
+import { leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
+import type { LegAudio, LegPeer } from './leg-peer.ts';
+import { VoiceSight } from './voice-sight.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
@@ -294,6 +299,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
+    sight: (id) => new VoiceSight(id, rpc.call),
     phone: phoneSound,
     turns: (callId) => feedTurns(callId, browserTurnFeed(rpc.call)),
     calls: () => liveCalls.peek(),
@@ -306,31 +312,48 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
 
 /**
  * Starts the chat's call on a WebRTC voice engine (from a tap): opens or takes the call, then this device's media leg.
- * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it). Throws
+ * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it; CALL_LOST: its PC is gone). Throws
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
-  current?.stop();
+  const before = current;
+  before?.stop();
   current = null;
-  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  const open = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  let started: Awaited<ReturnType<typeof open>>;
   const failed = (message: string) => new LiveFailed(message, started.callId);
-  if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
-  if (started.joined) throw failed('This device is in the call beside another one.');
+  try {
+    started = await open();
+    if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
+    if (started.joined) throw failed('This device is in the call beside another one.');
+  } catch (error) {
+    // the call before is over, and shown until here: a phone's app pauses a page without a voice.
+    // Hung up meanwhile: nothing is shown any more, and Mute may belong to another voice by now.
+    if (!current && realtimeChat.peek() !== null) stopRealtime();
+    throw error;
+  }
   let ended = false;
   let relay: VoiceOut | null = null;
-  const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
+  const session = { stop: () => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId).catch(() => undefined); } };
+  const offLost = watchLostPc(() => { session.stop(); leave(session); onEnd(CALL_LOST); });
   enter(session, conversationId);
-  const release = () => { relay?.close(); leave(session); };
+  const release = () => { offLost(); relay?.close(); leave(session); };
   relay = openVoiceOut(conversationId, output ?? null, soundLog(deps.call, conversationId, started.callId));
   const mix = relay;
   try {
     await startMedia(started.callId, started.holder, mix ? { ...deps, relay: (stream) => mix.tap(stream) } : deps, {
       phase: (phase) => { if (current === session) realtimePhase.value = phase; },
-      ended: (reason) => { ended = true; release(); discardRealtimeOutput(output); onEnd(reason); },
+      ended: (reason) => {
+        ended = true;
+        release();
+        discardRealtimeOutput(output);
+        if (reason) onEnd(reason); else void whyGone(deps.call, started.callId).then(onEnd);
+      },
     });
   } catch (error) {
-    ended = true;
     release();
+    if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
+    ended = true;
     throw failed((error as Error)?.message || 'The live voice did not connect.');
   }
 }

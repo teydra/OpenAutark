@@ -5,7 +5,8 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -126,9 +127,9 @@ export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDev
 /** The row with its holder's person's sound on the holder. */
 export const soundToHolder = <T extends CallRecord>(record: T): T => grantAudio(record, callHolder(record));
 
-/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): Parameters<RuntimeServices['chats']['send']>[0] {
-  const text = `${device.name} ${left ? 'left' : 'joined'} the call`;
+/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. Nobody joins or leaves with an agent's picture: that note reads `says`, or in general what the agent shows. */
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string): Parameters<RuntimeServices['chats']['send']>[0] {
+  const text = says ?? (pictureAgent(device) ? `${device.name} ${left ? 'shows its look again' : 'shows something'}.` : `${device.name} ${left ? 'left' : 'joined'} the call`);
   return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(handoff ? { handoff } : {}) } } } };
 }
 
@@ -146,12 +147,12 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
 /**
  * What a join or leave note does to the row this PC holds. A note never says who has a sound: this PC, the one writer, gives it
  * to a person's first leg or to the leg whose handoff saw the sound where it still is. The existing sound is pinned first, so a newcomer never takes it.
- * A newcomer who could not see it ends a recording that runs.
+ * A newcomer who could not see it ends a recording that runs. `also`: further legs that leave with this one (phone-legs.ts).
  */
-export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }): CallRecord {
+export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }, also: readonly CallJoin[] = []): CallRecord {
   if (noted.recording) return recordingNoted(record, noted.device, noted.recording);
   const who = callHolder(noted.device), person = noted.device.personId;
-  if (noted.left) return withoutDevices(record, [who]);
+  if (noted.left) return withoutDevices(record, [who, ...also.map(callHolder)]);
   const had = person ? soundLeg(record, person) : undefined;
   const known = callMember(record, who);
   const all = known ? signsAs(record, who, noted.device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), noted.device] };
@@ -204,7 +205,7 @@ export const personHere = (s: RuntimeServices): { person?: string } => { const n
 /** How the call row names a device of this PC (CallRecord.joined). */
 export function joinOf(s: RuntimeServices, device: CallDevice): CallJoin {
   const pc = thisPc(s);
-  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.key === OUTSIDE_LEG ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
+  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(isNobodysKey(device.key) ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
 }
 
 /** The person who owns this PC as an id that holds on every PC of the company: their user number, else this PC alone. Never a name or device label. */

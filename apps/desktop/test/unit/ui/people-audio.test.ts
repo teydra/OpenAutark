@@ -2,15 +2,18 @@
 // the smaller id offers, the larger says hello (and a hello makes the smaller offer anew); a signal from a window that is no
 // peer is left alone; an offer is answered; the SDP goes out with Opus mono, FEC, DTX and the bitrate cap; a peer that
 // leaves the list is closed with bye; a failed connection is offered again; how each link stands is said until it is
-// connected; with a relay the SDP waits for its candidate; mute and leaving reach the microphone.
+// connected; with a relay the SDP waits for its candidate; mute and leaving reach the microphone, and another microphone reaches every connection; an answer to an offer before
+// the last one is left alone; on a channel the far side made nothing is said before it can be sent.
 // Owns: these assertions only. Never: a real browser or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
-import { AUDIO_MAX_BPS, CONNECT_MS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
-import { FakePeer, SDP } from '../../helpers/fake-rtc.ts';
+import { CONNECT_MS, LOST_MS, PeopleAudio, RETRIES } from '../../../src/ui/chat/call/people-audio.ts';
+import { ARRIVED_MS } from '../../../src/ui/chat/call/people-channel.ts';
+import { AUDIO_MAX_BPS, tunedOpus } from '../../../src/ui/chat/call/people-sdp.ts';
+import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
 function rig(options: { mic?: boolean; lost?: () => boolean } = {}) {
   const peers: FakePeer[] = [];
@@ -150,8 +153,29 @@ test('how a link stands: being made, none came about, there again – and nothin
   audio.close();
 });
 
-test('a peer that never answers is greeted again until it does', async () => {
-  const { audio, sent, stands, pass, settle } = watched();
+test('a connection that broke off is made anew after LOST_MS, long before the browser gives it up; one that came back stays', async () => {
+  const { audio, peers, pass, settle } = watched();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  state(peers[0], 'connected');
+  state(peers[0], 'disconnected');
+  state(peers[0], 'connected');
+  await pass(LOST_MS);
+  await pass(1_000);
+  assert.equal(peers.length, 1, 'a short break heals by itself');
+  state(peers[0], 'disconnected');
+  await pass(LOST_MS);
+  state(peers[0], 'connected');
+  await pass(1_000);
+  assert.equal(peers.length, 1, 'back in the last moment');
+  state(peers[0], 'disconnected');
+  await pass(LOST_MS);
+  await pass(1_000);
+  assert.deepEqual([peers.length, peers[0].closed], [2, true], 'its way is gone: a new connection, with the servers of now');
+  audio.close();
+});
+
+test('a peer that never answers is greeted again until it does', async () => {  const { audio, sent, stands, pass, settle } = watched();
   audio.update(B, [{ id: A, name: 'Dominik' }]);
   await settle();
   await pass(CONNECT_MS);
@@ -316,4 +340,127 @@ test('the side channel: open once, text both ways, gone with the peer', async ()
   assert.deepEqual(opened.at(-1), ['b', false]);
   assert.equal(last('late'), false);
   audio.close();
+});
+
+/** Its offers carry an ICE name each, like the browser's. */
+class NamedPeer extends FakePeer {
+  static made = 0;
+  readonly name = `ice${++NamedPeer.made}`;
+  override async createOffer() { const offer = await super.createOffer(); return { ...offer, sdp: `${offer.sdp}\r\na=ice-ufrag:${this.name}\r\n` }; }
+}
+
+test('a hello and an offer that cross: the first offer\'s answer is not put on the second; an app that names no offer is taken as before', async () => {
+  const a = watched({ peer: () => new NamedPeer() });
+  a.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await a.settle();
+  a.audio.receive(B, { op: 'hello' });
+  await a.settle();
+  const offers = a.sent.flatMap(([, data]) => (data.op === 'offer' ? [data.sdp] : []));
+  assert.equal(offers.length, 2);
+
+  const b = watched();
+  b.audio.update(B, [{ id: A, name: 'Dominik' }]);
+  for (const sdp of offers) { b.audio.receive(A, { op: 'offer', sdp }); await b.settle(); }
+  const answers = b.sent.flatMap(([, data]) => (data.op === 'answer' ? [data] : []));
+  assert.equal(answers.length, 2);
+
+  a.audio.receive(B, answers[0]);
+  await a.settle();
+  assert.equal(a.peers[1].remote.length, 0, 'late: it is for the connection that is closed');
+  a.audio.receive(B, answers[1]);
+  await a.settle();
+  assert.deepEqual(a.peers[1].remote.map((entry) => entry.type), ['answer']);
+
+  a.audio.receive(B, { op: 'hello' });
+  await a.settle();
+  a.audio.receive(B, { op: 'answer', sdp: SDP });
+  await a.settle();
+  assert.deepEqual(a.peers[2].remote.map((entry) => entry.type), ['answer']);
+});
+
+/** A channel as Chromium hands it to the answerer: it says open, but what is sent before `able` is lost without an error. */
+class EarlyChannel extends FakeChannel {
+  override readyState = 'open';
+  able = false;
+  readonly arrivedThere: string[] = [];
+  override send(data: string) { if (this.able) this.arrivedThere.push(data); }
+}
+
+for (const heard of [true, false]) {
+  test(`a channel the far side made: the first word waits until it can be sent (${heard ? 'the far side is heard on it' : 'the far side says nothing'})`, async () => {
+    const waits: Array<{ ms: number; end(): void }> = [];
+    let peer!: FakePeer;
+    const audio = new PeopleAudio({
+      peer: () => (peer = new FakePeer()),
+      mic: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) as unknown as MediaStream,
+      play: () => undefined, send: async () => true, wait: (ms) => new Promise((end) => { waits.push({ ms, end }); }),
+      side: { open: (_id, send) => { send?.('label'); }, message: () => undefined },
+    });
+    const settle = async () => { for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
+    audio.setMuted(true);
+    audio.update(B, [{ id: A, name: 'Dominik' }]);
+    audio.receive(A, { op: 'offer', sdp: SDP });
+    await settle();
+    const media = new EarlyChannel('autark-media-state-v1'), side = new EarlyChannel('autark-guests-v1');
+    for (const channel of [media, side]) (peer as { ondatachannel?: (event: { channel: FakeChannel }) => void }).ondatachannel?.({ channel });
+    audio.setVideo({ kind: 'screen', track: { kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack });
+    await settle();
+    media.able = side.able = true;
+    if (heard) { media.onmessage?.({ data: '0:off' }); side.onmessage?.({ data: '{}' }); }
+    for (const one of waits.splice(0)) if (one.ms === ARRIVED_MS) one.end();
+    await settle();
+    assert.deepEqual([media.arrivedThere, side.arrivedThere], [['mute:1', '0:screen'], ['label']]);
+    audio.close();
+  });
+}
+
+test('mute while another microphone is swapped in: the old one, which is still sent, falls silent too', async () => {
+  const { audio, peers, track, settle } = rig();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  const slot = peers[0].slots[0];
+  let done = () => {};
+  slot.sender.replaceTrack = (next) => new Promise<void>((resolve) => { done = () => { slot.track = next; resolve(); }; });
+  const next = { enabled: true, stop() {} };
+  const swapped = audio.setMic({ getAudioTracks: () => [next], getTracks: () => [next] } as unknown as MediaStream);
+  audio.setMuted(true);
+  await settle();
+  assert.deepEqual([slot.track as unknown === track, track.enabled, next.enabled], [true, false, false], 'nobody hears either of them');
+  audio.setMuted(false);
+  await settle();
+  assert.deepEqual([track.enabled, next.enabled], [true, true]);
+  done();
+  await swapped;
+  assert.equal(slot.track as unknown, next);
+  audio.close();
+});
+
+test('another microphone: every connection sends it, muted or not as before; one that still opens takes it; one that went out without a microphone is made anew', async () => {
+  const mic = () => { const track = { enabled: true, stop() {} }; return { track, stream: { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream }; };
+  const { audio, peers, track, settle } = rig();
+  audio.setMuted(true);
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  const next = mic();
+  await audio.setMic(next.stream);
+  await settle();
+  assert.deepEqual([peers.length, peers[0].slots[0].track, next.track.enabled], [1, next.track, false], 'swapped on the same connection, still muted');
+  assert.equal(track.enabled, false);
+  audio.receive(B, { op: 'hello' });
+  const last = mic();
+  await audio.setMic(last.stream); // while that connection still waits for its microphone
+  await settle();
+  assert.deepEqual([peers.length, peers[1].slots[0].track], [2, last.track], 'a later connection carries the newest');
+
+  const deaf = rig({ mic: false });
+  deaf.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await deaf.settle();
+  assert.deepEqual([deaf.peers[0].tracks, deaf.peers[0].recvOnly], [0, 1]);
+  const found = mic();
+  await deaf.audio.setMic(found.stream);
+  await deaf.settle();
+  assert.deepEqual([deaf.peers.length, deaf.peers[0].closed, deaf.peers[1].slots[0].track], [2, true, found.track]);
+  deaf.audio.close();
+  await deaf.audio.setMic(mic().stream);
+  assert.equal(deaf.peers.length, 2, 'after leaving nothing is made');
 });

@@ -39,7 +39,7 @@ export interface MacLook { rights: Partial<Record<MacRight, boolean>>; settings?
 
 export interface MacSystemDeps {
   /** Runs a command; never rejects (launcher-tasks.ts runCommand). */
-  run(command: string, args: string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
+  run(command: string, args: string[], timeoutMs?: number): Promise<{ code: number; stdout: string; stderr?: string }>;
   /** The Mac helper (apps/mac-steuerung), unpacked from the app. */
   helper: string;
   /** systemPreferences.isTrustedAccessibilityClient(false): silent. */
@@ -94,11 +94,12 @@ export class MacRightsSystem {
       files ? undefined : this.deps.run('/usr/bin/head', ['-c', '1', probeFiles(this.deps.home)[0]!], 5000)]);
     let seen: { trusted?: unknown; seesScreen?: unknown; settings?: Area } = {};
     try { if (probe.code === 0) seen = JSON.parse(probe.stdout) as typeof seen; } catch { /* as if it had not answered */ }
+    const refused = /operation not permitted/i.test(file?.stderr ?? ''); // macOS's own no; a read that hung or found no file tells nothing
     return {
       rights: {
         ...(typeof seen.trusted === 'boolean' ? { control: seen.trusted } : {}),
         ...(typeof seen.seesScreen === 'boolean' ? { screen: seen.seesScreen } : {}),
-        files: files || file?.code === 0,
+        ...(files || file?.code === 0 ? { files: true } : refused ? { files: false } : {}),
       },
       ...(seen.settings ? { settings: seen.settings } : {}),
     };

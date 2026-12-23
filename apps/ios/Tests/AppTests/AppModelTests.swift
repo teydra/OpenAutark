@@ -205,7 +205,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(again.screen, .page)
 
         // forgetting the company ends it: its keys are gone and the connect level is back
-        again.forgetCurrent() // phone.forget over the link first (at most 3 s), then the company goes here
+        again.forgetCurrent()
         await waitFor("the connect level after Forget") { again.screen == .start }
         let third = AppModel(store: store, connector: w.relay, ui: ui)
         third.start(arguments: [])

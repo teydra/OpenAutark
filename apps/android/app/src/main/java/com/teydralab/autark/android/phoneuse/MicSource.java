@@ -11,8 +11,14 @@ public interface MicSource {
     boolean start(Sink sink, Runnable lost);
     void stop();
 
+    /** A listener's microphone, read seldom to spare the battery, hands its sound on at once from now on (the words were heard). */
+    default void quick() { }
+
     /** Why it could not start or was lost, a few words for the log; null: not known. */
     default String why() { return null; }
+
+    /** How many of its first samples lie before the moment "Hey Autark" was heard in them (WakeEar.take); -1: it began without the words. */
+    default int words() { return -1; }
 
     /** The microphone it hears, in words a hearing model can use ("Bluetooth headset (Buds2)"); null: not known. */
     default String name() { return null; }
