@@ -81,6 +81,11 @@ interface Recording {
 
 export interface RecordingPart { turn: number; name: string; at: number; data: Uint8Array; done: boolean }
 
+/** For a file that is not there; one that cannot be read just now is no missing one, so its error stays an error. */
+function absent(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error;
+}
+
 /** What a line of the log adds. */
 function take(rec: Recording, line: Line): void {
   if ('start' in line) rec.start = line.start;
@@ -108,6 +113,8 @@ export class Recordings {
   private readonly options: RecordingsOptions;
   private readonly all = new Map<string, Recording>();
   private readonly waits = new Map<unknown, () => void>();
+  /** The waits before a second try (complete): only the stop of the runtime ends them early. */
+  private readonly pauses = new Map<unknown, () => void>();
   /** Recordings on their way from the end to the chat. */
   private readonly ending = new Set<Promise<void>>();
   private stopped = false;
@@ -184,7 +191,11 @@ export class Recordings {
     let found = 0;
     for (const name of names) {
       if (this.all.has(name)) continue;
-      const rec = await this.load(path.join(this.root, name));
+      let rec: Recording | undefined;
+      try { rec = await this.load(path.join(this.root, name)); } catch (error) {
+        this.s.log.warn('call recording left in its folder: it cannot be read now; the next start tries again', { recording: name, error: String(error) });
+        continue;
+      }
       if (!rec) { await rm(path.join(this.root, name), { recursive: true, force: true }); continue; } // stopped before its first sound
       if (!rec.posted && rec.failed >= FINISH_TRIES) { this.s.log.warn('call recording left in its folder: it could not be finished', { recording: rec.start.id, folder: rec.dir, tries: rec.failed }); continue; }
       found++;
@@ -201,6 +212,7 @@ export class Recordings {
     this.stopped = true;
     for (const rec of this.all.values()) this.options.timers.clear(rec.idle);
     this.waitNoMore();
+    this.waitNoMore(this.pauses);
   }
 
   /** Resolves when every recording that has ended is in its chat (tests). */
@@ -221,14 +233,14 @@ export class Recordings {
 
   private async full(dir: string): Promise<boolean> { const free = await this.options.free(dir); return free !== undefined && free < ROOM_MIN; }
 
-  private wait(ms: number): Promise<void> {
+  private wait(ms: number, waits = this.waits): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    return new Promise((go) => { const handle = this.options.timers.set(() => { this.waits.delete(handle); go(); }, ms); this.waits.set(handle, go); });
+    return new Promise((go) => { const handle = this.options.timers.set(() => { waits.delete(handle); go(); }, ms); waits.set(handle, go); });
   }
 
-  private waitNoMore(): void {
-    for (const [handle, go] of this.waits) { this.options.timers.clear(handle); go(); }
-    this.waits.clear();
+  private waitNoMore(waits = this.waits): void {
+    for (const [handle, go] of waits) { this.options.timers.clear(handle); go(); }
+    waits.clear();
   }
 
   /** The sign stands in this PC's own copy of the call's row; the PC that holds the call writes it. */
@@ -280,14 +292,15 @@ export class Recordings {
     try { await this.append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
+  /** The recording in `dir`; undefined when none was begun there. Throws when it is there and cannot be read just now. */
   private async load(dir: string): Promise<Recording | undefined> {
-    const text = await readFile(path.join(dir, LOG), 'utf8').catch(() => '');
+    const text = await readFile(path.join(dir, LOG), 'utf8').catch(absent) ?? '';
     const rec = this.blank({ startedAt: 0 } as Start, dir);
     for (const line of text.split('\n')) { if (line) try { take(rec, JSON.parse(line) as Line); } catch { /* the line a crash cut off */ } }
     if (!rec.start.id) return undefined;
     if (!text.endsWith('\n')) await appendFile(path.join(dir, LOG), '\n').catch(() => undefined);
     rec.lastAt = rec.start.startedAt;
-    const sound = await stat(path.join(dir, SOUND)).catch(() => undefined);
+    const sound = await stat(path.join(dir, SOUND)).catch(absent);
     if (sound) { rec.bytes = sound.size; rec.lastAt = Math.max(rec.lastAt, Math.round(sound.mtimeMs)); }
     return rec;
   }
@@ -312,7 +325,7 @@ export class Recordings {
     try {
       try { await this.bring(rec); } catch (error) {
         this.s.log.warn('call recording not finished; tried once more soon', { recording, error: String(error) });
-        await this.wait(AGAIN_MS);
+        await this.wait(AGAIN_MS, this.pauses);
         if (!this.stopped) await this.bring(rec);
       }
     } catch (error) {

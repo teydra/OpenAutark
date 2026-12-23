@@ -114,6 +114,7 @@ test('each line, early or at the end, names the PC whose microphone heard it, as
     const c = await call(hears);
     new DevicesRepo(c.s.services.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp', publicKey: 'key_pc', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
     for (const turn of TALK) await c.say(turn);
+    assert.deepEqual([...new Set(c.rows().map((row) => row.meta.device))], hears ? ['key_pc'] : [], 'while they still talk');
     c.sink.heard(c.text(), 'person-mic');
     await tick();
     c.s.timers.advance(10_000);

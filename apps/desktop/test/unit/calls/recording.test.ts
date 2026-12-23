@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -436,15 +436,59 @@ test('a recording that is in its chat is not posted a second time, not even when
   assert.deepEqual(h.left(), []);
 }));
 
-test('the app that stops before the second try leaves the recording to the next start, and the try is not counted', () => within(async (h) => {
+/** The message of recording `id` cannot be sent once, and the second try waits until h.timers.fire(): `waits` resolves when it does, `held` says whether it still does. */
+function failsAndWaits(h: Setup, id: string) {
+  const send = h.chats.send.bind(h.chats), set = h.timers.set.bind(h.timers);
+  let handle: unknown;
+  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; throw new Error('busy'); }) as typeof h.chats.send;
+  const waits = new Promise<void>((go) => { h.timers.set = (fn, ms) => { if (ms !== 60_000) return set(fn, ms); go(); return (handle = set(fn, QUIET_END_MS)); }; });
+  return { waits, held: () => h.timers.held.some((timer) => timer.id === handle) };
+}
+
+test('the app that stops while the second try waits leaves the recording to the next start, and the try is not counted', () => within(async (h) => {
   const { id } = await recorded(h);
-  const send = h.chats.send.bind(h.chats);
-  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; h.recordings.close(); throw new Error('busy'); }) as typeof h.chats.send;
+  const second = failsAndWaits(h, id);
   await h.recordings.stop(id, 'pc');
+  await second.waits;
+  h.recordings.close();
   await h.recordings.settled();
   assert.equal(h.posted().length, 0);
-  assert.ok(h.logger.entries.some((entry) => entry.message.includes('tried once more')), 'it failed once before the stop');
   assert.doesNotMatch(readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8'), /"failed"/);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('another recording that ends does not use up the wait before a second try', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  const second = failsAndWaits(h, id);
+  await h.recordings.stop(id, 'pc');
+  await second.waits;
+  const other = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(other.id, 'pc', webm());
+  await h.recordings.stop(other.id, 'pc');
+  assert.ok(second.held());
+  h.timers.fire();
+  await h.recordings.settled();
+  assert.deepEqual(h.posted().map((message) => (message.meta.recording as { id: string }).id).sort(), [id, other.id].sort());
+  assert.deepEqual(h.left(), []);
+}));
+
+test('a recording whose log cannot be read at the start stays on the disk, and a later start brings it in', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.recordings.close();
+  await h.recordings.settled();
+  const log = path.join(h.folder, id, 'log.jsonl'), lines = readFileSync(log);
+  rmSync(log);
+  mkdirSync(log); // reading it now fails, and not because it is missing
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 0);
+  assert.deepEqual(h.left(), [id]);
+  h.recordings.close();
+  rmSync(log, { recursive: true });
+  writeFileSync(log, lines);
   h.recordings = h.make();
   assert.equal(await h.recordings.finishLeftOver(), 1);
   await h.recordings.settled();
