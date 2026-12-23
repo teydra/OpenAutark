@@ -4,8 +4,8 @@ Copyright 2026 Stanislaus Hees.
 
 ## The source code and the programs
 
-All source code in this repository – everything under `apps/`, `services/`, `scripts/` and `.github/`, including the
-skills, prompts and modes the desktop app ships in `apps/desktop/resources/` and the README files inside those folders –
+All source code in this repository – everything under `apps/`, `services/`, `models/`, `scripts/` and `.github/`, including
+the skills, prompts and modes the desktop app ships in `apps/desktop/resources/` and the README files inside those folders –
 is licensed under the **Apache License, Version 2.0**; the full text is in [LICENSE](LICENSE). The same applies to the
 Autark programs built from it and published in this repository's releases (the Windows installer, the Mac DMG and ZIP,
 the Linux AppImage, the Android APK and their update files).
