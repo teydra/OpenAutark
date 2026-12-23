@@ -206,6 +206,10 @@ public final class ShellWiringTest {
         check(give.contains("adb.run(\"pm revoke \"") && give.indexOf("if (!ShellState.known(app, wifi)) return false;") > 0 && give.indexOf("if (!ShellState.known(app, wifi)) return false;") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
         int first = clear.indexOf("why = ShellWhy.NOTHING;");
         check(first > 0 && first < clear.indexOf("AdbKey.forget()"), "after switching off, the next set-up is a first one, not \"Please pair it again\"");
+        // "Turn on" did nothing at all while the phone had no link
+        check(setup.contains("refusal = null;\n        if (!current()) { refused(AWAY); return; }".replace("\n", setup.contains("\r\n") ? "\r\n" : "\n")), "Turn on without a link says so");
+        check(setup.contains("if (!current()) { refused(AWAY); return; } // the link went while the finger was asked for"), "and so does a finger given after the link went");
+        check(setup.contains("if (refusal != null) text(refusal);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
     }
 
     private static String source(String name) throws Exception {

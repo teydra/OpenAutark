@@ -34,6 +34,7 @@ import java.io.IOException;
 @TargetApi(31) // opened() sends everybody else away
 public final class ShellSetup extends Activity {
     private static final String DEVICE = "device";
+    private static final String AWAY = "Autark is not connected with this company right now. Open Autark, wait until it is, and tap Turn on again.";
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
     /** The person's own Connect: it runs on when the page is closed or turned. */
     private static volatile boolean connecting;
@@ -42,6 +43,8 @@ public final class ShellSetup extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable watch = this::watch;
     private String device, shown;
+    /** Why "Turn on" did not go through; it stands under that button. */
+    private String refusal;
     private CancellationSignal auth;
     private LinearLayout form;
 
@@ -85,7 +88,7 @@ public final class ShellSetup extends Activity {
 
     private void opened(Intent intent) {
         device = intent.getStringExtra(DEVICE);
-        shown = null;
+        shown = refusal = null;
         if (!FullAccess.available(this) || device == null || !ShellState.granted(this, device) && !current()) finish();
     }
 
@@ -124,8 +127,10 @@ public final class ShellSetup extends Activity {
         text("Full access", 24);
         text("Lets this company's AI agents on linked PCs work on this phone with the rights Android gives its own debugging: open apps on a second screen while you use yours, run commands, install apps and copy files. "
             + "It works wherever the phone is, over Autark's own connection, and only while phone use is on. Turn it off here at any time: what agents still run then ends, what they installed or changed stays.");
-        if (!ShellState.granted(this, device)) button("Turn on", this::approve);
-        else {
+        if (!ShellState.granted(this, device)) {
+            button("Turn on", this::approve);
+            if (refusal != null) text(refusal);
+        } else {
             granted();
             button("Turn off", () -> { FullAccess.off(this, device); failed = null; watch(); });
         }
@@ -241,7 +246,9 @@ public final class ShellSetup extends Activity {
     }
 
     private void approve() {
-        if (!current() || auth != null && !auth.isCanceled()) return;
+        if (auth != null && !auth.isCanceled()) return;
+        refusal = null;
+        if (!current()) { refused(AWAY); return; }
         auth = new CancellationSignal();
         try {
             new BiometricPrompt.Builder(this).setTitle("Turn on full access")
@@ -250,17 +257,23 @@ public final class ShellSetup extends Activity {
                 .setNegativeButton("Cancel", getMainExecutor(), (dialog, button) -> auth = null)
                 .build().authenticate(auth, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) { approved(); }
-                    @Override public void onAuthenticationError(int code, CharSequence error) { auth = null; text(String.valueOf(error)); }
+                    @Override public void onAuthenticationError(int code, CharSequence error) { auth = null; refused(String.valueOf(error)); }
                 });
-        } catch (RuntimeException none) { auth = null; text("Set up a fingerprint in Android's Settings first."); }
+        } catch (RuntimeException none) { auth = null; refused("Set up a fingerprint in Android's Settings first."); }
     }
 
     private void approved() {
         auth = null;
-        if (!current() || isFinishing() || isDestroyed()) return;
+        if (!current()) { refused(AWAY); return; } // the link went while the finger was asked for
+        if (isFinishing() || isDestroyed()) return;
         ShellState.grant(this, device);
         ShellReturn.start(this);
         watch();
+    }
+
+    private void refused(String line) {
+        refusal = line;
+        if (!isFinishing() && !isDestroyed()) render();
     }
 
     /** Android 16's strictest mode, which forbids debugging. */
