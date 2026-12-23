@@ -58,6 +58,16 @@ public final class IncomingCallsTest {
                 "Decline on a notice the app no longer holds is remembered and sent after the reconnect");
         check(source("MainActivity").contains("CallRingPlan.isAcceptRoute(route, accepted)") && source("MainActivity").contains("CallNotice.appLeft(this)")
                 && source("CallScreen").contains("CallNotice.appLeft(this)"), "Accept for an unknown ring opens the call; leaving the app re-posts a quiet ring");
+        // 23.12.2026: a call and an Accept come only with this app's own mark, and the page asks whose call it is
+        String main = source("MainActivity"), own = source("OwnIntent"), port = source("NativePort");
+        check(main.contains("boolean own = OwnIntent.take(this, intent);") && main.contains("PhoneRoutes.opened(AppNotices.route(intent), own)")
+                && main.contains("String accepted = own ? intent.getStringExtra(CallSession.EXTRA_ACCEPT) : null;"), "an intent without the mark opens its chat and accepts nothing");
+        check(notice.contains("return OwnIntent.mark(app, new Intent(app, MainActivity.class)"), "a ring's Accept carries the mark");
+        check(source("phoneuse/TodoButton").contains("OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute))"), "the bubble's call carries the mark");
+        check(own.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && own.contains("intent.removeExtra(EXTRA)") && own.contains("Context.MODE_PRIVATE"), "the mark counts once, never again from Recents");
+        check(port.contains(".put(\"callOpened\", true)") && port.contains("case \"call.opened\": sendOpened(); break;"), "the page asks whose call it is");
+        check(main.split("location.hash=", -1).length == 3 && main.indexOf("port.opening(route);") < main.indexOf("location.hash=")
+                && main.indexOf("here.port.opening(route);") > 0 && main.indexOf("here.port.opening(route);") < main.lastIndexOf("location.hash="), "every place the app opens in the page is noted before");
         System.out.println("IncomingCallsTest — " + passed + " checks");
     }
 

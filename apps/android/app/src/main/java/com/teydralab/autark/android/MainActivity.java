@@ -224,8 +224,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
             showPair(linked, companies.size() > 0);
         }
-        String route = AppNotices.route(intent);
-        String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
+        boolean own = OwnIntent.take(this, intent);
+        String route = PhoneRoutes.opened(AppNotices.route(intent), own);
+        String accepted = own ? intent.getStringExtra(CallSession.EXTRA_ACCEPT) : null;
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
             intent.removeExtra(CallSession.EXTRA_ACCEPT);
             CallNotice.Incoming ring = CallNotice.active(accepted);
@@ -234,10 +235,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
-        if (route != null) { if (pageUp) web.evaluateJavascript("location.hash='" + route + "'", null); else pendingRoute = route; }
+        if (route != null) { if (pageUp) toPage(route); else pendingRoute = route; }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
+    }
+
+    /** The page opens `route`; when that calls a chat, the page asks the app whether it was the one that opened it (NativePort.opening). */
+    private void toPage(String route) {
+        port.opening(route);
+        web.evaluateJavascript("location.hash='" + route + "'", null);
     }
 
     static void incomingChanged() { on(MainActivity::showIncomingCall); }
@@ -832,7 +839,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         port.pageLoaded(view, url);
         pageUp = true;
         if (pendingShare != null) { port.share(pendingShare.text, pendingShare.files); pendingShare = null; }
-        if (pendingRoute != null) { web.evaluateJavascript("location.hash='" + pendingRoute + "'", null); pendingRoute = null; }
+        if (pendingRoute != null) { toPage(pendingRoute); pendingRoute = null; }
     }
 
     /** The renderer crashed or was killed: a new WebView on the same place. */
@@ -1108,6 +1115,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.web.onResume();
         here.web.dispatchWindowVisibilityChanged(View.VISIBLE);
         here.awake.woken();
+        here.port.opening(route);
         here.web.evaluateJavascript("location.hash='" + route + "'", null);
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
         here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it

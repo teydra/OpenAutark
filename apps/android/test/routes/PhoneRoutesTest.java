@@ -37,6 +37,8 @@ public final class PhoneRoutesTest {
         for (String url : new String[] {null, "", "http://127.0.0.1:47920/", "http://127.0.0.1:47920/#", "http://127.0.0.1:47920/#/",
                 "http://127.0.0.1:47920/#token=abc", "#/chat/a'b", "#/a b", "#/x?y=1", "#/" + "x".repeat(301)}) check(PhoneRoutes.place(url) == null);
         todoRoutes();
+        ownIntents();
+        openedCall();
         dueNotices();
         noticeCounts();
         noticeReplies();
@@ -56,6 +58,38 @@ public final class PhoneRoutesTest {
         check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, null, "abc", "#/chat/abc?call=1"))); // a notice's tap never calls
         check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, null, "#/tasks?task=t1")));
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/abc?call=1") == null); // a recreated activity never calls again
+    }
+
+    /** 23.12.2026: only an intent with this app's own mark carries a call or an Accept; any other opens the place it names. */
+    private static void ownIntents() {
+        for (String route : new String[] {"#/chat/c_1-a.B~2?call=1", "#/chat/c_1-a.B~2?answer=call_9&autoAudio=1"}) {
+            check(route.equals(PhoneRoutes.opened(route, true)), "the app's own intent keeps " + route);
+            check("#/chat/c_1-a.B~2".equals(PhoneRoutes.opened(route, false)), "any other intent opens the chat of " + route);
+        }
+        for (String route : new String[] {"#/chats", "#/tasks", "#/tasks?task=t_9", "#/chat/abc", "#/settings/devices"}) {
+            check(route.equals(PhoneRoutes.opened(route, false)) && route.equals(PhoneRoutes.opened(route, true)), "a place stays the place: " + route);
+        }
+        check(PhoneRoutes.opened(null, false) == null && PhoneRoutes.opened(null, true) == null, "no route");
+        check("abc".equals(PhoneRoutes.called(PhoneRoutes.call("abc"))), "the chat a call route calls");
+        for (String route : new String[] {null, "#/chat/abc", "#/tasks?task=t1", "#/chat/abc?answer=call_9&autoAudio=1", "#/chat/a'b?call=1"}) check(PhoneRoutes.called(route) == null, "no call in " + route);
+    }
+
+    /** 23.12.2026: the page starts the call of a call route only when the app says that it opened it: once, and not long after. */
+    private static void openedCall() {
+        OpenedCall opened = new OpenedCall(20_000);
+        check(opened.take(0) == null, "nothing opened");
+        opened.put("abc", 1_000);
+        check("abc".equals(opened.take(1_500)), "the chat whose call was opened");
+        check(opened.take(1_600) == null, "once");
+        opened.put("abc", 1_000);
+        check(opened.take(21_001) == null, "too late: the bubble has given that call up");
+        check(opened.take(2_000) == null, "and it is gone");
+        opened.put("abc", 1_000);
+        opened.put("def", 2_000);
+        check("def".equals(opened.take(2_100)), "the newest counts");
+        opened.put("abc", 1_000);
+        opened.put(null, 1_100);
+        check(opened.take(1_200) == null, "a place without a call came after it");
     }
 
     /**
