@@ -12,7 +12,7 @@ type Call = typeof rpc.call;
 type Ask = (method: string, params: object, timeoutMs?: number) => Promise<unknown>;
 
 /** `asked`: its start is on the way, `lost`: the connection lost the answer – the PC may have taken it, `left`: the person hung up – a late word of it still says this one. `nth`: which Join of this page it is. */
-interface Stay { id: string; nth: number; state: 'asked' | 'lost' | 'in' | 'left' }
+interface Stay { id: string; nth: number; state: 'asked' | 'lost' | 'in' | 'left'; before?: Stay }
 let joins = 0;
 const stays = new Map<string, Stay>();
 /** Calls remembered at most, the oldest go first. */
@@ -50,10 +50,12 @@ async function start(call: Ask, params: { callId?: string }, timeoutMs?: number)
   const before = params.callId === undefined ? undefined : stays.get(params.callId);
   const stay = before?.state === 'lost' ? before : newStay('asked');
   if (stay.state === 'lost') stay.state = 'asked';
+  else if (before && before.state !== 'left') stay.before = before; // until the PC has taken this one it may still have that one
   if (params.callId !== undefined) keep(params.callId, stay);
   try {
     const answer = await ask(call, 'calls.start', { ...params, stay: stay.id }, timeoutMs) as { callId: string };
     if (stay.state === 'asked') stay.state = 'in';
+    delete stay.before;
     keep(answer.callId, stay);
     return answer;
   } catch (error) {
@@ -73,12 +75,19 @@ async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: numbe
   return message;
 }
 
+/** The hang-up, for the stay it names and for those before it that the PC may still have because no newer start was answered. */
+function end(call: Ask, over: { callId: string; stay?: string }, timeoutMs?: number): Promise<unknown> {
+  const now = stays.get(over.callId);
+  for (let one = now?.id === over.stay ? now?.before : undefined; one; one = one.before) void ask(call, 'calls.end', { callId: over.callId, stay: one.id }, timeoutMs).catch(() => undefined);
+  return ask(call, 'calls.end', over, timeoutMs);
+}
+
 /** `call`, with the page's stay in what it says of a call. Every voice of the page asks through it. */
 export function staying(call: Call): Call {
   const plain = call as unknown as Ask;
   return ((method: string, params: any, timeoutMs?: number) => {
     if (method === 'calls.start') return start(plain, params, timeoutMs);
-    if (method === 'calls.end') return ask(plain, method, params.stay === undefined ? leaving(params.callId) : params, timeoutMs);
+    if (method === 'calls.end') return end(plain, params.stay === undefined ? leaving(params.callId) : params, timeoutMs);
     if (method === 'messages.send' && params?.speech?.live === true) return line(plain, params, timeoutMs);
     return plain(method, params, timeoutMs);
   }) as unknown as Call;
