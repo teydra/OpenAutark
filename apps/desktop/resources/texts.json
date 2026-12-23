@@ -504,8 +504,8 @@
    ]
   },
   "skills/devices/cloud-machine.md": {
-   "v": 8,
-   "sha256": "d1e2dffe99da377271d8a54dc0dc27a350d4ef4a5fb0cbebce7804d97af6f884",
+   "v": 9,
+   "sha256": "3fc4c5260601981fbbc65181e435d9c91cdd23297bfde93656525bb3ad151657",
    "minApp": "0.3.77",
    "uses": [
     "cloud.job",

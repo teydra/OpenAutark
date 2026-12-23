@@ -31,7 +31,7 @@ a further machine costs. I weigh that and decide it myself; nobody has to be ask
 - `cloud.run` with `machine: "new"` starts a further one with the job, in the same call. For a job that waits already,
   `cloud.job` with its id and `machine: "new"` does it. When a machine is free, or enough are starting, none is started
   and the answer says so.
-- It pays when the wait is clearly longer than a start: about a minute, and a new machine has an empty disk, so a job that
+- It pays when the wait is clearly longer than a start: about half a minute, and a new machine has an empty disk, so a job that
   first installs much takes longer there.
 - When Claude refuses the start, the answer says why and, if Claude said it, from when it goes again. My job stays in the
   line and runs on the next free machine. Autark does not repeat a failed start by itself.

@@ -95,8 +95,8 @@ export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'
 /** What an agent weighs before it starts a further machine, in one place.
  *  Usage: tokens of the team's machine on 23.12.2026, the step from tokens to the plan calculated (range 0.001 to 0.07 %); the
  *  share of the 5-hour limit is not known; a machine that waited 97 minutes made no model call (6.1.12, cloud-usage/result.md).
- *  Start: an estimate for the window, the upload and the first signed line together; that line alone came after about 11 s. */
-export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 45, idleMinutes: 30 } as const;
+ *  Start: measured once on 23.12.2026, 33 s from the agent's call to a machine that takes jobs (folder, window, upload, first signed line). */
+export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 35, idleMinutes: 30 } as const;
 
 /** A machine as windows, phones and agents see it (no key). */
 export interface CloudMachineView {
