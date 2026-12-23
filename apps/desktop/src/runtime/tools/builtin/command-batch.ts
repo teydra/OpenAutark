@@ -94,14 +94,14 @@ export async function runList(shell: ShellSpawn, ctx: ToolContext, args: ShellAr
     const refused = check.refusal(item.command, item.cwd);
     if (refused) return failure(`Nothing ran. Command ${index + 1}: ${refused}`);
   }
-  return runBatch(shell, ctx, { items, mode: args.mode ?? 'sequence', keepGoing: args.keepGoing, env: args.env });
+  return runBatch(shell, ctx, { items, mode: args.mode ?? 'sequence', keepGoing: args.keepGoing, env: args.env, why: args.why });
 }
 
 const clipLine = (command: string) => { const line = command.trim().split(/\r?\n/)[0]; return line.length > 120 || line !== command.trim() ? `${line.slice(0, 117)}…` : line; };
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const exitOf = (text: string) => /(?:^|\n)exit (\S+)\n?/.exec(text)?.[1] ?? '';
 
-export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { items: BatchItem[]; mode: BatchMode; keepGoing?: boolean; env?: Record<string, string> }): Promise<ToolOutput> {
+export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { items: BatchItem[]; mode: BatchMode; keepGoing?: boolean; env?: Record<string, string>; why?: string }): Promise<ToolOutput> {
   const { items, mode } = input;
   const share = Math.floor(MAX_RESULT / items.length);
   const blocks: string[] = new Array(items.length);

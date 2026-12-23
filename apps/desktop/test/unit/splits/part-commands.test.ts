@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anyBackground, backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import { HeavyQueue } from '../../../src/runtime/agents/heavy-queue.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { COMMAND_WAIT } from '../../../src/runtime/splits/commands.ts';
@@ -60,8 +61,10 @@ function shell(w: World) {
     commands.add(child.one);
     return { text, id: /bg_\w+/.exec(text)![0], ...child };
   };
-  return { run, start };
+  return { run, start, children };
 }
+/** The line of a part that waits, as the person reads it. */
+const waitsOf = (w: World, id: string) => w.splits.list({}).flatMap((group) => group.splits).find((split) => split.id === id)?.waits?.line;
 
 /** What running lanes are told, read on demand; `main`: a main turn of the agent that runs. */
 function hears(w: World, main?: string) {
@@ -123,6 +126,38 @@ test('a part whose turn is over waits for its command, holds no lane and goes on
   assert.equal(statusOf(w, a), 'done');
   assert.equal(wakesOf(w), 1, 'the group came back');
   assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /All tests are green\./);
+});
+
+test('2.1.189: what a part waits for is read from its whole command, and shows no secret of it', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  const { start } = shell(w);
+  const checks = await start(a, `cd "C:/work/${'a-long-folder/'.repeat(9)}"; gh pr checks 1012 --watch`);
+  const page = await start(b, 'curl "https://shop.example/report?token=madeup-7341-made-up"');
+  w.lanes.end(a, 'done', { answer: 'The checks run.' });
+  w.lanes.end(b, 'done', { answer: 'The page loads.' });
+  assert.equal(waitsOf(w, a), 'Waiting for the checks of PR 1012 on GitHub', 'its number stands past the cut of the row');
+  assert.match(waitsOf(w, b)!, /^Waiting for a command: curl /);
+  assert.doesNotMatch(waitsOf(w, b)!, /madeup/);
+  await checks.end(0);
+  await page.end(0);
+});
+
+test('2.1.189: a part whose command waits for memory says so, and names the command once it runs', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  Object.assign(w.services, { heavyCommands: new HeavyQueue({ now: () => Date.now(), free: () => 1.5 * 1024 ** 3, commit: () => undefined, others: () => [], tell: () => undefined }) });
+  const { run, start, children } = shell(w);
+  const first = await start(undefined, 'npm run build');
+  assert.match(await run({ command: 'npm test', why: 'Runs the tests of the login page', background: true }, a), /^Not started yet/);
+  w.lanes.end(a, 'done', { answer: 'The tests start by themselves.' });
+  assert.equal(waitsOf(w, a), 'Waiting for free memory to start tests');
+  await first.end(0);
+  assert.equal(children.length, 2, 'its turn came');
+  assert.equal(waitsOf(w, a), 'Waiting: Runs the tests of the login page');
+  await children[1].end(0);
 });
 
 test('a part that waits for its command inside its turn reads the end there, and nobody reads it again', async () => {

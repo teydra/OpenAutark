@@ -172,7 +172,7 @@ function shell(t: TestContext, awaited = false, fromPc?: string) {
   const ctx = {
     waiting: (line: string | undefined) => { said.push(line); },
     agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {}, ...(fromPc ? { fromPc } : {}),
-    services: { paths: { workspace: process.cwd(), data: mkdtempSync(path.join(tmpdir(), 'heavy-shell-')) }, secrets: { redact: (value: string) => value }, heavyCommands, dispatcher: { awaited: () => awaited }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } },
+    services: { paths: { workspace: process.cwd(), data: mkdtempSync(path.join(tmpdir(), 'heavy-shell-')) }, secrets: { redact: (value: string) => value.replaceAll('hunter2', '[secret]') }, heavyCommands, dispatcher: { awaited: () => awaited }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } },
   } as unknown as ToolContext;
   t.after(() => rmSync(ctx.services.paths.data, { recursive: true, force: true, maxRetries: 5 }));
   const run = async (args: Record<string, unknown>) => tool.run(args as never, ctx) as Promise<ToolOutput>;
@@ -271,6 +271,16 @@ test('2.1.189: while it waits for memory the step says so; handed to the backgro
   f.children[1].close(0); await flush();
   assert.equal(f.wakes.length, 1);
   assert.match(f.wakes[0], new RegExp(`"npm test" \\(${id}\\) ended – exit 0`));
+});
+
+test('2.1.189: the line of a command that waits for memory shows no secret of it', async (t) => {
+  const f = shell(t);
+  void f.run({ command: BUILD, timeoutSeconds: 3600 }); await flush();
+  const second = f.run({ command: './sign.ps1 -Key hunter2; npm run build' }); await flush();
+  assert.equal(f.said.length, 1);
+  assert.match(f.said[0]!, /^Waiting for free memory to start /);
+  assert.doesNotMatch(f.said[0]!, /hunter2/);
+  f.turn.abort(); await flush(); await second;
 });
 
 test('2.1.189: a wait on a command that waits for memory names the command once it runs', async (t) => {

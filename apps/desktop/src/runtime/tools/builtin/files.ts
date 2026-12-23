@@ -401,7 +401,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         background: { type: 'boolean', description: 'true: it runs without me. The call returns at once with an id and a log file; I do other work or end my turn, and its exit code and last lines bring me back when it ends, a part of me too. The way for whatever takes minutes – builds, test runs, checks on GitHub – and for servers. With wait it takes over a command that already runs.' },
         stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, or of one a "Timeout reached" answer named, to end it.' },
         wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named, or of a background command of mine: I stay here until its result, for a short rest. With background: true it runs on without me instead.' },
-        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long I stay; default the same time again. Nothing else of mine moves meanwhile.' },
+        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long I stay; default the same time again, 2 min for a background command. Nothing else of mine moves meanwhile.' },
       },
       additionalProperties: false,
     },
@@ -409,7 +409,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
     refusedNow: (_ctx, args) => (args.commands !== undefined ? batchRefusal(args) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
-    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? waitLine(args.wait, ctx.agent?.id ?? '') : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? waitLine(args.wait, ctx.agent?.id ?? '', args.background) : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
       if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '', ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);

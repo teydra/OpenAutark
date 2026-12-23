@@ -171,4 +171,7 @@ test('2.1.189: a call that waits for memory first says so, and then what it runs
   assert.deepEqual([live.of(home.id)[0]!.step, live.of(home.id)[0]!.waiting], ['Waiting for free memory to start tests', true]);
   waiting(undefined);
   assert.deepEqual([live.of(home.id)[0]!.step, live.of(home.id)[0]!.waiting], ['Running npm test', undefined]);
+  waiting('Waiting for a command: curl https://shop.example/report?token=madeup-7341-made-up');
+  assert.match(live.of(home.id)[0]!.step!, /^Waiting for a command: curl /);
+  assert.doesNotMatch(live.of(home.id)[0]!.step!, /madeup/, 'masked as every step is');
 });

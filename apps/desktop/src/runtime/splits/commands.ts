@@ -23,19 +23,21 @@ const LAST_WORDS = 'My last words now are my whole result, so what I said before
 const LATE_LEAD = 'A background command that a part of me had left running ended after I read that part\'s result:';
 const NS = 'split.command';
 
-/** `note`: the command ended, and this is what its part reads; none: it runs. */
-type Row = { splitId: string; id: string; command: string; why?: string; note?: string };
+/** `note`: the command ended, and this is what its part reads; none: it runs. `line`: the wait on it for the person, made of
+ *  the whole command, masked (tools/builtin/command.ts commandWords) – `command` is cut and stays as it was written. */
+type Row = { splitId: string; id: string; command: string; line?: string; note?: string };
 type Live = { splitId: string; stop: (why: string) => void };
 type CommandDeps = Pick<SplitServiceDeps, 'clock' | 'dispatcher' | 'log' | 'repo' | 'runs'> & { db: Db };
 
 const keyOf = (row: Pick<Row, 'splitId' | 'id'>) => `${row.splitId} ${row.id}`;
 const over = (split: Split) => SPLIT_TERMINAL.includes(split.status);
 
-/** What a part whose turn is over waits for (2.1.189, for the person; views.ts): its command that still runs, and since when it does. */
+/** What a part whose turn is over waits for (2.1.189, for the person; views.ts): its command that still runs, or the memory
+ *  that one waits for, and since when it does. */
 export function waitOf(db: Db | undefined, split: Pick<Split, 'id' | 'status' | 'error'>): { line: string; since: number } | undefined {
   if (!db || split.status !== 'queued' || split.error !== COMMAND_WAIT) return undefined;
   const row = new KvRepo(db).list<Row>(NS, `${split.id} `).find((one) => one.value.note === undefined);
-  return row && { line: waitWords(row.value.command, row.value.why), since: row.updatedAt };
+  return row && { line: row.value.line ?? waitWords(), since: row.updatedAt };
 }
 
 export class PartCommands {
@@ -66,10 +68,18 @@ export class PartCommands {
 
   // ---------------------------------------------------------------- the command
   /** A part started this command; false when the part is unknown – its end is then the agent's own. */
-  started(splitId: string, command: { id: string; command: string; why?: string; stop: (why: string) => void }): boolean {
+  started(splitId: string, command: { id: string; command: string; line?: string; stop: (why: string) => void }): boolean {
     if (!this.deps.repo.getSplit(splitId)) return false;
-    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command, ...(command.why ? { why: command.why } : {}) } satisfies Row, this.deps.clock.now());
+    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command, ...(command.line ? { line: command.line } : {}) } satisfies Row, this.deps.clock.now());
     this.live.set(command.id, { splitId, stop: command.stop });
+    return true;
+  }
+
+  /** What the wait on it says now: that it waits for memory, then that it runs. False when it is not running here. */
+  says(splitId: string, id: string, line: string): boolean {
+    const row = this.row(splitId, id);
+    if (!row || row.note !== undefined) return false;
+    this.kv().set(NS, keyOf(row), { ...row, line } satisfies Row, this.deps.clock.now());
     return true;
   }
 
