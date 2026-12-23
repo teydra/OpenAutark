@@ -68,19 +68,21 @@ const ENDED = 'The sign-in ended – start it again.';
 /**
  * A running sign-in or sign-out process; `url`/`printed`: a headless sign-in's page and when it printed it (or ended);
  * `way`: how it runs, `asked`: how it was asked for (a CLI without `returns` runs with a code); `device`: who asked last;
+ * `inside`: that is the phone this runtime runs in – its browser reaches the CLI's own listener, so the app must not listen there;
  * `code`/`paste` (B-091): an away sign-in's one-time code, its page's code goes to stdin; `point` (2.1.110): where its page
  * returns to, `handed`: the page's answer went to the CLI – once –, `taken`: the CLI said whether it is signed in, `refusal`: why not;
  * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over;
+ * `device`: who asked for it last; `devices`: every one that took part (undefined: this PC);
  * `stopped`: why this app ended it ('cancelled', or the stop timer's words).
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; way: Way; asked?: Way; device?: string; code?: string; paste?: true; point?: ReturnPoint; handed?: Promise<void>; taken?: boolean; refusal?(): string | undefined; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; way: Way; asked?: Way; device?: string; devices: Set<string | undefined>; inside?: boolean; code?: string; paste?: true; point?: ReturnPoint; handed?: Promise<void>; taken?: boolean; refusal?(): string | undefined; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
 type Shown = Omit<SignInStart, 'started' | 'url'> & { url: string };
 /** Whether all the person needs is there: the page, and its code unless the page holds that or hands one out. */
 const complete = ({ url, code, paste, way }: Running): boolean => url !== undefined && (way !== 'code' || paste === true || code !== undefined || holdsCode(url));
 /** The running sign-in as its caller sees it (nothing before its page came). */
-const shownOf = ({ url, code, paste, way }: Running): Shown | undefined => {
+const shownOf = ({ url, code, paste, way, inside }: Running): Shown | undefined => {
   if (!url) return undefined;
-  if (way === 'returns') return { url, returns: true };
+  if (way === 'returns') return { url, ...(inside ? { confirm: true } : { returns: true }) };
   if (way === 'code' && holdsCode(url)) return { url, confirm: true };
   return { url, ...(code ? { code } : {}), ...(paste ? { paste } : {}) };
 };
@@ -95,6 +97,10 @@ export interface SignInDeps {
   check(id: string): Promise<void>;
   /** A headless sign-in ended without the account working: account.sign_in_failed with its reason (service.ts). */
   failed?(id: string, message: string): void;
+  /** Who signs in to this account's home (signer.ts): a sign-in starts; its CLI ended; it is over, `done` once the person is through (`devices`: every one that took part, undefined for this PC; `told`: the CLI's own end says so, not a window's) – not while a newer one runs. */
+  signing?(account: Account): void;
+  exited?(account: Account): void;
+  signed?(account: Account, done: boolean, devices: ReadonlyArray<string | undefined>, told?: boolean): void;
   /** One line per sign-in start and end: account id, provider and the outcome – never the page, a code or who signs in. */
   log?: Logger;
   state(id: string): Account['state'] | undefined;
@@ -125,6 +131,8 @@ async function atMost(done: Promise<unknown>, ms: number): Promise<void> {
 export class SignIns {
   private readonly deps: SignInDeps;
   private readonly running = new Map<string, Running>();
+  /** How many sign-ins an account had: only the end of its newest one says who signed in. */
+  private readonly turns = new Map<string, number>();
   /** Terminal sign-ins/-outs still to confirm: account id → when the window opened and what it should end in. */
   private readonly open = new Map<string, { since: number; action: Action }>();
   /** Set by dispose(): the monitor is stopped and the database closes next, so nothing is checked or read. */
@@ -157,18 +165,19 @@ export class SignIns {
     if (running?.action === 'login' && (!page || (running.asked === way && !(fresh && way === 'here')))) {
       if (!page) return { started: true };
       running.wait?.();
-      running.device = ask.device ?? running.device;
+      if (ask.device) Object.assign(running, { device: ask.device, inside: ask.inside });
+      running.devices.add(ask.device);
       this.last(account.id, running);
       return this.started(account);
     }
-    const start = this.begin(account, flow, way, page, ask.device);
+    const start = this.begin(account, flow, way, page, ask);
     if (way === 'here') return start;
     this.opening.set(account.id, { way, start });
     try { return await start; } finally { if (this.opening.get(account.id)?.start === start) this.opening.delete(account.id); }
   }
 
   /** Starts a sign-in – with `returns` first the one without a code, and the one with a code when its CLI does not know that way. */
-  private async begin(account: Account, flow: Flow, asked: Way, page: boolean, device?: string): Promise<SignInStart> {
+  private async begin(account: Account, flow: Flow, asked: Way, page: boolean, { device, inside }: AwayAsk): Promise<SignInStart> {
     const exe = await this.deps.finder.find(cliOf(account.provider));
     if (!exe) {
       this.note(account, 'failed', 'the program is not installed');
@@ -178,11 +187,13 @@ export class SignIns {
     for (let way = asked; ; way = 'code') {
       const lease = await this.start(account, flow, 'login', exe, way).catch((error: unknown) => {
         this.note(account, 'failed', checkReason(String(error)));
+        if (!this.running.has(account.id)) this.deps.signed?.(account, false, []);
         throw error;
       });
       const entry = this.running.get(account.id);
       if (entry?.lease === lease) {
-        Object.assign(entry, { asked, device });
+        Object.assign(entry, { asked, device, inside });
+        entry.devices.add(device);
         if (way !== 'here' || !flow.terminal) this.clock(account, entry, way === 'here' ? LOGIN_MS : AWAY_MS);
       }
       if (!page) return { started: true };
@@ -217,10 +228,11 @@ export class SignIns {
    * B-091: the code the sign-in page showed the person, written to the running away sign-in's CLI; resolves once
    * it ended and its account was checked (at most CODE_WAIT_MS) – ok: the account works now. The code is never kept.
    */
-  async code(id: string, code: string): Promise<{ ok: boolean }> {
+  async code(id: string, code: string, device?: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
     const stdin = entry?.paste ? entry.lease.child.stdin : null;
     if (!entry?.ended || !stdin) throw new WorkforceError('not_found', ENDED);
+    entry.devices.add(device);
     stdin.write(`${code.trim()}\n`);
     await atMost(entry.ended, CODE_WAIT_MS);
     return { ok: this.works(id) };
@@ -231,12 +243,13 @@ export class SignIns {
    * resolves like code(). Only the running sign-in's own answer goes on, and only once: asked again (the phone lost
    * the connection meanwhile), it waits for the same end, or says how that sign-in ended. The query is never kept.
    */
-  async returned(id: string, query: string): Promise<{ ok: boolean }> {
+  async returned(id: string, query: string, device?: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
     const last = this.answered.get(id);
     if (!entry?.point && last?.point && returnsTo(last.point, query)) return { ok: last.taken === true || this.works(id) };
     if (!entry?.ended || !entry.point) throw new WorkforceError('not_found', ENDED);
     if (!returnsTo(entry.point, query)) throw new WorkforceError('bad_request', 'This answer belongs to another sign-in.');
+    entry.devices.add(device);
     entry.handed ??= this.hand(entry, entry.point, query);
     await Promise.all([entry.handed, atMost(entry.ended, CODE_WAIT_MS)]);
     return { ok: this.works(id) || entry.taken === true }; // taken: signed in, its account check may still run
@@ -338,13 +351,16 @@ export class SignIns {
     const title = `${this.deps.label(account.provider)} ${action === 'login' ? 'sign-in' : 'sign-out'}`;
     const cwd = flow.agent ? await this.agentFolder() : this.deps.cwd ?? os.tmpdir();
     const args = far?.args ?? flow[action] ?? [];
+    const turn = (this.turns.get(account.id) ?? 0) + (action === 'login' ? 1 : 0);
+    this.turns.set(account.id, turn);
+    if (action === 'login') this.deps.signing?.(account); // before the CLI can write its login
     const page = action === 'login' && !windowed; // B-051 L4: a headless sign-in prints its page
     const lease = windowed
       ? await openTerminal({ supervisor: this.deps.supervisor, ...this.deps.terminal }, { exe, args, env, extra, title, cwd }, owner)
       : this.deps.supervisor.spawn({ command: exe.command, args: [...exe.prefixArgs, ...args], owner, kind: 'light', cwd, env, stdio: page ? [paste || open ? 'pipe' : 'ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'] });
     lease.mayOpenBrowser(); // cancel, timeout and quit end the CLI and its window, never a browser it started
     if (paste || open) lease.child.stdin?.on('error', () => undefined); // a code written after the CLI closed its stdin (EPIPE)
-    const entry: Running = { lease, action, way, ...(paste ? { paste } : {}) };
+    const entry: Running = { lease, action, way, devices: new Set(), ...(paste ? { paste } : {}) };
     if (page) {
       let printed: () => void = () => {};
       entry.printed = new Promise<void>((resolve) => { printed = resolve; });
@@ -360,9 +376,11 @@ export class SignIns {
     entry.ended = lease.exited.then(async (exit) => {
       if (this.running.get(account.id)?.lease === lease) {
         this.running.delete(account.id);
+        if (action === 'login') this.deps.exited?.(account); // before anything else can write that file
         if (entry.handed) this.answered.set(account.id, entry);
       }
       const state = !this.disposed && (action === 'login' || windowed) ? await this.settle(account.id) : undefined;
+      if (action === 'login' && this.turns.get(account.id) === turn) this.deps.signed?.(account, (exit === 0 || entry.taken === true) && !entry.stopped && (state === 'ok' || state === 'cooling'), [...entry.devices], !windowed);
       if (action === 'login' && !this.disposed) {
         if (state === 'ok' || state === 'cooling') this.note(account, 'ok');
         else if (entry.stopped === 'cancelled') this.note(account, 'cancelled');

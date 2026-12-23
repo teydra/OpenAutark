@@ -40,7 +40,7 @@ import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
-import { startSync } from './devices/sync/service.ts';
+import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
@@ -69,8 +69,8 @@ export interface RuntimeOptions {
   fakeEngine?: boolean;
   port?: number;
   consoleLog?: boolean;
-  /** Peer listener mode for this process (CLI `--peer lan|tailscale|off`); default settings.devices.peer. */
-  peer?: 'lan' | 'tailscale' | 'off';
+  /** Peer listener mode for this process (CLI `--peer lan|tailscale|self|off`; 'self' is no setting); default settings.devices.peer. */
+  peer?: 'lan' | 'tailscale' | 'self' | 'off';
   /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -189,7 +189,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.scheduler.start();
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
   watches.start();
-  core.accountMonitor.start(); // initial read, provider pushes and bounded automatic refreshes
+  // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
+  core.accountMonitor.start(firstPulled(s, sync.core));
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself

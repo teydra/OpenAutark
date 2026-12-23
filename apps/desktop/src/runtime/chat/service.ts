@@ -13,7 +13,6 @@
 // Owns: every write to conversations/members/messages/drafts and the chat events.
 // Never: decides who is woken (DeliveryService, after commit), copies message text into other tables, or removes a file.
 
-import { isDefaultRoom, roomSettings } from './default-room.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, excerpt, findMentions } from '../../shared/text/chat-names.ts';
@@ -115,7 +114,7 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings(roomSettings(id, { ...conversation.settings, ...patch.settings }));
+    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -140,7 +139,6 @@ export class ChatServiceImpl implements ChatService {
   }
 
   archive(id: string): void {
-    if (isDefaultRoom(id)) throw new WorkforceError('forbidden', 'The default company room cannot be archived.');
     archiveConversation(this.core(), this.require(id));
   }
 
@@ -149,7 +147,6 @@ export class ChatServiceImpl implements ChatService {
   /** MM6: the chat's files are queued while its rows exist; the clean-up batch runs after this call. */
   remove(id: string): void {
     const conversation = this.require(id);
-    if (isDefaultRoom(id)) throw new WorkforceError('forbidden', 'The default company room cannot be deleted.');
     for (const childId of childrenOf(this.s, id)) { // B-078: no sub-chat is left under a chat that is gone
       if (this.convs.get(childId)) this.update(childId, { settings: { parentId: undefined } }, SYSTEM_ID);
     }
@@ -295,12 +292,12 @@ export class ChatServiceImpl implements ChatService {
   }
 
   /** Owner 20.12.2026: who spoke a call's transcript line, as the live voice heard it (calls/live/speakers.ts) – no edit mark, no notice. */
-  setCallSpeaker(messageId: string, speaker: string): Message {
+  setCallSpeaker(messageId: string, speaker: string, said?: { from: number; to: number }): Message {
     const message = this.requireMessage(messageId);
     const call = message.meta?.call;
     if (!call || message.kind !== 'text') throw new WorkforceError('bad_request', 'Only a call\u2019s transcript line has a speaker.', { details: { messageId } });
-    if (call.speaker === speaker) return message;
-    message.meta = { ...message.meta, call: { ...call, speaker } };
+    if (call.speaker === speaker && (!said || (call.said?.from === said.from && call.said.to === said.to))) return message;
+    message.meta = { ...message.meta, call: { ...call, speaker, ...(said ? { said } : {}) } };
     this.msgs.update(message);
     this.s.bus.emit('message.updated', message);
     this.core().emitConversation(message.conversationId);

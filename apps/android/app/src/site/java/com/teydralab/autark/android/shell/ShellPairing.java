@@ -74,7 +74,7 @@ final class ShellPairing {
                 }
                 paired = true;
                 doing = "Connecting…";
-                ShellState.pairedNow(context);
+                ShellReturn.paired(context);
                 ShellReturn.connect(context);
                 return;
             }

@@ -66,6 +66,7 @@ import com.teydralab.autark.android.feedback.FeedbackForm;
 import com.teydralab.autark.android.feedback.FeedbackSend;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.Mic;
@@ -170,6 +171,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         PairScreens.feedback(() -> feedbackKeys(true));
+        PairScreens.own(adding -> PhonePc.offer(this, adding), () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         pendingRoute = state == null ? null : PhoneRoutes.place(state.getString("route"));
@@ -455,10 +457,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
     private void pairOrCancel(String id) {
+        if (id == null) PhonePc.dropped(this); // before the cancel: that one also comes from a screen that merely closed
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
-        running[0] = pairing = PairRun.start(this, id, companies.users(), (paired) -> {
+        running[0] = pairing = pair(id, (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
             if (paired != null) {
@@ -470,6 +473,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
+                PhonePc.added(this, added, paired);
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
@@ -484,6 +488,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         });
     }
 
+    /** With a code to the company's PC, or with this phone as its first one: the same finished pairing. */
+    private PhoneConnection.Pairing pair(String id, java.util.function.Consumer<PhoneConnection.Paired> done) {
+        return PairScreens.OWN.equals(id) ? PhonePc.own(this, done) : PairRun.start(this, id, companies.users(), HeldCompanies.keys(companies, CompanyLink.wishes(this)), done);
+    }
+
     /** The company's local entrance could not open its port: the reason, and the company opens again every few seconds. */
     private void entranceClosed(String reason) {
         leaveWeb();
@@ -496,6 +505,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** "Forget this phone" (the profile menu: autark-app:forget or the port's 'forget') – the current company only. */
     @Override public void confirmForget() {
+        String id = companies.currentId();
+        if (PhonePc.isOwn(this, id)) { // it lives on this phone: forgetting it deletes it
+            new AlertDialog.Builder(this).setMessage(PhonePc.question(companies.nameOf(id), companies.current().pcs.size()))
+                    .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
+                        if (!id.equals(companies.currentId())) return;
+                        forgetConfirmed(companies.current().pcs.size() > 1, null, true); // alone there is no PC to tell, and none to name afterwards
+                    }).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setMessage(FORGET_TEXT)
                 .setNegativeButton("Cancel", null).setPositiveButton("Forget", (dialog, which) -> forgetConfirmed()).show();
@@ -560,12 +578,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * without one (forgetNative). The journal holds the Forget from the confirm on: a process that ends before its end
      * finishes it at the next start.
      */
-    private void forgetConfirmed() { forgetConfirmed(true, null); }
+    private void forgetConfirmed() { forgetConfirmed(true, null, false); }
 
     /** `askPc` false (Stanislaus 21.12.2026): the person left the company on all their devices and a PC kept that leave – the
      *  company's PCs refuse this phone already, so no phone.forget, and nothing is left to remove there (no "remove it there too").
-     *  `alone` (the company's name): "All my devices" that no PC took yet – the journal keeps that, and the end says so. */
-    private void forgetConfirmed(boolean askPc, String alone) {
+     *  `alone` (the company's name): "All my devices" that no PC took yet – the journal keeps that, and the end says so.
+     *  `deletes`: the person said Delete to this phone's own company. Kept only once the Forget has begun: one that did not
+     *  begin leaves no yes behind that a later leave would delete the company with. */
+    private void forgetConfirmed(boolean askPc, String alone, boolean deletes) {
         String company = companies.currentId();
         if (company == null || forgetting != null || companies.portOf(company) < 0) return;
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
@@ -581,6 +601,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             return;
         }
         owed.alone(alone);
+        if (deletes) PhonePc.agreed(this, company);
         android.content.Context app = getApplicationContext();
         if (!askPc) { pcAnswered(app, company, gone, true); return; }
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
@@ -838,6 +859,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
         if (!id.equals(companies.currentId())) switchTo(id);
         if (!id.equals(companies.currentId())) return; // the switch did not happen
+        if (PhonePc.isOwn(this, id)) { confirmForget(); return; } // the page's question did not say that this deletes the company itself
         if (all && !CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }
         deleting = id;
         deletingAll = all;
@@ -940,7 +962,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             return;
         }
         Toast.makeText(this, "Deleting " + name + " from this phone…", Toast.LENGTH_SHORT).show();
-        forgetConfirmed(false, name);
+        forgetConfirmed(false, name, false);
     }
 
     /** Another company came in front meanwhile: nothing changed, and the wish goes with it. */
@@ -1009,7 +1031,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void forgetLeft(String company, String said) {
         if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;
         Toast.makeText(this, said, Toast.LENGTH_LONG).show();
-        forgetConfirmed(false, null);
+        forgetConfirmed(false, null, false);
     }
 
     private void told(String text) {

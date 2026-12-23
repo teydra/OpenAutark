@@ -134,8 +134,8 @@ public final class ShellSetup extends Activity {
     }
 
     private void granted() {
-        ShellReturn.Why why = ShellReturn.why();
-        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null && why != ShellReturn.Why.PAIR ? failed : ShellPairing.failed();
+        ShellWhy why = ShellReturn.why();
+        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null && why != ShellWhy.PAIR ? failed : ShellPairing.failed();
         if (!AgentsHere.screen(this)) {
             text("Agents may not use this phone's screen and apps.", 18);
             text("Full access needs that. Turn it on under Settings, Devices, Agents on this phone.");
@@ -152,16 +152,16 @@ public final class ShellSetup extends Activity {
         } else if (doing != null) {
             text(doing, 18);
             if (ShellPairing.waiting()) steps();
-        } else if (ShellState.paired(this) == 0 || why == ShellReturn.Why.PAIR) {
-            text(why == ShellReturn.Why.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
-            if (why == ShellReturn.Why.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
+        } else if (ShellState.paired(this) == 0 || why == ShellWhy.PAIR) {
+            text(why == ShellWhy.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
+            if (why == ShellWhy.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
             if (wrong != null) text(wrong);
             steps();
         } else {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
-            text(why == ShellReturn.Why.TAP ? "It ended with the restart. On Wi-Fi, tap Connect, then Allow."
-                : why == ShellReturn.Why.SETUP ? "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again."
+            text(why == ShellWhy.TAP ? "It ended with the restart. On Wi-Fi, tap Connect, then Allow."
+                : why == ShellWhy.SETUP ? "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again."
                 : "It ended with the restart. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.");
             if (SAMSUNG) text("If it keeps ending when a cable goes in or out: Developer options, Default USB configuration, No data transfer.");
             button("Connect", this::connect);

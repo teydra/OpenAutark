@@ -7,9 +7,11 @@
 // PC's logins folder, cli-homes.ts sharedLogins) – is only OFFERED (DetectionReport.found); no account row exists, so nothing
 // uses it and nothing syncs it, until the person says "Use" (useFound – the Codex login then runs on a copy in a home of its
 // own, cli-homes.ts found, as before) or "Not here" (declineFound = the dismissal "Add again" undoes). Accounts that exist stay.
+// 22.12.2026 (2.1.164): the logins the person's other PCs offer this company stand there too (remote/plan-offers.ts). "Use" of
+// one is done by the PC that holds it; its row and login arrive like any plan of the company, and this waits for the row.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
-import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type PlanPcs, type ProviderId } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
@@ -18,8 +20,8 @@ import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } fro
 import { envKey } from './env-keys.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
-import { oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
-import { homeKey } from './company-homes.ts';
+import { loginFiles, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
+import { defaultKey, homeKey } from './company-homes.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
 export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli']);
@@ -51,7 +53,32 @@ export interface AdoptionDeps {
   now(): number;
   /** Demo/test mode: an empty report – real logins are never detected. */
   demo?: boolean;
+  /** The person's other PCs in this company, once the devices are there (remote/plan-offers.ts). */
+  otherPcs?(): OtherPcs | undefined;
+  /** How long "Use" waits for the row of a plan another PC made (tests shorten it). */
+  arriveMs?: number;
 }
+
+/** A plan login a PC could offer this company, and whose it is (cli-homes.ts whoseLogin). */
+export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string };
+/** One of this PC's own with the homes that hold it (company-homes.ts homeKey, defaultKey): they stay on this PC. */
+export interface HomeOffer extends OwnOffer { homes: string[] }
+/** One that another PC of this person offers; `key` is that PC's own. */
+export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean }
+export interface OtherPcs {
+  /** Throws where this company gets no offers of other PCs yet. */
+  open(): void;
+  refresh(): Promise<void>;
+  list(): DeviceOffer[];
+  /** "Use" at the PC that holds it; the id its row will have here. */
+  use(offer: Pick<DeviceOffer, 'device' | 'key'>): Promise<string>;
+  words(): PlanPcs | undefined;
+}
+
+const ARRIVE_MS = 20_000;
+const LOOK_MS = 200;
+const keyFrom = (offer: DeviceOffer): string => `device:${offer.device}:${offer.key}`;
+const tail = (key: string): string => key.slice(key.indexOf(':') + 1);
 
 /** 11.12.2026 (review of #676): the same server whether an account saved it as a root (before 0.3.55) or as root + /v1 – both read through endpointFor. */
 export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, server: { provider: Account['provider']; baseUrl: string }): boolean {
@@ -60,12 +87,14 @@ export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, serve
 }
 
 /** Only offer crosses the RPC boundary. Use resolves its current home again on this PC. */
-interface Candidate { offer: FoundLogin; who?: string; login?: SharedLogin; keys: string[] }
+interface Candidate { offer: FoundLogin; who?: string; login?: SharedLogin; keys: string[]; homes: string[]; from?: DeviceOffer }
 
 export class Adoption {
   private readonly deps: AdoptionDeps;
   private report: DetectionReport | undefined;
   private detecting: Promise<DetectionReport> | undefined;
+  /** Offers of other PCs used from here, and the account each became. */
+  private readonly brought = new Map<string, string>();
 
   constructor(deps: AdoptionDeps) { this.deps = deps; }
 
@@ -73,14 +102,28 @@ export class Adoption {
   cached(): DetectionReport | undefined { return this.report && this.view(this.report); }
 
   /** The report as readers get it: dismissed entries marked and the plan logins on offer now (computed per read: a click changes them). */
-  private view(report: DetectionReport): DetectionReport { return { ...this.deps.dismissed.mark(report), found: this.offers(report).map(({ offer }) => offer) }; }
+  private view(report: DetectionReport): DetectionReport {
+    const planPcs = this.deps.demo ? undefined : this.deps.otherPcs?.()?.words();
+    return { ...this.deps.dismissed.mark(report), found: this.offers(report).map(({ offer }) => offer), ...(planPcs ? { planPcs } : {}) };
+  }
 
   /**
    * The cached report (a new scan when forced, none yet, or the last one could not tell an installed
    * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out – or an installed CLI is gone or moved –
    * programsChanged), dismissed logins and servers marked.
    */
-  async detect(force: boolean): Promise<DetectionReport> { return this.view(await this.scan(force)); }
+  async detect(force: boolean): Promise<DetectionReport> {
+    const [report] = await Promise.all([this.scan(force), this.deps.demo ? undefined : this.deps.otherPcs?.()?.refresh()]);
+    return this.view(report);
+  }
+
+  /** This PC's own offers, for the person's other PCs in this company: never one it only heard of, or whose login is no file here and so cannot travel. */
+  async own(): Promise<HomeOffer[]> {
+    return this.here(await this.scan(false)).filter(({ offer }) => loginFiles(offer.provider).length > 0).map(({ offer, who, homes }) => ({
+      homes, key: offer.key, provider: offer.provider, where: offer.where === 'this-pc' ? 'this-pc' : 'other-company',
+      ...(offer.email ? { email: offer.email } : {}), ...(who ? { who } : {}), ...(offer.company ? { company: offer.company } : {}), ...(offer.declined ? { declined: true as const } : {}),
+    }));
+  }
 
   private async scan(force: boolean): Promise<DetectionReport> {
     if (this.report && !force && !loginUnknown(this.report) && !(await this.deps.programsChanged(this.report))) return this.report; // 11.12.2026: a program removed meanwhile is not shown installed
@@ -123,15 +166,45 @@ export class Adoption {
     }
   }
 
-  /** One offer per login, not per folder: prefer a shared home over a second copy in a CLI's default folder. */
+  /** Whether a plan of this company runs on this login. */
+  private used(rows: Account[], provider: ProviderId, email?: string, who?: string): boolean {
+    return rows.some((a) => a.provider === provider && a.auth === 'cli' && sameEmail(a.email, email)
+      && oneLogin(a.home ? this.deps.whose(provider, a.home) : this.deps.defaultLogin(provider).who, who));
+  }
+
+  /**
+   * This PC's offers, then those of the person's other PCs for logins neither used nor found here. None whose login is no file on
+   * this PC (it could not arrive), and none with the address of a plan that is here: two workspaces of one address look the same.
+   */
   private offers(report: DetectionReport): Candidate[] {
+    const out = this.here(report);
+    if (this.deps.demo) return out;
+    const rows = this.deps.repo.list();
+    const gone = new Set(this.deps.dismissed.list());
+    for (const from of this.deps.otherPcs?.()?.list() ?? []) {
+      const { provider, email, who } = from;
+      if (!loginFiles(provider).length || (email && rows.some((a) => a.provider === provider && a.auth === 'cli' && a.email && sameEmail(a.email, email)))) continue;
+      const id = tail(from.key);
+      if (this.used(rows, provider, email, who) || rows.some((a) => a.id === id || (a.home !== undefined && path.basename(a.home) === id))) continue;
+      if (out.some((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who))) continue;
+      const key = keyFrom(from);
+      const declined = from.declined || gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
+      out.push({ offer: {
+        key, provider, where: 'other-device', device: from.name, ...(from.where === 'this-pc' ? { cli: true as const } : from.company ? { company: from.company } : {}),
+        ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}), ...(from.on ? {} : { off: true as const }),
+      }, ...(who ? { who } : {}), keys: [key], homes: [], from });
+    }
+    return out;
+  }
+
+  /** One offer per login, not per folder: prefer a shared home over a second copy in a CLI's default folder. */
+  private here(report: DetectionReport): Candidate[] {
     if (this.deps.demo) return [];
     const rows = this.deps.repo.list();
     const gone = new Set(this.deps.dismissed.list());
     const out: Candidate[] = [];
     const add = (provider: ProviderId, email?: string, who?: string, login?: SharedLogin) => {
-      if (rows.some((a) => a.provider === provider && a.auth === 'cli' && sameEmail(a.email, email)
-        && oneLogin(a.home ? this.deps.whose(provider, a.home) : this.deps.defaultLogin(provider).who, who))) return;
+      if (this.used(rows, provider, email, who)) return;
       const key = login ? homeLoginKey(provider, login.home) : loginKey(provider);
       const declined = gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
       const offer: FoundLogin = { key, provider, where: login ? 'other-company' : 'this-pc' };
@@ -139,8 +212,10 @@ export class Adoption {
       if (login?.company) offer.company = login.company;
       if (declined) offer.declined = true;
       const same = out.find((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who));
-      if (!same) { out.push({ offer, who, login, keys: [key] }); return; }
+      const home = login ? homeKey(login.home) : defaultKey(provider);
+      if (!same) { out.push({ offer, who, login, keys: [key], homes: [home] }); return; }
       same.keys.push(key);
+      same.homes.push(home);
       if (declined) same.offer.declined = true;
       // Bring back the exact shared home the person removed.
       if (login && gone.has(key) && !gone.has(same.offer.key)) Object.assign(same, { offer, who, login });
@@ -166,12 +241,17 @@ export class Adoption {
    * "Use": the offered login becomes an account here – a default-home one switched on and checked (a Codex login on a copy in a
    * home of its own), another company's one on its home, switched on and checked – one login, one home, every company.
    * A declined offer works too (the person changed their mind). Idempotent: a second click returns the account.
+   * Another PC's (`device:…`) is made there.
    */
   async useFound(key: string): Promise<Account> {
     const item = await this.find(key);
+    if (item?.from) return this.takeFrom(item, item.from);
     if (!item) {
+      const brought = this.deps.repo.get(this.brought.get(key) ?? '');
+      if (brought) return brought;
       const existing = this.deps.repo.list().find((a) => a.provider === key.split(':')[0] && (key.endsWith(':default') ? foundHere(a) : a.home !== undefined && path.basename(a.home) === key.slice(key.indexOf(':') + 1)));
       if (existing) return existing; // the same click came twice
+      if (key.startsWith('device:')) this.deps.otherPcs?.()?.open();
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     }
     const { offer, login, who } = item;
@@ -187,6 +267,19 @@ export class Adoption {
     const { offer, who } = item;
     this.deps.dismissed.add(key, true); // the person's word for the company: every PC hears it (settings.preferences.declinedLogins)
     if (offer.email) this.deps.dismissed.add(whoseKey(offer.provider, offer.email, who), true);
+  }
+
+  /** A login another PC holds: that PC makes the account, whose row comes here with the company's sync. */
+  private async takeFrom(item: Candidate, from: DeviceOffer): Promise<Account> {
+    const id = await this.deps.otherPcs!()!.use(from);
+    for (const alias of item.keys) this.deps.dismissed.delete(alias);
+    if (from.email) this.deps.dismissed.deleteLogin(from.provider, from.email, item.who);
+    for (let left = Math.ceil((this.deps.arriveMs ?? ARRIVE_MS) / LOOK_MS); ; left--) {
+      const row = this.deps.repo.get(id);
+      if (row) { this.brought.set(item.offer.key, id); return row; }
+      if (left <= 0) throw new WorkforceError('unavailable', `The plan is on its way from ${from.name}. It appears here in a moment.`);
+      await new Promise<void>((resolve) => { setTimeout(resolve, LOOK_MS); });
+    }
   }
 
   /** The default-home login as an account (the Codex one on a copy in a home of its own); the one that exists when there is one. */

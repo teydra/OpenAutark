@@ -67,6 +67,7 @@ export function replyProbe(services: RuntimeServices, agentId: string, chats: Re
   const off = services.bus.on('message.created', (message) => {
     if (reply || !chats.has(message.conversationId) || message.authorId === agentId || message.authorKind === 'system') return;
     if ((message.kind !== 'text' && message.kind !== 'answer') || !message.body.trim()) return;
+    if (message.meta?.call?.early) return; // people still talk to each other at one microphone: their text's end is the word
     reply = message;
     heard();
   });

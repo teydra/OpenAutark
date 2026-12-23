@@ -43,11 +43,10 @@ import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
-import { Adoption, CLI_PROVIDERS } from './adoption.ts';
+import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
-import { loginIn } from './login-file.ts';
-import { twinMerges, type HomeLogin } from './twins.ts';
+import { CliHomes, defaultLogin, signedOut, whoseLogin } from './cli-homes.ts';
+import { heldLogin, Twins } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput, type EndpointTestResult } from './endpoint-test.ts';
@@ -62,7 +61,8 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
-import { claimDefault, ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
+import { offersDefault, SignerMarks } from './signer.ts';
+import { claimDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -90,7 +90,9 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly signingOut = new Set<string>();
   /** Accounts that took the default home's newer login and wait for the check that reads it: their sign-out reports are stale. */
   private readonly retaking = new Set<string>();
-  private merging = false;
+  /** Who signed in to the homes a sign-in runs for (signer.ts). */
+  private readonly signers: SignerMarks;
+  private otherPcs: (OtherPcs & { answer(device: string, mine: boolean): void }) | undefined;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
 
@@ -102,10 +104,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     const { data, temp } = deps.paths;
     const cwd = data ? engineCwd({ data }) : temp ?? os.tmpdir(); // never the process cwd, where project config could apply
     const failed = (id: string, message: string) => this.deps.bus.emit('account.sign_in_failed', { id, message }); // AF-024: a refusal or stop, CLI and ACP alike (08.12.2026)
+    this.signers = new SignerMarks({ db: deps.db, app: deps.app, numbers: deps.numbers, env: deps.env, homeDir: deps.homeDir, now: () => this.now(), stopped: () => this.disposed, again: (id) => { const now = this.repo.get(id); if (now) this.save(now); } });
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
       label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
+      ...this.signers.hooks,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
@@ -113,16 +117,17 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
-      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
+      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
+    if (!deps.demo) this.signers.recover(this.repo.list());
     this.acp = new AcpPlans({
-      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), marks: this.signers.hooks, failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({
-      ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined),
+      ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined), progress: (now) => deps.bus.emit('account.installing', now),
       accounts: () => (this.disposed ? [] : this.repo.list()), check: (id) => void this.monitor.checkNow(id),
     });
     this.resets = new Resets({ get: (id) => this.repo.get(id), engine: () => this.deps.engines().get('codex'), check: (id) => this.monitor.checkNow(id) });
@@ -135,8 +140,12 @@ export class AccountServiceImpl implements AccountServiceContract {
       deps.bus.on('settings.updated', () => this.file!.sync());
       this.checking = true;
     }
-    this.mergeTwins(); // an installation from before may hold them already
-    deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) this.mergeTwins(); });
+    const twins = new Twins({
+      list: () => this.repo.list(), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
+      forget: (twin, keep) => this.forget(twin, { twinOf: keep }), move: (id, home) => { this.save({ ...this.require(id), home }); },
+    });
+    twins.merge(); // an installation from before may hold them already
+    deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) twins.merge(); });
     const keys = new KeyPresence({ // Konrad #1453: a key account whose catalog entry is gone reads as signed out (key-presence.ts)
       list: () => this.repo.list(), secrets: deps.secrets, save: (account) => this.save(account), check: (id) => void this.monitor.checkNow(id),
       publish: () => this.monitor.publish(), now: () => this.now(), log: deps.log,
@@ -146,25 +155,16 @@ export class AccountServiceImpl implements AccountServiceContract {
     deps.secrets.observe?.((id, swapped) => { if (swapped) { this.repo.countSwap(id); for (const account of keySwapped(this.repo.list(), id)) this.save(account); } }); // 3.1.44, 3.1.42
   }
 
-  /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
-  private mergeTwins(): void {
-    if (this.merging) return;
-    this.merging = true;
-    try {
-      for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => this.held(account))) {
-        for (const twin of drop) this.forget(twin, { twinOf: keep.id });
-        if (home !== keep.home) this.save({ ...this.require(keep.id), home });
-      }
-    } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
-    finally { this.merging = false; }
-  }
+  /** The person's other PCs in this company (devices/connect.ts, once the devices are up). */
+  setOtherPcs(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void { this.otherPcs = pcs; }
 
-  private held(account: Account): HomeLogin {
-    const dir = loginDir(account, this.env(), this.deps.homeDir ?? os.homedir());
-    const file = loginFiles(account.provider)[0];
-    if (!dir || !file) return { at: 0 };
-    const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
-    return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
+  /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
+  ownOffers(): Promise<HomeOffer[]> { return this.adoption.own(); }
+
+  /** The person's word at this PC: whether that PC is theirs too and may hear of the plans they signed in to here. */
+  planPc(device: string, mine: boolean): void {
+    if (!this.otherPcs) throw new WorkforceError('unavailable', 'This device is not connected to other PCs yet.');
+    this.otherPcs.answer(device, mine);
   }
 
   /** The ACP engine's resolver (createEngineRegistry `acp`): the agent an ACP plan account starts; undefined when its CLI is missing. */
@@ -229,8 +229,8 @@ export class AccountServiceImpl implements AccountServiceContract {
       return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
-      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.forPlan(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
+      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
     // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
@@ -273,15 +273,15 @@ export class AccountServiceImpl implements AccountServiceContract {
    */
   async login(id: string, options: SignInOptions = {}): Promise<SignInStart> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
   forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
 
   /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
-  async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
-  async loginReturn(id: string, query: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query); }
+  async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }
+  async loginReturn(id: string, query: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query, device); }
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
 
   /**
@@ -317,7 +317,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.forget(account, options);
   }
 
-  /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
+  /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);

@@ -177,6 +177,7 @@ public final class CompaniesTest {
         old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a, b), member));
         check(old.current().company != null && old.current().pcs.size() == 2 && "dev_p".equals(old.current().deviceId), "the record has its company and pins, its id unchanged");
         later(seed, phone, company, member);
+        held(seed, phone, company, member);
     }
 
     /** A company the account got later: it comes in behind the one on screen, once; a forgotten one comes back by a pairing only. */
@@ -214,6 +215,38 @@ public final class CompaniesTest {
         MapStore single = new MapStore();
         new Companies(single, new MapStore()).add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(b), Membership.of(only, phone)));
         check(new Companies(single, new MapStore()).known() == null, "accepted alone: no question, also after a restart");
+    }
+
+    /** What a pairing says this phone holds (task 2.1.163): the companies whose extra grant it would drop, and no other. */
+    private static void held(String seed, String phone, String company, Membership member) {
+        byte[] secondSeed = Crypto.random(32);
+        String second = Crypto.b64url(Crypto.ed25519Public(secondSeed));
+        PhoneConnection.Paired first = new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(pc("PC A")), member);
+        PhoneConnection.Paired extra = new PhoneConnection.Paired("wss://relay.test", seed, "dev_x", Arrays.asList(pc("PC B")), Membership.of(grant(secondSeed, second, phone), phone));
+        MapStore store = new MapStore();
+        Companies companies = new Companies(store, new MapStore());
+        LeaveWishes wishes = new LeaveWishes(store);
+        check(HeldCompanies.keys(companies, wishes).isEmpty(), "a new phone holds none");
+        companies.add(first);
+        equal("c2", companies.add(extra, true));
+        companies.setCurrent("c1");
+        equal(Arrays.asList(company, second), HeldCompanies.keys(companies, wishes));
+        check(companies.add(extra, true) == null, "a held one's extra grant is dropped");
+        // forgotten on this phone: known() still names it, a pairing does not, and its grant brings it back
+        check(companies.removeNow("c2"));
+        equal(Arrays.asList(company, second), companies.known());
+        equal(Arrays.asList(company), HeldCompanies.keys(companies, wishes));
+        String back = companies.add(extra, true);
+        equal("c3", back);
+        equal(Arrays.asList(second, company), HeldCompanies.keys(companies, wishes));
+        // the person is leaving it with all devices: off the list, yet its grant would be dropped, so it counts as held
+        check(wishes.keep(back, extra, 1000L) && companies.removeNow(back));
+        companies.setCurrent("c1");
+        equal(Arrays.asList(company, second), HeldCompanies.keys(companies, wishes));
+        check(companies.add(extra, true) == null, "a company being left does not come back as an extra");
+        // a pairing from before companies had keys cannot be named; the others still are
+        companies.add(new PhoneConnection.Paired("wss://relay.test", "old seed", "dev_old", Arrays.asList(pc("PC C"))));
+        equal(Arrays.asList(company, second), HeldCompanies.keys(companies, wishes));
     }
 
     private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {

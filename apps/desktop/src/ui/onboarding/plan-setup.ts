@@ -11,10 +11,12 @@
 // opens its sheet (settings/away-sign-in.ts). The runtime is the sign-in's only clock (Vera 08.12.2026): it stops a
 // sign-in after 5 minutes (15 from the phone) and says so through account.sign_in_failed, which ends this wait with its
 // reason and "Start again" (`retry`); opening the sign-in page again (again()) asks the runtime, which starts its wait over.
+// On a phone (task 2.1.101) a missing program is about 160 MB on the person's data plan: `fetch` asks them with the size and
+// installs it before the add, with no deadline here – the runtime ends a download that stands still.
 // Owns: this flow, its steps and texts. Never: renders, writes settings, reads or logs a token or the sign-in address.
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
-import type { Account, DetectionReport } from '../../shared/model/providers.ts';
+import type { Account, CliDownload, DetectionReport } from '../../shared/model/providers.ts';
 import { appOpens, openAwaySignIn } from '../settings/away-sign-in.ts';
 
 export type PlanProvider = 'codex' | 'claude' | 'antigravity';
@@ -80,6 +82,8 @@ export interface PlanEnv {
   accounts: { peek(): readonly Account[]; subscribe(fn: (value: readonly Account[]) => void): () => void };
   /** The latest PC scan: a missing program makes the line say "Installing…" while add installs it (null: none yet). */
   report: () => DetectionReport | null;
+  /** On a phone: asks with the size, then fetches the program and tells each new line (settings/phone-clis.ts getCli); false when the person said no. */
+  fetch?: (provider: 'claude' | 'codex', size: CliDownload, tell: (line: string) => void) => Promise<boolean>;
   /** Calls `fire` whenever the window gets focus again; returns the stop. */
   focus: (fire: () => void) => () => void;
   /** Every step as it starts, and the end (never after a cancel). */
@@ -113,6 +117,9 @@ export function cliMissing(report: DetectionReport | null, provider: PlanProvide
   const cli = report?.clis.find((entry) => entry.provider === provider);
   return cli !== undefined && !cli.path;
 }
+
+/** What a missing program costs on a phone (undefined: it is there, or this is a PC). */
+const downloadOf = (report: DetectionReport | null, provider: PlanProvider) => report?.clis.find((entry) => entry.provider === provider && !entry.path)?.download;
 
 const messageOf = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
@@ -207,7 +214,14 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   const run = async (): Promise<PlanResult> => {
     // the Google plan that already works on this PC: the add answers with it again
     const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && isPlanSignedIn(entry))?.id : undefined;
-    const account = await signIn(cliMissing(env.report(), provider));
+    const size = downloadOf(env.report(), provider);
+    if (size && env.fetch && provider !== 'antigravity') {
+      show({ step: 'install', text: '' }); // the question stands over it
+      try {
+        if (!(await env.fetch(provider, size, (text) => show({ step: 'install', text }))) || cancelled) return CANCELLED;
+      } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
+    }
+    const account = await signIn(!size && cliMissing(env.report(), provider));
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;
     show({ step: 'done', text: account.id === had ? GOOGLE_ALREADY : SIGNED_IN[provider], tone: 'ok' });

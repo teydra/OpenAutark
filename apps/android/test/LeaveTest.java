@@ -136,7 +136,8 @@ public final class LeaveTest {
         String carried = between(main, "private static void carriedHeard(", "/** The Forget of a company that is not");
         check(carried.indexOf("if (company == null) return;") > 0 && carried.indexOf("if (company == null) return;") < carried.indexOf("heard.run();") && carried.contains("if (!company.isEmpty()) { leftHeard(app, company, heard); return; }"), "not proven: nothing is said; here and proven: as any other leave");
         check(link.contains("connection.onOthers((left, heard) -> events.carried(app, left, heard));") && between(conn, "if (pinned(fp)) LeaveHeard.others(", ";").contains("others"), "only a pinned PC names other companies");
-        check(link.contains("connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });") && count(main, "LeaveLook.look(this, EVENTS)") == 1, "looked at when the app comes to the front and when a PC is reached again");
+        String linked = between(link, "connection.onLinked(() -> {", "});"); // each link, whatever else it tells the PC
+        check(count(link, "connection.onLinked(") == 1 && count(linked, "events.linked();") == 1 && linked.indexOf("LeaveLook.look(app, events);") > linked.indexOf("events.linked();") && count(main, "LeaveLook.look(this, EVENTS)") == 1, "looked at when the app comes to the front and when a PC is reached again");
         check(look.contains("CompanyLink.sharing(paired) == null && !LeaveJob.telling(paired) && (shown == null || !LeaveWishes.oneKey(shown, paired))") && !look.contains("Notification") && !look.contains("Toast") && !look.contains(".seed"), "never beside another connection with its key; it shows nothing, and no key reaches a log");
         String kept = between(main, "private static boolean forgetKept(", "return ForgetTargets.dropNow(");
         check(kept.contains("if (front) ShareIn.clear();") && kept.substring(kept.indexOf("if (front) {")).contains("CallNotice.clear(context);"), "captures, notices and a running call of the company on screen stay");
@@ -170,7 +171,7 @@ public final class LeaveTest {
         String unseen = between(main, "private static void leaveUnseen(", "/** A waiting Delete… goes once");
         check(unseen.indexOf("if (port < 0) return;") < unseen.indexOf("owed.begin(") && unseen.indexOf("owed.begin(") < unseen.indexOf("owed.alone(") && unseen.indexOf("owed.alone(") < unseen.indexOf("forgetNative(app, rows, id, gone, revoked, false);"), "no screen: gone stays gone; the journal first, then alone, then the Forget without a screen");
         check(unseen.contains("if (owed.blocks(id) || !owed.begin(id, gone, rows.deviceIdOf(id)))") && unseen.contains("forgetting = id;"), "it never overwrites another company's Forget, and counts as the running one");
-        check(alone.contains("forgetConfirmed(false, name);") && alone.indexOf("Toast.makeText(") < alone.indexOf("forgetConfirmed(false, name);"), "it goes here without phone.forget (a PC that removed this phone could not hear the wish), with its name for the end");
+        check(alone.contains("forgetConfirmed(false, name, false);") && alone.indexOf("Toast.makeText(") < alone.indexOf("forgetConfirmed(false, name, false);"), "it goes here without phone.forget (a PC that removed this phone could not hear the wish), with its name for the end");
         check(between(main, "static String leaveNotKept(", "/** The end of leaveAlone").contains("Nothing changed"), "a leave that could not start says nothing changed");
         String end = between(main, "static String leftAlone(", "/** Main thread, also with no screen open");
         check(end.contains(" is deleted from this phone. ") && end.contains("Your other devices delete it as soon as they can be reached."), "the end says it is deleted here and the other devices follow");
@@ -180,13 +181,16 @@ public final class LeaveTest {
 
         // The Forget without phone.forget, only for the current company, only from a yes or a PC's {t:'left'}.
         String left = between(main, "private void forgetLeft(", "private void told(");
-        check(left.contains("if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;") && left.contains("forgetConfirmed(false, null);"), "a leave forgets the current company once");
-        check(count(main, "forgetConfirmed(false, null)") == 1 && count(main, "forgetConfirmed(false") == 2 && count(main, "forgetLeft(") == 3, "forgetLeft is reached only from the PC's yes and from {t:'left'}");
-        check(count(main, "forgetConfirmed(false, name)") == 1, "the alone Forget is reached only from leaveAlone");
-        String start = between(main, "private void forgetConfirmed(boolean askPc, String alone)", "private static void pcAnswered(");
+        check(left.contains("if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;") && left.contains("forgetConfirmed(false, null, false);"), "a leave forgets the current company once");
+        check(count(main, "forgetConfirmed(false, null, false)") == 1 && count(main, "forgetConfirmed(false") == 2 && count(main, "forgetLeft(") == 3, "forgetLeft is reached only from the PC's yes and from {t:'left'}");
+        check(count(main, "forgetConfirmed(false, name, false)") == 1, "the alone Forget is reached only from leaveAlone");
+        String start = between(main, "private void forgetConfirmed(boolean askPc, String alone, boolean deletes)", "private static void pcAnswered(");
         check(start.indexOf("owed.begin(") < start.indexOf("owed.alone(alone);") && start.indexOf("owed.alone(alone);") < start.indexOf("forgetOnPc("), "the journal keeps \"alone\" once the Forget began, before the PC is asked");
         check(start.indexOf("owed.begin(") < start.indexOf("if (!askPc) { pcAnswered(app, company, gone, true); return; }") && start.indexOf("if (!askPc)") < start.indexOf("forgetOnPc("), "the journal holds it first; no phone.forget after a leave (no \"remove it there too\")");
-        check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null); }"), "the Forget menu still asks the PC");
+        // A phone's own company goes only with the person's yes, and that yes counts only for a Forget that began.
+        check(count(main, "PhonePc.agreed(") == 1 && start.indexOf("owed.begin(") < start.indexOf("if (deletes) PhonePc.agreed(this, company);") && start.indexOf("PhonePc.agreed(") < start.indexOf("if (!askPc)"), "the yes to Delete is kept after the Forget began and before it runs");
+        check(count(main, ", null, true)") == 1 && between(main, "@Override public void confirmForget()", "static final String FORGET_TEXT").contains("null, true)"), "only the question that says what is lost gives that yes");
+        check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null, false); }"), "the Forget menu still asks the PC");
         check(main.contains("if (deleting == null && !id.equals(companies.currentId())) switchTo(id);"), "no switch while a Delete… waits for its PC");
         check(main.contains("String added = companies.add(paired);\n                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); }"), "a company joined again while its Delete… waits for a PC stays");
 

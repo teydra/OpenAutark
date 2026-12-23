@@ -11,7 +11,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { STALL_IDLE_MS } from '../../../src/runtime/agents/stall-watch.ts';
-import { takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
+import { addAppNote, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { contextText } from '../../../src/runtime/agents/compact.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { pendingRoute, setNextRoute } from '../../../src/runtime/agents/next-route.ts';
@@ -63,6 +63,23 @@ test('native tool results store marks for a catalog value and a shaped secret', 
   const result = items.find((item) => item.kind === 'tool_result')!;
   assert.equal(result.data.output, 'secret://fixture ‹secret:stripe-live›');
   assert.equal(result.data.preview, 'exit 1\nsecret://fixture ‹secret:stripe-live›');
+});
+
+test('an app note reaches the model whole and the run log masked (a gate note names a step by its command)', async () => {
+  const h = setup();
+  const items = journal(h);
+  const catalogFixture = 'synthetic-catalog-redaction-fixture';
+  const stripeFixture = 'sk_live_' + 'SyntheticFixtureOnly123456';
+  h.services.secrets.redact = (text) => text.replaceAll(catalogFixture, 'secret://fixture');
+  let told = '';
+  h.state.script = async (input) => {
+    addAppNote(input.runId, `Run: send ${catalogFixture} ${stripeFixture}`);
+    told = JSON.stringify(await input.callTool!('tasks.list', {}, 'c1'));
+    return { text: 'Done.', stop: 'done' };
+  };
+  await runAttempt(h.services, planOf(h), h.routed(), h.request(), undefined);
+  assert.ok(told.includes(`Run: send ${catalogFixture} ${stripeFixture}`), 'the model wrote it itself');
+  assert.deepEqual(items.filter((item) => item.data.appNote).map((item) => item.data.appNote), ['Run: send secret://fixture ‹secret:stripe-live›']);
 });
 
 test('native tool results suppress all raw fields when catalog masking fails', async () => {
