@@ -138,7 +138,7 @@ test("a person's app has the company's name and logo and their own picture, and 
   await r.owner.call('settings.update', { profile: { name: 'Olga Owner', company: 'Northlight Studio', logoFileId: logo.id, avatarFileId: other.id, notes: 'short lines' } });
   await r.owner.call('people.save', { id: ben.person.id, avatar: { kind: 'image', value: 'b'.repeat(64) } });
   const { profile } = await ben.client.call<Read>('settings.get');
-  assert.deepEqual([profile.name, profile.company, profile.logoFileId, profile.avatarFileId, profile.notes], ['Ben Vogt', 'Northlight Studio', logo.id, 'b'.repeat(64), undefined]);
+  assert.deepEqual([profile.name, profile.company, profile.logoFileId, profile.avatarFileId, profile.notes], ['Ben Vogt', 'Northlight Studio', logo.id, 'b'.repeat(64), '']);
   const hers = (await ceo.call<Read>('settings.get')).profile;
   assert.deepEqual([hers.name, hers.company, hers.logoFileId, hers.avatarFileId], ['Anna Berg', 'Northlight Studio', logo.id, undefined], "no picture of her own: never the owner's");
   assert.equal((await ben.client.call<{ id: string }>('files.get', { id: logo.id })).id, logo.id, 'the logo opens for a member');
