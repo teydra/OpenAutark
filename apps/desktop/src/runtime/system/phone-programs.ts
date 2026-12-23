@@ -147,11 +147,13 @@ export class PhonePrograms {
   /** The runtime ends: nothing it started stays. */
   endRest(): Promise<number> { return this.endAll((list) => this.own(list), GRACE_MS / 3); }
 
-  /** A stopped command: at once, with all below it. */
-  kill(pid: number, mark?: string): void {
+  /** A stopped command: at once, with all below it. `gone`: it has ended itself, only what it left behind is meant – a process with its number is another by now. */
+  kill(pid: number, mark?: string, gone = false): void {
     const list = this.list();
     const base = this.base(list);
-    this.signal([...new Set([pid, ...this.tree(list, pid, mark)])].filter((one) => !base.includes(one)), 'SIGKILL');
+    const another = gone && list.some((entry) => entry.pid === pid);
+    const found = this.tree(another ? list.filter((entry) => entry.pid !== pid && entry.group !== pid) : list, pid, mark);
+    this.signal([...new Set([...(gone ? [] : [pid]), ...found])].filter((one) => !base.includes(one)), 'SIGKILL');
   }
 
   private signal(pids: readonly number[], name: NodeJS.Signals): void {
@@ -192,11 +194,11 @@ export class PhonePrograms {
     return true;
   }
 
-  /** The program of a turn that failed since `since`, by what its lease's owner names (its run or its account): did Android end it? */
-  async lost(names: readonly string[], since: number): Promise<boolean> {
+  /** The program of a turn that failed since `since`, by the lease owners it can have (turnOwners): did Android end it? */
+  async lost(owners: readonly string[], since: number): Promise<boolean> {
     // The program's output closes a moment before its end is reported.
     for (let waited = 0; ; waited += POLL_MS) {
-      if (this.ends.some(({ at, owner }) => at >= since && owner !== undefined && names.some((name) => owner.includes(name)))) return true;
+      if (this.ends.some(({ at, owner }) => at >= since && owner !== undefined && owners.includes(owner))) return true;
       if (waited >= 5 * POLL_MS) return false;
       await this.wait(POLL_MS);
     }
@@ -211,5 +213,11 @@ export class PhonePrograms {
   }
 }
 
-/** A command that ends something itself, or passes a 137 on, explains its own end. */
-export const endsItself = (command: string): boolean => /\b(p?kill|killall|timeout|137|SIGKILL|docker|podman)\b/i.test(command);
+/** The lease owners a turn's program can have: Claude Code's is the run's, Codex and an ACP agent keep one for the account. */
+export const turnOwners = (runId: string, accountId: string): string[] => [`claude:${runId}`, `codex:${accountId}`, `acp:${accountId}`];
+
+/** Where a program is named in a shell command: at its start, after what separates commands, or behind a word that runs another. */
+const STARTS = String.raw`(?:^|[;&|(){}\n\x60"']|\b(?:do|then|else|sudo|env|exec|nohup|time|xargs)\b(?:\s+-\S+)*)\s*(?:\w+=\S*\s+)*(?:/\S*/)?`;
+const ENDS = new RegExp(`${STARTS}(?:p?kill|killall|timeout|docker|podman)(?![\\w./-])|\\b(?:exit|return)\\s+137\\b|\\bSIGKILL\\b`);
+/** A command that ends something itself, or passes a 137 on, explains its own end; one that only names such a word (`git log --grep timeout`) does not. */
+export const endsItself = (command: string): boolean => ENDS.test(command);

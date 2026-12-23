@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { ANDROID_LIMIT, BASE_PROGRAMS, OFTEN, OWN_LIMIT, PROGRAM_MARK, PROGRAMS_PER_TURN, PhonePrograms, endsItself } from '../../../src/runtime/system/phone-programs.ts';
+import { ANDROID_LIMIT, BASE_PROGRAMS, OFTEN, OWN_LIMIT, PROGRAM_MARK, PROGRAMS_PER_TURN, PhonePrograms, endsItself, turnOwners } from '../../../src/runtime/system/phone-programs.ts';
 import { Supervisor, type ProcessEntry, type SupervisorDeps } from '../../../src/runtime/system/supervisor.ts';
 import { PHONE_IDLE_MS, createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -93,8 +93,9 @@ test('an end by signal 9 is Android\'s only when Autark did not do it', () => {
 });
 
 test('commands that end something themselves explain their own end', () => {
-  for (const command of ['kill -9 $$', 'pkill node', 'timeout -s KILL 5 x', 'exit 137', 'docker run x']) assert.equal(endsItself(command), true, command);
-  for (const command of ['npm test', 'git status', 'node build.mjs']) assert.equal(endsItself(command), false, command);
+  for (const command of ['kill -9 $$', 'pkill node', 'timeout -s KILL 5 x', 'exit 137', 'docker run x', 'cd /work && kill 12', 'npm test; exit 137', 'bash -c "kill -9 1"', '(sleep 1; killall node)', 'sudo -n docker run x', 'A=1 timeout 5 x',
+    '/usr/bin/timeout 5 x', 'npm test\nkill 12', 'if true; then kill 12; fi', 'node -e "process.kill(process.pid, \'SIGKILL\')"']) assert.equal(endsItself(command), true, command);
+  for (const command of ['npm test', 'git status', 'node build.mjs', 'git log --grep timeout', 'curl --connect-timeout 5 https://example.com', 'grep -n 137 a.txt', 'cat docker/readme.md', 'docker-lint a', 'npm run kill-port', './timeout.sh']) assert.equal(endsItself(command), false, command);
 });
 
 test('a lost program is found by its lease\'s owner, not an older end nor another\'s', async () => {
@@ -103,9 +104,23 @@ test('a lost program is found by its lease\'s owner, not an older end nor anothe
   p.pass(10);
   const since = p.now();
   p.programs.ended(null, 'SIGKILL', 'claude:run_b');
-  assert.equal(await p.programs.lost(['run_b'], since), true);
-  assert.equal(await p.programs.lost(['run_old'], since), false);
-  assert.equal(await p.programs.lost(['run_a', 'acc_a'], since), false);
+  assert.equal(await p.programs.lost(turnOwners('run_b', 'acc_b'), since), true);
+  assert.equal(await p.programs.lost(turnOwners('run_old', 'acc_b'), since), false);
+  p.programs.ended(null, 'SIGKILL', 'claude-usage:acc_a'); // a look at the account's limits, no turn
+  assert.equal(await p.programs.lost(turnOwners('run_a', 'acc_a'), since), false);
+  p.programs.ended(null, 'SIGKILL', 'codex:acc_a');
+  assert.equal(await p.programs.lost(turnOwners('run_a', 'acc_a'), since), true);
+});
+
+test('a Stop after the command itself has ended takes what it left behind, never a process that has its number now', () => {
+  const left = phone();
+  left.add(21, 1, 20, 'm1'); left.add(22, 1, 22, 'm1'); // 20 has ended: one is still in its group, one took its own
+  left.programs.kill(20, 'm1', true);
+  assert.deepEqual(left.left(), [5, PROOT, RUNTIME]);
+  const reused = phone();
+  reused.add(20, RUNTIME, 20, 'm2'); reused.add(21, 20, 20, 'm2'); reused.add(22, 1, 22, 'm1');
+  reused.programs.kill(20, 'm1', true);
+  assert.deepEqual(reused.left(), [5, PROOT, RUNTIME, 20, 21]);
 });
 
 test('the person hears of it only when it keeps happening, once a day', () => {
@@ -144,7 +159,7 @@ test('a lease\'s Stop ends what took a group of its own, and is never told as An
   await lease.release();
   assert.deepEqual(p.left(), [5, PROOT, RUNTIME]);
   started[0].child.emit('exit', null, 'SIGKILL');
-  assert.equal(await p.programs.lost(['run_a'], since), false);
+  assert.equal(await p.programs.lost(turnOwners('run_a', 'acc_a'), since), false);
 });
 
 test('an idle Codex or ACP program goes after two minutes on a phone; a PC keeps its own time', (t) => {
@@ -165,7 +180,7 @@ test('a lease Android ends is known by its owner, and killAll leaves nothing', a
   supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_a' });
   p.gone(101);
   started[0].child.emit('exit', null, 'SIGKILL');
-  assert.equal(await p.programs.lost(['run_a'], p.now() - 1), true);
+  assert.equal(await p.programs.lost(turnOwners('run_a', 'acc_a'), p.now() - 1), true);
   p.add(300, 1); // an earlier command's rest
   await supervisor.killAll();
   assert.deepEqual(p.left(), [5, PROOT, RUNTIME]);

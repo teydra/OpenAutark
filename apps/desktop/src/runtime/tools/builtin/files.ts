@@ -165,7 +165,7 @@ function readAction(ctx: ToolContext, summary: string, given: string | undefined
   return { summary, resource: workspaceResource(ctx.services.paths.workspace, given), reversible: true, external: false };
 }
 
-export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts); default: its process group. */ killTree?: (pid: number) => void }) => {
+export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts), `gone`: what it left behind; default: its process group. */ killTree?: (pid: number, gone?: boolean) => void }) => {
   stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null;
   on(event: 'close', listener: (code: number | null, signal?: NodeJS.Signals | null) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
@@ -222,7 +222,7 @@ export const defaultShell = (command: string, options: Parameters<ShellSpawn>[1]
       if (child.exitCode !== null || child.signalCode !== null) return;
       nodeSpawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => { child.kill(); });
     } else if (options.killTree && child.pid) {
-      options.killTree(child.pid);
+      options.killTree(child.pid, child.exitCode !== null || child.signalCode !== null);
     } else {
       try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { child.kill('SIGKILL'); }
     }

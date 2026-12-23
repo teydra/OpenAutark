@@ -4,7 +4,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { accountFailure } from '../accounts/failure.ts';
 import { isDeclined } from '../engines/shared.ts';
-import { PROGRAM_ENDED } from '../system/phone-programs.ts';
+import { PROGRAM_ENDED, turnOwners } from '../system/phone-programs.ts';
 import { canFailover } from './turn-attempt.ts';
 import type { AttemptResult, RoutedTurn, TurnRequest } from './turn-types.ts';
 
@@ -36,6 +36,6 @@ export function retryWhy(attempt: AttemptResult, signal: AbortSignal, known: boo
 export async function byAndroid(services: RuntimeServices, turn: RoutedTurn, request: TurnRequest, since: number, attempt: AttemptResult): Promise<AttemptResult> {
   const error = attempt.result.error;
   if (!services.phonePrograms || error?.code !== 'unavailable' || request.signal.aborted) return attempt;
-  if (!await services.phonePrograms.lost([request.runId, turn.account.id], since)) return attempt;
+  if (!await services.phonePrograms.lost(turnOwners(request.runId, turn.account.id), since)) return attempt;
   return { ...attempt, result: { ...attempt.result, error: { ...error, message: PROGRAM_ENDED, details: { ...error.details, local: true, androidEnded: true } } } };
 }
