@@ -248,6 +248,22 @@ test('shell.exec: the end of the turn takes a waiting command back;a background 
   assert.match(f.wakes[1], /"npm test" \(bg_\w+\) ended – exit 1/);
 });
 
+test('shell.exec: how long a background command runs counts from its start, not from when it was given', async (t) => {
+  const f = shell(t);
+  await f.run({ command: BUILD, background: true });
+  const id = /as (bg_\w+);/.exec(textOf(await f.run({ command: 'npm test', background: true })))![1];
+  await f.pass(30_000);
+  f.children[0].close(0); await flush();
+  assert.equal(f.children.length, 2, 'it starts after 30 s of waiting');
+  const looked = f.run({ wait: id, seconds: 20 }); await flush();
+  await f.pass(20_000);
+  assert.match(textOf(await looked), /^bg_\w+ still runs after 20 s; it has not ended\./);
+  const ended = f.run({ wait: id, seconds: 60 }); await flush();
+  await f.pass(10_000);
+  f.children[1].close(0); await flush();
+  assert.match(textOf(await ended), /^bg_\w+ ended after 30 s\.\n[\s\S]*It waited 30 s for memory before it started/);
+});
+
 test('shell.exec: a command of a linked PC\'s agent says where it waits, and that the end of the turn does not take it back', async (t) => {
   const f = shell(t, false, 'Notebook');
   const first = f.run({ command: BUILD }), second = f.run({ command: 'npm test' });

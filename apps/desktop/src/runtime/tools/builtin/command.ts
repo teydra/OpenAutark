@@ -149,7 +149,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
 /** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first. */
-export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; waits?: (started: () => boolean) => void }): Promise<ToolOutput> {
+export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; waits?: (started: () => number | undefined) => void }): Promise<ToolOutput> {
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -160,7 +160,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const queue = ctx.services.heavyCommands;
   const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start) : await start();
   if (!run) return textResult(NOT_STARTED, true);
-  if (run.started() === undefined) input.waits?.(() => run.started() !== undefined);
+  if (run.started() === undefined) input.waits?.(run.started);
   // One that waits for memory answers after a build's soft wait too, also when its own limit is shorter.
   const soft = input.soft ? softSeconds(input.command, seconds) ?? (run.started() === undefined ? SOFT_SECONDS.build : undefined) : undefined;
   if (soft === undefined) return run.done;
