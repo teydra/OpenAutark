@@ -19,8 +19,8 @@ export interface CalendarService {
   /** The owner's rows and the company calendar's in [from, to). */
   list(ownerId: string, from: number, to: number): CalendarList;
   create(entry: LocalEntry, by: string): CalendarEvent;
-  /** A click into a free slot: an appointment, or the person's to-do at that time (the line's one intake, tasks/quick.ts). */
-  add(input: CalendarAddInput, by: string): Promise<{ event: CalendarEvent; task?: TaskView }>;
+  /** A click into a free slot: an appointment, or the person's to-do at that time (the line's one intake, tasks/quick.ts); `readOn`: the devices row it was written on. */
+  add(input: CalendarAddInput, by: string, readOn?: string): Promise<{ event: CalendarEvent; task?: TaskView }>;
   /** A move made on `rev` ('conflict' when the row changed since); an event becomes setBy 'person', a to-do row moves its `at`. */
   move(id: string, startAt: number, endAt: number, rev: number, by: string, patch?: MovePatch): CalendarEvent;
   /** Removes an event; a to-do row only loses its time (the to-do stays). */

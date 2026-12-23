@@ -19,6 +19,7 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import java.io.IOException;
+import java.util.List;
 
 public final class ShellDoor extends ContentProvider {
     private static final Binder APP = new Binder();
@@ -38,6 +39,7 @@ public final class ShellDoor extends ContentProvider {
         } catch (RemoteException dead) { return Bundle.EMPTY; }
         if (before != null && before != came) tell(before);
         ShellReturn.here(context);
+        FullAccess.returned(context);
         Bundle answer = new Bundle();
         answer.putBinder(ShellHelper.APP, APP);
         return answer;
@@ -70,6 +72,9 @@ public final class ShellDoor extends ContentProvider {
 
     /** Ends what this company's agents left running, null: every company's. */
     static void end(String device) throws IOException { ask(ShellHelper.END, in -> in.writeString(device), out -> ""); }
+
+    /** Ends what the agents of every company but these left running. */
+    static void keep(List<String> devices) throws IOException { ask(ShellHelper.KEEP, in -> in.writeStringList(devices), out -> ""); }
 
     static String run(String command) throws IOException { return ask(ShellHelper.RUN, in -> in.writeString(command), Parcel::readString); }
 

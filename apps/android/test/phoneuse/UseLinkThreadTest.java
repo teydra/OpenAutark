@@ -176,6 +176,14 @@ public final class UseLinkThreadTest {
         String all = part(full, "public static void stopped()", "\n    }"), one = part(full, "public static void off(", "\n    }");
         check(all.contains("for (ShellStream one : OPEN.values()) one.close();") && all.contains("leftovers(null);"));
         check(one.contains("leftovers(device);") && !one.contains("stopped(") && !one.contains("leftovers(null)"));
+        // Switched off while no helper is there (the first seconds of the app's process): made up for when it comes, by what is allowed
+        // then. Not by whether the service is up, which it never is at a start: an update would end work the person wants.
+        String door = part(source("app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java"), "public Bundle call(", "\n    }");
+        check(door.indexOf("helper = came;") > 0 && door.indexOf("helper = came;") < door.indexOf("FullAccess.returned(context);"));
+        check(part(full, "static void returned(", "\n    }").contains("WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); }")); // the door's thread does not wait
+        String allowed = part(full, "private static List<String> allowed(", "\n    }");
+        check(allowed.contains("phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
+        check(!allowed.contains("UseService.current()") && !part(full, "private static boolean phoneUse(", "\n    }").contains("current()"));
     }
 
     private static String part(String text, String from, String to) {

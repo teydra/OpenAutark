@@ -11,8 +11,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 final class AgentProcesses {
     /** Its value is the device id this phone has at the company. */
@@ -24,14 +26,19 @@ final class AgentProcesses {
     private AgentProcesses() { }
 
     /** Ends what the agents of this company left running, null: of every company. `proc` is /proc, `self` never ends. Returns how many it were. */
-    static int end(File proc, int self, String device, Kill kill) {
+    static int end(File proc, int self, String device, Kill kill) { return sweep(proc, self, one -> device == null || one.equals(device), kill); }
+
+    /** Ends what the agents of every company but these left running. */
+    static int keep(File proc, int self, Collection<String> devices, Kill kill) { return sweep(proc, self, one -> !devices.contains(one), kill); }
+
+    private static int sweep(File proc, int self, Predicate<String> which, Kill kill) {
         Set<Integer> ended = new HashSet<>();
         for (int round = 0; round < ROUNDS; round++) { // one of them may start another while this looks
             boolean found = false;
             String[] all = proc.list();
             for (String name : all == null ? new String[0] : all) {
                 int pid = number(name);
-                if (pid <= 1 || pid == self || !marked(new File(new File(proc, name), "environ"), device)) continue;
+                if (pid <= 1 || pid == self || !marked(new File(new File(proc, name), "environ"), which)) continue;
                 found = true;
                 ended.add(pid);
                 kill.now(pid);
@@ -45,11 +52,11 @@ final class AgentProcesses {
         try { return Integer.parseInt(name); } catch (NumberFormatException word) { return -1; }
     }
 
-    private static boolean marked(File environ, String device) {
+    private static boolean marked(File environ, Predicate<String> which) {
         String all;
         try { all = new String(Files.readAllBytes(environ.toPath()), StandardCharsets.UTF_8); }
         catch (IOException | RuntimeException notOurs) { return false; } // another user's, or gone meanwhile
-        for (String one : all.split("\0")) if (device == null ? one.startsWith(MARK + "=") : one.equals(MARK + "=" + device)) return true;
+        for (String one : all.split("\0")) if (one.startsWith(MARK + "=") && which.test(one.substring(MARK.length() + 1))) return true;
         return false;
     }
 }

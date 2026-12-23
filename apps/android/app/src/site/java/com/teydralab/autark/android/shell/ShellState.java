@@ -7,7 +7,9 @@ package com.teydralab.autark.android.shell;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 final class ShellState {
@@ -20,15 +22,19 @@ final class ShellState {
 
     static boolean granted(Context context, String device) { return device != null && prefs(context).contains(GRANT + device); }
 
-    static boolean any(Context context) {
-        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return true;
-        return false;
+    static boolean any(Context context) { return !all(context).isEmpty(); }
+
+    /** The companies it is on for. */
+    static List<String> all(Context context) {
+        List<String> all = new ArrayList<>();
+        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) all.add(key.substring(GRANT.length()));
+        return all;
     }
 
-    /** One of the companies it is on for: the page opens for that one. */
+    /** One of them: the page opens for that one. */
     static String some(Context context) {
-        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return key.substring(GRANT.length());
-        return null;
+        List<String> all = all(context);
+        return all.isEmpty() ? null : all.get(0);
     }
 
     static void grant(Context context, String device) { prefs(context).edit().putLong(GRANT + device, System.currentTimeMillis()).commit(); }

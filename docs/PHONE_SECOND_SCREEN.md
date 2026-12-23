@@ -223,8 +223,10 @@ restart the helper is still there and renews the pairing itself.
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
   command of an agent carries a mark in its environment, and the helper ends all that have it when full access, agents or phone use
-  is switched off, or when Autark is removed (`AgentProcesses`). Not found is what a command starts with an emptied environment
-  (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the page says so.
+  is switched off, or when Autark is removed or force-stopped (`AgentProcesses`). Each time the helper comes back to the app it ends
+  what belongs to a company that may not work here any more, so a switch in the seconds without it counts too. Not found is what a
+  command starts with an emptied environment (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the
+  page says so.
 - Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
   access on anew.
 - The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`

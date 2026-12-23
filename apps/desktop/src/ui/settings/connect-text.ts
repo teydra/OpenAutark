@@ -4,8 +4,9 @@
 // hints with the meeting server's state; what this device's own request shows while it runs and once it ended (the
 // 4-digit code both screens show, "Joining Dojo as a device of Anna"); the words of a device asking here ("as Anna's
 // device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
-// Also the hint of each device row (B-084 a phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, G 22.11.2026 its
-// round trip, identity-sync P4 whose it is – its user by the legend's name), the Notifications row of a phone or browser,
+// Also the two lines of each device row (2.1.163): `deviceState`, whether it is connected and else when it was seen (B-084 a
+// phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye), and the quiet `deviceFacts`; whose it is stands above the row
+// (device-people.ts); G 22.11.2026 its round trip; the Notifications row of a phone or browser,
 // "Forget this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
@@ -205,7 +206,6 @@ export function pushHint(status: PushStatus | undefined, who: { person: boolean;
   return undefined;
 }
 
-const STATUS_TEXT: Partial<Record<Device['status'], string>> = { online: 'Online', connecting: 'Connecting…', offline: 'Not reachable' };
 /** An update that has not brought its PC back after this long did not land (the installer's own wait is far shorter). */
 export const UPDATE_BACK_MS = 20 * 60_000;
 
@@ -218,31 +218,54 @@ export function awayText(device: Pick<Device, 'away' | 'status'>, time: (at: num
   return `App closed · ${time(away.at)}`;
 }
 
+/** When a phone or browser was last in contact: its last sign-in to the PC that answers, or the newest answer over the connection it still holds (`link`). */
+const contactAt = (device: Pick<Device, 'lastSeenAt' | 'link'>): number => Math.max(device.lastSeenAt ?? 0, device.link?.at ?? 0);
+
+/** A device row's first line: its dot (settings.css .dot) and its words. */
+export interface DeviceState { dot: 'online' | 'connecting' | 'offline'; text: string }
+
 /**
- * Whose a device is: identity-sync P4 – its user as the numbers island names them, the legend's name (Device.userName);
- * a row from before the numbers – an employee's PC by its person. '' when unknown.
+ * "Connected now", "Last seen 14:02", "App closed · 14:02". `here`: this page runs on it, so it is connected exactly while the
+ * page is (`open`).
  */
-function whoseDevice(device: Pick<Device, 'userName' | 'personId'>, personName: (id: string) => string | undefined): string {
-  return device.userName?.trim() || (device.personId ? personName(device.personId) ?? 'a person' : '');
+export function deviceState(device: Device, time: (at: number) => string, page: { here?: boolean; open?: boolean; now?: number } = {}): DeviceState {
+  const now = page.now ?? Date.now();
+  // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
+  const behind = device.behindSince ? ` · Not up to date since ${time(device.behindSince)}` : '';
+  const connected: DeviceState = { dot: 'online', text: `Connected now${behind}` };
+  if (device.self) return { dot: 'online', text: 'Connected now' };
+  if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
+  if (device.kind !== 'pc') {
+    const seen = contactAt(device);
+    // its live link says it (via), never the stored status: a phone that was paired and never linked keeps 'online' there; a kept list knows nothing of now
+    if (page.open !== false && (device.via || (seen && phoneDot({ lastSeenAt: seen }, now) === 'online'))) return connected;
+    return { dot: 'offline', text: `${seen ? `Last seen ${time(seen)}` : 'Not seen yet'}${behind}` };
+  }
+  // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
+  if (device.outdated) return { dot: 'offline', text: `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link` };
+  const away = awayText(device, time, now);
+  if (away) return { dot: 'offline', text: away };
+  if (device.status === 'online') return connected;
+  if (device.status === 'connecting') return { dot: 'connecting', text: 'Connecting…' };
+  return { dot: 'offline', text: device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : 'Not reachable' };
 }
 
-/** "PC · Anna · Online", "PC · Noah · App closed · 14:02", "Phone · Anna · Last used 09:12", "This PC · Noah". */
-export function deviceHint(device: Device, personName: (id: string) => string | undefined, time: (at: number) => string, now = Date.now()): string {
-  const whose = whoseDevice(device, personName);
-  const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
-  if (device.self) return line(pcTitle(), whose);
-  // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
-  const behind = device.behindSince ? `Not up to date since ${time(device.behindSince)}` : '';
-  if (device.kind !== 'pc') return line(device.kind === 'phone' ? 'Phone' : 'Browser', whose, device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : '', behind);
-  // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
-  if (device.outdated) return line('PC', whose, `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link`);
-  const away = awayText(device, time, now);
-  if (away) return line('PC', whose, away);
-  const status = STATUS_TEXT[device.status] ?? device.status;
-  // 7-2.4: how the live link runs – straight between the PCs or through the meeting server (devices/mesh.ts via)
-  const via = device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
-  return line('PC', whose, status, via, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
+/**
+ * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs or through the
+ * meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
+ */
+export function deviceFacts(device: Device, page: { here?: boolean; added?: string } = {}): string[] {
+  const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
+  const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
+  return [what, page.added ? `Added ${page.added}` : '', via].filter(Boolean);
 }
+
+/** The mark on the device this page runs on. */
+export const hereMark = (kind: Device['kind']): string => (kind === 'phone' ? 'This phone' : kind === 'browser' ? 'This browser' : 'This PC');
+/** Above the devices nobody is known for, once a person stands above others. */
+export const NOBODYS_DEVICES = 'Other devices';
+/** What the PC inside the phone it stands under is. */
+export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
 
 type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
 /** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */
