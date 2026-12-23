@@ -51,6 +51,14 @@ test('a recording\'s turn finds its line by its words near its time; without wor
   assert.deepEqual([voiceAt(said, 12_000, ''), voiceAt(said, 20_000, '')], ['Katja', undefined]);
 });
 
+test('a word or two that stand in many a line are somebody\'s only in that line\'s time, or when the line is hardly more', () => {
+  const anna = { from: 1_000, to: 9_000, speaker: 'Anna', text: 'Wir fangen mit dem Angebot an, ja, und die Bank fehlt noch, oder?' };
+  const klaus = { from: 9_400, to: 10_000, speaker: 'Klaus', text: 'Ja.' };
+  assert.equal(voiceAt([anna], 9_500, 'Ja'), undefined, 'after Anna\'s line: somebody whose turn has no name');
+  assert.equal(voiceAt([anna], 4_000, 'Ja'), 'Anna');
+  assert.deepEqual([voiceAt([anna, klaus], 9_400, 'Ja'), voiceAt([anna, klaus], 10_400, 'Ja')], ['Klaus', 'Klaus'], 'the two clocks may be a second apart');
+});
+
 test('a running turn gives only the lines before the last known voice, and none past a turn still asked about', () => {
   const tape = talk();
   const first = turn(1, 0, 3_200, 'Wir fangen mit dem Angebot an', 'Speaker 1');
@@ -142,6 +150,30 @@ test('written anew after lines were cut: a word more or less before the cut doub
   assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an.');
   less.grow('Wir fangen mit dem Angebot an . Gut', 6_000, 3);
   assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an. Gut', 'and it goes on from there');
+});
+
+test('written anew after lines were cut: wherever words came, went or changed, the rest begins where the lines end', () => {
+  const rest = (old: string, written: number, final: string): string => {
+    const tape = new HeardTape();
+    say(tape, '', old, 1_000);
+    tape.grow(final, 60_000, written);
+    assert.equal(tape.text(0, written), old.split(' ').slice(0, written).join(' '), 'what stands in the chat stays');
+    return tape.text(written, tape.length);
+  };
+  const said = 'Dann fehlt nur noch die Bank. Was ist denn mit der Heizung?';
+  const next = 'Was ist denn mit der Heizung?';
+  for (const [final, why] of [
+    ['Dann fehlt nur noch die große Bank. ' + next, 'a word more between the last two written'],
+    ['Dann fehlt nur noch Bank. ' + next, 'one of the last two left out'],
+    ['Ja gut also dann, dann fehlt nur noch die Bank. ' + next, 'four words more'],
+    ['Die Bank. ' + next, 'four words fewer'],
+    ['Dann fehlt nur noch die Sparkasse. ' + next, 'the last written word is another'],
+    ['Dann fehlt nur noch das neue Institut. ' + next, 'the last two are three others'],
+  ] as const) assert.equal(rest(said, 6, final), next, why);
+  assert.equal(rest('a b c d', 2, 'a x b c d'), 'c d');
+  assert.equal(rest(said, 6, 'Dann fehlt nur noch die Bank. Und was ist jetzt mit der Heizung?'), 'Und was ist jetzt mit der Heizung?', 'new words at the cut stand in no line yet');
+  assert.equal(rest('ja ja ja ja genau', 2, 'ja ja ja genau'), 'ja genau');
+  assert.equal(rest(said, 6, 'Morgen kommt der Maler um neun und streicht alle Zimmer oben'), next, 'another text: what was heard stays');
 });
 
 test('the same word from two ears', () => {

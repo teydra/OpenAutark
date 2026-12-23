@@ -61,6 +61,36 @@ const JOINED = /(?<=[.!?…])(?=\p{Lu}(?![\p{Lu}.]))|(?<=[,;:])(?=\p{L})/u;
 /** What stands without a space in it, cut where two words were only joined by a mark. */
 const pieces = (text: string): string[] => (text.match(/\s+|\S+/g) ?? []).flatMap((piece) => piece.split(JOINED));
 
+/** So many words on each side of a cut are laid over the same text written anew. */
+const LAID_WORDS = 100;
+/** One word written anew becomes at most so many more ("beim": "mit dem"); what is beyond them was not in the text before. */
+const MORE_WORDS = 2;
+
+/** How many words have to be put in, left out or changed to make `words` of the first 0, 1, 2 … words of `fresh`. */
+function changes(words: readonly string[], fresh: readonly string[]): number[] {
+  let row = Array.from({ length: fresh.length + 1 }, (_, j) => j);
+  for (const [i, word] of words.entries()) {
+    const next = [i + 1];
+    for (let j = 1; j <= fresh.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (sameWord(word, fresh[j - 1]!) ? 0 : 1));
+    row = next;
+  }
+  return row;
+}
+
+/** Where the place `cut` of `old` is in `fresh`, the same text written anew (both as keys). Undefined: it is another text. */
+function sameCut(old: readonly string[], cut: number, fresh: readonly string[]): number | undefined {
+  const before = changes(old.slice(0, cut), fresh);
+  const after = changes(old.slice(cut).reverse(), [...fresh].reverse()).reverse();
+  const all = before.map((count, j) => count + after[j]!);
+  const least = Math.min(...all);
+  if ((least - Math.abs(old.length - fresh.length)) * 2 > Math.min(old.length, fresh.length)) return undefined;
+  const places = all.flatMap((count, j) => (count === least ? [j] : []));
+  // Several fit as well: words that are new at the cut stand in no line yet, so they follow it, unless they are the last written ones anew.
+  const ends = places.filter((j) => sameWord(fresh[j - 1] ?? '', old[cut - 1] ?? '')).sort((a, b) => Math.abs(a - cut) - Math.abs(b - cut));
+  const begins = places.find((j) => j <= places[0]! + MORE_WORDS && sameWord(fresh[j] ?? '', old[cut] ?? ''));
+  return ends[0] ?? begins ?? places[0];
+}
+
 /** The words of a call's live text as they arrive, over all its turns; the newest `keep` stay. Positions go on counting. */
 export class HeardTape {
   private words: HeardWord[] = [];
@@ -78,7 +108,7 @@ export class HeardTape {
   /**
    * The open turn's text as far as it is known now. It grows; a text that does not go on is the open turn written anew: its
    * words take the old one's place and their times. Lines cut from it already stay (`written`: the tape's words before it stand
-   * in the chat); only what follows them is anew, so no word is said twice and none keeps its first wording.
+   * in the chat, as they were first heard); only what follows them is anew, so no word is said twice and none is left out.
    */
   grow(text: string, at: number, written = 0): void {
     if (!this.open) this.openAt = this.length;
@@ -109,12 +139,14 @@ export class HeardTape {
       if (wordKey(piece) || !fresh.length) fresh.push(piece);
       else fresh[fresh.length - 1] += (MARKS.test(piece) ? '' : ' ') + piece;
     }
-    // The new text may have a word more or less before that place: the last written words show where it is.
+    // The new text may have more or fewer words before that place: all around it, laid over each other, show where it is.
     const count = written - this.openAt;
-    const ends = [written - 1, written - 2].filter((i) => i >= Math.max(this.openAt, this.first)).map((i) => this.word(i)!.key);
-    const cut = [0, 1, -1, 2, -2, 3, -3].map((off) => count + off).find((end) => ends.length > 0 && ends.every((key, i) => sameWord(wordKey(fresh[end - 1 - i] ?? ''), key)));
+    const back = Math.min(LAID_WORDS, written - Math.max(this.openAt, this.first));
+    const old = this.words.slice(written - this.first - back, written - this.first + LAID_WORDS).map((word) => word.key);
+    const cut = sameCut(old, back, fresh.slice(count - back, count + LAID_WORDS).map(wordKey));
+    if (cut === undefined) return; // another text: what was heard so far stays, nothing is said twice or lost
     const before = this.words.splice(written - this.first);
-    this.words.push(...fresh.slice(cut ?? count).map((piece, i) => ({ text: piece, key: wordKey(piece), at: before[i]?.at ?? at })));
+    this.words.push(...fresh.slice(count - back + cut).map((piece, i) => ({ text: piece, key: wordKey(piece), at: before[i]?.at ?? at })));
   }
 
   /** The open turn ended: the next text begins a new one. */
@@ -211,7 +243,8 @@ const APART_MS = 3_000;
 
 /**
  * Who said a recording's turn that begins at `at`: the line nearest in time that holds its first words. A turn nobody
- * understood goes by time alone. No line fits: undefined.
+ * understood goes by time alone. One or two words ("Ja") stand in many a line: outside a line's time they are only its own when
+ * it holds hardly more. No line fits: undefined.
  */
 export function voiceAt(lines: readonly TimedLine[], at: number, words: string): string | undefined {
   const probe = at + LEAD_MS;
@@ -219,6 +252,7 @@ export function voiceAt(lines: readonly TimedLine[], at: number, words: string):
   const first = keysOf(words).slice(0, COMPARED);
   const holds = (line: TimedLine) => {
     const held = keysOf(line.text);
+    if (first.length < 3 && away(line) > 0 && held.length > first.length + 1) return false;
     return held.some((_, i) => {
       const near = held.slice(i, i + first.length + 1);
       return first.filter((word) => near.some((one) => sameWord(one, word))).length >= first.length * 0.6;
