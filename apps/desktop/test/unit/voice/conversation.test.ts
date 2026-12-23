@@ -723,3 +723,21 @@ test('R73-1: a take goes to the chat it was said in – not to the focused one, 
     t.voice.stopAll();
   }
 });
+
+test('7.1.8: the PC lost the call of a chat whose line is still being heard while another chat listens: the line goes out first', async () => {
+  let release = () => undefined as void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const t = setup(['Für A.'], { gate, live: ['call_ch_b'] }); // the PC no longer has ch_a's call
+  await t.voice.start('ch_b');
+  const view = await t.voice.start('ch_a');
+  const line = t.voice.utterance(view.id, 'f1');
+  await tick();
+  await t.voice.start('ch_b'); // tapped: ch_b listens now
+  await t.voice.resync();
+  assert.deepEqual(t.voice.sessions().map((chat) => chat.conversationId), ['ch_b', 'ch_a'], 'ch_a stays while its words are heard');
+  release();
+  await line;
+  await tick();
+  assert.deepEqual(t.sent.map((one) => [one.conversationId, one.body]), [['ch_a', 'Für A.']]);
+  t.voice.stopAll();
+});
