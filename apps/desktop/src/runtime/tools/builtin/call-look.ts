@@ -51,7 +51,7 @@ function pictures(ctx: ToolContext, person: string, picture: SeenPicture, frames
 const look = defineTool<{ call?: string; who?: string | string[]; seconds?: number }>({
   name: 'call.look',
   oldFields: { room: 'call' },
-  description: 'Shows what is shared in the call I am in, screens and cameras, as a picture. who names everyone I want to see, the whole list each time: several come in one picture, who is not named is no longer seen, [] ends it. They see that I watch, until [] or 2 minutes after my last look; so after a look I answer first.',
+  description: 'Shows what is shared in the call I am in, screens and cameras, as a picture. who names everyone I want to see, the whole list each time: several come in one picture, who is not named is no longer seen, [] ends it. They see that I watch, until [] or 2 minutes after my last look; an older app does not show it, so I say whom I look at. After a look I answer first.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -86,12 +86,13 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
     const shares = entry.state.shares ?? [];
     if (!shares.length) return failure('Nobody shares a screen or camera in this call.');
     const person = ctx.services.settings.get().profile?.name?.trim() || 'the person';
-    const missing = names?.find((name) => !sharesNamed(shares, name, person).length);
-    if (missing) return failure(`Nothing is shared by "${clip(missing, 60)}". Name one as who: ${listed(shares)}.`);
     const before = chosenBy(entry, me);
+    const missing = names?.find((name) => !sharesNamed(shares, name, person).length);
+    if (missing) return failure(`Nothing is shared by "${clip(missing, 60)}". ${before.length ? 'Whom I saw before I still see. ' : ''}Name one as who: ${listed(shares)}.`);
     const chosen = shares.filter((share) => before.includes(share.device));
     const wanted = names ? names.flatMap((name) => sharesNamed(shares, name, person)) : chosen.length || shares.length > 1 ? chosen : shares;
-    const found = [...new Set(wanted)].slice(0, SEEN_MAX);
+    const all = [...new Set(wanted)];
+    const found = all.slice(0, SEEN_MAX);
     if (!found.length) return failure(`Several share. Name as who all I want to see: ${listed(shares)}.`);
     const blind = sightless(ctx, 'call.look returns pictures', 'Ask them to say what it shows');
     if (blind) return failure(blind);
@@ -109,6 +110,7 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
     const content = asked.flatMap((one) => one.content);
     ctx.services.log.info('call video: the agent looked', { callId: call.callId, agent: ctx.agent.name, videos: found.length, pictures: asked.reduce((sum, one) => sum + one.frames.length, 0), ms: Date.now() - from, liveVoice: entry.state.voiceVideo ?? 'gets no video' });
     const silent = asked.filter((one) => !one.content.length).map((one) => `${listed(one.shares)}: the device sent no picture ${one.frames.length ? 'I can read' : '(offline, closed or the share stopped)'}.`);
+    if (all.length > SEEN_MAX) silent.push(`${listed(all.slice(SEEN_MAX))}: not seen, ${SEEN_MAX} videos at once are the most.`);
     for (const { shares: tiles, frames, content: got } of asked) {
       const left = got.length ? tiles.filter((_, index) => frames.every((one) => one.drawn && !one.drawn.includes(index))) : [];
       if (left.length) silent.push(`${listed(left)}: no video arrived, so it is not in the picture.`);

@@ -26,6 +26,8 @@ export class Asked {
 
 /** How long the agent's answer waits for the voice to end its own sentence; then the voice gets it all the same. */
 export const HUSH_WAIT_MS = 3_000;
+/** How long the voice has to begin the answer it was given before it gets it once more; the slowest begin measured is 2.4 s. */
+export const BEGIN_WAIT_MS = 5_000;
 
 /** In the middle of a sentence that is more than "Sure." or "One moment, please.": the beginning of an answer. */
 export function midAnswer(said: string): boolean {

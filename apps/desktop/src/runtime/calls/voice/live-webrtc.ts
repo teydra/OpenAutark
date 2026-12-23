@@ -14,7 +14,7 @@ import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
-import { Asked, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
+import { Asked, BEGIN_WAIT_MS, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
 import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -314,7 +314,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private say(words: string[]): void {
     for (const text of words) { this.asking.ask(); this.context(text, 'speakable'); }
-    if (words.length && this.made.on) this.cutFor(HUSH_WAIT_MS); // the silence ends with its next words
+    if (words.length && this.made.on) this.cutFor(BEGIN_WAIT_MS); // the silence ends with its next words
   }
 
   private finishAnswer(transcript: string): void {

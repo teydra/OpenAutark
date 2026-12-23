@@ -36,10 +36,10 @@ function chosen(callId: string): { conversationId: string; tiles: LookTile[] } {
   const conversationId = state?.conversationId ?? '';
   if (state?.voice?.engine !== VOICE_VIDEO_ENGINE) return { conversationId, tiles: [] };
   const own = callShare.value;
-  const here = new Set(peopleVideo.value.filter((one) => one.callId === callId).map((one) => one.from));
+  const here = new Map(peopleVideo.value.filter((one) => one.callId === callId).map((one) => [one.from, one.kind]));
   return { conversationId, tiles: [
     ...(own?.conversationId === conversationId && shareSeenBy.value.length ? [{ name: own.kind }] : []),
-    ...(state.shares ?? []).filter((share) => share.seenBy && share.person && here.has(share.device)).map((share) => ({ from: share.device, name: `${share.name} · ${share.kind}` })),
+    ...(state.shares ?? []).filter((share) => share.seenBy && share.person && here.get(share.device) === share.kind).map((share) => ({ from: share.device, name: `${share.name} · ${share.kind}` })),
   ] };
 }
 
@@ -106,7 +106,7 @@ export class VoiceSight {
     const { check, tiles } = this;
     try {
       this.canvas ??= document.createElement('canvas');
-      const taken = await composed(this.callId, this.conversationId, tiles, { canvas: this.canvas, check });
+      const taken = await composed(this.callId, this.conversationId, tiles, { canvas: this.canvas, check, still: () => this.tiles === tiles });
       const { sender, canvas } = this;
       if (!taken || !sender || !canvas || !this.tiles.length) return;
       if (!this.track) {
@@ -134,9 +134,10 @@ export class VoiceSight {
     this.drawnTimes = 0;
     if (!track) return;
     void (async () => {
-      const sent = sender && await left(sender).catch(() => undefined);
+      const counted = sender && left(sender).catch(() => undefined); // asked first, but the line does not wait for it
       await sender?.replaceTrack(null).catch(() => undefined);
       track.stop();
+      const sent = await counted;
       if (told) await this.call('calls.voiceVideo', { callId: this.callId, videos: 0, ...(sent ? { sent } : {}) });
     })().catch(() => undefined);
   }

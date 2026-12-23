@@ -5,7 +5,7 @@
 // The live voice gets the chosen videos on its own line too (voice-sight.ts), but the agent looks in any case.
 // Owns: those reports and choices while the call runs, and which device draws the picture. Never: a picture, or who may look.
 
-import type { CallShare, CallVideo, LookTile } from '../../../shared/model/call-share.ts';
+import type { CallShare, CallShareKind, CallVideo, LookTile } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callPeers, type LiveLegs } from '../call-peer.ts';
 import { thisPc } from '../call-row.ts';
@@ -14,7 +14,8 @@ import type { CallSource, LiveEntry } from './hub.ts';
 /** How long an agent's choice lasts after its last look (shown.ts sight). */
 export const SEEN_IDLE_MS = 120_000;
 
-interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, string[]> }
+/** `chosen`: agent → CallShare.device → what it showed when it was chosen; a camera that becomes a screen is chosen anew. */
+interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, Map<string, CallShareKind | undefined>> }
 const calls = new WeakMap<LiveEntry, Kept>();
 
 function keptOf(entry: LiveEntry): Kept {
@@ -30,12 +31,13 @@ export function receives(entry: LiveEntry, device: string, videos: readonly Call
 
 /** Whom the agent sees from now on, by CallShare.device; who is not named is no longer seen. */
 export function choose(entry: LiveEntry, agentId: string, devices: readonly string[]): void {
-  if (devices.length) keptOf(entry).chosen.set(agentId, [...devices]);
+  const kind = (device: string) => entry.state.shares?.find((share) => share.device === device)?.kind;
+  if (devices.length) keptOf(entry).chosen.set(agentId, new Map(devices.map((device) => [device, kind(device)])));
   else calls.get(entry)?.chosen.delete(agentId);
 }
 
 /** Whom the agent sees now, by CallShare.device. */
-export const chosenBy = (entry: LiveEntry, agentId: string): readonly string[] => calls.get(entry)?.chosen.get(agentId) ?? [];
+export const chosenBy = (entry: LiveEntry, agentId: string): readonly string[] => [...calls.get(entry)?.chosen.get(agentId)?.keys() ?? []];
 
 /** The key of a device of this PC inside a peer's id, or the id itself. */
 function shareKey(services: RuntimeServices, from: string): string {
@@ -73,8 +75,9 @@ export function sharesNow(services: RuntimeServices, log: CallSource & Partial<L
   }
   for (const [agentId, chosen] of kept.chosen) {
     const agent = agents.find((one) => one.agentId === agentId);
-    const seen = agent?.role === 'in' || agent?.role === 'listening' ? all.filter((share) => chosen.includes(share.device)) : [];
-    choose(entry, agentId, seen.map((share) => share.device));
+    const seen = agent?.role === 'in' || agent?.role === 'listening' ? all.filter((share) => chosen.get(share.device) === share.kind) : [];
+    if (seen.length) kept.chosen.set(agentId, new Map(seen.map((share) => [share.device, share.kind])));
+    else kept.chosen.delete(agentId);
     for (const share of seen) (share.seenBy ??= []).push(agent!.name);
   }
   return all;

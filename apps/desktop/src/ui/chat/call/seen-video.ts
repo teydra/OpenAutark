@@ -71,12 +71,12 @@ async function own(conversationId: string): Promise<Source | undefined> {
 /** Room for the check words of a picture that goes to the live voice, large enough to survive its shrinking. */
 const CHECK_STRIP = 64;
 
-/** The tiles in one picture; one whose video does not come is left out, and `drawn` says which are in it. `into`: the live voice's canvas, with its check words above (voice-sight.ts). */
-export async function composed(callId: string, conversationId: string, tiles: readonly LookTile[], into?: { canvas: HTMLCanvasElement; check: string }): Promise<Taken | null> {
+/** The tiles in one picture; one whose video does not come is left out, and `drawn` says which are in it. `into`: the live voice's canvas, with its check words above (voice-sight.ts); nothing is painted once `still` says the choice has changed. */
+export async function composed(callId: string, conversationId: string, tiles: readonly LookTile[], into?: { canvas: HTMLCanvasElement; check: string; still(): boolean }): Promise<Taken | null> {
   const sources = await Promise.all(tiles.map((tile) => (tile.from ? received(callId, tile.from) : own(conversationId))));
   const drawn = sources.flatMap((source, index) => (source ? [{ ...source, index, name: tiles[index].name }] : []));
+  if (!drawn.length || (into && !into.still())) return null;
   const layout = seenLayout(drawn);
-  if (!drawn.length) return null;
   const top = into ? CHECK_STRIP : 0;
   const width = Math.max(layout.width, into ? 480 : 0);
   const height = layout.height + top;

@@ -135,6 +135,18 @@ test('each agent has its own choice; who stops showing, or leaves the call, drop
   assert.deepEqual(f.seen(), { Sam: [] }, 'an agent that left sees nobody');
 });
 
+test('a camera that becomes a screen is chosen anew', async (t) => {
+  const f = await setup(t);
+  await f.videos(MIA, SAM);
+  await f.see({ who: ['Mia', 'Sam'] });
+  await f.videos({ ...MIA, kind: 'screen' }, SAM);
+  assert.deepEqual(f.seen(), { Mia: [], Sam: ['Ava'] }, 'nobody chose her screen');
+  await f.videos(MIA, SAM);
+  assert.deepEqual(f.seen(), { Mia: [], Sam: ['Ava'] }, 'the camera back on is a new choice too');
+  await f.see({ who: ['Mia', 'Sam'] });
+  assert.deepEqual(f.seen(), { Mia: ['Ava'], Sam: ['Ava'] });
+});
+
 test('a look at another person marks them as seen also when nobody was named; a video that does not arrive is said', async (t) => {
   const f = await setup(t);
   await f.videos(MIA);
@@ -144,7 +156,7 @@ test('a look at another person marks them as seen also when nobody was named; a 
   const { text } = await f.see({ who: ['Mia', 'Sam'] }, [1]);
   assert.match(text, /^Screen of Sam, /);
   assert.match(text, /Mia \(camera\): no video arrived, so it is not in the picture\./);
-  assert.match(textOf(await f.run({ who: ['Mia', 'Zoe'] })), /Nothing is shared by "Zoe"\. Name one as who: Mia \(camera\), Sam \(screen\)\./);
+  assert.match(textOf(await f.run({ who: ['Mia', 'Zoe'] })), /Nothing is shared by "Zoe"\. Whom I saw before I still see\. Name one as who: Mia \(camera\), Sam \(screen\)\./);
   assert.deepEqual(f.seen(), { Mia: ['Ava'], Sam: ['Ava'] }, 'a wrong name changes nothing');
 });
 

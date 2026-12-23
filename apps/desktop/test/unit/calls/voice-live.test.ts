@@ -17,7 +17,7 @@ import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { chunks } from '../../../src/runtime/calls/voice/live-fields.ts';
 import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
+import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
@@ -464,16 +464,16 @@ test('a voice that says nothing after the answer gets it once more when the sile
   c.says(' It says TRACTOR 316.');
   c.session.tell('TRACTOR 316');
   const wait = c.timers.at(-1)!;
-  assert.equal(wait.ms, HUSH_WAIT_MS, 'the silence ends soon after the voice has the answer');
+  assert.equal(wait.ms, BEGIN_WAIT_MS, 'the silence ends soon after the voice has the answer');
   wait.run();
   assert.deepEqual([c.told(), c.cuts], [[unheardNote('TRACTOR 316'), unsaidNote('TRACTOR 316')], [true, false]]);
-  assert.ok(c.timers.every((one) => one === wait || one.stopped || one.ms !== HUSH_WAIT_MS), 'nothing waits any more');
+  assert.ok(c.timers.every((one) => one === wait || one.stopped || one.ms !== BEGIN_WAIT_MS), 'nothing waits any more');
 
   const quick = asked();
   quick.session.hush!();
   quick.session.tell('TRACTOR 316');
   quick.says(' It says Tractor 316.');
-  assert.ok(quick.timers.filter((one) => one.ms === HUSH_WAIT_MS).every((one) => one.stopped), 'it said it: no second time');
+  assert.ok(quick.timers.filter((one) => one.ms === BEGIN_WAIT_MS).every((one) => one.stopped), 'it said it: no second time');
   assert.deepEqual(quick.told(), ['TRACTOR 316']);
 });
 

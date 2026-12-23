@@ -23,7 +23,16 @@ const CLOSE = 0.98;
 type Size = { width: number; height: number };
 type Nest = number | { across: boolean; parts: Nest[] };
 
+/** The last arrangement: the live voice's picture asks for the same one twice a second, and eight videos take about 0.1 s. */
+let last: { key: string; layout: SeenLayout } | undefined;
+
 export function seenLayout(tiles: readonly SeenTile[]): SeenLayout {
+  const key = tiles.map(({ width, height, kind }) => `${width}x${height} ${kind}`).join();
+  if (last?.key !== key) last = { key, layout: arranged(tiles) };
+  return last.layout;
+}
+
+function arranged(tiles: readonly SeenTile[]): SeenLayout {
   if (!tiles.length) return { width: 0, height: 0, tiles: [] };
   const rank = (tile: SeenTile) => (tile.kind === 'screen' ? 0 : 2) + (tile.width >= tile.height ? 0 : 1);
   const order = tiles.map((_, index) => index).sort((a, b) => rank(tiles[a]) - rank(tiles[b]) || a - b);
