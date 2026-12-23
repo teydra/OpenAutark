@@ -1,5 +1,12 @@
-# Rooms, music and noise once more, now without the 232 songs of MUSAN whose own licence does not clearly allow it (musan-left-out.txt),
-# and the talk that has this music behind it. Everything mixed before 23 December, 18:00 has the old music in it.
-1 base
-2 talk train 3 10
-2 talk choose 2 10
+# The second round, part A: what is spoken already. All of it is mixed with the music without the 232 songs (base, talk-train-3-10, talk-choose-2-10 of 23 December, 18:00 or later).
+# The mixes have names of their own (rows-old-2, rows-short-2) and no "try:": a training whose rows are missing stops, it never takes the rows with the old music.
+# Each line differs from two-plain in one thing, two-lost from two-short; two-all takes together what should help most.
+# A training that was cut ends green with "Half a training" in its log and in the run. Its second half: this same line with on=<its name>
+# before as:, e.g. "... rows-old-2 wrong=3 on=two-strict as:two-strict", as the only lines of a plan pushed when this run has ended.
+1 mix 3 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 foreign-300 pocket-0-40 joined-20 others-supertonic-de others-supertonic-en others-supertonic-xx clean1 as:rows-old-2
+1 mix 3 talk-train-3-10 talk-choose-2-10 voices-de-short voices-en-short turn-de-short clean-short as:rows-short-2
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 as:two-plain
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 wrong=3 as:two-strict
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 wrong=0.8 as:two-open
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 warp=.1 as:two-warp
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 as:two-short
