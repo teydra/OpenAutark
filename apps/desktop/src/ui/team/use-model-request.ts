@@ -5,21 +5,23 @@ import { rpc, errorText } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { useLoad } from '../lib/use-load.ts';
 
-/** Same dispatch for the profile and context, refreshed on arrival and reconnect. Late answers never switch agents. */
+/** Same dispatch for the profile and context, refreshed on arrival and reconnect, one read at a time: the text can be long and come from another PC. Late answers never switch agents. */
 export function useModelRequest(id: string, summary = false) {
   const [view, set] = useState<{ id: string; part?: ContextPart; error?: string }>();
   useLoad(() => {
     if (!can('agents.context')) return;
-    let latest = 0;
+    let on = true, busy = false, again = false;
     const load = () => {
-      const current = ++latest;
+      if (busy) { again = true; return; }
+      busy = true;
       void rpc.call('agents.context', { id, summary }).then(
-        ({ parts }) => { if (latest === current) set({ id, part: parts[0] }); },
-        error => { if (latest === current) set(now => ({ ...(now?.id === id && now.part && { part: now.part }), id, error: errorText(error) })); }); // what was there stays
+        ({ parts }) => { if (on) set({ id, part: parts[0] }); },
+        error => { if (on) set(now => ({ ...(now?.id === id && now.part && { part: now.part }), id, error: errorText(error) })); }, // what was there stays
+      ).then(() => { busy = false; if (on && again) { again = false; load(); } });
     };
     const off = rpc.on('agent.request', event => { if (event.id === id) load(); });
     load();
-    return () => { latest++; off(); };
+    return () => { on = false; off(); };
   }, [id, summary]);
   return view?.id === id && can('agents.context') ? view : undefined;
 }

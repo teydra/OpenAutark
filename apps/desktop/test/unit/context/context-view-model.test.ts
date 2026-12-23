@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { copyAsFile } from '../../../src/main/clipboard-file.ts';
 import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
-import { contextBlocks } from '../../../src/shared/text/context-text.ts';
+import { overlay, wholeText } from '../../../src/shared/text/context-text.ts';
 import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
 import { blockKeys, railIndex, railTicks, textPieces, textRows } from '../../../src/ui/team/context-pieces.ts';
 
@@ -27,17 +27,19 @@ test('a context of 1 MB is drawn whole at once: its arithmetic grows with its le
   const raw = JSON.stringify({ system: lines(150_000), tools: Array.from({ length: 150 }, (_, i) => ({ name: `tool_${i}`, input_schema: { text: lines(1500) } })),
     messages: Array.from({ length: 300 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: i === 100 ? 'x'.repeat(300_000) : lines(1200) })) });
   assert.ok(raw.length > 1_000_000);
-  const draw = (blocks: Array<{ kind: string; title: string; text: string }>) => {
+  const draw = (read: () => Array<{ kind: string; head: string; body: string }>) => {
     const start = performance.now();
+    const blocks = read();
     blockKeys(blocks);
-    for (const { text } of blocks) {
+    for (const { body: text } of blocks) {
       const pieces = textPieces(text);
       assert.ok(pieces.join('') === text && pieces.every((piece) => piece.length <= 6001 && textRows(piece) > 0), 'the whole text, in pieces');
     }
     return performance.now() - start;
   };
-  draw(contextBlocks(raw));
-  const long = draw([{ kind: 'user', title: 'user', text: 'x'.repeat(16_000_000) }]);
+  const whole = draw(() => overlay(wholeText(raw)));
+  assert.ok(whole < 3000, `1 MB took ${Math.round(whole)} ms`);
+  const long = draw(() => [{ kind: 'user', head: 'user', body: 'x'.repeat(16_000_000) }]);
   assert.ok(long < 3000, `16 MB without a line end took ${Math.round(long)} ms`); // under 50 ms here; with a look back over the whole text at each piece it was 16 s
 });
 
@@ -48,8 +50,8 @@ test('a text\'s rows: one per line, a long line takes several, an empty text one
 });
 
 test('a block keeps its key when blocks before it come or go, and equal blocks stay apart', () => {
-  const call = { kind: 'call', title: 'tool_use', text: 'name: files__read' }, said = { kind: 'user', title: 'user', text: 'Hi' };
-  const before = blockKeys([said, call, call]), after = blockKeys([{ kind: 'note', title: 'note', text: 'left out' }, said, call, call, { kind: 'agent', title: 'assistant', text: 'Done' }]);
+  const call = { kind: 'call', head: 'tool_use', body: 'name: files__read' }, said = { kind: 'user', head: 'user', body: 'Hi' };
+  const before = blockKeys([said, call, call]), after = blockKeys([{ kind: 'plain', head: '', body: 'left out' }, said, call, call, { kind: 'agent', head: 'assistant', body: 'Done' }]);
   assert.deepEqual(after.slice(1, 4), before);
   assert.equal(new Set(after).size, 5);
 });

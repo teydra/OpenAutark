@@ -1,19 +1,17 @@
-// An agent's context as its model has it (CEO 15.12., 17.12. + 18.12.2026): the one redacted snapshot (agents.context, synced to
-// linked PCs, read by phones from the owner PC) as one running text in the order the model reads it – system prompt, tools, then
-// the messages with each call and its result –, every part under the name it has in the request and only a slight tint per kind;
-// no cards or headings. Nothing is left out (CEO 20.12.2026: "jeden Kontext drin … keine ausgelassen"): the prompt and the
-// messages stand whole; a tool, a call, its result and thinking stand as one folded row each – their name and what they do
-// or hold – that a click opens, and "Expand all" opens every one, so the messages stay readable. Beside it a rail that finds
-// a part (ContextRail.tsx), above it the whole of it as one file, as this text or as the pure JSON (context-file.ts). Shown in
-// the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity page, never in a pop-up. A
-// long context stays light because what is off screen or folded is not laid out (activity.css content-visibility, with the
-// height its text will take).
-// Beta (CEO 20.12.2026): a chat.send call is drawn open as the agent's line to its chat (context-text.ts chatShown); both copies keep the call.
-// Owns: drawing the blocks and their folds. Never: fetches anything but agents.context, reads a local file, orders the parts or guesses what is not recorded.
+// An agent's context as its model has it (CEO 15.12. to 23.12.2026: "wirklich den kompletten Kontext … genauso wie es in der CLI
+// ist"): the one redacted snapshot (agents.context) as one running text, whole, every part under the name it has in the request
+// (context-text.ts wholeText). Over it lies an overlay that reads only what stands in that text (context-text.ts overlay): a
+// slight tint per kind, and one folded row for a tool, a call, its result and thinking that a click opens – "Expand all" opens
+// every one, so the messages stay readable. What the overlay does not know stands there as plain text: nothing can be missing.
+// Beside it a rail that finds a part (ContextRail.tsx), above it the same text as a file, or the pure JSON (context-file.ts).
+// Shown in the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity page, never in a
+// pop-up. A long context stays light because what is off screen or folded is not laid out (activity.css content-visibility,
+// with the height its text will take).
+// Owns: drawing the text and its folds. Never: fetches anything but agents.context, reads a local file, orders or leaves out a part.
 
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextPart } from '../../shared/api/methods.ts';
-import { chatShown, contextBlocks, contextFile, contextJson, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
+import { contextFile, contextJson, contextTokens, overlay, wholeText, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
 import { fullDate } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
@@ -35,14 +33,14 @@ function Text({ text }: { text: string }) {
 interface Folding { all: boolean; round: number }
 
 /**
- * A tool, a call, a result or thinking: one row with its name and line; opened, its whole text. Open is worked out in the
+ * A tool, a call, a result or thinking: one row with its name and line; opened, its head line and whole text. Open is worked out in the
  * render, so Expand all opens every one in the same render as its label (20.12.2026: an effect that copied it into the state
  * opened them a frame later) and keeps the nodes the rail marks (a remount left it on stale ones).
  */
 function Fold({ block, area, folding }: { block: ContextBlock; area?: ContextArea; folding: Folding }) {
   const [hand, setHand] = useState<{ round: number; open: boolean } | null>(null);
   const open = hand?.round === folding.round ? hand.open : folding.all;
-  const rows = useMemo(() => (open ? textRows(block.text) + 1 : 1), [open, block.text]);
+  const rows = useMemo(() => (open ? textRows(block.head) + textRows(block.body) : 1), [open, block.head, block.body]);
   return (
     <details class={`ctx-block ctx-fold ${block.kind}`} data-area={area} open={open} style={{ '--rows': rows }}
       onToggle={(event) => {
@@ -50,22 +48,24 @@ function Fold({ block, area, folding }: { block: ContextBlock; area?: ContextAre
         const now = (event.currentTarget as HTMLDetailsElement).open;
         if (now !== open) setHand({ round: folding.round, open: now });
       }}>
-      <summary class={`ctx-title${block.ok === false ? ' failed' : ''}`}><span class="ctx-name">{block.title}</span><span class="ctx-line">{block.line}</span></summary>
-      {open && <Text text={block.text} />}
+      <summary class={`ctx-title${block.failed ? ' failed' : ''}`}>
+        {open ? <span>{block.head}</span> : <><span class="ctx-name">{block.name}</span><span class="ctx-line">{block.line}</span></>}
+      </summary>
+      {open && block.body && <Text text={block.body} />}
     </details>
   );
 }
 
-/** One part under its name, as it stands in the text. `area`: the first part of an area, `stop`: a message – where the rail jumps to. */
+/** One piece as it stands in the text. `area`: the first part of an area, `stop`: a message – where the rail jumps to. */
 function Block({ block, area, stop, folding }: { block: ContextBlock; area?: ContextArea; stop?: number; folding: Folding }) {
-  const { kind, text } = block;
-  const folded = block.line !== undefined;
-  const rows = useMemo(() => (folded ? 0 : textRows(text) + (kind === 'note' ? 0 : 1)), [folded, text, kind]);
+  const { kind, head, body, line } = block;
+  const folded = line !== undefined;
+  const rows = useMemo(() => (folded ? 0 : (head ? textRows(head) : 0) + (body ? textRows(body) : 0)), [folded, head, body]);
   if (folded) return <Fold block={block} area={area} folding={folding} />;
   return (
     <div class={`ctx-block ${kind}`} data-area={area} data-stop={stop} style={{ '--rows': rows }}>
-      {kind !== 'note' && <div class={`ctx-title${block.ok === false ? ' failed' : ''}`}>{block.title}</div>}
-      <Text text={text} />
+      {head && <div class={`ctx-title${block.failed ? ' failed' : ''}`}>{head}</div>}
+      {body && <Text text={body} />}
     </div>
   );
 }
@@ -74,19 +74,19 @@ function Context({ part }: { part: ContextPart }) {
   const root = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState<ContextFileType | null>(null);
   const [folding, setFolding] = useState<Folding>({ all: false, round: 0 });
-  const blocks = useMemo(() => contextBlocks(part.text), [part.text]);
-  const shown = useMemo(() => blocks.map(chatShown), [blocks]); // Beta: a chat.send call reads as the agent's line; the file keeps the call
+  const text = useMemo(() => wholeText(part.text), [part.text]);
+  const shown = useMemo(() => overlay(text), [text]);
   const folds = useMemo(() => shown.some((block) => block.line !== undefined), [shown]);
   const messages = useMemo(() => shown.filter(isMessage), [shown]);
-  const areas = useMemo(() => [...new Set(shown.map((block) => block.area))], [shown]);
+  const areas = useMemo(() => [...new Set(shown.flatMap((block) => block.area ?? []))], [shown]);
   const head = `${part.modelName || part.model} · ${part.engine} · ${fullDate(part.at)}`;
-  const size = `about ${count(contextTokens(blocks))} tokens`;
+  const size = `about ${count(contextTokens(part.text))} tokens`;
   const copy = async (type: ContextFileType) => {
     setBusy(type);
     try {
-      const text = type === 'json' ? contextJson(part.text) : contextFile(`${head}\n${size}, secrets masked`, blocks);
-      if (text === undefined) throw new Error('This request was too long to keep whole, so there is no JSON of it. Copy as file has the end of it.');
-      await copyContextFile(text, part.at, type);
+      const file = type === 'json' ? contextJson(part.text) : contextFile(`${head}\n${size}, secrets masked`, text);
+      if (file === undefined) throw new Error('This request was too long to keep whole, so there is no JSON of it. Copy as file has the end of it.');
+      await copyContextFile(file, part.at, type);
     } catch (error) { toastError(error, 'Could not copy the file'); } finally { setBusy(null); }
   };
   // The rail moves with every scroll; the blocks are drawn once per snapshot (and once for Expand all).

@@ -1,5 +1,7 @@
 // Owns: the latest request and its feed adapter. Never: reads a session log or stores a credential.
-// One last main-lane request per agent. Only the redacted snapshot enters storage and the normal owner-PC feed.
+// One last main-lane request per agent. Only the redacted snapshot enters storage. The company's other PCs get which request it
+// was and which PC holds it, not its text (CEO 23.12.2026: "nicht immer zu allen Geräten streamen"): they ask for that when a
+// person opens the view (context/context-ask.ts).
 // No provider headers, attachment bytes or guesses from an engine transcript. Phones read via the secure owner RPC.
 // A provider request ('http') is kept as sent: the app's own API calls, and Claude Code's, which it writes down itself
 // (engines/claude/bodies.ts). An engine that doesn't hand out its request ('engine': Codex, ACP agents, a Claude Code that
@@ -11,6 +13,7 @@ import type { ContextPart } from '../../shared/api/methods.ts';
 import { engineInput, isEngineContext, type ContextTurn, type ContextWork, type EngineContext } from '../../shared/text/context-text.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { selfId } from '../devices/sync/home.ts';
 import { Refused, type Kind } from '../devices/sync/kinds/kind.ts';
 import { isScriptCall } from '../engines/code-mode.ts';
 import { HUB_SERVER, toWireName } from '../engines/shared.ts';
@@ -27,8 +30,11 @@ const SHARES = [20_000, 5_000, 1_000, 200]; // a single text's share once droppi
  */
 export interface EngineOffer { tools: ReadonlyArray<{ name: string; description?: string; inputSchema?: unknown }>; session?: string; resumed: boolean; seq: number }
 type Capture = { agentId: string; runId: string; model: string; modelName?: string; engine: string; at: number; boundary: 'engine' | 'http'; body: unknown; offer?: EngineOffer };
-/** The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay in the runtime. */
-type Row = ContextPart & { session?: string; seq?: number; open?: boolean };
+/**
+ * The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay on this
+ * PC. `pc`: another PC recorded it and holds its text; here `text` is empty then.
+ */
+type Row = ContextPart & { session?: string; seq?: number; open?: boolean; pc?: string };
 
 const bytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 
@@ -233,10 +239,17 @@ export function finishModelRequest(s: RuntimeServices, { agentId, runId, session
   save(s, agentId, { ...rest, ...(cut && { cut }), ...fit(redacted(s, { ...context, work })), ...(session ? { session } : {}), at: Math.max(at, row.at) });
 }
 
+/** The other PC that holds the text of the agent's last request; none: it is here, or there is no request. */
+export function recordedOn(s: RuntimeServices, id: string): string | undefined {
+  const pc = new KvRepo(s.db).get<Row>(NS, id)?.pc;
+  return pc === selfId(s.db) ? undefined : pc;
+}
+
+/** The last request as this PC has it. `summary`: without its text. */
 export function modelRequest(s: RuntimeServices, id: string, summary = false): ContextPart[] {
   const row = new KvRepo(s.db).get<Row>(NS, id);
   if (!row) return [];
-  const { session: _session, seq: _seq, open, ...part } = row;
+  const { session: _session, seq: _seq, open, pc: _pc, ...part } = row;
   if (summary) return [{ ...part, text: '' }];
   // A running turn's work so far, from this PC's journal (its own masked copy).
   const context = open ? parsed(part.text) : undefined;
@@ -254,13 +267,14 @@ export function modelRequestKind(s: RuntimeServices): Kind {
       const row = kv.get<Row>(NS, id);
       if (!row) return undefined;
       const { session: _session, seq: _seq, open: _open, ...part } = row;
-      return part;
+      return { ...part, text: '', pc: row.pc ?? selfId(s.db) };
     },
+    compared: ({ text: _text, pc: _pc, ...rest }) => rest, // where its text lies is no change of it
     write(id, row) {
       if (typeof row.text !== 'string' || typeof row.runId !== 'string' || typeof row.model !== 'string' || typeof row.engine !== 'string'
         || typeof row.at !== 'number' || (row.boundary !== 'http' && row.boundary !== 'engine')) throw new Refused('Invalid model request');
-      const { text, runId, model, modelName, engine, at, boundary, cut } = row;
-      kv.set(NS, id, { text, runId, model, ...(typeof modelName === 'string' && { modelName }), engine, at, boundary, ...(cut === true && { cut }) }, row.at);
+      const { text, runId, model, modelName, engine, at, boundary, cut, pc } = row; // a PC with an older app still sends the text itself
+      kv.set(NS, id, { text, runId, model, ...(typeof modelName === 'string' && { modelName }), engine, at, boundary, ...(cut === true && { cut }), ...(!text && typeof pc === 'string' && { pc }) }, row.at);
     },
     drop: id => { kv.delete(NS, id); },
     emit: id => s.bus.emit('agent.request', { id }),

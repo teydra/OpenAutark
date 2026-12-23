@@ -3,8 +3,8 @@
 // losing tools; what the record doesn't hold is said, never filled.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindModelRequest, finishModelRequest, modelRequest, modelRequestKind, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
-import { contextBlocks, contextJson, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { bindModelRequest, finishModelRequest, modelRequest, modelRequestKind, recordedOn, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
+import { contextJson, overlay, wholeText, type EngineContext } from '../../../src/shared/text/context-text.ts';
 import { fixture } from './fixture.ts';
 
 const TOOLS = [{ name: 'chat.send', description: 'Sends a line', inputSchema: { type: 'object', properties: { text: { type: 'string' } } }, run: () => 'never stored' }];
@@ -69,7 +69,7 @@ test('a running turn shows its work so far; the next turn of the session has the
   assert.deepEqual([row.system, row.input, row.work, row.gap], ['I am Vic.', ['Second'], [], undefined], 'Claude Code keeps its session\'s first prompt');
   const text = JSON.stringify(modelRequest(h.s, h.id));
   assert.doesNotMatch(text, /hunter2|never stored|ses_1/);
-  assert.deepEqual(contextBlocks(modelRequest(h.s, h.id)[0]!.text).filter((block) => block.kind === 'user').map((block) => block.text), ['First', 'Faster', 'Second']);
+  assert.deepEqual(overlay(wholeText(modelRequest(h.s, h.id)[0]!.text)).filter((block) => block.kind === 'user').map((block) => block.body), ['First', 'Faster', 'Second']);
 });
 
 test('a record made after the first steps has them: its work starts where the journal stood when the engine was sent the turn', () => {
@@ -127,16 +127,23 @@ test('a finished turn is taken as it was stored, not read from the journal again
   assert.deepEqual(h.read().earlier.map((turn) => turn.work), [[{ kind: 'update', text: 'On it' }, { kind: 'answer', text: 'Done.' }], [{ kind: 'update', text: 'cut off here' }]]);
 });
 
-test('a linked PC gets the row without the engine session, and keeps only the fields it knows', () => {
+test('a linked PC gets which request it was and which PC has it, never its text or the engine session, and keeps only the fields it knows', () => {
   const h = setup(), kind = modelRequestKind(h.s);
   h.begin('run_1', 'claude', claude('First'));
   bindModelRequest(h.s, h.id, 'run_1', 'ses_1');
   const sent = kind.read(h.id) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(sent).sort(), ['at', 'boundary', 'engine', 'model', 'runId', 'text']);
+  assert.deepEqual(Object.keys(sent).sort(), ['at', 'boundary', 'engine', 'model', 'pc', 'runId', 'text']);
+  assert.equal(sent.text, '');
+  assert.equal(recordedOn(h.s, h.id), undefined, 'its text is here');
+  sent.pc = 'dev_b';
   kind.write(h.id, { ...sent, open: true, session: 'ses_9', extra: 1 }, undefined as never, true);
-  assert.deepEqual(kind.read(h.id), sent);
+  assert.deepEqual(kind.read(h.id), sent, 'passed on, it still names the PC that has the text');
+  assert.equal(recordedOn(h.s, h.id), 'dev_b');
+  assert.equal('pc' in modelRequest(h.s, h.id)[0]!, false);
   h.finish('run_1', 'Not mine.');
   assert.deepEqual(kind.read(h.id), sent, 'a row that arrived is never finished here');
+  kind.write(h.id, { ...sent, pc: undefined, text: '{"system":"I am Vic."}' }, undefined as never, true);
+  assert.deepEqual([recordedOn(h.s, h.id), modelRequest(h.s, h.id)[0]!.text], [undefined, '{"system":"I am Vic."}'], 'an older app still sends the text itself: it is shown from here');
 });
 
 test('earlier turns that are not recorded are named as a gap; another session or engine brings none of them along', () => {

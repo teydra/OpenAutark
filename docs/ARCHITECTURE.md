@@ -1018,7 +1018,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
 * **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
-  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
+  the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
+  text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
   go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
   hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
