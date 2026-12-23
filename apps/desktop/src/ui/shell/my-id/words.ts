@@ -61,13 +61,13 @@ export function stopOf(stop: JoinStop, phone: boolean, when?: string): Stop {
     case 'no-match': return { line: `That did not match. If you had not typed yet, somebody else answered.${scan(' Scan the QR code instead.', '')}`, next: 'again', button: 'New numbers' };
     case 'late': return { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' };
     case 'declined': return { line: 'Your other device declined.', next: 'again', button: 'New numbers' };
-    case 'nobody': return { line: 'No device answers under this number. Open Autark on your other device.', next: 'type' };
+    case 'nobody': return { line: 'No device answers under this number. Open Autark on your other device.', next: 'again', button: 'Try again' };
     case 'full': return { line: scan('Other devices are asking right now. Scan the QR code, or try again in 5 minutes.', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.'), next: 'again', button: 'Try again' };
     case 'rest': return { line: scan('Scan the QR code on your other device.', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
     case 'busy': return { line: when ? `Too many tries right now. Try again at ${when}.` : 'Too many tries right now. Try again in a minute.', next: 'again', button: 'Try again' };
     case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
-    case 'removed': return { line: 'Your other devices have removed this one. Take a My ID that still has it, or make a new one.', next: 'type' };
+    case 'removed': return { line: 'The device that answered has removed this one. Try with another of your devices.', next: 'type' };
     case 'finished': return { line: 'That My ID has reached its limit. Take another one.', next: 'type' };
   }
 }

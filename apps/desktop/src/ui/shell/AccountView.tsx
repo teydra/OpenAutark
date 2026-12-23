@@ -4,6 +4,7 @@
 // Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
 // same Remove as Settings › Devices (settings/DevicesGroup.tsx). On this device it takes the open company off it (Stanislaus
 // 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to has none yet.
+// Once My ID is on, its own devices stand there instead, whatever the company (`devices`: my-id/devices.tsx).
 // Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
 
@@ -91,20 +92,21 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; removeHere?: RemoveH
   );
 }
 
-export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere }) {
+export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
   const devices = useDevices();
   const { remote } = useConnectState();
   const own = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value }).find((person) => person.you)?.devices ?? [];
   return (
     <>
       <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>
-      {own.length > 0 && (
+      {props.request}
+      {props.devices ?? (own.length > 0 && (
         <div role="group" aria-label="My devices">
           <div class="menu-title">My devices</div>
           {own.map((node) => <OwnDevice key={node.device.id} node={node} ceo={remote.data?.self.ceo === true} removeHere={props.removeHere} />)}
         </div>
-      )}
-      {devices.error && <p class="own-devices-error" role="alert">{devices.error}</p>}
+      ))}
+      {!props.devices && devices.error && <p class="own-devices-error" role="alert">{devices.error}</p>}
     </>
   );
 }

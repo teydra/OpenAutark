@@ -10,7 +10,7 @@ import { dayMonth, seenTime } from '../../lib/format.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { Button, Spinner } from '../../lib/ui.tsx';
-import { errorText } from '../../lib/toasts.ts';
+import { errorText } from '../../lib/rpc-error.ts';
 import { Row, useSubmit } from '../../settings/controls.tsx';
 import { BackRow, ShowButton } from './bar.tsx';
 import type { Speaker } from './bar.tsx';

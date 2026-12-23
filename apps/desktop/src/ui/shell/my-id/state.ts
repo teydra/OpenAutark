@@ -21,7 +21,7 @@ export function showMyIdRequest(): void { requestWanted.value++; }
 
 let watching = false;
 let turn = 0; // goes up with every pressed button: an answer asked for before it is old
-let loading = false;
+let loading: Promise<void> | null = null;
 let again = false;
 
 function put(next: MyId): void {
@@ -31,20 +31,21 @@ function put(next: MyId): void {
   void refreshQr();
 }
 
-/** Asks this device for its My ID; one question at a time. */
-export async function loadMyId(): Promise<void> {
-  if (!myIdHere()) return;
-  if (loading) { again = true; return; }
-  loading = true;
-  try {
-    do {
-      again = false;
-      const at = turn;
-      const next = await askMyId('myId.get').catch(() => null);
-      if (at !== turn) again = true;
-      else if (next) put(next);
-    } while (again);
-  } finally { loading = false; }
+async function ask(): Promise<void> {
+  do {
+    again = false;
+    const at = turn;
+    const next = await askMyId('myId.get').catch(() => null);
+    if (at !== turn) again = true;
+    else if (next) put(next);
+  } while (again);
+}
+
+/** Asks this device for its My ID, one question at a time; done once the newest answer stands. */
+export function loadMyId(): Promise<void> {
+  if (!myIdHere()) return Promise.resolve();
+  if (loading) again = true;
+  return loading ??= ask().finally(() => { loading = null; });
 }
 
 async function change(ask: () => Promise<MyId | null>): Promise<MyId | null> {
