@@ -433,7 +433,7 @@ export class VoiceSessions {
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
     const mic = this.micId;
-    if (mic && this.held.length) queueMicrotask(() => { void this.drainHeld(mic); }); // its reading is over; not at once: a line being heard can end its own chat
+    if (mic && this.held.length) void Promise.resolve().then(() => this.drainHeld(mic)); // its reading is over; not at once: a line being heard can end its own chat
     this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }
