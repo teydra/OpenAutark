@@ -19,7 +19,8 @@ import { TABLE, readRow, upsert } from '../../../src/runtime/devices/sync/tables
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
 import { reportToApp, voiceSignals } from '../../../src/ui/boot/voice-live.ts';
-import type { LegPeer, MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import type { LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
+import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { agent, harness } from '../chat/harness.ts';
 
