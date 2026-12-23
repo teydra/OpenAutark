@@ -1,6 +1,7 @@
 // 2.1.204 (23.12.2026): the person's "Stop all" (agents/work-stop.ts) ends every background command of shell.exec, also one
-// whose turn is long over and that has no task. Its agent reads that once, after the Resume (a task paused with it:
-// tasks/stop-notices.test.ts).
+// whose turn is long over and that has no task. Its agent reads that once, after the Resume, also when it was just waiting for
+// that command (a task paused with it: tasks/stop-notices.test.ts). A restart, too, leaves one word of a command: that its
+// outcome is unknown.
 // Owns: these checks with the real latch, dispatcher and wake queue. Never: a real shell, an engine.
 
 import { EventEmitter } from 'node:events';
@@ -12,7 +13,7 @@ import { test, type TestContext } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
-import { stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
+import { recoverBackground, stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -26,6 +27,7 @@ function stage(t: TestContext) {
   const stop = new WorkStop({ services: () => h.services });
   bindWorkStop(h.services, stop);
   h.dispatcher.start();
+  t.after(() => h.dispatcher.stop()); // also when a check fails: a dispatcher left running keeps the whole test run alive
   const children: Array<{ signal: AbortSignal; close: (code: number | null) => void }> = [];
   const tool = fileTools({ shell: (_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
@@ -43,7 +45,7 @@ function stage(t: TestContext) {
   };
   const notes = () => h.executor.calls.flatMap((call) => call.request.notes);
   const wakes = () => h.services.wakes.list('ag_tom');
-  return { h, stop, children, start, notes, wakes };
+  return { h, stop, children, start, notes, wakes, tool, services };
 }
 
 test('"Stop all" ends a background command whose turn is over; its agent reads that once, after the Resume', async (t) => {
@@ -62,6 +64,43 @@ test('"Stop all" ends a background command whose turn is over; its agent reads t
   h.executor.last().finish();
   await flush();
   assert.equal(wakes().length, 0);
+  await h.dispatcher.stop();
+});
+
+test('an agent that waits for its command when "Stop all" comes reads after the Resume that it was stopped', async (t) => {
+  const { h, stop, start, notes, tool, services } = stage(t);
+  const id = await start();
+  const turn = new AbortController();
+  const waiting = tool.run({ wait: id, seconds: 300 } as never, {
+    agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_2', mode: 'coding', signal: turn.signal, status() {}, services,
+  } as unknown as ToolContext);
+  await flush(5);
+  stop.stop();
+  turn.abort(); // as "Stop all" does in the same moment: nobody reads what the wait answers
+  await waiting;
+  await flush(20);
+  stop.resume();
+  await flush(20);
+  const said = notes().filter((note) => note.text.includes(id));
+  assert.equal(said.length, 1);
+  assert.match(said[0].text, /the person had stopped all agent work/);
+  h.executor.last().finish();
+  await h.dispatcher.stop();
+});
+
+test('after a restart the unread word that a command is silent gives way to the one that its outcome is unknown', async (t) => {
+  const { h, start, children, wakes } = stage(t);
+  h.dispatcher.setHalted!(true); // nobody reads
+  const id = await start();
+  h.services.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', coalesceKey: `command:${id}`, note: `${id} shows no sign of work` });
+  h.services.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', coalesceKey: 'command:bg_other', note: 'bg_other ended' });
+  assert.equal(recoverBackground(h.services), 1);
+  const left = wakes().map((wake) => wake.note ?? '');
+  assert.equal(left.length, 2, 'another command keeps its word');
+  assert.equal(left.some((note) => note.includes(id)), false);
+  assert.equal(left.filter((note) => /outcome is unknown/.test(note)).length, 1);
+  children[0].close(0);
+  await flush(20);
   await h.dispatcher.stop();
 });
 
