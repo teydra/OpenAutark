@@ -1023,9 +1023,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
-  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
-  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
-  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
+  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
+  crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
+  nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
   `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
   prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
