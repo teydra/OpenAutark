@@ -486,12 +486,29 @@ def run(case):
             note(f'      take {one["take"]} {at:6.2f} {line[:300]}')
 
 
+LOOK = re.compile(r'^\s*(\d+\.\d+).*Hey Autark: the look for a voice took (\d+) ms, (first|later)')
+looked = [None, '0.0']  # the phone's log from here on was not read yet
+
+
+def looks_took():
+    """How long the look for a voice took at each hit since the last row: [[ms, first|later]] (the emulator's time, not a phone's)."""
+    since = looked[0] or '0.0'
+    found = [match.groups() for match in map(LOOK.match, adb(f"logcat -d -v epoch -T {since} -s autark | grep 'the look for a voice took'").split('\n')) if match]
+    found = [one for one in found if float(one[0]) > float(looked[1])]
+    if found:
+        looked[:] = [found[-1][0], found[-1][0]]
+    return [[int(ms), which] for _, ms, which in found]
+
 def keep(row):
+    try:
+        row['looks'] = looks_took()
+    except Exception as error:
+        note(f'the looks were not read: {error}')
     results.append(row)
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:

@@ -6,6 +6,7 @@ def page(rows):
     print(', '.join(f'{sum(row["verdict"] == one for row in rows)} {one}' for one in ('right', 'wrong', 'seen', 'not tried', 'not heard', 'rig')) + '\n')
     noise(rows, cell)
     sighs(rows, cell)
+    looks(rows)
     rows = [row for row in rows if not row.get('sound')]
     print('| case | language | round | should | verdict | why | left the phone | waits on it | it said | signals |\n|---|---|---|---|---|---|---|---|---|---|')
     for row in sorted(rows, key=lambda row: (row['n'], row['round'])):
@@ -14,6 +15,14 @@ def page(rows):
         why = '; '.join(row['wrong']) or ('' if row.get('outcome') == 'heard' else row.get('outcome', ''))
         print('| ' + ' | '.join(map(cell, [row['what'], row['lang'], row['round'], row['expect'], row['verdict'], why, left, waits, '; '.join(row.get('said') or []), ', '.join(row.get('signals') or [])])) + ' |')
 
+
+def looks(rows):
+    print('## How long the look for a voice took, from the hit to the decision (emulator time, not a phone\'s)\n')
+    print('| look | hits | shortest | middle | 9 of 10 below | longest (ms) |\n|---|---|---|---|---|---|')
+    for which in ('first', 'later'):
+        some = sorted(ms for row in rows for ms, kind in row.get('looks') or [] if kind == which)
+        print(f'| {which} | {len(some)} | ' + (' | '.join(str(some[min(len(some) - 1, int(len(some) * part))]) for part in (0, .5, .9, 1)) if some else ' | | | ') + ' |')
+    print()
 
 def sighs(rows, cell):
     rows = [row for row in rows if row.get('expect') == 'may start']
