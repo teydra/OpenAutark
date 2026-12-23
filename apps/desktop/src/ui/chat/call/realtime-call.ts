@@ -316,12 +316,20 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
-  current?.stop();
+  const before = current;
+  before?.stop();
   current = null;
-  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  const open = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  let started: Awaited<ReturnType<typeof open>>;
   const failed = (message: string) => new LiveFailed(message, started.callId);
-  if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
-  if (started.joined) throw failed('This device is in the call beside another one.');
+  try {
+    started = await open();
+    if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
+    if (started.joined) throw failed('This device is in the call beside another one.');
+  } catch (error) {
+    if (before && !current) stopRealtime(); // the call before is over, and shown until here: a phone's app pauses a page without a voice
+    throw error;
+  }
   let ended = false;
   let relay: VoiceOut | null = null;
   const session = { stop: () => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId).catch(() => undefined); } };

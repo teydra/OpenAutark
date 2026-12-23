@@ -289,6 +289,22 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
 });
 
+test('startLive: a call that takes the place of a running one and cannot start leaves no call shown, and nothing muted', async () => {
+  const refused = harness();
+  const other = harness({ transport: 'socket' });
+  const none = { ...refused.deps, call: (async () => { throw new Error('This call has ended.'); }) as MediaLegDeps['call'] };
+  for (const [deps, why] of [[none, /has ended/], [other.deps, /another voice/]] as const) {
+    const first = harness();
+    await startLive(CHAT, () => undefined, null, undefined, first.deps);
+    setCallMuted(true);
+    const next = startLive('ch_next', () => undefined, null, undefined, deps);
+    assert.equal(realtimeChat.peek(), CHAT, 'no gap while the next one starts: a phone\'s app pauses a page without a voice');
+    await assert.rejects(next, why);
+    assert.deepEqual([realtimeChat.peek(), callMuted.peek()], [null, false]);
+    assert.deepEqual(first.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+  }
+});
+
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
   {
