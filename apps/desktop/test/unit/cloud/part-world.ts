@@ -47,9 +47,10 @@ export function app(t: TestContext, data = path.join(process.cwd(), 'no-such-fol
   const hold = () => { clock.held = () => kv.list<CloudJob>('cloud.jobs').some(({ value }) => value.state === 'running' && !value.stopping); };
   const cloud = () => { hold(); createCloud(w.services, { supervisor: {} as never, finder: { find: async () => null }, channel: machine, clock }); };
   const jobs = () => w.services.cloud!.jobs;
-  const ctx = (splitId?: string, taskId?: string) => ({
-    agent: { id: 'ag_ava' }, conversationId: CHAT, signal: new AbortController().signal, services: w.services,
-    ...(splitId ? { split: { splitId, ...(taskId ? { parentTaskId: taskId } : {}) } } : {}),
+  /** The context of a part's call, or of the main turn's; `taskId`: the task that turn works on. */
+  const ctx = (splitId?: string, taskId?: string, signal = new AbortController().signal) => ({
+    agent: { id: 'ag_ava' }, conversationId: CHAT, signal, services: w.services,
+    ...(splitId ? { split: { splitId, ...(taskId ? { parentTaskId: taskId } : {}) } } : taskId ? { taskId } : {}),
   }) as unknown as ToolContext;
   const until = async (state: CloudJob['state'], id: string) => { for (let i = 0; i < 2_000 && jobs().get(id)?.state !== state; i++) await tick(); assert.equal(jobs().get(id)?.state, state); };
   cloud();

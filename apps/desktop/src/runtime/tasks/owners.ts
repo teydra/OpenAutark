@@ -26,6 +26,7 @@ import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
 import { nameOf } from './names.ts';
+import { keepNotices } from './stop-notices.ts';
 import { addAppNote } from '../agents/app-notes.ts';
 
 
@@ -115,6 +116,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string, why?: stri
     draft.status = 'waiting';
     draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
   });
+  keepNotices(t.s, id);
   if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
   withdrawWait(t.s, before);
   t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);

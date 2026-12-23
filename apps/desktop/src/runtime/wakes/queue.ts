@@ -408,7 +408,7 @@ function withRestart(note: string | undefined, line: string): string {
 
 function joinNotes(a: string | undefined, b: string | undefined): string | undefined {
   if (!a) return b;
-  if (!b || a.split('\n\n').includes(b)) return a;
+  if (!b || `\n\n${a}\n\n`.includes(`\n\n${b}\n\n`)) return a; // whole notes: one may have empty lines in it
   const joined = `${a}\n\n${b}`;
   return joined.length > MAX_NOTE ? joined.slice(joined.length - MAX_NOTE) : joined;
 }

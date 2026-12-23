@@ -112,7 +112,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
   inputSchema: {
     type: 'object',
     properties: {
-      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT, description: 'The whole bash script. It runs in a new empty folder that holds the files. What matters it prints last: the last 1,800 characters come back by themselves, cloud.job shows more.' },
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT, description: 'The whole bash script. It runs in a new empty folder that holds the files. What matters it prints last: the last of it (at most 1,800 characters) comes back by itself, cloud.job shows more.' },
       name: { type: 'string', maxLength: 60, description: 'A few words the person sees, e.g. "Build the website".' },
       files: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: `Paths of files on this PC that go along, at most ${FILE_BYTES / MB} MB together. Only what the job needs: they leave this PC. No check sees into a compressed archive, so .env and key files stay out of one.` },
       results: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: 'Names of files the script leaves in its folder that I want back, e.g. "report.pdf"; at most 5 MB together. They land in cloud/<job>/ of the workspace.' },

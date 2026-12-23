@@ -1,5 +1,6 @@
 // 2.1.204 (23.12.2026): the person's "Stop all" (agents/work-stop.ts) ends every background command of shell.exec, also one
-// whose turn is long over and that has no task. Its agent reads that once, after the Resume; a task paused with it stays paused.
+// whose turn is long over and that has no task. Its agent reads that once, after the Resume (a task paused with it:
+// tasks/stop-notices.test.ts).
 // Owns: these checks with the real latch, dispatcher and wake queue. Never: a real shell, an engine.
 
 import { EventEmitter } from 'node:events';
@@ -83,14 +84,12 @@ test('one that starts while all is stopped ends at once; one begun after the Res
   await h.dispatcher.stop();
 });
 
-test('a task stopped before or with it keeps its own reason: that command wakes nobody, also after the Resume', async (t) => {
+test('the command of a task stopped before it keeps its own reason and wakes nobody, also after the Resume', async (t) => {
   const { h, stop, children, start, wakes } = stage(t);
   await start('task_before');
-  await start('task_with');
   assert.equal(stopBackgroundOf('task_before', 'its task was stopped'), 1);
   stop.stop();
-  assert.equal(stopBackgroundOf('task_with', 'its task was stopped'), 1);
-  assert.deepEqual(children.map((child) => child.signal.aborted), [true, true]);
+  assert.deepEqual(children.map((child) => child.signal.aborted), [true]);
   await flush(20);
   assert.equal(wakes().length, 0);
   stop.resume();

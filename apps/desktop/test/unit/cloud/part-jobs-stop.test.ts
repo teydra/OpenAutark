@@ -35,6 +35,20 @@ test('a part stopped while cloud.run still prepares its job: the script never go
   assert.deepEqual([a.jobs().list()[0].state, a.machine.ran.size, modes(a), jobWakes(a)], ['stopped', 0, [], []]);
 });
 
+test('a part stopped while cloud.run reads the files from this PC: its turn is over, so the job is not given', async (t) => {
+  const { a, id } = one(t, await folder(t));
+  const file = path.join(await folder(t), 'a.txt');
+  await writeFile(file, 'content');
+  const turn = new AbortController(); // ends with its turn, as the lane of a stopped part does
+  const files = a.w.services.cloud!.files; const keep = files.keep.bind(files); let kept = '';
+  files.keep = async (job, name, bytes) => { await keep(job, name, bytes); kept = job; a.w.splits.stop({ splitId: id }, 'Not needed.'); turn.abort(); };
+  const out = await cloudTools[0].run({ script: 'cat a.txt', files: [file] }, a.ctx(id, undefined, turn.signal));
+  await a.end();
+  assert.equal(textOf(out as never), 'The turn that gives this job ended while its files were read. Nothing was sent.');
+  assert.deepEqual([a.jobs().list(), rowsOf(a), modes(a)], [[], [], []]);
+  await assert.rejects(files.kept(kept, 'a.txt'), 'the copy of the file is gone too');
+});
+
 test('a part stopped while the files of its job are read: nothing goes out, and the next job on the machine runs', async (t) => {
   const { a, id } = one(t);
   let go = () => {};
@@ -177,5 +191,5 @@ test('an end that cannot hold the whole output says so, and where the rest is', 
   await a.start(id);
   waits(a, id); await a.end();
   assert.match(inputOf(a), /The end of its output \(cloud\.job shows more of it\), as the machine printed it[^\n]*\n…a+LAST/);
-  assert.match((cloudTools[0].inputSchema.properties as Record<string, { description: string }>).script.description, /the last 1,800 characters come back by themselves/);
+  assert.match((cloudTools[0].inputSchema.properties as Record<string, { description: string }>).script.description, /the last of it \(at most 1,800 characters\) comes back by itself/);
 });
