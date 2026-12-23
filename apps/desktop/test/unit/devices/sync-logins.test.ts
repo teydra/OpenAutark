@@ -150,6 +150,7 @@ test('a PC that was off has the login another one renewed meanwhile when its fir
   await put(at, codexLogin('r1', '2026-11-04T10:00:00Z'));
   await put(there, codexLogin('r2', '2026-11-04T11:00:00Z'));
   a.restart(); b.restart();
+  await settled(); // B has noted its login, as a PC that ran on has
   await firstPulled(a.h.services, a.sync.core);
   assert.equal(await read(at), codexLogin('r1', '2026-11-04T10:00:00Z'), 'no other PC: no wait');
   link(a, b);
@@ -315,7 +316,7 @@ test('22.11.2026: a shared plan goes to an employee\'s PC and its refresh comes 
   for (const pc of [a, e]) pc.restart();
   link(a, e, LENA);
   link(a, mac);
-  await until(async () => await read(file(e, 'acc_cl')) !== undefined);
+  await until(async () => await read(file(e, 'acc_cl')) !== undefined && e.checked.length > 0);
   assert.equal(await read(file(e, 'acc_cl')), claudeLogin('r', 1_793_800_000_000), 'the company\'s plan reaches the employee\'s PC');
   assert.deepEqual(e.checked, ['acc_cl']);
   assert.equal(await read(file(mac, 'acc_cl')), undefined, 'a Mac keeps it in the Keychain: nothing written');

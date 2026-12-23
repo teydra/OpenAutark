@@ -103,11 +103,12 @@ const KEY = 'device:laptop:claude:plan-1';
 test('a plan signed in to in the other company on the other PC is offered once the person said there that this PC is theirs, and one click brings it', async (t) => {
   const { laptop, desk, colleague } = world(t, { max: true });
   laptop.studioPlan('plan-1', 'r1');
+  laptop.repo.upsert({ ...laptop.repo.get('desk')!, pairedAt: 5 });
   assert.deepEqual(await desk.others(), [], 'the word is missing: nothing is told');
   assert.deepEqual(await desk.words(), { asks: [], waits: ['laptop'] });
   const asked = await laptop.words();
   assert.deepEqual([asked?.asks.map(({ device, name }) => [device, name]), asked?.waits], [[['desk', 'desk']], ['desk']]);
-  assert.ok(asked!.asks[0].added! > 0, 'with the day that PC was added: a help to answer');
+  assert.equal(asked!.asks[0].added, 5, 'with the day that PC was added: a help to answer');
 
   laptop.service.planPc('desk', true);
   assert.deepEqual(await desk.others(), [{ key: KEY, provider: 'claude', where: 'other-device', device: 'laptop', company: 'Studio', email: EMAIL }]);

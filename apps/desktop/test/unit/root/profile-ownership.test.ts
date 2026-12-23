@@ -10,7 +10,7 @@ import { Worker } from 'node:worker_threads';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
-import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
+import { personLogins, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { claimDefault, claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
 import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
@@ -485,6 +485,7 @@ for (const [label, harm] of [['damaged', (file: string) => writeFileSync(file, '
     const old = path.join(p.company(2).dataDir, 'accounts', 'claude', 'acc_old');
     mkdirSync(path.dirname(old), { recursive: true });
     renameSync(p.home('acc_old'), old);
+    writeNote(old, { signer: 'own' }); // no company lists it: only its mark says whose login it holds (accounts/signer.ts)
     const h = accountsOf(p, 1);
     p.start(2);
     assert.deepEqual((await h.found()).sort(), ['claude:acc_old', 'claude:default']);
