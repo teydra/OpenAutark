@@ -41,7 +41,7 @@ function readSlot(input: CalendarAddInput): Slot {
 }
 
 /** calendar.add (see the header). */
-export async function addFromSlot(calendar: CalendarServiceImpl, input: CalendarAddInput, by: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
+export async function addFromSlot(calendar: CalendarServiceImpl, input: CalendarAddInput, by: string, readOn?: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
   const s = calendar.s;
   const slot = readSlot(input);
   const ownerId = input.company ? COMPANY_CALENDAR : ownerOf(by);
@@ -65,7 +65,7 @@ export async function addFromSlot(calendar: CalendarServiceImpl, input: Calendar
   const minutes = slot.endAt !== undefined ? Math.max(1, Math.round((slot.endAt - slot.startAt) / MIN)) : undefined;
   const { org, chats, wakes } = s;
   if (!org || !chats || !wakes) throw new WorkforceError('unavailable', 'The Tasks page is not available yet.');
-  const { task } = await quickCreate({ ...s, org, chats, wakes }, { text, at: slot.startAt, ...(minutes !== undefined ? { minutes } : {}), ...(input.clientId ? { clientId: input.clientId } : {}) }, by);
+  const { task } = await quickCreate({ ...s, org, chats, wakes }, { text, at: slot.startAt, ...(minutes !== undefined ? { minutes } : {}), ...(input.clientId ? { clientId: input.clientId } : {}), ...(readOn ? { readOn } : {}) }, by);
   const event = task ? todoRow(task, calendar.zone()) : undefined; // the profile zone, as the listing reads it
   if (!task || !event) throw new WorkforceError('internal', 'The to-do was not made.');
   return { event, task };

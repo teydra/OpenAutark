@@ -28,8 +28,8 @@ import { lineHeard } from './line-heard.ts';
 import { lineTitle, restNotes } from './line-words.ts';
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
-/** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; marks?: TextMarks };
+/** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from; readOn (runtime only): the devices row it was written on, for its first line. */
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; marks?: TextMarks; readOn?: string };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions): Promise<TaskView>;
@@ -66,7 +66,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
   if (!onlyMe && input.at === undefined && defaultReceiver(s, by)) {
     const task = await handOver(s, input, line, by);
-    firstLine(s, task.id, text, attachments, by, input.marks);
+    firstLine(s, task.id, text, attachments, by, input);
     if (!input.quest && input.marks) void spokenAsks(s, input, task, text, by);
     else if (!input.quest) await eachAsk(s, input, task, text, by);
     return { task: s.tasks.get(task.id) ?? task };
@@ -77,7 +77,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
-  firstLine(s, task.id, text, attachments, by, input.marks);
+  firstLine(s, task.id, text, attachments, by, input);
   return { task: s.tasks.get(task.id) ?? task };
 }
 
@@ -90,13 +90,13 @@ function aiHelps(s: Deps): boolean {
  * The person's words with the files as the task's first log line, in its room (made now – threadOf), delivered to nobody
  * (`deliver: false`: no wake, no notice – the owner hears of the task once). A line that cannot be written is logged; the task stands anyway.
  */
-function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string, marks?: TextMarks): void {
+function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string, { marks, readOn }: Pick<QuickInput, 'marks' | 'readOn'>): void {
   try {
     const room = threadOf(s, taskId, by).id;
     const names = attachments.map((file) => file.name).join(', ');
     s.chats.send({
       conversationId: room, body: text || names, authorId: by, authorKind: 'human', taskId, deliver: false,
-      ...(attachments.length ? { attachments } : {}), ...(marks ? { marks } : {}),
+      ...(attachments.length ? { attachments } : {}), ...(marks ? { marks } : {}), ...(readOn ? { readOn } : {}),
     });
   } catch (error) {
     s.log?.warn('the first line of a new task was not written', { taskId, error: String(error) });

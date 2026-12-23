@@ -24,8 +24,8 @@ import type { TextMarks } from '../../shared/voice/marks.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
-/** The send as the service gets it: the files already resolved to stored attachments. */
-export type LineInput = Omit<AddLineParams, 'attachments'> & { attachments?: Attachment[] };
+/** The send as the service gets it: the files already resolved to stored attachments; readOn: the devices row it was written on (the connection's, rpc/actor.ts readerDevice). */
+export type LineInput = Omit<AddLineParams, 'attachments'> & { attachments?: Attachment[]; readOn?: string };
 
 /** The person's choice among the phrases of the text, as the call carries it. */
 function choiceOf(input: Pick<LineInput, 'picked' | 'dropped'>): PhraseChoice {
@@ -72,7 +72,7 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
     const line: QuickInput = {
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
-      ...(input.quest ? { quest: input.quest } : {}),
+      ...(input.quest ? { quest: input.quest } : {}), ...(input.readOn ? { readOn: input.readOn } : {}),
       ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}), ...(marks ? { marks } : {}),
     };
     try {

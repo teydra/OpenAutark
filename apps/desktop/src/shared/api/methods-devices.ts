@@ -82,6 +82,8 @@ export interface SessionInfo {
   kind: 'owner' | 'device' | 'person'; // person: a person of the organisation (shared/model/people.ts)
   /** Loopback, local https proxy or tailnet. */
   secure: boolean;
+  /** 2.1.163: the row of devices.list this session is – the phone or browser asking; the PC's own window is the row with `self`. Absent from older PCs. */
+  device?: string;
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;

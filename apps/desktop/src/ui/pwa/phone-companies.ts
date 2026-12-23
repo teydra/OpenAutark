@@ -3,14 +3,15 @@
 // <PC>" in the profile sheet, shell/ProfileMenu.tsx). A pick and "Add a company" are one message each; the app does the
 // switching. There is no PC picker (owner 27.11.2026: every PC of the company that is online is linked). Back to the
 // app go this company's card (company, person and both 64 px pictures) and the colours of the top row and the tab bar (decision 2: the app paints its
-// status and navigation strips with them) – on the port's arrival, on a theme or screen change and on 'resume'.
+// status and navigation strips with them; a card picture that did not load goes back as the app holds it, never as none) – on the port's arrival, on a theme or screen change and on 'resume'.
 // Owns: those signals and messages. Never: switches, adds or forgets a company itself (the app does), draws anything.
 
 import { effect, signal } from '@preact/signals';
 import { companyLabel } from '../../shared/model/companies.ts';
 import type { Profile } from '../../shared/model/system.ts';
 import { theme } from '../blocks/host.ts';
-import { base64Bytes } from '../lib/base64.ts';
+import { appCard } from '../lib/app-card.ts';
+import { pictureBlob } from '../lib/files.ts';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
@@ -80,6 +81,13 @@ export function statusLine(company: string, status: PhoneStatus | null): string 
   return status.pc ? `${company} · ${status.pc}` : company;
 }
 
+/** The app's list, and what it holds of the company in front (lib/app-card.ts: the stand-in for its picture and names). */
+export function takeCompanies(msg: Record<string, unknown>): void {
+  phoneCompanies.value = parseCompanies(msg);
+  const row = phoneCompanies.value.find((company) => company.current);
+  appCard.value = row ? { name: row.name, person: row.person, avatar: row.avatar, logo: row.logo } : null;
+}
+
 export const switchCompany = (id: string): boolean => sendNative({ t: 'switch', id });
 export const addCompany = (): boolean => sendNative({ t: 'add' });
 
@@ -107,8 +115,7 @@ async function thumbnail(blob: Blob, fit: boolean): Promise<string | null> {
 async function cardPicture(id?: string, fit = false): Promise<string | undefined> {
   if (!id) return;
   try {
-    const { dataBase64, mime } = await rpc.call('files.read', { id, maxBytes: 8 * 1024 * 1024 });
-    return picture(await thumbnail(new Blob([base64Bytes(dataBase64)], { type: mime }), fit));
+    return picture(await thumbnail(await pictureBlob(id), fit));
   } catch { return undefined; } // The other badge still works.
 }
 
@@ -120,8 +127,16 @@ export async function keepCompanyCard(profile: Pick<Profile, 'name' | 'company' 
 /** The card, and whether every picture it names came along (a file still on its way from another PC: false). */
 async function sendCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId' | 'logoFileId'> | undefined): Promise<{ sent: boolean; whole: boolean }> {
   const [avatar, logo] = await Promise.all([cardPicture(profile?.avatarFileId), cardPicture(profile?.logoFileId, true)]);
-  const sent = sendNative({ t: 'card', name: companyLabel(profile), person: profile?.name, avatar, logo });
-  return { sent, whole: (!profile?.avatarFileId || !!avatar) && (!profile?.logoFileId || !!logo) };
+  // The app stores a card as it comes, a missing picture as none. So a picture the profile names but that did not load goes
+  // back as the app's own (22.12.2026: a card sent without a PC wiped the picture the phone had).
+  const held = phoneCompanies.peek().find((row) => row.current);
+  const whole = (!profile?.avatarFileId || !!avatar) && (!profile?.logoFileId || !!logo);
+  if (!whole && !held) return { sent: false, whole }; // the app's list is not here yet: nothing says what it holds
+  const sent = sendNative({
+    t: 'card', name: companyLabel(profile), person: profile?.name,
+    avatar: avatar ?? (profile?.avatarFileId ? held?.avatar : undefined), logo: logo ?? (profile?.logoFileId ? held?.logo : undefined),
+  });
+  return { sent, whole };
 }
 
 /** A card without a picture it names is sent again once after this long (Stanislaus 21.12.2026: "nur S" on the phone). */
@@ -158,24 +173,27 @@ let wired = false;
 export function startPhoneShell(): void {
   if (wired || typeof window === 'undefined') return;
   wired = true;
-  onNative('companies', (msg) => { phoneCompanies.value = parseCompanies(msg); });
+  onNative('companies', takeCompanies);
   onNative('status', (msg) => { phoneStatus.value = parseStatus(msg); });
   startShare();
   startKeyboardPaste(); // FCMWSZNH: a picture from the keyboard's clipboard row
   let card = '';
   let retried = '';
+  let partial = '';
   const sendCard = (force: boolean) => {
     const profile = settings.peek()?.profile;
     const key = profile ? `${profile.name}|${profile.company}|${profile.avatarFileId ?? ''}|${profile.logoFileId ?? ''}` : '';
     if (!profile || !hasNativePort() || (!force && key === card)) return;
     card = key;
     void sendCompanyCard(profile).then(({ whole }) => {
+      partial = whole ? '' : key;
       if (whole || retried === key) return; // a picture that did not load: once more, later, while it is still this card
       retried = key;
       setTimeout(() => { if (card === key) sendCard(true); }, CARD_RETRY_MS);
     });
   };
   onNative('port', () => { sendColors(true); sendCard(true); });
+  rpc.onOpen(() => { if (partial && partial === card) sendCard(true); }); // a PC answers again: the picture that was missing
   onNative('resume', () => sendColors(true));
   effect(() => { void theme.value; void route.value; void termsAsked.value; if (hasNativePort()) sendColors(); });
   effect(() => { void settings.value?.profile; sendCard(false); });
