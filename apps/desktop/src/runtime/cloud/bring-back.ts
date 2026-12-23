@@ -4,6 +4,7 @@
 
 import type { CloudFile, CloudJob } from '../../shared/model/cloud-machine.ts';
 import { about, plain } from './answers.ts';
+import { CloudError } from './channel.ts';
 import type { Transcript } from './claude/transcript.ts';
 import type { JobFiles } from './files.ts';
 import { Closed, ignoreSilence, JobOver, Silent } from './job-faults.ts';
@@ -36,10 +37,17 @@ export async function resultsOf(back: Back, job: CloudJob, end: Marker): Promise
       out.push({ name, bytes: bytes.length, path: await back.files.save(job.id, name, bytes) });
     } catch (error) {
       if (error instanceof Closed || back.closed()) throw new Closed();
-      out.push({ name, bytes: file.bytes, problem: error instanceof Silent ? 'the machine did not send it' : error instanceof JobOver ? 'the machine was started anew' : error instanceof Error ? error.message : String(error) });
+      out.push({ name, bytes: file.bytes, problem: problemOf(error) });
     }
   }
   return out;
+}
+
+/** Why a file did not come. A machine started anew before the question ends it with JobOver, one during it with a CloudError without words (cloud/jobs.ts through). */
+function problemOf(error: unknown): string {
+  if (error instanceof Silent) return 'the machine did not send it';
+  if (error instanceof JobOver || (error instanceof CloudError && error.fault === 'gone' && !error.message)) return 'the machine was started anew';
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Bytes of a result file or (without a name) of the output. The first piece goes alone: it wakes the machine. */

@@ -119,7 +119,7 @@ test('the environment names this login and no other key or session', () => {
 });
 
 /** A start whose "window" is a program that leaves `said` as the window's last lines, as the real one does. */
-async function start(t: TestContext, said: string | undefined, quiet?: boolean, more: { still?: () => boolean; plan?: () => Partial<Account> } = {}): Promise<{ session: Promise<string | undefined>; asked: string[]; dir: string }> {
+async function start(t: TestContext, said: string | undefined, quiet?: boolean, more: { still?: () => boolean; plan?: () => Partial<Account>; terminal?: { platform: 'linux'; access: () => Promise<void> } } = {}): Promise<{ session: Promise<string | undefined>; asked: string[]; dir: string }> {
   const { root, account, deps } = setup(t);
   const asked: string[] = [];
   const supervisor = { spawn: (input: { args: string[]; env: NodeJS.ProcessEnv }) => {
@@ -127,7 +127,7 @@ async function start(t: TestContext, said: string | undefined, quiet?: boolean, 
     const exited = new Promise<number>((resolve) => { setTimeout(() => { if (said !== undefined) writeFileSync(input.env.WORKFORCE_TERMINAL_KEEP!, said); resolve(0); }, 30); });
     return { exited, child: { once() {}, on() {} } };
   } };
-  const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => ({ ...account, ...more.plan?.() }), terminal: { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
+  const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => ({ ...account, ...more.plan?.() }), ...(more.terminal ? { env: { ...deps.env, PATH: '/usr/bin' } } : {}), terminal: more.terminal ?? { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
   const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello(), quiet, more.still);
   return { session, asked, dir: path.join(root, 'cloud') };
 }
@@ -159,6 +159,17 @@ test('a start that is not wanted any more, or whose plan was switched off meanwh
   assert.deepEqual([await withdrawn.session, withdrawn.asked], [undefined, []]);
   let reads = 0; // on when the start begins, off by the time its window would open
   const off = await start(t, `View: https://claude.ai/code/${SESSION}\n`, false, { plan: () => ({ enabled: (reads += 1) === 1 }) });
+  await assert.rejects(off.session, { fault: 'other', why: 'setup', message: /switched off in Settings/ });
+  assert.deepEqual(off.asked, []);
+});
+
+test('on Linux too: a start withdrawn, or a plan switched off, while a terminal is looked for opens no window', async (t) => {
+  let on = true;
+  const terminal = { platform: 'linux' as const, access: async () => { on = false; } };
+  const withdrawn = await start(t, undefined, true, { still: () => on, terminal });
+  assert.deepEqual([await withdrawn.session, withdrawn.asked], [undefined, []]);
+  on = true;
+  const off = await start(t, undefined, true, { plan: () => ({ enabled: on }), terminal });
   await assert.rejects(off.session, { fault: 'other', why: 'setup', message: /switched off in Settings/ });
   assert.deepEqual(off.asked, []);
 });

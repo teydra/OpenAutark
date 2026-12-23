@@ -85,7 +85,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });
-  const further = new FurtherMachines({ machines, jobs, clock, log: s.log, account: (id) => s.accounts.get(id), halted: () => workStopSignal(s)?.aborted === true, ...(idleMs === undefined ? {} : { idleMs }) });
+  const further = new FurtherMachines({ machines, jobs, clock, log: s.log, account: (id) => s.accounts.get(id), stopSignal: () => workStopSignal(s), ...(idleMs === undefined ? {} : { idleMs }) });
   s.cloud = { machines, jobs, further, files };
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
   offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });

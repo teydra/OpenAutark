@@ -14,7 +14,7 @@
 // model's text or on the clock alone, keeps a script once the machine has it, runs or reads what came back.
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import { limitUntil, OPEN_JOB, replaced, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
+import { hasSession, limitUntil, OPEN_JOB, replaced, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
 import { whyText } from '../../shared/text/cloud-text.ts';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
@@ -269,7 +269,7 @@ export class CloudJobs {
       machine = this.machine(job); ms = this.waits(machine);
       if (ms !== undefined) await this.nap(machine.id, ms);
     }
-    if (machine.state === 'failed' && !machine.session) throw new JobOver('not_sent', whyText(machine)); // its start failed, and no other machine is left: whoever gave the job can act
+    if (machine.state === 'failed' && !hasSession(machine)) throw new JobOver('not_sent', whyText(machine)); // no session to hand it to, and no other machine is left: whoever gave the job can act
     const run = runMessage(job.id, job.script ?? '', { minutes: job.minutes, files: files.map(({ name, bytes }) => ({ name, sha256: sha256(bytes) })), results: job.results.map(({ name }) => name) });
     const messages = inMessages([...putMessages(job.id, files), run]);
     this.save({ ...(this.get(job.id) ?? job), state: 'sent', sentAt: this.deps.clock.now(), session: machine.session }); // before the send: a crash in between looks first, and only in that session

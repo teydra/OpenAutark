@@ -48,13 +48,17 @@ export class ClaudeChannel implements MachineChannel {
     const clear = () => Promise.all([file, `${file}.tmp`].map((left) => rm(left, { force: true })));
     await clear();
     const extra = { ...homeEnv(account), CCR_FORCE_BUNDLE: '1' }; // the folder itself goes up, no GitHub repository is asked for
-    // What was true when this began may be over: asked here, with no wait before the window.
-    if (still?.() === false) return undefined;
-    if (!this.account(machine.account).enabled) throw new CloudError('other', `${planOffText()}.`, { why: 'setup' });
+    let withdrawn = false;
+    const before = () => { // what was true when this began may be over by the time the window opens
+      withdrawn = still?.() === false;
+      if (withdrawn) throw new Error('The start was withdrawn.');
+      if (!this.account(machine.account).enabled) throw new CloudError('other', `${planOffText()}.`, { why: 'setup' });
+    };
     const lease = await openTerminal({ supervisor, ...terminal }, {
       exe, args: ['--cloud', first, ...MODEL, '-n', machine.name], env: { ...cloudEnv(account, this.deps.env), ...extra }, extra,
-      title: `Claude Code – ${machine.name}`, cwd: folder, keep: { file, done: SESSION }, ...(quiet ? { quiet: QUIET_MS } : {}),
-    }, `cloud-start:${machine.id}`);
+      title: `Claude Code – ${machine.name}`, cwd: folder, keep: { file, done: SESSION }, ...(quiet ? { quiet: QUIET_MS } : {}), before,
+    }, `cloud-start:${machine.id}`).catch((error: unknown) => { if (withdrawn) return undefined; throw error; });
+    if (!lease) return undefined;
     try {
       const said = await this.windowText(file, lease.exited);
       const session = new RegExp(SESSION).exec(said)?.[0];

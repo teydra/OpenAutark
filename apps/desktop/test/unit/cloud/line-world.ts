@@ -48,8 +48,11 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
   const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
   const files = new FakeFiles();
   let windows = 0; let most = 0;
+  let stopper = new AbortController(); // a new one after the Resume, as agents/work-stop.ts does
   /** `stopped`: "Stop all" is on. `dies`: Autark ends before it can tell of a stop. `plan`: the plan's row now. */
-  const on: { stopped: boolean; dies: boolean; plan: Account | undefined } = { stopped: false, dies: false, plan: planRow() };
+  const on: { stopped: boolean; dies: boolean; plan: Account | undefined } = {
+    get stopped() { return stopper.signal.aborted; }, set stopped(now) { if (now) stopper.abort(); else stopper = new AbortController(); }, dies: false, plan: planRow(),
+  };
   /** What happens while a machine's folder is packed. */
   const packing: { then?: () => void } = {};
   const put = (id: string): FakeMachine => {
@@ -60,7 +63,8 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
   const channel: MachineChannel = {
     start: (machine, _folder, _first, small = false, still) => {
       if (still?.() === false) return Promise.resolve(undefined);
-      windows += 1; const session = `session_${machine.id}_${starts.length + 1}`; // each start makes a new one most = Math.max(most, windows);
+      windows += 1; const session = `session_${machine.id}_${starts.length + 1}`; // each start makes a new one
+      most = Math.max(most, windows);
       return new Promise<string>((resolve, reject) => {
         starts.push({
           id: machine.id, quiet: small, account: machine.account,
@@ -83,7 +87,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
       kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
       wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
-    const further = new FurtherMachines({ machines, jobs, clock, account: () => on.plan, halted: () => on.stopped, log: { info: (_message, fields) => { letGo.push(fields); } } });
+    const further = new FurtherMachines({ machines, jobs, clock, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };

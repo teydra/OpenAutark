@@ -75,6 +75,30 @@ test('a machine that is only out of reach is tried before one whose start failed
   assert.equal(out.states().cj_a, 'done', 'and one failed call does not end its job');
 });
 
+test('a machine whose session is gone is handed nothing, though its id still stands there, and one out of reach is tried before it', async () => {
+  const gone = row('cm_one', { state: 'failed', why: 'gone', detail: 'Session not found' });
+  const w = world([gone]);
+  w.add('cj_a'); await w.clock.run(MIN);
+  const job = w.jobs.get('cj_a')!;
+  assert.deepEqual([w.at('cm_one').sent.length, job.state, job.why, job.sentAt, job.session], [0, 'failed', 'not_sent', undefined, undefined]);
+  assert.match(job.detail!, /no longer exists/);
+  const two = world([gone, row('cm_two', { state: 'failed', why: 'offline' })]);
+  two.add('cj_a'); await two.clock.run(HOUR);
+  assert.deepEqual([two.ran('cj_a'), two.states().cj_a], [['cm_two'], 'done']);
+});
+
+test('a machine started anew while a result file is on its way: the job is done, and the file says why it did not come', async () => {
+  const w = world(undefined, { plan: () => ({ ms: MIN, files: { 'a.txt': Buffer.from('a'), 'b.txt': Buffer.from('b') } }) });
+  const one = w.at('cm_one'); const send = one.send.bind(one);
+  one.send = async (machine, text) => {
+    await send(machine, text);
+    if (one.sent.at(-1)!.modes.includes('get')) { w.machines.fault(w.machines.get('cm_one')!, new CloudError('gone', 'gone')); w.machines.start('cm_one'); }
+  };
+  w.jobs.add(jobRow('cj_a', { results: [{ name: 'a.txt' }, { name: 'b.txt' }] })); await w.clock.run(HOUR);
+  const why = 'the machine was started anew'; // during the question for the first, before the one for the second
+  assert.deepEqual([w.states().cj_a, w.jobs.get('cj_a')!.results.map(({ problem }) => problem)], ['done', [why, why]]);
+});
+
 test('a look that was under way when its machine was removed brings no job back', async () => {
   const w = world(TWO());
   w.add('cj_a', 'cj_b');

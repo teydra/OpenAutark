@@ -9,7 +9,7 @@
 // sends anything, or changes a job's row (cloud/jobs.ts).
 
 import { againIn } from '../../shared/flow/again.ts';
-import { limitUntil, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import { hasSession, limitUntil, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 
 export interface LineDeps {
@@ -24,7 +24,7 @@ export interface LineCounts { free: number; busy: number; starting: number; wait
  *  step, and that step stays while a job waits. The pause was up to 120 s, and a machine stood free for 88 s a job (23.12.2026). */
 const LOOK_PACE = { first: 15_000, max: 60_000 };
 
-/** How soon a machine will do a job: 0 now. One whose start failed (no session) comes after one that is only out of reach. */
+/** How soon a machine will do a job: 0 now. One without a session (its start failed, or it is gone) comes after one that is only out of reach. */
 const RANK: Record<CloudMachine['state'], number> = { ready: 0, starting: 1, limit: 2, signed_out: 3, failed: 4 };
 /** Waits in the line: no machine has it, or one only holds it. */
 const shared = (job: CloudJob): boolean => job.state === 'queued' && !job.after;
@@ -42,7 +42,7 @@ export class CloudLine {
   usable(machine: CloudMachine): boolean { return this.rank(machine) === 0; }
   private rank(machine: CloudMachine): number {
     if (machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine)) return 0;
-    return RANK[machine.state] + (machine.state === 'failed' && !machine.session ? 1 : 0);
+    return RANK[machine.state] + (machine.state === 'failed' && !hasSession(machine) ? 1 : 0);
   }
 
   /** The machines that take jobs now: every usable one, else the one that is usable soonest. */

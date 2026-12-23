@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { planRow, T0 } from './fake.ts';
-import { HOUR, MIN, world } from './line-world.ts';
+import { HOUR, MIN, row, world } from './line-world.ts';
 
 test('"Stop all" while the folder of a further machine is packed: its window never opens and the list is as it was', async () => {
   const w = world();
@@ -14,6 +14,24 @@ test('"Stop all" while the folder of a further machine is packed: its window nev
   w.packing.then = () => { w.on.stopped = true; w.jobs.stopAll('stopped'); };
   w.ask('cj_b'); await w.clock.run(MIN);
   assert.deepEqual([w.starts.length, w.ids()], [0, ['cm_one']]);
+});
+
+test('"Stop all" and Resume while the folder is packed: a start from before the stop opens no window though jobs wait, one asked for afterwards does', async () => {
+  const w = world();
+  w.add('cj_a'); await w.clock.run(1_000);
+  w.packing.then = () => { delete w.packing.then; w.on.stopped = true; w.jobs.stopAll('stopped'); w.on.stopped = false; w.add('cj_new', 'cj_more'); };
+  w.ask('cj_b'); await w.clock.run(MIN);
+  assert.deepEqual([w.starts.length, w.ids(), w.counts().waiting], [0, ['cm_one'], 1]);
+  assert.equal(w.ask('cj_c'), 'Cloud machine 2'); await w.clock.run(1_000);
+  assert.equal(w.starts.length, 1);
+});
+
+test('the first machine is removed while the folder is packed, and the next one runs on another plan: none opens on the old plan', async () => {
+  const w = world([row('cm_one'), row('cm_two', { account: 'acc_other' })]);
+  w.add('cj_a', 'cj_b'); await w.clock.run(1_000);
+  w.packing.then = () => { w.remove('cm_one'); };
+  w.ask('cj_c'); await w.clock.run(MIN);
+  assert.deepEqual([w.starts.length, w.ids(), w.counts().waiting], [0, ['cm_two'], 1]);
 });
 
 test('a machine the person removes while its folder is packed opens no window and does not come back, also their own first one', async () => {

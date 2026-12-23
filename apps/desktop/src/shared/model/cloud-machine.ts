@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, shown() – what a reader sees –, and replaced(). Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession() and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -78,6 +78,9 @@ export interface CloudJob {
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
 }
+
+/** Whether there is a session a job could go to: one was made, and Claude has not said that it is gone. */
+export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): boolean => machine.session !== undefined && machine.why !== 'gone';
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
 

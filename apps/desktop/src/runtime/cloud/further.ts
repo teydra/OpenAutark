@@ -8,7 +8,7 @@
 // Owns: when a further machine comes and when it goes. Never: opens a window or writes a record (cloud/machines.ts), gives a
 // machine a job (cloud/line.ts), or deletes anything in the Claude account.
 
-import { CLOUD_FACTS, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
+import { CLOUD_FACTS, hasSession, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
 import { holdRefusal, type Account } from '../../shared/model/providers.ts';
 import { CLOUD_TEXT, machineText, planOffText, planPauseText } from '../../shared/text/cloud-text.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
@@ -21,8 +21,8 @@ export interface FurtherDeps {
   jobs: { line: CloudLine; open(): CloudJob[]; /** It works on a job or reads an output. */ works(machine: string): boolean };
   /** A plan as it stands now; undefined when it is not here any more. */
   account(id: string): Account | undefined;
-  /** "Stop all" is on. */
-  halted(): boolean;
+  /** Aborted while "Stop all" is on; after the Resume it is a new one (agents/work-stop.ts). */
+  stopSignal(): AbortSignal | undefined;
   clock: CloudClock;
   log: Pick<Logger, 'info'>;
   /** How long a further machine stays without a job. */
@@ -42,11 +42,11 @@ export class FurtherMachines {
   constructor(deps: FurtherDeps) { this.deps = deps; }
 
   /** The machine that proves the person's yes: set up once, and its session still there. */
-  private base(): CloudMachine | undefined { return this.deps.machines.list().find((machine) => machine.session && machine.why !== 'gone'); }
+  private base(): CloudMachine | undefined { return this.deps.machines.list().find(hasSession); }
 
   /** Why no further machine can be started now, for the agent that asks; undefined when one can. */
   refusal(clock: (at: number) => string): string | undefined {
-    if (this.deps.halted()) return 'The person stopped all agent work.';
+    if (this.deps.stopSignal()?.aborted) return 'The person stopped all agent work.';
     const all = this.deps.machines.list();
     if (!all.length) return CLOUD_TEXT.none;
     const base = this.base();
@@ -72,12 +72,13 @@ export class FurtherMachines {
     const { free, starting, waiting } = this.deps.jobs.line.counts(this.deps.jobs.open());
     if (free) return { none: 'A cloud machine is free, so no further one was started.' };
     if (waiting + extra <= starting) return { none: `${starting === 1 ? '1 cloud machine is' : `${starting} cloud machines are`} starting already, enough for the jobs that wait, so no further one was started.` };
-    return { machine: this.deps.machines.further(this.base()!.account, (machine) => this.needed(machine)) };
+    const stop = this.deps.stopSignal(); // the one of now: a "Stop all" ends this start also when the person resumes before its window
+    return { machine: this.deps.machines.further(this.base()!.account, (machine) => !stop?.aborted && this.needed(machine)) };
   }
 
   /** Asked right before its window opens, which may be minutes later: does a job still wait that no earlier start covers? */
   private needed(machine: CloudMachine): boolean {
-    if (this.refusal(String)) return false;
+    if (this.refusal(String) || this.base()?.account !== machine.account) return false; // the plan it would run on is not the one that was judged
     const earlier = this.deps.machines.list().filter((one) => one.state === 'starting' && one.id !== machine.id && one.startedAt <= machine.startedAt).length;
     return this.deps.jobs.line.counts(this.deps.jobs.open()).waiting > earlier;
   }

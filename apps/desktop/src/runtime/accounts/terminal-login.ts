@@ -46,6 +46,8 @@ export interface TerminalRequest {
   keep?: { file: string; done: string };
   /** Windows: stay minimised while the program needs nobody; it has this long (ms) until the window comes to the front. */
   quiet?: number;
+  /** Called right before the window opens, with no wait in between; when it throws, none opens. */
+  before?: () => void;
 }
 
 export interface TerminalLaunch { command: string; args: string[]; env: NodeJS.ProcessEnv }
@@ -196,6 +198,7 @@ export async function openTerminal(deps: Pick<TerminalDeps, 'supervisor'> & Part
   const platform = deps.platform ?? process.platform;
   const access = deps.access ?? ((file: string) => fsp.access(file, fsConstants.X_OK));
   const terminal = platform === 'win32' || platform === 'darwin' ? undefined : await findTerminal(request.env, access);
+  request.before?.();
   const launch = terminalLaunch(platform, request, terminal);
   return deps.supervisor.spawn({ command: launch.command, args: launch.args, owner, kind: 'light', cwd: request.cwd, env: launch.env, stdio: ['ignore', 'ignore', 'ignore'] });
 }

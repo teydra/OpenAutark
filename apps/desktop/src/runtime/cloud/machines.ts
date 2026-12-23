@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { againIn } from '../../shared/flow/again.ts';
 import { newId } from '../../shared/ids.ts';
-import { limitUntil, OPEN_JOB, shown, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import { hasSession, limitUntil, OPEN_JOB, shown, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { CLOUD_TEXT } from '../../shared/text/cloud-text.ts';
 import type { Logger } from '../contracts.ts';
@@ -93,7 +93,7 @@ export class CloudMachines {
   /** One more on this plan, with its window out of the way; one whose start failed before is taken anew. `needed` is asked when its
    *  turn comes and right before the window opens: if not, it is as if nobody had asked. */
   further(account: string, needed: (machine: CloudMachine) => boolean): CloudMachine {
-    const spent = this.list().slice(1).find((machine) => machine.state === 'failed' && (!machine.session || machine.why === 'gone'));
+    const spent = this.list().slice(1).find((machine) => machine.state === 'failed' && !hasSession(machine));
     return this.begin(account, spent, needed);
   }
 
