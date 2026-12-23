@@ -4,3 +4,4 @@ All of them are CC0 (https://creativecommons.org/publicdomain/zero/1.0/) or made
 
 - hiss.wav: "catHisses1.wav" by Zabuhailo, Freesound 146963, CC0.
 - chewing.wav: the first 12 seconds of "sandwich sounds volume 1 fixed.wav" by vedm, Freesound 370214, CC0.
+- breath.wav: "female_inhale_through_nose.MP3" by psnflute1984, Freesound 219176, CC0.

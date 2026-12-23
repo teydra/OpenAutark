@@ -1083,6 +1083,43 @@
   "phone": "unlocked"
  },
  {
+  "lang": "de",
+  "name": "noise-breath-locked",
+  "what": "locked: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "noise-breath-lit",
+  "what": "lit: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
   "lang": "en",
   "name": "noise-hiss-locked",
   "what": "locked: a hiss (a cat), then a call",
@@ -1146,6 +1183,43 @@
   "sound": "chewing",
   "loud": [
    1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "noise-breath-locked",
+  "what": "locked: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "noise-breath-lit",
+  "what": "lit: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
   ],
   "parts": [
    "NAME, note that the cellar door is stuck."
