@@ -190,6 +190,11 @@ public final class ShellWiringTest {
         check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
         check(setup.contains("text(Build.VERSION.SDK_INT < 33 ? \"It ended with the restart. On Wi-Fi, tap Connect, then Allow.\""), "the page says so from its first second, before the app has looked");
         check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
+        // Read in the review of 23.12.2026: one search that missed the port was told as a switch that is off
+        int through = back.indexOf("private static void through("), reach = back.indexOf("private static AdbClient reach("), port = back.indexOf("if (port != 0) return AdbClient.connect(port, key);", reach);
+        check(back.substring(through, reach).contains("catch (AdbFailure only) { refused = only; was = true; }"), "refused by Android, the app still looks whether the person has switched it on");
+        check(port > 0 && port < back.indexOf("if (refused != null) throw refused;", reach), "\"still off\" is said only when no port shows");
+        check(back.indexOf("on ? AdbFailure.Kind.TIMEOUT : AdbFailure.Kind.NOT_THERE", reach) > 0, "on, and only its port missed: that is tried again instead of \"Debugging is off on this phone\"");
     }
 
     private static String source(String name) throws Exception {

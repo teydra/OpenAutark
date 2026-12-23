@@ -191,10 +191,12 @@ final class ShellReturn {
     private static void through(boolean person) throws IOException {
         AdbKey key = AdbKey.of();
         Boolean before = ShellState.wirelessBefore(context);
-        boolean was = wireless(context, person && ShellState.byHand(context) ? 5_000 : 1_000), stays = was && (before == null || before);
-        if (!was) wireless(true);
+        boolean was = wireless(context, 1_000);
+        AdbFailure refused = null;
+        if (!was) try { wireless(true); } catch (AdbFailure only) { refused = only; was = true; } // the person may have it on and that second missed it: the search in reach() tells
+        boolean stays = was && (before == null || before);
         try {
-            AdbClient adb = reach(key, person);
+            AdbClient adb = reach(key, person, refused);
             try {
                 if (!"1".equals(adb.run("settings get global " + USB, 10_000).text.trim())) {
                     if (!person) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "USB debugging was switched off on the phone");
@@ -203,7 +205,7 @@ final class ShellReturn {
                     try { adb.run("settings put global " + USB + " 1", 5_000); } catch (AdbFailure ended) { /* adbd starts anew */ }
                     adb.close();
                     SystemClock.sleep(3_000);
-                    adb = reach(key, person);
+                    adb = reach(key, person, null);
                 }
                 String name = context.getPackageName();
                 if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED)
@@ -216,10 +218,14 @@ final class ShellReturn {
         if (before != null) ShellState.wirelessBefore(context, null);
     }
 
-    private static AdbClient reach(AdbKey key, boolean person) throws AdbFailure {
-        int port = AdbPort.find(context, AdbPort.CONNECT, person ? 40_000 : 10_000); // with the person there Android may ask first
-        if (port == 0) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "wireless debugging did not come on");
-        return AdbClient.connect(port, key);
+    /** `refused`: Android did not let the app switch it on, so only what the person did counts. */
+    private static AdbClient reach(AdbKey key, boolean person, AdbFailure refused) throws AdbFailure {
+        int port = AdbPort.find(context, AdbPort.CONNECT, person && refused == null ? 40_000 : 10_000); // with the person there Android may ask first
+        if (port != 0) return AdbClient.connect(port, key);
+        if (refused != null) throw refused;
+        // where Android does not let it come on it writes the 0 back itself, so a 1 means only the search missed the port; from 17 on an app always reads 0
+        boolean on = Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1;
+        throw new AdbFailure(on ? AdbFailure.Kind.TIMEOUT : AdbFailure.Kind.NOT_THERE, on ? "wireless debugging is on, its port did not show" : "wireless debugging did not come on");
     }
 
     /** A phone whose Android refuses the app this switch (a 17 beta, December 2026) still lets the helper have it. Refused with the
