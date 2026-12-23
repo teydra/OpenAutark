@@ -84,8 +84,8 @@ export interface MeetingDeps {
 }
 
 /** What the server is told about this PC, each part read on its own (stillTold). */
-interface Told { pinned: DeviceRecord[]; findable: boolean; company: RelayCompany | undefined }
-const NOTHING: Told = { pinned: [], findable: false, company: undefined };
+interface Told { pinned: DeviceRecord[]; removed: { fp: string; pub: string; until: number }[]; findable: boolean; company: RelayCompany | undefined }
+const NOTHING: Told = { pinned: [], removed: [], findable: false, company: undefined };
 
 const linkedPc = (record: DeviceRecord | undefined): record is DeviceRecord =>
   Boolean(record && record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.publicKey);
@@ -320,7 +320,8 @@ export class Meeting {
     if (!phonesOn) this.leaving.clear();
     for (const [fp, pub] of leaving) this.leaving.set(fp, pub);
     for (const [fp, pub] of this.leaving) if (!phones.has(fp)) peers.push({ fp, pub });
-    peers.push(...this.removedPins().filter((pin) => !peers.some(({ fp }) => fp === pin.fp))); // last: MAX_PEERS cuts them first
+    const removed = this.removedPins();
+    peers.push(...removed.filter((pin) => !peers.some(({ fp }) => fp === pin.fp)).map(({ fp, pub }) => ({ fp, pub }))); // last: MAX_PEERS cuts them first
     if (leaving.length) {
       const done = () => { for (const [fp] of leaving) this.leaving.delete(fp); this.deps.phones?.prune?.(); this.syncPeers(); };
       if (this.deps.timers) this.deps.timers.set(done, PHONE_DRAIN_MS); else setTimeout(done, PHONE_DRAIN_MS).unref?.();
@@ -329,7 +330,7 @@ export class Meeting {
     try { port = this.deps.port(); } catch { port = undefined; }
     const findable = this.stillTold('findable', () => this.deps.findable());
     const company = this.stillTold('company', () => this.deps.company?.relay());
-    this.told = { pinned, findable, company };
+    this.told = { pinned, removed, findable, company };
     this.readAgain();
     this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined);
     this.changed();
@@ -368,19 +369,19 @@ export class Meeting {
       this.again = undefined;
       this.tries++;
       this.syncPeers();
-      const old = this.tries >= UNREAD_TRIES && [...this.unread].some((what) => (what === 'pinned' ? this.told.pinned.length > 0 : Boolean(this.told[what])));
-      if (old) this.relay.renew();
+      const held = (what: keyof Told) => { const value = this.told[what]; return Array.isArray(value) ? value.length > 0 : Boolean(value); };
+      if (this.tries >= UNREAD_TRIES && [...this.unread].some(held)) this.relay.renew();
     }, UNREAD_RETRY_MS);
   }
 
   /** The removed PCs that are waited for now. Nothing changes on the day one of them ends, so that end is looked at by itself. */
-  private removedPins(): { fp: string; pub: string }[] {
-    let pins: ReturnType<NonNullable<NonNullable<MeetingDeps['company']>['pins']>> = [];
-    try { pins = this.deps.company?.pins?.() ?? []; } catch { /* a busy database: the next look has them */ }
+  private removedPins(): Told['removed'] {
+    const now = this.deps.clock.now();
+    const pins = this.stillTold('removed', () => this.deps.company?.pins?.() ?? []).filter((pin) => pin.until > now); // what was told before may have ended since
     if (this.pinsEnd !== undefined) this.timers.clear(this.pinsEnd);
     this.pinsEnd = undefined;
     if (pins.length && !this.stopped) {
-      const left = Math.min(...pins.map((pin) => pin.until)) - this.deps.clock.now();
+      const left = Math.min(...pins.map((pin) => pin.until)) - now;
       this.pinsEnd = this.timers.set(() => { this.pinsEnd = undefined; this.syncPeers(); }, Math.max(1, Math.min(left, PINS_LOOK_MS)));
     }
     return pins;

@@ -252,8 +252,7 @@ export class DeviceMesh implements DeviceService {
   cameOnline(deviceId: string, everLinked: boolean): void {
     if (this.closed || this.online(deviceId)) return;
     if (!everLinked || this.deps.identity.deviceId < deviceId) { this.redial(deviceId); return; }
-    this.retries.cancel(deviceId);
-    this.retry(deviceId, 'closed');
+    this.retries.cancel(deviceId); this.retry(deviceId, 'closed');
   }
 
   close(): void { this.closed = true; this.retries.clear(); this.unlink(); }
