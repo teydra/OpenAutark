@@ -30,8 +30,16 @@ function overlap(text: string, value: string): number {
   return k;
 }
 
-/** How many characters at the end of `text` may be the start of one of `values` whose rest is still to come; 0: none. */
-export function unfinishedEnd(text: string, values: Iterable<string>): number {
+/** Without the marks at its end that stand for a letter cut in two between its bytes: they belong to no value. */
+function wholeLetters(text: string): string {
+  let end = text.length;
+  while (text[end - 1] === '\ufffd') end--;
+  return text.slice(0, end);
+}
+
+/** How many characters at the end of `output` may be the start of one of `values` whose rest is still to come; 0: none. */
+export function unfinishedEnd(output: string, values: Iterable<string>): number {
+  const text = wholeLetters(output);
   if (!text) return 0;
   const known = new Map<string, Set<string>>(); // folded → as written, where that ends in a separator
   let most = 0;
@@ -58,5 +66,5 @@ export function unfinishedEnd(text: string, values: Iterable<string>): number {
       for (let k = value.length - 1; k > 0 && !fold(value[k]); k--) if (text.endsWith(value.slice(0, k))) held = Math.max(held, k);
     }
   }
-  return held;
+  return held && held + output.length - text.length;
 }

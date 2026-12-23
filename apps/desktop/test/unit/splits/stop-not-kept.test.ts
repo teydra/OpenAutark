@@ -56,6 +56,6 @@ for (const fails of [0, 1]) {
 
     const runId = w.lanes.end(id, 'done', { answer: 'Found the cause.' });
     assert.deepEqual([only(there).status, w.splits.list({ groupId: there })[0]!.status], ['done', 'settled'], 'its first result counts');
-    assert.deepEqual([w.lanes.started.filter((one) => one === id).length, w.runs.listBySplit(id).map((run) => run.id)], [1, [runId]], 'it ran once');
+    assert.deepEqual([w.lanes.started.filter((one) => one === id).length, w.runs.listBySplit([id]).map((run) => run.id)], [1, [runId]], 'it ran once');
   });
 }

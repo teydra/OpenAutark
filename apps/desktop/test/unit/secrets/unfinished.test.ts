@@ -23,7 +23,8 @@ test('a value cut in two at the end is found, also where the cut looks like the 
     ['left>right>up', 'left>right>'],
     ['first line\nsecond line', 'first line\n'],
     ['4111111111111111', '4111 1111 11'],
-    ['some.dotted.value.', 'some.dotted.value'],
+    ['some.dotted.value', 'some.dotted.'],
+    ['a.b.c.d.', 'a.b.c.d'],
     ['orangeviolet:rest', encodeURIComponent('orangeviolet:rest').slice(0, 15)],
     ['7391', '73'],
   ];
@@ -35,6 +36,16 @@ test('a value cut in two at the end is found, also where the cut looks like the 
   const wrapped = Buffer.from('a longer synthetic value that a program wraps').toString('base64');
   const lines = `${wrapped.slice(0, 20)}\n${wrapped.slice(20, 40)}\n`;
   assert.equal(learnt('a longer synthetic value that a program wraps').unfinished(`one\n${lines}`), lines.length);
+});
+
+test('a cut inside a letter of several bytes: the mark that stands for its first half hides nothing', () => {
+  const redactor = learnt('correct horse bättery staple');
+  assert.equal(redactor.unfinished('Use correct horse b\ufffd'), 16, 'the mark goes with it');
+  assert.equal(redactor.unfinished('Use correct horse b\ufffd\ufffd'), 17);
+  assert.equal(redactor.unfinished('all done \ufffd') + redactor.unfinished('\ufffd\ufffd'), 0);
+  const begun = performance.now();
+  assert.equal(redactor.unfinished(`${'\ufffd'.repeat(500_000)}x`), 0);
+  assert.ok(performance.now() - begun < 2_000, 'output that is no text takes no time either');
 });
 
 test('whole values, questions and prompts are no such end', () => {
@@ -63,7 +74,7 @@ test('the vault: a password and a 2FA key of a login, but not its name, which is
   assert.equal(vault.unfinished('Use Pw-very-'), 8);
   assert.equal(vault.unfinished('Key: jbsw y3dp'), 9);
   assert.equal(vault.unfinished('User: ada@exam'), 0);
-  vault.removeGroup(saved.id);
+  vault.removeGroup(saved.group.id);
   assert.equal(vault.unfinished('Use Pw-very-') + vault.unfinished('Key: jbsw y3dp'), 0);
 });
 
