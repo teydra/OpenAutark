@@ -4,7 +4,9 @@
 // with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
 // No answer is never an error here: the caller still has the exact names and keeps the words.
 // The time of a reminder is a second small question, sent at the same moment (spoken-reading.ts TIME_SYSTEM says why).
-// Owns: which places are shown, and that ask. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
+// The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
+// (nameModel; the question is spoken-name.ts). Only the one it was measured with: any other, or none, is no answer there.
+// Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -14,6 +16,7 @@ import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
 import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
+import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from './spoken-reading.ts';
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
@@ -22,6 +25,8 @@ const PURPOSE = 'spoken';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
 export const TOTAL_MS = 9_000;
 const LEAN_MS = 6_000;
+/** The question for the name, a second under what the phone waits for it (WakeCheck.NAME_MS): its take is undecided until then. */
+const NAME_MS = 4_000;
 /** With less time left nothing is asked any more. */
 const LEAST_MS = 1_000;
 /** Asked once more when no answer came by then: nearly every answer is there (p95 1.7 s, 22.12.2026). */
@@ -60,6 +65,15 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
       s.log.warn('spoken words not read by a model', { error: error instanceof Error ? error.message : 'unknown' });
       return undefined;
     }
+  };
+}
+
+/** How sure the model is that a take began with the name; undefined when it cannot answer now, or in time, or in the asked form. */
+export function nameModel(s: RuntimeServices): AskName {
+  return async (input) => {
+    if (!leanDecides(s, PURPOSE)) return undefined;
+    const answer = await leanCodex(s, { system: NAME_SYSTEM, input, schema: NAME_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
+    return answer && nameSure(answer.text);
   };
 }
 

@@ -116,8 +116,22 @@ public final class WakeWordTest {
                 { "Eins zwei drei vier fünf sechs sieben acht ruf an", "Hey Autark, ruf an", "Eins zwei drei vier fünf sechs sieben acht ruf an" } };
         for (String[] one : twice) check(one[2].equals(WakeWord.after(one[0], one[1])), "“" + one[0] + "” after “" + one[1] + "” gives “" + WakeWord.after(one[0], one[1]) + "”");
         String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
-        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("WakeWord.after(all, firstSaid)") && takes.contains("WakeWord.after(held.words(), firstSaid)"),
+        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("check.after(all, firstSaid)") && takes.contains("check.after(held.words(), firstSaid)"),
                 "the take keeps what its check heard and cuts its text by it");
+        // 23.12.2026: the name written down as other words – near them, so the PC's model is asked (WakeCheck.holds)
+        for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick.", "Her Otter ruft die anderen Maya an." }) {
+            check(!WakeWord.heard(near) && WakeWord.near(near), "“" + near + "” does not hold the words and is near them");
+        }
+        for (String far : new String[] { "", "…", "Wir ernähren uns hauptsächlich von Gemüse", "Σήμερα βρέχει" }) check(!WakeWord.near(far), "“" + far + "” is not near them");
+        String[][] cut = { { "Hey Ottawa, was hat Anna geschrieben?", "Was hat Anna geschrieben?" }, { "Hey Ottawa.", "" }, { "Hey Ottawa", "" },
+                { "Hi El Tar. When does the next train leave?", "When does the next train leave?" }, // its W is no k
+                { "Hey Out, tritt der Besprechung bei.", "Tritt der Besprechung bei." }, { "Hey Ot tell Anna, Thomas and Maya", "Hey Ot tell Anna, Thomas and Maya" },
+                { "Her Otter ruft die anderen Maya an.", "Her Otter ruft die anderen Maya an." }, // nothing says where the name ends: whole
+                { "Zwischendurch, sagt Anna, sprechen wir", "Zwischendurch, sagt Anna, sprechen wir" } }; // not near them: no name to cut
+        for (String[] one : cut) check(one[1].equals(WakeWord.afterNear(one[0])), "“" + one[0] + "” gives “" + WakeWord.afterNear(one[0]) + "”");
+        check(takes.contains("check.near((text) -> link != null && WakeCheck.yes(link.request(\"calls.said\", WakeCheck.question(text), WakeCheck.NAME_MS)));")
+                && takes.contains("checked(check.holds(all));") && !takes.contains("WakeWord.heard("), "both hearings of a take decide by the check, and it asks the PC");
+        check(takes.contains("if (words == null || cancelled) return;") && takes.contains("main.post(() -> { if (!cancelled) say.run(); });"), "an answer after the take was cancelled does not bring it back");
 
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
@@ -229,7 +243,7 @@ public final class WakeWordTest {
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
         check(talk.contains("@Override public void fresh() { from = heard; }"), "what was read and was no \"stopp\" stays out of the next look");
         check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!WakeLine.rings(context)) WakeLine.buzz("), "and vibrates where the tone would come");
-        check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
+        check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && WakeCheck.HIT_MS == 2_500 && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
         String unseen = part(button, "    private void sendLocked(", "    // ----");
         check(unseen.contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, request.to, request.at)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
