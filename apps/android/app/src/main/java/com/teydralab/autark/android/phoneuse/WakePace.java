@@ -55,13 +55,14 @@ final class WakePace {
         return pause;
     }
 
-    /** The words were heard: the microphone works, the next loss is a first one again. */
-    void heard() { losses = 0; }
+    /** The words were heard: the microphone works. A pause still running from before the sound came back ends too: the take closes the
+     *  listener, and until that pause was over (up to 5 minutes) nothing would listen again. */
+    void heard() { free(); }
 
-    /** Each look: whether the listener gives sound now. Once it did for STEADY_MS, the next loss is a first one again. */
+    /** Each look: whether the listener gives sound now. Once it did for STEADY_MS the microphone works, as after heard. */
     void gives(long now, boolean sound) {
         if (sound && since == NONE) since = now;
-        if (since != NONE && now - since >= STEADY_MS) losses = 0;
+        if (since != NONE && now - since >= STEADY_MS) free();
         if (!sound) since = NONE;
     }
 

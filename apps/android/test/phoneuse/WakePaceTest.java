@@ -72,7 +72,9 @@ public final class WakePaceTest {
         sounds.gives(lost + 1_000, true);
         check(!sounds.may(lost + 1_000, true, true, false), "sound alone opens no second one");
         sounds.gives(lost + 1_000 + WakePace.STEADY_MS, true);
-        check(sounds.may(lost + 300_000, true, true, false) && sounds.lost(lost + 300_000) == WakePace.AGAIN_MS, "but the next loss is a first one");
+        check(sounds.may(lost + 1_000 + WakePace.STEADY_MS, true, true, false),
+                "a minute of it ends the pause: a dictation by hand closes the listener, and after it the phone listens at once");
+        check(sounds.lost(lost + 300_000) == WakePace.AGAIN_MS, "and the next loss is a first one");
 
         // run 51231569748: each new microphone gave an instant of sound, then zeros – the pause grows all the same
         WakePace instant = new WakePace();
@@ -111,6 +113,13 @@ public final class WakePaceTest {
         hit.lost(WakePace.AGAIN_MS);
         hit.heard();
         check(hit.lost(200_000) == WakePace.AGAIN_MS, "after a hit the next loss waits AGAIN_MS again");
+
+        // a hit while the pause of the silence before it still runs: its take closes the listener, and the next words need a new one
+        WakePace twice = new WakePace();
+        lost = lostThrice(twice, 0);
+        twice.gives(lost + 1_000, true);
+        twice.heard();
+        check(twice.may(lost + 5_000, true, true, false), "after a hit it listens again at once, not minutes later");
 
         // the dark phone and a PC that is away: awake for a short drop, asleep after it, awake again once it is back
         WakePace away = new WakePace();
