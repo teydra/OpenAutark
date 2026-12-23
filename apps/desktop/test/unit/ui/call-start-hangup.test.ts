@@ -252,7 +252,9 @@ test('the live voice fails and the person hangs up while the voice conversation 
   assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_1']);
 });
 
-test('realtime voice fails after the PC opened the call: hung up meanwhile, that call ends; else the voice conversation goes on in it', async () => {
+// With the id the voice conversation would TAKE that call: from the device the person moved to meanwhile, or beside another person's
+// device, where it would read that person's answers aloud. Without it calls.start finds this device's own call by itself.
+test('realtime voice fails after the PC opened the call: hung up meanwhile, that call ends; else the voice conversation starts without taking it', async () => {
   for (const hungUp of [true, false]) {
     let refuse: (error: Error) => void = () => undefined;
     const d = device({ engine: async () => null, realtimeOn: () => true, realtime: () => new Promise((_resolve, reject) => { refuse = reject; }) });
@@ -262,7 +264,7 @@ test('realtime voice fails after the PC opened the call: hung up meanwhile, that
     refuse(new RpcError({ code: 'unavailable', message: 'provider down', details: { opened: 'call_1' } }));
     await talk;
     await flush();
-    assert.deepEqual(d.done, [hungUp ? 'end call_1' : 'voice call_1']);
+    assert.deepEqual(d.done, [hungUp ? 'end call_1' : 'voice']);
   }
 });
 

@@ -121,7 +121,7 @@ export class RealtimeCalls {
     session.off.push(() => connecting.abort());
     const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), MAX_MS);
     session.off.push(() => this.deps.timers.clear(longest));
-    // A start that fails names the call it opened: its page goes on in it, or ends it when the person hung up meanwhile. A session
+    // A start that fails names the call it opened, or joined: its page leaves it when the person hung up meanwhile. A session
     // that made room for a newer one names none, that one has the call.
     const refused = (message: string, error?: WorkforceError) => new WorkforceError(error?.code ?? 'unavailable', message, {
       retryAfterMs: error?.retryAfterMs, cause: error, details: { ...error?.details, ...(take || session.closed === TAKEN_OVER ? {} : { opened: callId }) },
