@@ -1,4 +1,4 @@
-// Owns: the app's own setting for the bubble on the lock screen (BubbleLock: Off, On, On with a note to the AI) as a
+// Owns: the app's own setting for the bubble on the lock screen (BubbleLock: Send, Keep for me, Off) as a
 // small native dialog – reached from Android's App info ("Additional settings in the app": the
 // APPLICATION_PREFERENCES action of the manifest) and from the bubble's quick area (TodoButton). The choice goes into
 // SharedPreferences "todo_button" (BubbleLock.KEY); the bubble hears the change at once. While the phone is locked the
@@ -44,7 +44,7 @@ public final class BubbleSettings extends Activity {
         dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(BubbleLock.title())
                 .setSingleChoiceItems(items, checked, (shown, which) -> {
-                    place.edit().putString(BubbleLock.KEY, BubbleLock.ORDER[which]).putBoolean(BubbleLock.ASKED, true).apply();
+                    place.edit().putString(BubbleLock.KEY, BubbleLock.ORDER[which]).apply();
                     shown.dismiss();
                 })
                 .setNegativeButton("Close", (shown, which) -> shown.dismiss())
