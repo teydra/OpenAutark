@@ -152,7 +152,10 @@ heard once with the calls and hours of the first table above (net 0.66 lit, 0.56
 | 219 wrong reactions from 15 hours of speech and music: kept | 0 | 0 | 0 |
 
 What the cuts bring back with Parakeet is measured on a random part, 458 of 668 takes, with the same model file in sherpa-onnx's
-Python package; the way over the PC (`NameHearer`) is tested with a made-up PC only. The wrong one is "Hell oder K?", heard in
+Python package. The way over the PC (`NameHearer`) ran on 23.12.2026 with a real headless PC that hears with Parakeet, once on Linux and
+once on Windows: of 108 calls the net had heard, 86 and 87 were kept (television 5 dB below: 7 and 8 of 18), of 150 wrong reactions 1
+each, and of 1,345 cuts none stayed without an answer (half within 0.15 s). Right after a start the PC first loads the
+model, as it does after five quiet minutes: the first cut then took 1.6 to 2.0 s, and all 8 calls were kept. The wrong one in the table is "Hell oder K?", heard in
 read German; the locked net has 77 wrong reactions in the 8.5 hours, so one in 50 is one or two in that time. Of 13 look-alikes 3
 are kept instead of 1. With the plan the new cuts gain little over the first ones: one call in 60 is no proof.
 
