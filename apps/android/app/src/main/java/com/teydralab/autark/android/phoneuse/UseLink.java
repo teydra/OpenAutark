@@ -112,7 +112,7 @@ public final class UseLink {
 
     static void stand(Context context) {
         if (linked != null) { tellLinked(); return; }
-        linked = new UseLink(context, "https://test.local", "dev_test", new byte[32], (pcs) -> { }, new PageLink(() -> null, PageLink.background()), () -> { });
+        linked = new UseLink(context, "https://test.local", "dev_test", new byte[32], (pcs) -> { }, new PageLink(() -> null, PageLink.background()), () -> { }, () -> "test-pc");
         tellLinked();
     }
 
