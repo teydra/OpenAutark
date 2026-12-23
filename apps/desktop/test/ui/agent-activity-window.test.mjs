@@ -80,8 +80,8 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   await view.getByRole('tab', { name: 'Context' }).click();
   const context = view.locator('.activity-context');
   await context.waitFor({ timeout: 15_000 });
-  assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['System prompt', 'Tools', 'Chat'], 'the rail names the areas in the model\'s order');
-  assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['system', 'tools', 'chat'], 'one text: each area starts once');
+  assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['Tools', 'System prompt', 'Chat'], 'the rail names the areas in the request\'s order');
+  assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['tools', 'system', 'chat'], 'one text: each area starts once');
   assert.ok(await context.locator('.ctx-block.tool').count() > 5, 'the offered tools are there');
   assert.equal(await context.locator('h4, h5, .ctx-blocks button').count(), 0, 'no headings, no buttons in the text');
   assert.equal(await context.locator('.ctx-block.tool:not(details)').count(), 0, 'every tool stands folded');
