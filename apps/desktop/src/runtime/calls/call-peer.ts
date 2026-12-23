@@ -19,6 +19,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import { links } from '../devices/sync/home.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
@@ -30,7 +31,6 @@ import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personO
 export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
 const SEND_MS = 5_000;
-const LINKS = ['ceo', 'employee', 'employer'] as const;
 /** At most this many device legs one linked PC adds to one call (a PC window, a phone, a second window …) – each leg is a peer connection for everyone in the room. */
 export const LEGS_PER_PC = 4;
 
@@ -174,5 +174,5 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
 export function registerCallPeer(s: RuntimeServices, log: LiveLegs): void {
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register !== 'function') return;
-  mesh.register(PEER_METHOD, async (params, from) => servePeer(s, params, from, log), LINKS);
+  mesh.register(PEER_METHOD, async (params, from) => servePeer(s, params, from, log), EVERY_LINK);
 }

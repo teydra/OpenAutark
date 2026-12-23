@@ -52,7 +52,7 @@ export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string 
   return key;
 }
 
-/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. */
+/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. Another CEO's is left out before (mesh.ts, wake-keeper.ts: sync/home.ts ownRow). */
 export const ownPc = (record: DeviceRecord): boolean =>
   record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing'
   && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);

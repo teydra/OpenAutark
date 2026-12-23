@@ -18,6 +18,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRow } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD } from './state.ts';
@@ -52,7 +53,7 @@ export interface CompanyDeps {
   setUp(): boolean;
   /** The linked devices: its peer methods, calls and who is online (devices/mesh.ts). */
   mesh: {
-    register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
+    register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly LinkKind[]): void;
     call(deviceId: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
     online(deviceId: string): boolean;
     /** The device's line goes to the clients again (its person changed). */
@@ -65,7 +66,6 @@ export interface CompanyDeps {
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
 
 /** What the link to the device with this key carries today (devices/sync/home.ts linkOf, until P6). */
 export function linkKindOf(db: Db, key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined {
@@ -109,12 +109,12 @@ export class Company {
       const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown }; // after the rows: a leave's signer may have come with them
       for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
       return { ok: true };
-    }, EVERY);
+    }, EVERY_LINK);
     // 21.12.2026: a leave from a PC that goes now; the answer says whether this one has it (an older PC does not know this method)
     this.deps.mesh.register(LEAVE_METHOD, async (params, from) => {
       const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown };
       return { ok: true, kept: await this.takeLeave(left, this.keyOf(from) ?? '', told) };
-    }, EVERY);
+    }, EVERY_LINK);
     this.offs.push(
       this.keys.onChange(() => this.changed()),
       this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),

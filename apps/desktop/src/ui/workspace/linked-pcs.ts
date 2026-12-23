@@ -11,13 +11,17 @@ import type { RootInfo } from '../../shared/model/system.ts';
 import { devices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 
-/** Another PC of the person's own: no phone, not this one, not an employee's PC or the employer's, still linked. */
-export function isCeoPc(device: Device): boolean {
+/** Another PC of the person's own: no phone, not this one, not an employee's PC, the employer's or another CEO's, still linked. */
+export function isOwnPc(device: Device, self?: Device): boolean {
+  if (self?.user !== undefined && device.userName && device.user !== self.user) return false;
   return device.kind === 'pc' && !device.self && !device.personId && device.joinedAs !== 'employee' && device.status !== 'revoked' && device.status !== 'pairing';
 }
 
-/** The linked CEO PCs, in the order devices.list gives them. */
-export const linkedPcs = computed<Device[]>(() => devices.value.filter(isCeoPc));
+/** The person's own linked PCs, in the order devices.list gives them. */
+export const linkedPcs = computed<Device[]>(() => {
+  const self = devices.value.find((device) => device.self);
+  return devices.value.filter((device) => isOwnPc(device, self));
+});
 
 /** The name of linked PC `id` for a line ("not found on Tower"); 'another PC' while the list does not know it. */
 export function pcName(id: string): string {

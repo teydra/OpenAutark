@@ -289,6 +289,7 @@ export class HumanTodos {
       // Umzug 21.11.2026 (H2): the request is held on the PC that asked – the answer goes there (security/answer-relay.ts)
       const relayed = isFinished(task.status) ? 'none' : relayAnswer(this.t.s as RuntimeServices, requestId, given, drop);
       if (relayed === 'offline') throw new WorkforceError('unavailable', 'The PC that asked is not reachable right now; this request waits until it is back.');
+      if (relayed === 'theirs') throw new WorkforceError('forbidden', 'Another CEO\'s PC asked this. Only its owner can answer it.');
       if (relayed === 'none') drop(); // answered elsewhere or gone
     }
     return this.t.views([this.t.require(task.id)])[0];

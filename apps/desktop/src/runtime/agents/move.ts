@@ -258,7 +258,7 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
 
 /**
  * Watches every agent's PC (agent.upserted – a tool, the app, a synced row) and reacts when it left this PC or
- * came here; answers agents.handover on `mesh` (my own PCs only). Returns the off switch.
+ * came here; answers agents.handover on `mesh` (the PCs of the company's CEOs, and an employee's). Returns the off switch.
  */
 export function startMoves(s: RuntimeServices, options: { mesh?: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void } } = {}): () => void {
   const seen = new Map<string, { device: string; here: boolean }>();
@@ -280,6 +280,6 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     else if (before.here) void leaveHere(s, agent.id, now.device);
     else void arriveHere(s, agent.id, before.device);
   });
-  options.mesh?.register(HANDOVER_METHOD, (params, from) => serveHandover(s, params, from), ['ceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
+  options.mesh?.register(HANDOVER_METHOD, (params, from) => serveHandover(s, params, from), ['ceo', 'coceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
   return () => { off(); offOnline(); };
 }

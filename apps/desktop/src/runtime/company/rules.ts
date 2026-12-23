@@ -41,7 +41,7 @@ export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean 
 
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
 /** Whether more than one person of the company is a CEO: only then "a CEO's" does not yet say whose. */
-export const severalCeos = (numbers: Numbers): boolean => numbers.users().filter((user) => user.kind === 'human' && isCeo(user)).length > 1;
+export const severalCeos = (numbers: Pick<Numbers, 'users'>): boolean => numbers.users().filter((user) => user.kind === 'human' && isCeo(user)).length > 1;
 export const isCeoDevice = (numbers: Numbers, key: string | undefined): boolean => isCeo(userOfKey(numbers, key));
 
 /** The relation a device of user `theirs` is stored with on a device of user `mine`. */

@@ -3,16 +3,35 @@
 // update-only methods – ping, device.caps, device.addresses, device.bye, system.update). Link kinds (sync/home.ts): an
 // employee's PC (`personId`) reaches only methods registered for 'employee' (ping, caps, addresses, bye, the version-vector
 // sync's feed.pull/feed.changed/sync.lists – it decides by user, sync/access.ts – and what a module opens with `register(m, h, kinds)`, e.g. device.sibling, calendar.ask);
-// my own PCs and an employer reach every other method, once the two PCs agree whose they are (`agree`). The floor rule
+// my own PCs and an employer reach every other method, once the two PCs agree whose they are (`agree`); a PC of another CEO of
+// this company ('coceo') only what names it: the company's data and turns, never this PC's files, commands or screen. The floor rule
 // serves both directions: what this PC answers on a link, and what it sends there (mesh.ts call).
-// Owns: the registry and that rule. Never: sends, links, or decides a link's kind or floor.
+// Owns: the registry, a link's kind and that rule. Never: sends, links, or decides a link's floor.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { Db } from '../db/database.ts';
+import type { DeviceRecord } from './repo.ts';
 import type { PeerHandler } from './rpc-peer.ts';
+import { ownRow } from './sync/home.ts';
 
-/** Which links reach a method: 'ceo' (my own PCs), 'employee' (a PC that joined here as an employee), 'employer'. */
-export type LinkKind = 'ceo' | 'employee' | 'employer';
-export const EVERY_LINK: readonly LinkKind[] = ['ceo', 'employee', 'employer'];
+/** Which links reach a method: 'ceo' (my own PCs), 'coceo' (another CEO's PC), 'employee' (a PC that joined here as an employee), 'employer'. */
+export type LinkKind = 'ceo' | 'coceo' | 'employee' | 'employer';
+export const EVERY_LINK: readonly LinkKind[] = ['ceo', 'coceo', 'employee', 'employer'];
+/** The company's own work between the PCs of its CEOs – whoever of them – and with an employer's. */
+export const CEO_LINKS: readonly LinkKind[] = ['ceo', 'coceo', 'employer'];
+/** Read from the row at every call: a corrected row counts from the next one on. A colleague's PC (never dialed) reaches only what every link does. */
+export function kindOf(db: Db, record: DeviceRecord | undefined): LinkKind {
+  if (record?.personId || record?.joinedAs === 'colleague') return 'employee';
+  if (record?.joinedAs === 'employee') return 'employer';
+  return ownRow(db, record?.id ?? '') ? 'ceo' : 'coceo';
+}
+/** What a link of this kind hears for a method it does not reach. */
+const REFUSED: Record<LinkKind, string> = {
+  ceo: 'This link does not run that method on this PC.',
+  coceo: 'This PC belongs to another CEO of the company. Only its owner\'s own PCs can do that here.',
+  employee: 'An employee\'s PC does not run tools on this PC.',
+  employer: 'This link does not run that method on this PC.',
+};
 
 /** `floor`: a linked PC below the version floor reaches it too, and it goes to such a PC (the update-only methods). */
 export interface MethodOptions { floor?: boolean }
@@ -43,6 +62,6 @@ export class MeshMethods {
     if (below && !entry?.floor) return async () => { throw tooOld(); };
     if (!entry) return undefined;
     if (entry.kinds.has(kind)) return entry.floor || entry.kinds.has('employee') ? entry.handler : async (params, from, signal) => { await this.agree?.(from); return entry.handler(params, from, signal); };
-    return async () => { throw new WorkforceError('forbidden', kind === 'employee' ? 'An employee\'s PC does not run tools on this PC.' : 'This link does not run that method on this PC.'); };
+    return async () => { throw new WorkforceError('forbidden', REFUSED[kind]); };
   }
 }
