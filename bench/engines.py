@@ -23,10 +23,12 @@ def vosk(sounds, out, truth, cost):
         except Exception as wrong: print('no model', lang, wrong, flush=True); continue
         size = os.path.getsize('m.zip'); model = Model(f'vosk/{name}')
         words = sorted({m['command'].lower() for m in truth[lang]['marks']})
-        for way in ('vosk', 'voskwords'):
+        app = sorted(set(json.load(open(os.path.join(os.path.dirname(__file__), 'listen.json'), encoding='utf8'))[lang]) | set(words))
+        print('memory', lang, open('/proc/self/status').read().split('VmRSS:')[1].split('\n')[0].strip(), flush=True)
+        for way in ('vosk', 'voskwords', 'voskapp'):
             for sound in SOUNDS:
                 pcm = open(f'{sounds}/{lang}-{sound}.raw', 'rb').read()
-                ear = KaldiRecognizer(model, 16000, json.dumps(words + ['[unk]'], ensure_ascii=False)) if way == 'voskwords' else KaldiRecognizer(model, 16000)
+                ear = KaldiRecognizer(model, 16000) if way == 'vosk' else KaldiRecognizer(model, 16000, json.dumps((words if way == 'voskwords' else app) + ['[unk]'], ensure_ascii=False))
                 lines, last, began = [], '', time.time()
                 for i in range(0, len(pcm), 3200):
                     at = (i + 3200) // 32
@@ -37,7 +39,9 @@ def vosk(sounds, out, truth, cost):
                 lines.append((len(pcm) // 32, 'segment', json.loads(ear.FinalResult())['text']))
                 write(f'{out}/{way}-{lang}-{sound}.tsv', lines)
                 cost.append(f'{way}\t{lang}\t{sound}\t{(time.time() - began) / (len(pcm) / 32000):.4f}\t{size}')
-        print('vosk', lang, flush=True)
+        print('vosk', lang, 'zip', size, 'unpacked', sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(f'vosk/{name}') for f in fs), 'memory after', open('/proc/self/status').read().split('VmRSS:')[1].split('\n')[0].strip(), 'most', open('/proc/self/status').read().split('VmHWM:')[1].split('\n')[0].strip(), flush=True)
+        for f in ('README', 'README.md', 'LICENSE'):
+            if os.path.exists(f'vosk/{name}/{f}'): print(f, open(f'vosk/{name}/{f}', encoding='utf8', errors='replace').read()[:1500], flush=True)
 
 def whisper(sounds, out, truth, cost, size):
     from faster_whisper import WhisperModel
