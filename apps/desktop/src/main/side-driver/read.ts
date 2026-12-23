@@ -6,10 +6,12 @@
 
 import type { NativeImage } from 'electron';
 import { SIDE_TEXT_MAX, type SideBrowserCall, type SideBrowserResult } from '../../shared/model/side-browser.ts';
+import { maskDrawnNames, maskDrawnText, maskSpread } from '../../shared/secrets/code-boxes.ts';
 import { SideError } from './cdp.ts';
+import { hiddenNodes, type HiddenNodes } from './codes.ts';
 import { isChallengeUrl } from './page-script.ts';
 import { coveredPicture, electronBitmap, paintOver, type FromBitmap } from './redact.ts';
-import { snapshotLines, type AXNode, type Snapshot } from './snapshot.ts';
+import { HIDDEN, snapshotLines, type AXNode, type Snapshot } from './snapshot.ts';
 import type { Look } from '../../shared/text/change-list.ts';
 import type { SideTab } from './tab.ts';
 
@@ -25,36 +27,22 @@ function origin(url: string): string | undefined {
   try { return new URL(url).origin; } catch { return undefined; }
 }
 
-/** Backend node ids of the page's secret fields – password, one-time code, card (page-script.ts SECRET_FIELDS); their values never show. */
-async function passwordNodes(tab: SideTab): Promise<Set<number>> {
-  const ids = new Set<number>();
-  const group = 'wf-side-pw';
-  try {
-    const list = await tab.cdp.send('Runtime.evaluate', { expression: '__wfSide.passwords()', contextId: await tab.cdp.world(), objectGroup: group }) as { result?: { objectId?: string } };
-    if (!list.result?.objectId) return ids;
-    const props = await tab.cdp.send('Runtime.getProperties', { objectId: list.result.objectId, ownProperties: true }) as { result?: Array<{ name: string; value?: { objectId?: string } }> };
-    for (const prop of props.result ?? []) {
-      if (!/^\d+$/.test(prop.name) || !prop.value?.objectId) continue;
-      const described = await tab.cdp.send('DOM.describeNode', { objectId: prop.value.objectId }) as { node?: { backendNodeId?: number } };
-      if (typeof described.node?.backendNodeId === 'number') ids.add(described.node.backendNodeId);
-    }
-  } finally {
-    void tab.cdp.send('Runtime.releaseObjectGroup', { objectGroup: group }).catch(() => {});
-  }
-  return ids;
-}
-
 /** A fresh snapshot of the tab (its refs become the tab's known refs). */
 export async function takeLook(tab: SideTab): Promise<{ snap: Snapshot; look: Look; human: boolean }> {
   const dialog = dialogError(tab);
   if (dialog) throw dialog;
   const url = tab.contents.getURL();
-  const facts = await tab.cdp.inWorld<{ human?: boolean; passwords?: number }>('__wfSide.facts()').catch(() => ({ human: false, passwords: 0 }));
-  const secret = facts.passwords ? await passwordNodes(tab).catch(() => new Set<number>()) : new Set<number>();
+  const facts = await tab.cdp.inWorld<{ human?: boolean; passwords?: number }>('__wfSide.facts()').catch(() => ({ human: false, passwords: 1 })); // not known: look for them
+  const none: HiddenNodes = { ids: new Set(), shown: [] };
+  const read = facts.passwords || tab.hidden.known().length ? await hiddenNodes(tab).catch(() => hiddenNodes(tab)).catch(() => undefined) : none;
+  const secret = read ?? none;
   const tree = await tab.cdp.send('Accessibility.getFullAXTree', {}, AX_MS) as { nodes?: AXNode[] };
-  const snap = snapshotLines(tree.nodes ?? [], { origin: origin(url), secret });
+  const snap = snapshotLines(tree.nodes ?? [], { origin: origin(url), secret: secret.ids, unsure: !read });
   tab.refs = snap.refs;
-  return { snap, look: { lines: snap.lines, url, title: tab.contents.getTitle(), doc: tab.doc }, human: facts.human === true || isChallengeUrl(url) };
+  // 23.12.2026: a code of this tab that the page moved to other elements meanwhile, or shows in one piece
+  const known = tab.hidden.known();
+  if (known.length || secret.shown.length) snap.lines = tab.hidden.redactCodes(maskSpread(maskDrawnNames(snap.lines.join('\n'), secret.shown, HIDDEN), known, HIDDEN)).split('\n');
+  return { snap, look: { lines: snap.lines, url: tab.hidden.redactCodes(url), title: tab.hidden.redactCodes(tab.contents.getTitle()), doc: tab.doc }, human: facts.human === true || isChallengeUrl(url) };
 }
 
 /** B-076: the page's picture through CDP (Page.captureScreenshot), for when capturePage fails or (B-081) a watcher's viewport is on; undefined when it fails. */
@@ -113,7 +101,8 @@ export async function pageText(tab: SideTab): Promise<string> {
   let raw: string;
   try { raw = await tab.cdp.inWorld<string>('__wfSide.text()'); }
   catch { throw new SideError('The page text could not be read. Wait for the page to finish loading.'); }
-  const text = tab.hidden.redact(raw ?? '');
+  const { shown } = await hiddenNodes(tab).catch(() => ({ shown: [] }));
+  const text = maskDrawnText(tab.hidden.redact(raw ?? ''), shown, HIDDEN);
   if (!text?.trim()) return '(The page shows no text.)';
   return text.length > SIDE_TEXT_MAX ? `${text.slice(0, SIDE_TEXT_MAX - 80)}\n… (the text is longer – cut at ${SIDE_TEXT_MAX} characters)` : text;
 }
@@ -137,6 +126,7 @@ export async function evaluate(tab: SideTab, expression: string): Promise<string
   if (result.unserializableValue) text = result.unserializableValue;
   else if (result.value !== undefined) { try { text = JSON.stringify(result.value, null, 1) ?? String(result.value); } catch { text = String(result.value); } }
   else text = result.description ?? result.type ?? 'undefined';
+  text = tab.hidden.redactCodes(text);
   return text.length > SIDE_TEXT_MAX ? `${text.slice(0, SIDE_TEXT_MAX - 40)}\n… (cut)` : text;
 }
 

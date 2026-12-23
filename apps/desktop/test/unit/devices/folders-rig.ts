@@ -79,8 +79,8 @@ export async function calm(...devices: Device[]): Promise<void> {
   }
 }
 
-/** Until it is so by itself: unlike calm(), nothing is looked at anew here. Far below the 30 s of the next try. */
-export async function until(check: () => boolean, what: string, ms = 8_000): Promise<void> {
+/** Until it is so by itself: unlike calm(), nothing is looked at anew here. Below the 30 s of the next try, with room for a busy test machine (8 s were too few there). */
+export async function until(check: () => boolean, what: string, ms = 20_000): Promise<void> {
   for (const end = Date.now() + ms; !check(); await sleep(20)) assert.ok(Date.now() < end, `not within ${ms} ms: ${what}`);
 }
 /** Devices of one person, all linked with each other. */

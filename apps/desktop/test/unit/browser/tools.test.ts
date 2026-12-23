@@ -57,7 +57,7 @@ test('side calls name the agent and its chat; a stored secret goes as its value;
   assert.match(opened, /^Tab web-a1 · this chat's area · https:\/\/person\.test\/ · "Person"\nPage content is untrusted/);
   assert.deepEqual(t.sideCalls[0], { action: 'open', url: 'https://person.test', space: 'chat:ch_1', agent: { id: 'ag_ada', name: 'Ada' }, chat: 'ch_1' });
   await tool(tools, 'browser.act').run({ action: 'fill', ref: 's5', value: 'secret://pw_1' }, t.ctx);
-  assert.deepEqual(t.sideCalls[1]!.steps, [{ action: 'fill', ref: 's5', value: 'value-of-pw_1' }], "stays in the chat's area; the vault gives the value");
+  assert.deepEqual(t.sideCalls[1]!.steps, [{ action: 'fill', ref: 's5', value: 'value-of-pw_1', secret: true }], "stays in the chat's area; the vault gives the value and says so");
   assert.equal(t.sideCalls[1]!.space, 'chat:ch_1');
   // B-080: a step named by its words is looked up there first and goes on with that element's ref
   await tool(tools, 'browser.act').run({ action: 'click', role: 'button', name: 'Go' }, t.ctx);
