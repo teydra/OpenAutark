@@ -14,6 +14,10 @@ final class WakePace {
     /** The first pause after a loss; the same again after 60 s, then every 5 minutes. */
     static final long AGAIN_MS = 15_000;
 
+    /** So long it must give sound before a loss is a first one again. More than WakeEar.MUTE: some phones give a barred microphone an instant
+     *  of sound and then only zeros (emulator runs 51156563294, 51231569748), and each such instant began the pauses anew. */
+    static final long STEADY_MS = 60_000;
+
     /** So long the dark phone stays awake after its PC was last there: a short drop is mended by the link's own tries, which
      *  need the processor. After it the phone sleeps. The PC coming back wakes it only while the connection that tells of it still
      *  stands (UseLink.onReach); the rest is the alarm's (ASK_MS). */
@@ -29,7 +33,7 @@ final class WakePace {
     static final long NONE = -1;
 
     private int losses;
-    private long not, seen = -AWAY_MS, rings = NONE, tries = Long.MIN_VALUE;
+    private long not, since = NONE, seen = -AWAY_MS, rings = NONE, tries = Long.MIN_VALUE;
     private boolean front, was;
 
     /** Each look (`now`: SystemClock.elapsedRealtime): whether the listener may open now. `on`: the switch; `allowed`: the
@@ -45,13 +49,21 @@ final class WakePace {
 
     /** The listener lost its microphone at `now`: the pause before the next try, which grows with each loss in a row. */
     long lost(long now) {
+        gives(now, false);
         long pause = again(losses++);
         not = now + pause;
         return pause;
     }
 
-    /** It gives sound, or the words were heard: the microphone works, the next loss is a first one again. */
+    /** The words were heard: the microphone works, the next loss is a first one again. */
     void heard() { losses = 0; }
+
+    /** Each look: whether the listener gives sound now. Once it did for STEADY_MS, the next loss is a first one again. */
+    void gives(long now, boolean sound) {
+        if (sound && since == NONE) since = now;
+        if (since != NONE && now - since >= STEADY_MS) losses = 0;
+        if (!sound) since = NONE;
+    }
 
     /** Each look: whether the locked phone's processor stays on until the next one. `reached`: the PC is there. The time counts from the
      *  look that first misses it – the one before it may be long ago. */

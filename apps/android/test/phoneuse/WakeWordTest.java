@@ -297,7 +297,8 @@ public final class WakeWordTest {
         // emulator run 51199462408 (Android 12): closed for its silence, the listener heard nothing for up to five minutes after the sound was back
         int anew = follow.indexOf("if (deaf && may) wakeLost(wake);");
         check(anew > pace && anew < follow.indexOf("if (!state.may())") && follow.split("wakeLost\\(", -1).length == 2, "a silent listener is closed only to be opened anew in the same look, and stays open until then");
-        check(follow.contains("if (wake != null && wake.sounds()) { wakeDeaf = false; wakePace.heard(); }"), "once there is sound the notice says \"Listening\" again, and the next loss is a first one");
+        check(follow.contains("boolean gives = wake != null && wake.sounds();") && follow.contains("if (gives) wakeDeaf = false;"), "once there is sound the notice says \"Listening\" again");
+        check(follow.contains("wakePace.gives(SystemClock.elapsedRealtime(), gives);") && !follow.contains("wakePace.heard()"), "and the pace hears of it at every look: an instant of sound is no working microphone");
         check(follow.contains("if (wakeSeenDark && !dark) wakePace.free();"), "unlocking lets a lost microphone be tried at once");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
         String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
