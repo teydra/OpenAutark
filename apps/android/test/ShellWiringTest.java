@@ -162,7 +162,7 @@ public final class ShellWiringTest {
         check(lines.contains("if (!parked) PairScreens.stop();\n        String gate") && main.contains("PairScreens.show(this, pairHost, code,"), "opening a page keeps a parked pairing; the levels have a host of their own");
         check(main.contains("if (parked && companies.setCurrent(shown)) {") && main.contains("if (parked) { backParked(); return; }"), "a pairing that finishes meanwhile waits for Back");
         check(parkedPair.contains("scan.stop()") && parkedPair.contains("scan.start()") && !parkedPair.contains("typed =") && !parkedPair.contains("onCode"), "parking rests the camera and drops no code and no pairing");
-        check(port.contains("if (send(feedbackOpen)) feedbackOpen = null;") && port.indexOf("sendFeedbackOpen();") < port.indexOf("void openFeedback("), "'feedback.open' waits for the page's port");
+        check(port.contains("if (offer.taken() && send(feedbackOpen)) feedbackOpen = null;") && port.indexOf("sendFeedbackOpen();") < port.indexOf("void openFeedback("), "'feedback.open' waits for the page's port");
         check(main.contains("adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)"), "a single key changes the volume as Android would");
         check(main.contains("feedbackKeys(step.feedback > 0)") && main.contains("port.feedback(down)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
         check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");

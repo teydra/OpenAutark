@@ -166,6 +166,7 @@ final class NativePort {
     private final PhoneSpeech speech;
     private final PhoneDownloads downloads;
     private WebMessagePort port;
+    private final PortOffer offer = new PortOffer();
     private static final java.util.concurrent.atomic.AtomicInteger SYNC_PORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int syncGeneration, syncProbe;
     private WebView view;
@@ -178,6 +179,8 @@ final class NativePort {
     private String crash;
     /** 'feedback.open' until a page has its port; it goes with the page it waits for (leave). */
     private JSONObject feedbackOpen;
+    /** 'share' until a page has its port; it goes with the page it waits for, like feedbackOpen. */
+    private JSONObject sharing;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
     /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
@@ -221,10 +224,16 @@ final class NativePort {
         // A stored file opened as the whole page (GET /files/<sha>) is the person's content, not the app: no port.
         String path = Uri.parse(url).getPath();
         if (path != null && path.startsWith("/files/")) return;
+        offer.page();
+        hand(loaded, own);
+    }
+
+    /** Hands the page a port, and a new one as long as the page stays silent (PortOffer): a port can be handed over only once. */
+    private void hand(WebView loaded, String own) {
         WebMessagePort[] ends = loaded.createWebMessageChannel();
         WebMessagePort mine = ends[0];
         mine.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-            @Override public void onMessage(WebMessagePort from, WebMessage message) { if (port == mine) receive(message.getData()); }
+            @Override public void onMessage(WebMessagePort from, WebMessage message) { if (port == mine) { taken(); receive(message.getData()); } }
         }, main);
         loaded.postWebMessage(new WebMessage("autark-port", new WebMessagePort[] { ends[1] }), Uri.parse(own));
         port = mine;
@@ -242,11 +251,19 @@ final class NativePort {
         sendPhonePc();
         PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
-        sendCrash();
-        sendFeedbackOpen();
         PhoneSignIn.page(own, signIn);
         CallSound.listen(callSound);
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
+        long wait = offer.offered();
+        if (wait != PortOffer.NONE) main.postDelayed(() -> { if (port == mine && !offer.taken()) { close(); hand(loaded, own); } }, wait);
+    }
+
+    /** The page has its port: what is said only once goes now, not into a port that may be lost. */
+    private void taken() {
+        if (!offer.heard()) return;
+        sendCrash();
+        sendFeedbackOpen();
+        sendShare();
     }
 
     /** 21.12.2026: this phone's own usage-count switch with its words, for its row in Settings › General (ui/lib/phone-usage.ts); `own` tells a page it is not a PC's value. */
@@ -415,7 +432,7 @@ final class NativePort {
     }
 
     private void sendCrash() {
-        if (crash == null || !send(message("crash", "text", crash))) return;
+        if (crash == null || !offer.taken() || !send(message("crash", "text", crash))) return;
         crash = null;
         CrashReport.clear(activity); // handed over: the page keeps it in its report (and its outbox while the PC is away)
     }
@@ -473,8 +490,11 @@ final class NativePort {
 
     /** Shared into Autark: the text (or null) and how many files wait for the page's next file chooser. */
     void share(String text, int files) {
-        try { JSONObject out = new JSONObject().put("t", "share").put("files", files); if (text != null) out.put("text", text); send(out); } catch (JSONException ignored) { /* never for these values */ }
+        try { JSONObject out = new JSONObject().put("t", "share").put("files", files); if (text != null) out.put("text", text); sharing = out; } catch (JSONException ignored) { /* never for these values */ }
+        sendShare();
     }
+
+    private void sendShare() { if (offer.taken() && send(sharing)) sharing = null; }
 
     /** FCMWSZNH: a picture the keyboard handed over (KeyboardContent) – the page pastes it into its focused field. Any thread. */
     void paste(String name, String mime, String base64) {
@@ -528,7 +548,7 @@ final class NativePort {
         sendFeedbackOpen();
     }
 
-    private void sendFeedbackOpen() { if (send(feedbackOpen)) feedbackOpen = null; }
+    private void sendFeedbackOpen() { if (offer.taken() && send(feedbackOpen)) feedbackOpen = null; }
 
     PhoneDownloads downloads() { return downloads; }
 
@@ -555,6 +575,7 @@ final class NativePort {
     /** The page is left for good: a picture that still waits for it never reaches the next page, which may be another company's. */
     void leave() {
         feedbackOpen = null;
+        sharing = null;
         close();
     }
 
@@ -583,6 +604,7 @@ final class NativePort {
         JSONObject in;
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
         switch (in.optString("t")) {
+            case "port": break; // the page has it: taken() heard it
             case "link": linkFrame(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
