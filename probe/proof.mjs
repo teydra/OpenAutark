@@ -351,8 +351,18 @@ async function offByItself(label, ms) {
   check(!!(await until(() => !awake(), 70_000, 200)), `${label}: the display went off by its own time`);
   const at = Date.now(), shut = await until(locked, ms, 200); return shut ? Date.now() - at : 0;
 }
+/** After a restart the app has to reach the PC again before the agent can work. */
+async function reachable(label) {
+  const at = Date.now(); let line = '';
+  for (let i = 0; i < 10; i += 1) {
+    if (i === 5) { say(`${label}: not reached yet, so the app is opened by hand:`, line); await byHand(); sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await sleep(5000); sh('input keyevent 3'); }
+    const run = await start(`reach-${label}`, [tree]); await run.ended(); line = await run.said(0); if (/elements/.test(line)) break; await sleep(4000);
+  }
+  return check(/elements/.test(line), `${label}: the agent reaches the phone (${((Date.now() - at) / 1000).toFixed(1)} s): ${line.slice(0, 120)}`);
+}
 /** The agent opened the phone and gave it to the person; the run waits at its last gate. */
 async function givenPhone(label) {
+  usualLock(); await reachable(label);
   const { run, from } = await opened(label, [press('show'), 'gate:end']); run.go('open'); await run.at('end'); await sleep(700);
   const there = now(`${label}-given`); check(!there.locked && there.awake && there.eye > 3, `${label}: given to the person · ${there.text}`);
   return { run, from };
