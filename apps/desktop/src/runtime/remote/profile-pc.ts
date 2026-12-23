@@ -47,7 +47,7 @@ const LINK_MS = 60_000;
 export const GRANT_MS = 370_000;
 const TAKE_FOLLOW_MS = 380_000;
 const FOLLOW_MS = 400_000;
-const pending = new Map<string, PcApproval & { folder: string }>();
+const pending = new Map<string, PcApproval & { folder: string; wanted(): boolean }>();
 /** A follow under way, by its ticket; `granted`: its grant went to the new folder, which may join with it any moment. */
 interface Follow { folder: string; key: string; grant(device: JoinerInfo): Promise<unknown>; granted?: true }
 const follows = new Map<string, Follow>();
@@ -101,7 +101,7 @@ export async function grantForPc(here: Here, record: Linked, params: unknown, ch
   if (!entry) return deny();
   const ticket = randomBytes(32).toString('hex');
   const known = isMark(mark) && checks.isDevice?.(own.pub, mark) ? { mark } : {};
-  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, folder: entry.folder });
+  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, folder: entry.folder, wanted: () => ownPc(here, record) !== undefined });
   try {
     return grantOf(await call(dirOf(here.app, entry), 'profiles.linkPc', { folder: mine.own.folder, ticket }, { timeoutMs: LINK_MS }));
   } finally { pending.delete(ticket); }
@@ -112,6 +112,7 @@ export function takePc(ticket: string, folder: string): PcApproval {
   const approval = pending.get(ticket);
   if (!approval || folder !== approval.folder) return deny();
   pending.delete(ticket);
+  if (!approval.wanted()) return deny(); // taken out here while that company answered
   const { pc, person, mark } = approval;
   return { pc, person, ...(mark ? { mark } : {}) };
 }

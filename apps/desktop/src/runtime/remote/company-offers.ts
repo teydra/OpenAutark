@@ -133,7 +133,7 @@ export class AccountOffers {
     const pub = (device as { pub?: unknown } | null)?.pub;
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: 'This phone cannot add companies here.' };
     const own = this.siblingWith(company);
-    if (own) return this.bring(own, phone, pub);
+    if (own) return this.bring(own, () => this.phone(deviceId, mark), phone.key, pub);
     let off: Offer | undefined;
     for (const pc of this.pcs()) {
       const kept = this.kept(pc).find((offer) => offer.key === company);
@@ -210,17 +210,22 @@ export class AccountOffers {
     await startCompany(dirOf(this.deps.here().app, entry), { runs, open: () => open({ id: entry.id, background: true }), startMs, time });
   }
 
-  /** A company of this PC for the phone's new key, as it stands there. */
-  private async bring(entry: CompanyEntry, phone: Asking, pub: string): Promise<Added> {
-    const { app, numbers } = this.deps.here();
-    const mine = siblings(app);
-    const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
-    if (!mine || !person) return { error: NOT_ADDED };
+  /**
+   * A company of this PC for the phone's new key, as it stands there. `now`: the phone with `key` as this list has it at that
+   * moment – that company may take minutes to start, and a phone (or the PC it came through) taken out meanwhile gets nothing.
+   */
+  private async bring(entry: CompanyEntry, now: () => Asking | undefined, key: string, pub: string): Promise<Added> {
+    const wanted = () => now()?.key === key;
     try {
       await this.started(entry);
+      const { app, numbers } = this.deps.here();
+      const mine = siblings(app);
+      const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
+      const phone = now();
+      if (!mine || !person || phone?.key !== key) return { error: NOT_ADDED };
       const stands = await this.standing(entry, mine.own.folder, person, phone, STARTED_MS);
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
-      const grant = stands && await grantPhone(app, entry, { name: phone.name, pub }, { person, ...(phone.key ? { key: phone.key } : {}) }, phone.mark, this.deps.call);
+      const grant = stands && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted);
       return grant ? { grant } : { error: NOT_ADDED };
     } catch (error) {
       this.deps.log.warn('a company was not added to a phone', { error: errorText(error) });
@@ -252,10 +257,11 @@ export class AccountOffers {
   private async phoneThrough(params: unknown, from: string): Promise<Added> {
     const { company, phone: key, device, mark, sig } = (params ?? {}) as Record<string, unknown>;
     const pub = (device as { pub?: unknown } | null)?.pub;
-    const phone = ownPc(this.deps.here(), this.record(from)) ? this.phoneBy(key, mark) : undefined;
+    const now = () => (ownPc(this.deps.here(), this.record(from)) ? this.phoneBy(key, mark) : undefined);
+    const phone = now();
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: NOT_ADDED };
     const entry = this.siblingWith(company);
-    return entry ? this.bring(entry, phone, pub) : { error: NOT_ADDED };
+    return entry ? this.bring(entry, now, phone.key, pub) : { error: NOT_ADDED };
   }
 
   /** The offers of the person's other PCs: one that is linked is asked now, one that is off as it was last heard. */

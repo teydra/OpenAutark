@@ -20,7 +20,7 @@ import { profileEntries } from '../root/profiles.ts';
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** The person tapped "Add to this device" on a linked phone: whose it is, and its key in the company that vouches for it. */
 export interface Later { person: string; key?: string }
-/** `about`: what it says about itself; `was`: no admission – the phone's mark and the keys it had there before; `wanted`: false once the phone cancelled. */
+/** `about`: what it says about itself; `was`: no admission – the phone's mark and the keys it had there before; `wanted`: false once the phone cancelled, or was taken out meanwhile. */
 interface Approval { phone: JoinerInfo; later?: Later; about?: About; was?: string[]; wanted?: () => boolean }
 /** How a sibling company on this PC is reached (tests). */
 export interface SiblingCalls { call?: typeof callCompany; runs?: typeof companyRuns }
@@ -79,10 +79,10 @@ export function ownerOf(numbers: Numbers | undefined, key: string | undefined): 
 }
 const infoOf = (name: string, pub: string): JoinerInfo => ({ id: '', name: name.trim().slice(0, 60) || 'Phone', kind: 'phone', pub, addresses: [] });
 
-/** The grant of the company `entry` here, which runs, for the new key of a linked phone whose person tapped it there; null: it refuses, or does not answer. */
-export async function grantPhone(app: App, entry: CompanyEntry, phone: { name: string; pub: string }, later: Later, mark?: string, call = callCompany): Promise<object | null> {
+/** The grant of the company `entry` here, which runs, for the new key of a linked phone whose person tapped it there; null: it refuses, or does not answer. `wanted`: asked again as the ticket is redeemed. */
+export async function grantPhone(app: App, entry: CompanyEntry, phone: { name: string; pub: string }, later: Later, mark?: string, call = callCompany, wanted?: () => boolean): Promise<object | null> {
   const { folder } = profile(app);
-  return await grantOf(app, folder, entry, { phone: infoOf(phone.name, phone.pub), later, ...(mark ? { about: { mark } } : {}) }, call) ?? null;
+  return await grantOf(app, folder, entry, { phone: infoOf(phone.name, phone.pub), later, ...(mark ? { about: { mark } } : {}), ...(wanted ? { wanted } : {}) }, call) ?? null;
 }
 
 /**
