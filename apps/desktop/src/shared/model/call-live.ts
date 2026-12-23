@@ -287,6 +287,8 @@ export interface CallLiveHub {
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
+  /** A live voice is in the call now (state.voice stays after it left). */
+  hasVoice(callId: string): boolean;
   /** The standing text a voice of the call gets now (the shared one, or `agentId`'s mouth), in named sections; undefined: no such live call. */
   brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;

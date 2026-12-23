@@ -65,8 +65,9 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const name = quiet(() => services.people?.nameOf(member.memberId), undefined) ?? 'A colleague';
   const hub = callHub(services);
   const rung: CallPersonState = { id: member.memberId, name, state: 'ringing', devices };
-  if (hub) {
-    hub.setPeople(call.callId, [...(hub.state(call.callId) ?? call).people.filter((person) => person.id !== member.memberId), rung]);
+  const people = (hub?.state(call.callId) ?? call).people;
+  if (hub && !people.some((person) => person.id === member.memberId && person.state === 'in')) { // not one who came in while the push went out
+    hub.setPeople(call.callId, [...people.filter((person) => person.id !== member.memberId), rung]);
     (options.timers ?? realTimers).set(() => {
       const now = quiet(() => hub.state(call.callId), undefined);
       if (!now?.people.includes(rung)) return; // they came, were rung again, or the call is over

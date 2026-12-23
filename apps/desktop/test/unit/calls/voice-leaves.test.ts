@@ -10,6 +10,7 @@ import { RING_MS } from '../../../src/shared/model/call.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { amongPeople } from '../../../src/runtime/calls/live/deaf-agents.ts';
 import { stopGate, wireGate } from '../../../src/runtime/calls/live/gate-wiring.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { ringColleague } from '../../../src/runtime/calls/live/ring-person.ts';
@@ -190,6 +191,24 @@ test('after the voice left a meeting, with the Gate: talk asks no model and wake
   assert.equal(w.avaTurns(), 1, 'woken once');
 });
 
+for (const [name, options, by] of [
+  ['the lead leaves a meeting by itself', { room: true }, 'agent:ag_ava'],
+  ['the person takes the lead out of a meeting', { room: true }, 'person'],
+  ['the lead leaves a call with two people', { room: false }, 'agent:ag_ava'],
+] as const) {
+  test(`${name}, and the voice stays: a question that names nobody still brings in who listens`, async (t) => {
+    const w = await world(options);
+    if (!options.room) w.hub.setPeople('call_1', [person('human'), person('per_mia')]);
+    const asked = gated(t, w);
+    w.hub.setRole('call_1', 'ag_ava', 'out', by);
+    assert.ok(w.voice.sessionOf('call_1'));
+    hears(w.socket, 'Wann war noch mal das Datum der Freigabe?');
+    for (let i = 0; i < 15; i += 1) await w.pass(200);
+    assert.equal(asked.length, 1);
+    assert.equal(w.roles().ag_ben, 'in');
+  });
+}
+
 test('an agent the person took out of the call does not come back when its name is said', async (t) => {
   const w = await world({ room: true });
   gated(t, w);
@@ -220,6 +239,27 @@ test('a colleague who was rung and never came does not hold the call: the goodby
   answers(w.socket, BYE);
   await w.pass(PLAYED_MS + 50);
   assert.deepEqual(w.ended, ['call_1']);
+});
+
+test('a colleague who comes in while their ring still goes out is not shown as ringing, then missed', async () => {
+  const w = await world();
+  const services = { ...w.services, chats: { members: () => [{ memberId: 'per_mia', kind: 'human' }] } } as unknown as RuntimeServices;
+  useCallHub(services, w.hub);
+  const mia = () => w.hub.state('call_1')!.people.filter((one) => one.id === 'per_mia').map((one) => one.state);
+  const ringing = ringColleague(services, w.hub.state('call_1')!, 'ag_ava', 'per_mia', 'Please look', { timers: w.timers });
+  w.hub.setPeople('call_1', [person('human'), person('per_mia')]);
+  await ringing;
+  assert.deepEqual(mia(), ['in']);
+  await w.pass(RING_MS + 1_000);
+  assert.deepEqual(mia(), ['in']);
+});
+
+test('a meeting that never had a live voice: a lead that left does not make the others deaf', async () => {
+  const s = liveSetup();
+  s.db.run(`UPDATE conversations SET settings = json_set(settings, '$.room', json('true')) WHERE id = ?`, [s.call]);
+  s.startCall('call_1');
+  const services = s.services as unknown as RuntimeServices;
+  assert.equal(amongPeople(services, s.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava')), false);
 });
 
 test('a call without a live voice: what the person says wakes who is in, not who left', async () => {

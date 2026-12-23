@@ -12,9 +12,10 @@ import { callHub } from './hub-of.ts';
 
 const NOBODY: ReadonlySet<string> = new Set();
 
-/** The voice left a meeting, and its lead with it: the people talk to each other. */
+/** The voice left a meeting, and its lead with it: the people talk to each other. While a voice is still in, a lead that left changes nothing: it speaks for the others. */
 export function amongPeople(s: Pick<RuntimeServices, 'chats'>, state: CallLiveState): boolean {
-  return state.agents.some((agent) => agent.agentId === state.lead && agent.role === 'out') && !justTheTwo(s, state);
+  return state.voice !== undefined && state.agents.some((agent) => agent.agentId === state.lead && agent.role === 'out')
+    && !quiet(() => callHub(s)?.hasVoice(state.callId), false) && !justTheTwo(s, state);
 }
 
 export function deafAgents(s: Pick<RuntimeServices, 'chats'>, message: Message): ReadonlySet<string> {

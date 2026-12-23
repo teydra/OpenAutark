@@ -23,8 +23,17 @@ const HANG_UP = /(?:^|[^\p{L}])(?:ich leg(?:e)?(?: (?:dann|also|mal))? (?:jetzt|
 const ABOUT = /(?:^|[^\p{L}])(?:wenn|falls|sobald|bevor|nachdem|bis du|bis sie|ob|dass|nicht|nie|kein|keine|sag|sage|sagst|sagt|sagte|sagen|satz|if|when|once|before|after|until|unless|whether|that|not|never|don't|won't|say|says|said|saying|sentence|words?)(?![\p{L}])/u;
 const QUOTE_BEFORE = /["“”„«»‚‘:]\s*$/u;
 const QUOTE_AFTER = /^\s*[.!]?["“”»«]/u;
-const GOODBYE = /(?:^|[^\p{L}])(?:tschüss|tschüß|tschau|ciao|servus|pfiat di|auf wiederhören|auf wiedersehen|bis (?:dann|später|bald|gleich|morgen|nachher)|mach'?s gut|schönen (?:tag|abend)|gute nacht|bye|goodbye|see you|talk (?:to you )?(?:soon|later)|take care|good night|have a (?:good|nice|great))(?![\p{L}])/u;
-const TAIL_WORDS = 8;
+/** A day or a time to meet again; "bis Montag ist das fertig" and "ich mache das bis Montag" are work, no goodbye. */
+const AGAIN = String.raw`(?<=(?:^|[^\p{L}\s]|(?:^|[^\p{L}])(?:dann|also|und|ja|gut|okay|ok|klar|tschüss|tschüß|ciao|servus|danke))\s*)bis (?:dann|später|bald|gleich|nachher|morgen|übermorgen|demnächst|heute abend|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|nächste woche|nächstes (?:mal|jahr)|zum nächsten mal|nach (?:den feiertagen|weihnachten))(?!\s+(?:habe?|hat|hast|ist|sind|bin|mache?|kann|wird|werde|schaffe?|liegt|steht|geht|muss|soll|will|bekommst|fertig)(?!\p{L}))`;
+const GOODBYE = new RegExp(String.raw`(?:^|[^\p{L}])(?:tschüss|tschüß|tschau|ciao|servus|pfiat di|auf wiederhören|auf wiedersehen|${AGAIN}|macht?(?:'?s| es) gut|schöne[ns]? (?:tag|nachmittag|abend|feierabend|wochenende|woche|feiertage|weihnachten|urlaub)|frohe (?:weihnachten|feiertage|ostern)|frohes (?:fest|neues)|guten rutsch|alles gute|gute nacht|bye|goodbye|see you|talk (?:to you )?(?:soon|later)|until (?:then|tomorrow|next time|next week)|take care|good night|have a (?:good|nice|great)|merry christmas|happy (?:holidays|new year))(?!\p{L})`, 'u');
+/** With the sentence before it also a thank-you is the end; alone it is an answer like any other. */
+const THANKS = /(?:^|[^\p{L}])(?:danke|dankeschön|vielen dank|besten dank|herzlichen dank|thanks|thank you)(?!\p{L})/u;
+/** Not the end after all. */
+const HOLDS = /(?:^|[^\p{L}])(?:aber|warte|wartet|moment|sekunde|noch (?:was|etwas|eins)|eine sache|eine frage|but|wait|hold on|one (?:more|thing)|actually)(?!\p{L})/u;
+/** The person's name after the sentence: "…, Mia." – read in the text as it is written. */
+const NAME_AFTER = /(?:auf|now),\s+\p{Lu}[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]+)?\s*[.!…]*\s*$/u;
+const GOODBYE_WORDS = 8;
+const TAIL_WORDS = 12;
 /** What may stand between the sentence and a goodbye after it: a mark, or a joining word. "Ich lege jetzt auf deinen Tisch …" is none. */
 const JOINED = /^\s*(?:[^\p{L}\s]|(?:und|and|dann|also|so|then)(?!\p{L}))/u;
 
@@ -34,7 +43,14 @@ const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ' ').tri
 /** Nothing but a short goodbye. */
 export function onlyGoodbye(text: string): boolean {
   const said = plain(text);
-  return !said.includes('?') && GOODBYE.test(said) && bare(said).split(' ').length <= TAIL_WORDS;
+  return !said.includes('?') && GOODBYE.test(said) && bare(said).split(' ').length <= GOODBYE_WORDS;
+}
+
+/** What stands after the sentence is still its end: a goodbye, a wish, a thank-you, the person's name. */
+function ends(after: string, text: string): boolean {
+  if (after.includes('?') || HOLDS.test(after) || bare(after).split(' ').length > TAIL_WORDS) return false;
+  const at = [GOODBYE, THANKS].map((one) => one.exec(after.trim())?.index).filter((index) => index !== undefined);
+  return at.length ? JOINED.test(after) || at.includes(0) : NAME_AFTER.test(text);
 }
 
 /** The voice says that it hangs up now, as the last thing of its answer (a short goodbye may follow). */
@@ -47,11 +63,11 @@ export function hangsUp(text: string): boolean {
   const lead = said.slice(0, last.index + (/^[^\p{L}]/u.test(last[0]) ? 1 : 0));
   const sentence = lead.slice(Math.max(...['.', '!', '?', '…'].map((mark) => lead.lastIndexOf(mark))) + 1);
   if (QUOTE_BEFORE.test(lead) || ABOUT.test(sentence)) return false;
-  return !bare(after) || (onlyGoodbye(after) && (JOINED.test(after) || GOODBYE.exec(after.trim())?.index === 0));
+  return !bare(after) || ends(after, text);
 }
 
-/** A goodbye the voice said: its timer, and whether somebody spoke since. */
-export interface Goodbye { timer?: unknown; answered?: true }
+/** A goodbye the voice said: its timer, whether somebody spoke since, and that the last agent's note may still come after the answer it is in. */
+export interface Goodbye { timer?: unknown; answered?: true; note?: true }
 /** The answer a voice is in: when it began, how much sound of it came, and when somebody else was last heard. */
 export interface Speaking { began: number; bytes: number; otherAt?: number; talking?: true; over?: true }
 
@@ -87,8 +103,9 @@ export class HangUps {
 
   /** The last agent leaves the call: the voice ends the answer it is in, may still say `soon` a word, then it goes. */
   leaves(held: Held, soon: boolean): void {
-    held.goodbye = {};
-    this.wait(held, held.speaking && !held.speaking.over ? TALK_MS : soon ? ANSWER_MS : 0); // in an answer: its end decides (said)
+    const speaks = held.speaking && !held.speaking.over; // in an answer: its end decides (said)
+    held.goodbye = speaks && soon ? { note: true } : {};
+    this.wait(held, speaks ? TALK_MS : soon ? ANSWER_MS : 0);
   }
 
   /** The voice is gone, or stays after all. */
@@ -104,7 +121,7 @@ export class HangUps {
     const played = PLAYED_MS + Math.max(0, speaking ? speaking.began + speaking.bytes / BYTES_PER_MS - now : 0);
     const other = speaking?.otherAt === undefined ? 0 : speaking.otherAt + (speaking.talking ? TALK_MS : ANSWER_MS) - now; // somebody spoke into it
     if (other > 0) held.goodbye.answered = true;
-    this.wait(held, Math.max(played, other));
+    this.wait(held, Math.max(played, other, before?.note ? ANSWER_MS : 0));
   }
 
   private other(held: Held, begins: boolean): void {

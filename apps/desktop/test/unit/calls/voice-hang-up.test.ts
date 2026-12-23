@@ -20,6 +20,19 @@ test('the sentence it hangs up with', () => {
     'Not a problem. Bye! I am hanging up now. Take care!',
     'Ich lege jetzt auf und wünsche dir einen schönen Tag!',
     'Ich lege jetzt auf bis morgen',
+    'Ich lege jetzt auf...',
+    'Ich lege jetzt auf, Mia.',
+    'Ich lege jetzt auf, Mia. Tschüss!',
+    'Ich lege jetzt auf. Danke!',
+    'Ich lege jetzt auf. Vielen Dank für das Gespräch und noch einen schönen Abend!',
+    'Ich lege jetzt auf. Bis Montag!',
+    'Ich lege jetzt auf. Bis nächste Woche, Mia!',
+    'Ich lege jetzt auf. Schönen Feierabend!',
+    'Ich lege jetzt auf. Schönes Wochenende euch!',
+    'Ich lege jetzt auf. Mach es gut!',
+    'Ich lege jetzt auf. Frohe Weihnachten!',
+    "I'm hanging up now. Merry Christmas!",
+    "I'm hanging up now. Thanks for the call, and until next week!",
   ]) assert.equal(hangsUp(line), true, line);
 });
 
@@ -41,10 +54,21 @@ test('talk about hanging up is not hanging up', () => {
     'Ich lege jetzt auf. Warte, Ben hat dir gerade die Datei geschickt.',
     'Ich lege jetzt auf den Tisch, was du brauchst.',
     'Ich lege jetzt auf deinen Schreibtisch die Notiz, bis morgen.',
+    'Ich lege jetzt auf, Moment.',
+    'Ich lege jetzt auf. Danke, aber du hast noch nicht gesagt, wann.',
+    'Ich lege jetzt auf. Danke, eine Sache noch: Ben sucht dich.',
+    "I'm hanging up now. Thanks – wait, Ben just wrote.",
+    'Ich lege jetzt auf keinen Fall auf.',
+    'Ich lege jetzt auf Wiedervorlage.',
+    'Ich lege jetzt auf deinen Tisch die Blumen, danke.',
+    "I'm hanging up now the picture.",
+    'Er sagte: Ich lege jetzt auf.',
     'Tschüss, bis später!',
     '',
   ]) assert.equal(hangsUp(line), false, line);
   assert.equal(onlyGoodbye('Bis später!'), true);
+  for (const line of ['Bis Montag!', 'Alles klar, bis Montag, Mia.', 'Ja, bis morgen!', 'Schönen Feierabend!', 'Merry Christmas to you too!']) assert.equal(onlyGoodbye(line), true, line);
+  for (const line of ['Danke, ich schaue nach.', 'Ich mache das bis Montag.', 'Klar, bis Montag ist das fertig.', 'Ja, bis morgen habe ich das.']) assert.equal(onlyGoodbye(line), false, line);
   assert.equal(onlyGoodbye('Klar, ich warte.'), false);
   assert.equal(onlyGoodbye('Bye – or was there something else?'), false);
 });
@@ -157,7 +181,7 @@ test('the last agent leaves while the voice is in an answer: that answer is hear
   const w = world();
   w.ups.event(w.held, 'answerStarted');
   w.pass(500);
-  w.ups.leaves(w.held, true);
+  w.ups.leaves(w.held, false);
   w.pass(ANSWER_MS + 2_000);
   assert.deepEqual(w.gone, [], 'it still speaks');
   w.ups.event(w.held, 'said', 'Gut, dann schaue ich mir den Build an.');
@@ -166,6 +190,22 @@ test('the last agent leaves while the voice is in an answer: that answer is hear
   assert.deepEqual(w.gone, []);
   w.pass(50);
   assert.equal(w.gone.length, 1);
+});
+
+test('the last agent leaves with a note while the voice is in an answer: the note is still said after it, and then it goes', () => {
+  for (const says of [true, false]) {
+    const w = world();
+    w.ups.event(w.held, 'answerStarted');
+    w.pass(500);
+    w.ups.leaves(w.held, true);
+    w.ups.event(w.held, 'said', 'Das Datum ist der zwölfte.');
+    w.ups.event(w.held, 'answerDone');
+    w.pass(ANSWER_MS - 500);
+    assert.deepEqual(w.gone, [], 'the note can still begin');
+    if (says) { w.answers('Ich kümmere mich um den Build.', 4_000); w.pass(PLAYED_MS - 50); assert.deepEqual(w.gone, [], 'heard to its end'); }
+    w.pass(says ? 50 : 500);
+    assert.equal(w.gone.length, 1, `note said: ${says}`);
+  }
 });
 
 test('a voice that closed or whose call ended meanwhile does nothing', () => {

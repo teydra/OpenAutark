@@ -274,10 +274,14 @@ export class Gate {
       hub.setGate(callId, { pending: false });
       return this.unasked(callId, number, 'overtaken');
     }
+    const now = hub.state(callId);
+    if (now && this.deps.amongPeople?.(now)) { // the voice left while Luna thought: nobody comes in for what was said to it
+      hub.setGate(callId, { pending: false });
+      return this.unasked(callId, number, 'overtaken');
+    }
     const read = answer === undefined ? undefined : readListenerAnswer(answer, candidates);
     const ms = clock.now() - started;
     if (!read) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'fallback', ms, ...(late ? { late } : {}) }, sentence);
-    const now = hub.state(callId);
     const floor = Boolean(now?.floor && this.deps.bids);
     const bids = read.bids.filter(({ agentId }) => {
       const role = now?.agents.find((agent) => agent.agentId === agentId)?.role;
