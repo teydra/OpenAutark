@@ -1,5 +1,3 @@
-# Rooms, music and noise once more, now without the 232 songs of MUSAN whose own licence does not clearly allow it (musan-left-out.txt),
-# and the talk that has this music behind it. Everything mixed before 23 December, 18:00 has the old music in it.
-1 base
-2 talk train 3 10
-2 talk choose 2 10
+1 still train as:rows-still-train
+1 still choose as:rows-still-choose
+2 quiet rows-still-choose as:still-count

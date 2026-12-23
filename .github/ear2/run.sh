@@ -235,6 +235,36 @@ train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...
   # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
   timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 "${words[@]}" | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
   lap trained; ls -la out ;;
+still) # still <train|choose>: still sounds without the words (still.py). train: rows for a training; choose: rows of other people's, and the same as raw/ to count wrong hits an hour
+  space; PART=$2; venv plain numpy scipy soundfile; go plain still.py try > try.txt || { cat try.txt; exit 1; }; lap tried
+  sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null
+  mkdir -p down/fsd down/wav down/cv pools; fetch base sound; rm -f sound/{talk,music}-*; lap base there
+  Z=https://zenodo.org/records
+  get "$Z/4060432/files/FSD50K.metadata.zip?download=1" -o down/fsd/meta.zip; get "$Z/4060432/files/FSD50K.ground_truth.zip?download=1" -o down/fsd/gt.zip
+  printf '%s\n' 'b9ea0c829a411c1d42adb9da539ed237  down/fsd/meta.zip' 'ca27382c195e37d2269c4c866dd73485  down/fsd/gt.zip' | md5sum -c -
+  go plain still.py list "$PART" "$W/down/fsd/meta.zip" "$W/down/fsd/gt.zip" "$W/out/fsd50k-$PART.tsv" > down/fsd.curl
+  (cd down/wav && curl -sSfL --parallel --parallel-max 12 --retry 8 --retry-all-errors -K ../fsd.curl) || echo "some of FSD50K did not come"
+  go plain still.py fsd "$PART" "$W/out/fsd50k-$PART.tsv" "$W/down/wav" "$W/pools"; rm -r down/wav; lap fsd there
+  export C=https://raw.githubusercontent.com/iiscleap/Coswara-Data/4942c97e31de7180a93d17f2e7530a9c543cfd50 PART
+  get "$C/combined_data.csv" -o down/people.csv
+  one() { for s in $(echo {a..z} | tr ' ' '\n' | head -"$2"); do get "$C/$1/$1.tar.gz.a$s"; done | tee >(sha256sum | sed "s/-/coswara $1.tar.gz/" >> "$W/out/sums-$PART.txt") | go plain still.py coswara "$PART" "$W/down/people.csv" "$1" "$W/pools"; }; export -f one
+  case $PART in train) printf '%s\n' '20200415 9' '20200416 11' '20200417 10' '20200502 9' ;; choose) printf '%s\n' '20210406 4' '20210507 3' '20210618 4' '20210816 4' ;; esac | xargs -P 4 -L 1 bash -c 'set -eo pipefail; one "$@"' _; lap coswara there
+  if [ "$PART" = train ]; then
+    if get --max-time 2400 "$Z/7024894/files/public_dataset_v3.zip?download=1" -o down/cv/c.zip && echo '7c6cdf184748a2600538c331ba0ba718  down/cv/c.zip' | md5sum -c -; then go plain still.py coughvid "$W/down/cv/c.zip" "$W/pools"; else echo "LEFT OUT coughvid"; fi; rm -f down/cv/c.zip; lap coughvid there
+    for k in breath:4 handling:2 hiss:3 cough:2 room:2 event:2; do for ((i = 1; i <= ${k#*:}; i++)); do echo "${k%:*} $i"; done; done |
+      xargs -P 4 -L 1 bash -c 'set -e; go plain still.py train "$W/pools" "$W/sound" "$1" "$2" 3400 "$W/out/train"' _
+  else
+    printf '%s\n' 'breath 2' 'hiss 1.5' 'handling 1.5' 'room 1' 'cough 1' 'event 1' | xargs -P 4 -L 1 bash -c 'set -e; go plain still.py choose "$W/pools" "$W/sound" "$1" "$2" "$W/out"' _
+  fi; lap made; du -sh out/*; ls -la out/* ;;
+quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...]: wrong hits an hour on still sounds, of the net in the app on main and of others, by the app's own Java on main
+  space; venv plain numpy scipy; shift; fetch "$1" given; shift; mkdir -p nets scores main
+  git -C "$REPO" fetch -q --depth 1 origin main; git -C "$REPO" archive FETCH_HEAD apps/android/app/src/main apps/android/hotword/Ear.java | tar -x -C main
+  javac -encoding UTF-8 -d classes -sourcepath main/apps/android/app/src/main/java main/apps/android/hotword/Ear.java
+  cp main/apps/android/app/src/main/res/raw/hey_autark.bin nets/today.bin; sha256sum nets/today.bin
+  for pair in "$@"; do fetch "${pair#*=}" "trained/${pair%%=*}"; cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin"; done
+  for n in nets/*.bin; do n=$(basename "$n" .bin); mkdir -p "scores/$n"; for f in given/raw/*.raw; do echo "$n $(basename "$f" .raw)"; done; done |
+    xargs -P 4 -L 1 bash -c 'set -e; java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear scores "$W/nets/$1.bin" "$W/given/raw/$2.raw" 0.3 > "$W/scores/$1/$2.tsv"' _; lap listened
+  go plain still.py count "$W/scores" "$W/given/raw" | tee out/count.txt; cp -r scores out/ ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"
