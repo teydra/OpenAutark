@@ -327,6 +327,7 @@ public final class ShellSetup extends Activity {
         refused(null);
         if (!current()) return;
         if (!two.begin(SystemClock.elapsedRealtime(), UseService.acted())) { refused(ShellWords.AGENT); return; }
+        String asked = device;
         if (!getSystemService(KeyguardManager.class).isDeviceSecure()) { two.ask(SystemClock.elapsedRealtime()); watch(); return; }
         auth = new CancellationSignal();
         try {
@@ -336,6 +337,7 @@ public final class ShellSetup extends Activity {
                 .build().authenticate(auth, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
                         auth = null;
+                        if (!asked.equals(device)) return; // the page is another company's by now
                         two.first(SystemClock.elapsedRealtime());
                         if (front) watch();
                     }
