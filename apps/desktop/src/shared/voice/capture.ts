@@ -36,6 +36,8 @@ export interface CaptureOptions {
   /** The caller watches that blocks come (ui/lib/live-microphone.ts): opened without waiting for the graph to run, as a
    *  context that never answers would hold it on "starting". Others wait, so a graph that cannot run is an error to them. */
   watched?: boolean;
+  /** The graph runs without a loudspeaker behind it: one that restarts or changes (a phone's call route) cannot make it stand still. */
+  sinkless?: boolean;
   /** Where the blocks go; without it only the stream is opened. */
   onSamples?: CaptureListener;
   /** The AudioWorklet module and processor name to tap with; absent or failing: the ScriptProcessorNode. */
@@ -60,7 +62,7 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
   const BLOCK = 4096;
   const onSamples = options.onSamples;
   const scope = globalThis as unknown as {
-    AudioContext: new (init?: { sampleRate?: number }) => AudioContextLike;
+    AudioContext: new (init?: { sampleRate?: number; sinkId?: { type: 'none' } }) => AudioContextLike;
     AudioWorkletNode?: new (context: AudioContextLike, name: string, init: unknown) => { port: { onmessage: ((event: { data: unknown }) => void) | null; close(): void } } & AudioNodeLike;
   };
   interface AudioNodeLike { connect(to: unknown): unknown; disconnect(): void }
@@ -104,10 +106,11 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
   /** A context at `sampleRate` when the browser allows it (else the device rate) with its tap; the stream is connected later. */
   const readyGraph = async (listener: CaptureListener, sampleRate?: number): Promise<Graph> => {
     let context: AudioContextLike | null = null;
+    const sink = options.sinkless ? { sinkId: { type: 'none' as const } } : {};
     if (sampleRate) {
-      try { context = new scope.AudioContext({ sampleRate }); } catch { /* this device or browser cannot: its own rate */ }
+      try { context = new scope.AudioContext({ sampleRate, ...sink }); } catch { /* this device or browser cannot: its own rate */ }
     }
-    const running = context ?? new scope.AudioContext();
+    const running = context ?? new scope.AudioContext(sink);
     try {
       const rate = running.sampleRate;
       const frames = options.blockMs ? Math.max(128, Math.round(rate * options.blockMs / 1000)) : BLOCK;
