@@ -54,14 +54,22 @@ export class MeshMethods {
   floor(method: string): boolean { return this.entries.get(method)?.floor === true; }
 
   /**
-   * What a link answers for `method`: its handler when the link's kind and floor allow it; a refusal when they do not
+   * What a link answers for `method`: its handler when the link's kind and floor allow it – asked again after the wait for `agree` –; a refusal when they do not
    * (`below`: the other PC is below the floor – `tooOld` names it); undefined for a method nobody registered.
    */
-  resolve(method: string, kind: LinkKind, below: boolean, tooOld: () => Error): PeerHandler | undefined {
+  resolve(method: string, kind: () => LinkKind, below: boolean, tooOld: () => Error): PeerHandler | undefined {
     const entry = this.entries.get(method);
     if (below && !entry?.floor) return async () => { throw tooOld(); };
     if (!entry) return undefined;
-    if (entry.kinds.has(kind)) return entry.floor || entry.kinds.has('employee') ? entry.handler : async (params, from, signal) => { await this.agree?.(from); return entry.handler(params, from, signal); };
-    return async () => { throw new WorkforceError('forbidden', REFUSED[kind]); };
+    const refused = () => { const now = kind(); return entry.kinds.has(now) ? undefined : new WorkforceError('forbidden', REFUSED[now]); };
+    const error = refused();
+    if (error) return async () => { throw error; };
+    if (entry.floor || entry.kinds.has('employee')) return entry.handler;
+    return async (params, from, signal) => {
+      await this.agree?.(from);
+      const late = refused();
+      if (late) throw late;
+      return entry.handler(params, from, signal);
+    };
   }
 }

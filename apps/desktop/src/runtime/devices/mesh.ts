@@ -27,7 +27,7 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { sendWake, wakeKey, type Waker } from './wake.ts';
+import { capsTold, sendWake, wakeKey, type Waker } from './wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
@@ -96,7 +96,7 @@ export class DeviceMesh implements DeviceService {
     this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); }, deps.random);
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
     this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(deps.db, this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
-    this.register('device.caps', async () => this.self().caps, EVERY_LINK, floor);
+    this.register('device.caps', async (_params, from) => capsTold(this.self().caps, this.mine(from)), EVERY_LINK, floor);
     this.register(ADDRESSES_METHOD, async (params, from) => this.received(params, from), EVERY_LINK, floor);
     this.register(BYE_METHOD, async (params, from) => { if (isLeft(params)) setTimeout(() => { try { this.revoke(from); } catch { /* gone already */ } }, 0); else { const away = awayOf(params, deps.clock.now()); if (away && this.repo.patch(from, { away })) this.emit(from); } return { ok: true }; }, EVERY_LINK, floor); // a PC that left: dropped after this answer
   }
@@ -346,7 +346,7 @@ export class DeviceMesh implements DeviceService {
   /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
   private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
     const below = belowFloor(channel.peerVersion);
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.deps.db, this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
+    return new RpcPeer(channel, (method) => this.methods.resolve(method, () => kindOf(this.deps.db, this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
   }
 
   private redial(deviceId: string): void {
@@ -408,7 +408,7 @@ export class DeviceMesh implements DeviceService {
 
   private sendAddresses(deviceId: string): void {
     const peer = this.links.get(deviceId)?.peer; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
-    void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: this.self().caps }, { timeoutMs: 10_000 }).catch(() => undefined);
+    void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: capsTold(this.self().caps, this.mine(deviceId)) }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
   /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6). */
