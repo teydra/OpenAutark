@@ -302,7 +302,7 @@ export class RemoteService {
       if (listed?.ref) // its last answer got lost: the same place again, no second row and no second notice
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
     }
-    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, ...(about ? { about } : {}) });
+    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, byHand: true, ...(about ? { about } : {}) });
     deps.mark?.(info.pub, about?.mark);
     return grant;
   }
@@ -322,7 +322,7 @@ export class RemoteService {
     await deps.company.keys.ready();
     const grant = listed?.ref // its last answer got lost: the same place again, no second row
       ? grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName, terms: (ref) => deps.terms?.of(ref), timezone: () => deps.timezone?.() }, pc.pub, listed.ref)
-      : await this.link({ kind: 'personal', user, info: pc });
+      : await this.link({ kind: 'personal', user, info: pc, byHand: true });
     return { grant, holder: this.self() };
   }
 

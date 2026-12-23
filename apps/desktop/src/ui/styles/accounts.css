@@ -75,7 +75,7 @@
   .set-row.account-row .account-slot:empty { display: none; }
   /* a plan on offer: where it comes from stands under its name, never pushed to the right */
   .found-row .set-row-hint { flex: 1 0 100%; margin-left: 0; }
-  .found-row .set-row-label:has(.found-mark) + .set-row-hint { box-sizing: border-box; padding-left: 32px; }
+  .found-row.has-mark .set-row-hint { box-sizing: border-box; padding-left: 32px; }
 }
 
 /* ---------------------------------------------------------------- the nine tiles and the inline forms */

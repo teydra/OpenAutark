@@ -47,7 +47,7 @@ export interface DeleteQuestion {
 /** The second choice, by name: the person leaves the company, on every device they have. */
 const leaveChoice = (person: string | undefined, company: string): DeleteQuestion['choices'][number] => ({
   value: 'all', label: `Remove ${person || 'yourself'} from ${company}`,
-  hint: 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects.',
+  hint: 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects',
 });
 
 /** The person's own other PCs of a company; another person's PC neither keeps it for them nor offers it to them. */
