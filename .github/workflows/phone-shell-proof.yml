@@ -84,13 +84,14 @@ jobs:
           node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
           export JAVA_HOME="$JAVA_HOME_17_X64"
           bash probe/build.sh
-          cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
+          cd apps/android; for try in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $try = 3 ] && exit 1; echo "try $try failed (Maven answers 429 now and then)"; sleep 90; done
       - name: Proof
         timeout-minutes: 90 # shell-proof.mjs begins no new step that may not fit into 84
         env:
           API: ${{ matrix.api }}
           # The red one shows only that the steps 7, 8 and 10d find what goes on although it was switched off.
-          ONLY: ${{ matrix.api == 'red' && '^(0|1|2|7|8|10d) ' || '' }}
+          # Run 51400997008: 31, 33, 37.0 and newest were green but for 12a (the pass-through answered the server's pings); they show the set-up page, Turn off and 12a again.
+          ONLY: ${{ matrix.api == 'red' && '^(0|1|2|7|8|10d) ' || contains(fromJSON('["31","33","37.0","newest"]'), matrix.api) && '^(0|1|2|11|12a) ' || '' }}
         run: |
           timeout 400 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
