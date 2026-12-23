@@ -385,6 +385,10 @@ final class FakePcRemote {
     private(set) var waits = 0
     /// The `about` of every wait, in order; "" for a wait without one.
     private(set) var abouts = [String]()
+    /// remote2 said that the phone was in this company before.
+    private(set) var comesBack = false
+    /// Who joins, as remote2 said it: "Ana Berg" for someone in the company already, "new Ana Berg" for a new person; nil: it named nobody.
+    private(set) var joins: String?
     /// What the first wait said about the phone, opened as the PC opens it; nil when it does not open.
     var about: JSONObject? {
         guard let text = abouts.first, let sealed = Crypto.fromB64url(text) else { return nil }
@@ -438,6 +442,13 @@ final class FakePcRemote {
                   let pubB = Crypto.fromB64url(Json.str(phoneInfo, "pub") ?? ""),
                   Crypto.verify(publicKey: pubB, message: RemotePair.signed("B", transcript), signature: Crypto.fromB64url(Json.str(body, "sig") ?? "")) else { return fail("bad remote2") }
             code = RemotePair.code(t: transcript, na: na, nb: nb)
+            comesBack = body["back"] as? Bool == true
+            joins = nil
+            if let named = Json.str(body, "name") {
+                let new = body["new"] as? Bool == true
+                guard Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-name", parts: [session, named, new]) else { return fail("bad name") }
+                joins = (new ? "new " : "") + named
+            }
             return ["ok": true, "na": Crypto.b64url(na), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("A", transcript)))]
         case "remote3":
             if body["part"] != nil {

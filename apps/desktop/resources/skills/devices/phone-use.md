@@ -13,10 +13,11 @@ minApp: 0.3.77
   slightly jittered curve like a finger. `phone.open` with `app` opens an app by the name under its icon, without its
   package. `phone.act` `type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
-  same link while Phone use is on; the other maintenance tools still need ADB (knowledge.open devices/adb).
-- Where the phone also has an ADB link and Android 14, `phone.open` uses a second screen the person does not see, also
-  while the phone is locked; the answer says so (knowledge.open devices/second-screen). The rest of this page is about
-  the screen they hold.
+  same link while Phone use is on.
+- Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
+  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). On Android 14
+  or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
+  so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions
   (`phone.notifications`, `phone.notification_action`) or a link into the app (`phone.open`); the screen comes after that.
   There `phone.ui_tree` reads the lock screen, also with the display off, and taps and swipes reach it. `phone.act` `press`

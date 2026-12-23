@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { acceptScope, laterCompanies, linkProfile, takePhone, approvedPhone } from '../../../src/runtime/remote/profile-phone.ts';
+import { approvedPhone, grantPhone, linkProfile, ownerOf, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
+import { siblings as sameProfile } from '../../../src/runtime/remote/profile-pc.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, dropHandedCode, followProfile, handedCode, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, renamedElsewhere, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { withOwnFacts } from '../../../src/runtime/tools/builtin/companies.ts';
@@ -164,9 +165,7 @@ test('a rename while two companies were closed, one of them joined with that pro
   const ids = all.map((company) => localProfile(company)!.id);
   assert.equal(ids[0], 'legacy');
   assert.equal(new Set(ids).size, 4, 'the missed name may be another person\'s, the pushed one too');
-  const { asked, call } = siblings(app, other);
-  await laterCompanies({ app, numbers: numbersOf({ user: 1 }, 'A. Lane'), scope, call, runs: () => true }, handset, []);
-  assert.deepEqual(asked, [], 'a linked phone reaches only what is surely its person\'s');
+  assert.deepEqual(sameProfile(app)!.others, [], 'the person\'s devices are offered only what is surely theirs');
   saveProfile(app, 'Alex L.');
   assert.deepEqual(all.map(started), ['Alex L.', 'Alex Lane', 'Alex Lane', 'A. Lane'], 'and no name goes to a company that is not');
 });
@@ -326,7 +325,7 @@ const CALENDAR = `CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEG
       CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
       CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);`;
 
-test('third review 4: once the person joined a company to their profile, phone and calendar take it in – and nobody else\'s', async () => {
+test('third review 4: once the person joined a company to their profile, their devices are offered it and the calendar takes it in – and nobody else\'s', async () => {
   const { app, other } = fixture('joined', ['Alex Lane', 'Alex Lane', 'A. Lane', 'Kim']);
   const all = [app, ...[2, 3, 4].map((n) => other('company-' + n))];
   for (const [i, { dataDir }] of all.entries()) {
@@ -335,18 +334,15 @@ test('third review 4: once the person joined a company to their profile, phone a
     db.close();
   }
   all.forEach(profileLogins);
-  const reach = async () => {
-    const { asked, call } = siblings(app, other);
-    const got = await laterCompanies({ app, numbers: numbersOf({ user: 1 }), scope, call, runs: () => true }, handset, []);
-    assert.equal(got.length, asked.length, 'every company asked admits the phone');
+  const reach = () => {
     const shown = all.map((company) => personalCalendar(company, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7).events.map((event) => event.title).sort());
-    return { phone: asked.sort(), accept: acceptScope(app, ['company-2']), calendar: shown };
+    return { offered: sameProfile(app)!.others.map((entry) => entry.folder).sort(), calendar: shown };
   };
-  assert.deepEqual(await reach(), { phone: ['company-2'], accept: { except: [] }, calendar: [['Of 2'], ['Of 1'], [], []] });
+  assert.deepEqual(reach(), { offered: ['company-2'], calendar: [['Of 2'], ['Of 1'], [], []] });
   await createHandlerTable().get('profiles.join')!.handler({ profileId: localProfile(app)!.id } as never, {
     scope: { kind: 'owner', person: true, desktop: true }, services: { host: { app: other('company-3') }, settings: { update() {} } },
   } as never);
-  assert.deepEqual(await reach(), { phone: ['company-2', 'company-3'], accept: { except: ['company-3'] }, calendar: [['Of 2', 'Of 3'], ['Of 1', 'Of 3'], ['Of 1', 'Of 2'], []] });
+  assert.deepEqual(reach(), { offered: ['company-2', 'company-3'], calendar: [['Of 2', 'Of 3'], ['Of 1', 'Of 3'], ['Of 1', 'Of 2'], []] });
 });
 
 test('personal calendar shows only visible events of the same local person, read-only and once on desktop and the same user’s phone', async (t) => {
@@ -489,8 +485,7 @@ test('one accepted phone: explicit siblings only, one ticket each, scoped to thi
       return takePhone(ticket, 'company-2');
     });
     assert.throws(() => takePhone(ticket, 'company-2'), /Approve/);
-    assert.equal(approved.later, undefined, 'a fresh Accept, not a later question');
-    assert.deepEqual(approved.except, ['company-4'], 'the sibling hears what was left out');
+    assert.equal(approved.later, undefined, 'a fresh Accept, not a tap');
     return { grant: approved.phone };
   })(info);
   assert.equal(new Set(tickets).size, 2);
@@ -518,75 +513,41 @@ test('a phone that cancels before a sibling is asked, or before it takes its tic
   assert.equal(called.length, 1);
 });
 
-/** The other runtimes, made up: each redeems the ticket at its issuer and answers with what it was asked for. */
-function siblings(asking: ReturnType<typeof fixture>['app'], target: (folder: string) => ReturnType<typeof fixture>['app'], refuses: string[] = []) {
-  const asked: string[] = [];
-  const call = async (dir: string, method: string, params: unknown) => {
-    assert.equal(method, 'profiles.linkLater', 'an older sibling does not know it and admits nobody');
-    const { ticket, folder } = params as { ticket: string; folder: string };
-    const name = path.basename(dir);
-    asked.push(name);
-    if (refuses.includes(name)) throw new Error('refused');
-    const approved = await approvedPhone(target(name), ticket, folder, (async (source: string, _op: string, args: { ticket: string; folder: string }) => {
-      assert.equal(source, asking.dataDir);
-      return takePhone(args.ticket, args.folder);
-    }) as never);
-    return { grant: { company: name, ...approved } };
-  };
-  return { asked, call: call as never };
-}
-const KEY = Buffer.alloc(32, 7).toString('base64url');
-const handset = { name: 'Pixel', publicKey: KEY };
-const scope = () => [] as string[] | undefined;
-const numbersOf = (phone: { user: number; removedAt?: number } | undefined, name = 'Alex Lane') => ({
-  self: () => ({ user: 1, device: 1 }), user: (n: number) => ({ n, name }), deviceByKey: (key: string) => key === KEY ? phone : undefined,
-}) as unknown as Numbers;
-
-test('a linked phone gets a company made later with the same account, from old data too, and never another person\'s', async () => {
+test('a tap on a linked phone reaches a company made later in the same profile, by a ticket of its own; one that refuses gives nothing', async () => {
   const f = fixture('later', ['Isa', 'Alex Lane', 'Alex Lane', 'Kim']); // the layout before profiles: nothing bound yet
   const here = f.other('company-2');
   profileLogins(here); // the start after the update
   const made = createForProfile(here, profileEntries(here, listCompanies(here)), { company: 'Studio', profileId: localProfile(here)!.id });
-  const private_ = createForProfile(here, profileEntries(here, listCompanies(here)), { company: 'Private', name: 'Alex Lane' }); // same name, own account
-  const { asked, call } = siblings(here, f.other);
-  const got = await laterCompanies({ app: here, numbers: numbersOf({ user: 1 }), scope, call, runs: () => true }, handset, ['k']) as Array<{ company: string; phone: { id: string; pub: string }; later: unknown }>;
-  assert.deepEqual(got.map((grant) => grant.company).sort(), ['company-3', made].sort());
-  assert.deepEqual(asked.sort(), ['company-3', made].sort(), 'Isa, Kim and a separate account of the same name are not even asked');
-  assert(!asked.includes(private_));
-  assert(got.every(({ phone, later }) => phone.pub === KEY && JSON.stringify(later) === '{"person":"Alex Lane","have":["k"]}'));
+  createForProfile(here, profileEntries(here, listCompanies(here)), { company: 'Private', name: 'Alex Lane' }); // same name, own account
+  const others = sameProfile(here)!.others;
+  assert.deepEqual(others.map((entry) => entry.folder).sort(), ['company-3', made].sort(), 'not Isa, Kim or a separate account of the same name');
+  assert.deepEqual(sameProfile(f.app)!.others, [], 'and the other way round');
+
+  const pub = Buffer.alloc(32, 7).toString('base64url');
+  const mark = Buffer.alloc(32, 8).toString('base64url');
+  const admits = (async (dir: string, method: string, params: unknown) => {
+    assert.equal(method, 'profiles.linkLater', 'an older sibling does not know it and admits nobody');
+    const { ticket, folder } = params as { ticket: string; folder: string };
+    const approved = await approvedPhone(f.other(path.basename(dir)), ticket, folder, (async (source: string, _op: string, args: { ticket: string; folder: string }) => {
+      assert.equal(source, here.dataDir);
+      return takePhone(args.ticket, args.folder);
+    }) as never);
+    return { grant: { company: path.basename(dir), ...approved } };
+  }) as never;
+  const later = { person: 'Alex Lane', key: 'k' };
+  const got = await Promise.all(others.map((entry) => grantPhone(here, entry, { name: 'Pixel', pub }, later, mark, admits))) as Array<{ company: string; phone: { id: string; pub: string; name: string }; later: unknown; about: unknown }>;
+  for (const { phone, later: heard, about } of got) assert.deepEqual([phone.pub, phone.name, heard, about], [pub, 'Pixel', later, { mark }]);
   assert.equal(new Set(got.map(({ phone }) => phone.id)).size, 2, 'an own row id per company');
-
-  const isa = siblings(f.app, f.other);
-  assert.deepEqual(await laterCompanies({ app: f.app, numbers: numbersOf({ user: 1 }, 'Isa'), scope, call: isa.call, runs: () => true }, handset, []), []);
-  assert.deepEqual(isa.asked, [], 'and the other way round');
+  assert.equal(await grantPhone(here, others[0]!, { name: 'Pixel', pub }, later, mark, (async () => { throw new Error('refused'); }) as never), null);
 });
 
-test('only the own person\'s live phone gets an answer; a company that is closed or refuses is left out', async () => {
-  const f = fixture('later-who');
-  profileLogins(f.app);
-  const ask = async (numbers: Numbers | undefined, have: unknown = [], phone: typeof handset | null = handset, closed = '', refuses: string[] = [], covers = scope) => {
-    const { asked, call } = siblings(f.app, f.other, refuses);
-    const got = await laterCompanies({ app: f.app, numbers, scope: covers, call, runs: (dir) => path.basename(dir) !== closed }, phone ?? undefined, have);
-    return [asked.length, got.length];
-  };
-  assert.deepEqual(await ask(numbersOf({ user: 1 })), [3, 3]);
-  assert.deepEqual(await ask(numbersOf({ user: 1 }), [], handset, 'company-2', ['company-4']), [2, 1]);
-  assert.deepEqual(await ask(numbersOf({ user: 1 }), [], handset, '', [], () => undefined), [0, 0], 'accepted for this company only, or before this was kept');
-  assert.deepEqual(await ask(numbersOf({ user: 1 }), [], handset, '', [], () => ['company-2', 'company-4']), [1, 1], 'a company left out at Accept stays out');
-  assert.deepEqual(await ask(numbersOf({ user: 2 })), [0, 0], 'an employee\'s phone');
-  assert.deepEqual(await ask(numbersOf({ user: 1, removedAt: 5 })), [0, 0], 'a removed phone');
-  assert.deepEqual(await ask(numbersOf(undefined)), [0, 0], 'an unknown phone');
-  assert.deepEqual(await ask(undefined), [0, 0]);
-  assert.deepEqual(await ask(numbersOf({ user: 1 }), [], null), [0, 0]);
-  assert.deepEqual(await ask(numbersOf({ user: 1 }, ' ')), [0, 0], 'a person without a name');
-  for (const have of [null, 'x', [1], ['x'.repeat(65)], Array(101).fill('k')]) assert.deepEqual(await ask(numbersOf({ user: 1 }), have), [0, 0]);
-});
-
-test('what an Accept covers: the account without the companies left out, this company alone when none of several is chosen', () => {
-  const { app, entries } = fixture('scope');
-  profileLogins(app);
-  assert.deepEqual(acceptScope(app), { alone: true });
-  assert.deepEqual(acceptScope(app, ['company-2']), { except: ['company-3', 'company-4'] });
-  const single = createForProfile(app, entries(), { name: 'Someone else', company: 'Separate' });
-  assert.deepEqual(acceptScope({ ...app, dataDir: path.join(app.companies.dir, single) }), { except: [] }, 'no other company yet: later ones may come');
+test('only a live device listed for this PC\'s own person speaks for them', () => {
+  const key = Buffer.alloc(32, 7).toString('base64url');
+  const numbersOf = (phone?: { user: number; removedAt?: number }) => ({ self: () => ({ user: 1, device: 1 }), deviceByKey: (asked: string) => (asked === key ? phone : undefined) }) as unknown as Numbers;
+  assert.equal(ownerOf(numbersOf({ user: 1 }), key), 1);
+  assert.equal(ownerOf(numbersOf({ user: 2 }), key), undefined, 'an employee\'s phone');
+  assert.equal(ownerOf(numbersOf({ user: 1, removedAt: 5 }), key), undefined, 'a removed phone');
+  assert.equal(ownerOf(numbersOf(), key), undefined, 'an unknown phone');
+  assert.equal(ownerOf(numbersOf({ user: 1 }), undefined), undefined);
+  assert.equal(ownerOf(undefined, key), undefined);
 });

@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
 import { envKeyProvider, PHONE_CLI_DOWNLOADS, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { fullDate } from '../lib/format.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -65,11 +66,37 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
     props.onChanged();
   });
   return (
-    <Row class={`found-row${found.declined ? ' declined' : ''}`} hint={text.hint}
+    <Row class={`found-row has-mark${found.declined ? ' declined' : ''}`} hint={text.hint}
       label={<><span class={`found-mark provider-${found.provider}`} aria-hidden="true" data-mark={name.slice(0, 2)} /><span>{text.label}</span></>}>
       <span class="found-actions">
-        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={use} />
+        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} disabled={found.off} onClick={use} />
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
+      </span>
+    </Row>
+  );
+}
+
+/**
+ * 2.1.164: another PC asks for the plans the person signed in to here. The devices list alone does not prove whose PC it is,
+ * so the person says it once (remote/plan-offers.ts). `mine`: what they said; the row then changes it.
+ */
+function PlanPcRow(props: { device: string; name: string; added?: number; mine?: boolean; onChanged: () => void }) {
+  const { device, name, added, mine: said } = props;
+  const [busy, run] = useBusy();
+  const say = (mine: boolean) => void run(async () => {
+    await rpc.call('accounts.planPc', { device, mine });
+    props.onChanged();
+  });
+  if (said !== undefined) return (
+    <Row class="found-row" label={said ? `${name} is your PC` : `${name} is not your PC`} hint={said ? 'You can use the plans you signed in to here on it' : 'It does not see the plans you signed in to here'}>
+      <ActionButton label={said ? 'Not mine' : "It's mine"} busy={busy} onClick={() => say(!said)} />
+    </Row>
+  );
+  return (
+    <Row class="found-row" label={`Is ${name} your PC?`} hint={`${added ? `Added ${fullDate(added)}. ` : ''}If yes, you can use the plans you signed in to here on it too`}>
+      <span class="found-actions">
+        <ActionButton variant="primary" label="Yes, it's mine" busy={busy} onClick={() => say(true)} />
+        <ActionButton label="No" disabled={busy} onClick={() => say(false)} />
       </span>
     </Row>
   );
@@ -187,11 +214,16 @@ export function ModelSetup(props: { connections?: boolean }) {
     return [...rows, detected].filter(Boolean);
   });
   myPlans.push(...found.filter((entry) => entry.declined).map(foundRow));
+  myPlans.push(...(report?.planPcs?.said ?? []).map((pc) => <PlanPcRow key={`said ${pc.device}`} {...pc} onChanged={() => void scan()} />));
 
   return (
     <>
       {/* Found on this PC: plan logins not used here yet, a short list right above the tiles */}
-      <div class="model-setup-found">{found.filter((entry) => !entry.declined).map(foundRow)}</div>
+      <div class="model-setup-found">
+        {found.filter((entry) => !entry.declined).map(foundRow)}
+        {report?.planPcs?.asks.map((pc) => <PlanPcRow key={`asks ${pc.device}`} {...pc} onChanged={() => void scan()} />)}
+        {report?.planPcs?.waits.map((name) => <Row key={`waits ${name}`} class="found-row" label={`Plans on ${name}`} hint={`To use them here, open Settings › Models on ${name} and say this PC is yours`} />)}
+      </div>
       <div class="model-setup-tiles" role="group" aria-label="Connect a provider">
         {tiles.map((tile) => {
           const isForm = tile === 'api' || tile === 'local';

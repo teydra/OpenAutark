@@ -23,6 +23,7 @@
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
 // The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
+// An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
 // Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -37,6 +38,7 @@ import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
+import com.teydralab.autark.android.shell.FullAccess;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.Collections;
 import java.util.List;
@@ -153,6 +155,7 @@ public final class UseLink {
         steps.stop();
         deadline.stop();
         sharedFiles.stop();
+        FullAccess.end(deviceId);
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
@@ -189,14 +192,15 @@ public final class UseLink {
     }
 
     /** task_7h78g0xj: "Forget this phone" – the device the link is on ends this phone's own row (phone.forget over the
-     *  link, no params: a device names nobody else; it answers before that ends the link). True only when the device
+     *  link; a device names nobody else; it answers before that ends the link). `gone` (LeaveWishes.gone, may be null): the
+     *  signed goodbye the device hands on; one from before 23.12.2026 refuses it and is asked without. True only when the device
      *  answered {ok: true} within `ms`; no link, an error or no answer is false. A thread of the caller's own, never the main one. */
-    public boolean forgetHere(long ms) throws InterruptedException {
+    public boolean forgetHere(long ms, Map<String, Object> gone) throws InterruptedException {
         try {
-            Object answer = request(FORGET_METHOD, Json.map(), ms);
+            Object answer = request(FORGET_METHOD, gone == null ? Json.map() : Json.map("gone", gone), ms);
             return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("ok"));
         } catch (Refused refused) {
-            return false;
+            return gone != null && !refused.late && !"unavailable".equals(refused.code) && forgetHere(ms, null);
         }
     }
 
@@ -246,7 +250,10 @@ public final class UseLink {
     void unlisten(Events listener) { if (events == listener) events = null; }
 
     /** Phone use turned on or off, the person agreed or changed what agents may do here (any thread, often the main one): attach again on the step thread. */
-    private void changed() { if (!stopped) steps.post(this::attach); }
+    private void changed() {
+        if (stopped) return;
+        steps.post(this::attach);
+    }
 
     /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
     private void attach() {
@@ -325,6 +332,7 @@ public final class UseLink {
         }
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
+        if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }
         // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
         synchronized (lock) {
@@ -406,6 +414,7 @@ public final class UseLink {
             UseService service = UseService.current();
             if (service != null) service.link(owner, false);
         }
+        FullAccess.end(deviceId);
         Events ear = events;
         if (ear != null) ear.closed();
     }

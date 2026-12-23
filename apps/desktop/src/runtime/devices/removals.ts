@@ -23,16 +23,23 @@ function toTell(numbers: Numbers, n: number | undefined): number | undefined {
   return self && saysRemoved(numbers.user(self.user), device) ? device.n : undefined;
 }
 
-/** Tells the others of every device that leaves here from now on, and of those that left before; returns the off switch. */
+/**
+ * Tells the others of every device that leaves here from now on, and of those that left before; returns the off switch. Whoever
+ * hears of a changed row shows that device again (compose/services.ts `told`), which comes back here while it is being said:
+ * it is said once. Said again each time, that went round until the stack was full, and the PC could not be found meanwhile (23.12.2026).
+ */
 export function tellRemovals(s: Pick<RuntimeServices, 'bus'>, numbers: Numbers, core: Pick<DeviceSync, 'touch'>): () => void {
   for (const device of numbers.devices({ withRemoved: true })) {
     const n = toTell(numbers, device.n);
     if (n !== undefined) void core.touch('devices', String(n)); // the same line again changes nothing (sync/feed.ts touch)
   }
+  const saying = new Set<number>();
   return s.bus.on('device.upserted', (device) => {
     if (device.self || device.status !== 'revoked') return;
     const n = toTell(numbers, numbers.deviceByRef(device.id)?.n);
-    if (n !== undefined) s.bus.emit('numbers.changed', { list: 'devices', n });
+    if (n === undefined || saying.has(n)) return;
+    saying.add(n);
+    try { s.bus.emit('numbers.changed', { list: 'devices', n }); } finally { saying.delete(n); }
   });
 }
 

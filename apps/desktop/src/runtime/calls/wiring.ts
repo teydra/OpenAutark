@@ -20,6 +20,7 @@ import { Recordings } from './recording.ts';
 import { Rings } from './ring.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
 import { stopOutside, wireOutside } from './outside/wiring.ts';
+import { stopPictures, wirePictures } from './pictures.ts';
 import { stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
@@ -53,6 +54,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireVoice(services, parts);
   wireAudioPort(services, parts);
   wireOutside(services, parts); // 19.12.2026: an agent's seat in a Meet, Teams or Zoom meeting
+  wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   return parts;
 }
@@ -87,6 +89,7 @@ export function stopCalls(services: object): void {
   stopPhone(services);
   stopAudioPort(services);
   stopOutside(services);
+  stopPictures(services);
   stopVoice(services);
   stopGate(services);
   stopLive(services);

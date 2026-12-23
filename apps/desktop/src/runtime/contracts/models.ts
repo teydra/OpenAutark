@@ -5,6 +5,7 @@ import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
+import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type {
@@ -85,9 +86,14 @@ export interface DecisionService {
   available(): boolean;
 }
 
+/** How strong a model is, on the scales known for it: `smarts` (our judgement, 0–100) and `overall` (the model table's averaged benchmarks). */
+export interface Strength { smarts?: number; overall?: number }
+
 export interface ModelCatalog {
   list(): ModelInfo[];
   get(id: string): ModelInfo | undefined;
+  /** 2.1.172: a model's strength by its name, also of one no connection lists; a version without a benchmark yet has its predecessor's. */
+  strength?(model: string): Strength;
   refresh(options?: { force?: boolean }): Promise<void>;
 }
 
@@ -120,6 +126,10 @@ export interface AccountService {
   /** 17.11.2026: a plan login on offer (DetectionReport.found) becomes an account here only by the person's word (accounts/adoption.ts); optional so simple fakes stay valid. */
   useFound?(key: string): Promise<Account>;
   declineFound?(key: string): Promise<void>;
+  /** 22.12.2026 (2.1.164): the offers between the person's own PCs (remote/plan-offers.ts), and the person's word that a PC is theirs. */
+  ownOffers?(): Promise<HomeOffer[]>;
+  setOtherPcs?(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void;
+  planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
@@ -157,7 +167,7 @@ export interface EngineRegistry {
 // ------------------------------------------------------------------ knowledge
 
 export interface KnowledgeService {
-  /** The one search over notes, skills, secrets, chats and earlier answers, best first (knowledge/search.ts). */
+  /** The one search over notes, skills, secrets, chats and saved runs, best first (knowledge/search.ts). */
   search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
   /** WS7 C: a new request's pointers – one routed skill, one note of its chat – as one line, from the warm search (knowledge/search.ts). */
   hint?(query: string, by: SearchBy): Promise<string | undefined>;

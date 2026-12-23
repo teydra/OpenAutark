@@ -2,7 +2,7 @@
 // open and what the runtime asks of main's hidden meeting window (host op 'meeting', main/meeting-window.ts).
 // Owns: the link rules and those message shapes. Never: opens anything.
 
-import type { ScreenRect } from '../api/host-bridge.ts';
+import type { LegPeople, PictureCrop, ScreenChoice } from './call-picture.ts';
 import type { CallSignal } from './call.ts';
 
 interface Parts {
@@ -49,11 +49,11 @@ export function meetingLink(text: string): MeetingLink | null {
 export type MeetingPhase = 'joining' | 'waiting' | 'in' | 'refused' | 'ended' | 'signin' | 'passcode' | 'robot';
 
 /** What an agent shows: one whole screen (its number), one app's window (words of its title) or an area in the pixels computer.act takes. */
-export interface MeetingPicture { screen?: number; window?: string; area?: ScreenRect }
+export type MeetingPicture = ScreenChoice;
 export interface MeetingSound { pc: boolean; mic: boolean }
 
 /** A part of the shared picture, each number a share of its full size (0–1). */
-export interface MeetingCrop { x: number; y: number; width: number; height: number }
+export type MeetingCrop = PictureCrop;
 
 /** What main calls in the meeting's page (preload/meeting-page.ts). */
 export interface MeetingPage {
@@ -82,8 +82,8 @@ export type MeetingAsk = { seat: string } & (
   | { do: 'close' }
 );
 
-/** A whole call's seat: the call's other legs (calls.peers), what they signalled since, and the STUN servers as a window of the call uses them. */
-export interface BridgePeople { me: string; peers: Array<{ id: string; name: string }>; ice: readonly string[]; signals: Array<{ from: string; data: CallSignal }> }
+/** A whole call's seat: the call's other legs. */
+export type BridgePeople = LegPeople;
 /** What the bridge's own window (ui/meeting/bridge-page.ts) has for them, and the web guests it met through their windows. */
 export interface BridgeTold { sends: Array<{ to: string; data: CallSignal }>; guests: string[] }
 /** What main calls in that window. */

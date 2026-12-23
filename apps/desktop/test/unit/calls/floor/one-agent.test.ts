@@ -1,5 +1,5 @@
 // A one-agent call is today's call (workspace dev/meetings/SIMPLICITY.md §4a): one fake-voice script – three times the
-// person's final, the voice's answer started, said and done, then a stop word – runs through the real hub, the Bridge
+// person's final, the voice's answer started, said and done, then "Stopp" – runs through the real hub, the Bridge
 // and the Gate twice, with calls.floor.mode 'on' and 'off'. Both runs keep the same lines, caption and stored chat rows;
 // with 'on' the call has no floor, the floor gets no input and Luna is never asked.
 // Owns: these assertions only.

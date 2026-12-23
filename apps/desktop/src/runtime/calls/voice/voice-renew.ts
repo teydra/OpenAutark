@@ -36,6 +36,7 @@ export function renewable(held: Held, told: (text: string) => void, sent: (what:
     ...(raw.sendAudio ? { sendAudio: (pcm: Uint8Array) => now().sendAudio?.(pcm) } : {}),
     ...(raw.typed ? { typed: (text: string) => now().typed?.(text) } : {}),
     interrupt: (playedMs) => now().interrupt(playedMs),
+    hush: () => now().hush?.(),
     inform: (text, key) => {
       if (key) {
         held.informs.delete(key);

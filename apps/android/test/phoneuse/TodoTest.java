@@ -404,8 +404,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to)")
-                && button.contains("put(company, text, said, page, voice, choice, wasLocked, null)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to, at)")
+                && button.contains("put(company, text, said, page, voice, choice, wasLocked, null, 0)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
@@ -443,7 +443,7 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to, at);")
                 && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
@@ -494,12 +494,12 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace, 0);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // identity-sync P8: the answers come back by id through PageLink
-        check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
+        check(button.contains("UseLink.linked() != null && (!place.getBoolean(HIDDEN, false) || summoned)")); // a hidden bubble stays hidden, but while "Hey Autark" needs it (22.12.2026)
         // 20.11.: a dead socket carried six recordings for 14 hours – Einfach-Runde 2 point 26: no ping before a send; a call that
         // got no answer in time drops the socket (it connects anew) and the outbox entry waits for the next round (OutboxTest)
         check(button.contains("if (refused.late) link.reconnect();") && button.contains("if (refused.late) { link.reconnect(); throw new Unreachable(")

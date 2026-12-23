@@ -5,6 +5,7 @@
 import type { Clock, EngineRegistry, Logger, Paths } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
+import type { Numbers } from '../numbers/types.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { CliInstallDeps } from './cli-installs.ts';
@@ -41,10 +42,10 @@ declare module '../contracts/models.ts' {
      * 2.1.110 `returns`: their phone app takes the page's answer itself, so no code is needed; `device`: that phone.
      */
     login(id: string, options?: SignInOptions): Promise<SignInStart>;
-    /** B-091 (optional so simple fakes stay valid): the code the sign-in page showed, handed to the running away sign-in. */
-    loginCode?(id: string, code: string): Promise<{ ok: boolean }>;
+    /** B-091 (optional so simple fakes stay valid): the code the sign-in page showed, handed to the running away sign-in; `device`: who hands it over (none: this PC). */
+    loginCode?(id: string, code: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the page's answer the phone app took, on to the CLI that waits for it. */
-    loginReturn?(id: string, query: string): Promise<{ ok: boolean }>;
+    loginReturn?(id: string, query: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the away sign-in this device started that still waits for the person. */
     pendingLogin?(device: string): ({ id: string; url: string } & AwaySignIn) | undefined;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */
@@ -64,6 +65,8 @@ export interface AccountServiceDeps {
   db: Db; bus: Bus; clock: Clock; paths: Pick<Paths, 'accounts'> & Partial<Pick<Paths, 'data' | 'temp'>>; log?: Logger;
   engines: () => EngineRegistry; // lazy: the registry also depends on this service (apiKey)
   finder: ExecutableFinder; supervisor: Supervisor; secrets: SecretPort;
+  /** Users and devices by number: whose device a login was signed in on (signer.ts); absent (tests): this person's. */
+  numbers?: Numbers;
   /** settings.json: its `providers` section is where API connections live (provider-file.ts); absent (tests): they stay in the table. */
   settings?: ProviderSettings;
   detectDeps?: Partial<DetectDeps>;

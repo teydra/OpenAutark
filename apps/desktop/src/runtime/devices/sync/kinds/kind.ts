@@ -89,8 +89,12 @@ export interface Kind {
 /** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */
 export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolean) => void;
 
-/** What a write says (Kind.write). */
-export type Written = boolean | void | 'kept';
+/**
+ * What a write says (Kind.write). `left`: the state exactly as this write left it, for a thing something else writes too
+ * (a CLI renews its login file): the line notes that state instead of a later look, so a change right after the write
+ * still counts as one of this device.
+ */
+export type Written = boolean | void | 'kept' | { left: State };
 
 /** A kind's write throws this when the state as it is can never be applied here; the message names no value. */
 export class Refused extends Error {}

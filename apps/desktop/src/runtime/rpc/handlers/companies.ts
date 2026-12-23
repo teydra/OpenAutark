@@ -8,18 +8,15 @@
 // (main takes it off this PC: main/company-remove.ts), companies.export (this one here, another one by itself over
 // loopback) and companies.import (portability/company.ts). 20.11.2026 (owner: "austreten"): the company taken off is this
 // one (its folder is this runtime's data folder – from its window, or main asking it over loopback after writing the
-// removal mark) – it first says the goodbye 'left' to every live link (devices/away.ts), so its linked PCs drop this PC
-// and keep the company. A company that does not run says none (main removes it without starting it). 21.12.2026 (owner:
+// removal mark) – it first says its goodbye (company/leaving.ts alone()), so the other devices drop this PC and keep the
+// company; 23.12.2026: one that does not run starts without a window for that. 21.12.2026 (owner:
 // "nur auf diesem Gerät oder auf allen Geräten"): companies.leave – the person leaves on all their devices; this company
 // does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is started for it.
-// Fable's review of #901: a company taken off this PC stays off – its key goes on this PC's list of removed companies
-// (remote/company-keys.ts), so it does not follow back from the person's other PC.
+// 23.12.2026: companies.offers and companies.addHere – what the person has on their other devices, and one of it here at a
+// tap (remote/company-offers.ts); nothing comes to this PC by itself.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
-import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { forgetRemoved, rememberRemoved, removedKeys, storedKey } from '../../remote/company-keys.ts';
-import { FOLLOW_FILE } from '../../remote/profile-pc.ts';
 import { profileEntries, createForProfile, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -29,9 +26,6 @@ import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import type { MeshApi, RemoteApi } from '../extras.ts';
-import type { DeviceMesh } from '../../devices/mesh.ts';
-import { LEFT } from '../../devices/away.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
 import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
 
@@ -41,12 +35,25 @@ const FACTS_MS = 3_000;
 const LEAVE_MS = 30_000;
 /** How long a company that did not run has to start before it leaves. */
 const START_MS = 90_000;
+/** And how long before it is taken off this PC: longer, and it goes without a goodbye. */
+const GOODBYE_MS = 30_000;
 
 /** A company id from companies.list, or null for the first one. */
 const companyId = (raw: unknown): string | null => (raw === null ? null : isCompanyId(raw) ? raw : bad('id', 'a company id from companies.list, or null for the first company'));
 
-/** The goodbye 'left' to every live link (at most BYE_MS); a mesh without it (a test profile) has none to tell. */
-const leave = (ctx: HandlerContext): Promise<void> => (ctx.extras.mesh as (MeshApi & Partial<Pick<DeviceMesh, 'bye'>>) | undefined)?.bye?.(LEFT) ?? Promise.resolve();
+/** Another company on this PC did not run: it could not be asked (callCompany). */
+const away = (error: unknown): boolean => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
+
+/** Asks another company on this PC to do something itself; one that does not run starts without a window for it first. */
+async function askCompany(ctx: HandlerContext, id: string | null, startMs: number, call: () => Promise<unknown>): Promise<void> {
+  const { host } = ctx.services;
+  try { await call(); return; } catch (error) { if (!away(error) || !host.openCompany) throw error; }
+  await host.openCompany({ id, background: true });
+  for (const until = Date.now() + startMs; ;) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    try { await call(); return; } catch (again) { if (!away(again) || Date.now() > until || ctx.signal?.aborted) throw again; }
+  }
+}
 
 /** An absolute path param (paths on this PC never resolve against the runtime's cwd). */
 function absolute(o: Record<string, unknown>, key: string): string {
@@ -116,6 +123,19 @@ export function register(table: HandlerTable): void {
     const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
+  table.add('companies.offers', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'the companies the person has on their other devices and not on this PC, each with the device that has it', properties: {}, additionalProperties: false,
+  } }, async (_params, ctx) => {
+    if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Add companies on the PC.');
+    return { offers: await ctx.extras.offers.forThisPc() };
+  });
+  table.add('companies.addHere', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'adds a company of companies.offers (`key`) to this PC, without a code; `ask`: it was taken out on another device and needs an Accept there',
+    properties: { key: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }, required: ['key'], additionalProperties: false,
+  } }, ({ key }, ctx) => {
+    if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Add companies on the PC.');
+    return ctx.extras.offers.addHere(key);
+  });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {
     type: 'object',
     description: 'takes a company off this PC – id from companies.list, null = the first one. It stops, its start at sign-in goes, and its folder moves to the recycle bin (the first one\'s: its data, not the app\'s own profile; its workspace folder stays); li…',
@@ -130,17 +150,14 @@ export function register(table: HandlerTable): void {
     const all = listCompanies(host.app); // a company main already marked for removal is no longer in it
     const dir = companyFolder(host.app, id)!;
     const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
-    if (self) await leave(ctx); // this PC leaves the company: its linked PCs drop it before it stops
+    // this PC leaves the company: it says so before it stops, and it alone can (its key signs it); one that cannot start goes without
+    const back = self ? await ctx.extras.company.leaveAlone() : undefined;
+    if (!self) await askCompany(ctx, id, GOODBYE_MS, () => callCompany(dir, 'companies.list', {}, { signal: ctx.signal, timeoutMs: FACTS_MS })).catch(() => undefined);
     const name = all.find((item) => item.id === id)?.label;
-    // the person's removal sticks: the company never follows back from their other PC (remote/profile-pc.ts) until they
-    // join it here again. Not a folder that never joined (FOLLOW_FILE: a follow that failed takes it off again).
-    const key = existsSync(path.join(dir, FOLLOW_FILE)) ? undefined : self ? (ctx.extras.remote as Partial<RemoteApi> | undefined)?.companyKey?.() : storedKey(dir);
-    const before = removedKeys(host.app);
-    if (key) rememberRemoved(host.app, key);
     try {
       return await host.removeCompany({ id, ...(name ? { name } : {}) });
     } catch (error) {
-      if (key && !before.includes(key)) forgetRemoved(host.app, key); // it stays here
+      back?.(); // it stays here
       throw error;
     }
   });
@@ -160,16 +177,7 @@ export function register(table: HandlerTable): void {
     if (!entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
     const folder = companyFolder(host.app, id)!;
     if (path.resolve(folder) !== path.resolve(host.app.dataDir)) { // another company leaves by itself: its devices and leave are its own
-      const call = () => callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS });
-      const away = (error: unknown) => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
-      try { await call(); } catch (error) {
-        if (!away(error) || !host.openCompany) throw error;
-        await host.openCompany({ id, background: true }); // it does not run: it starts without a window, then leaves
-        for (const until = Date.now() + START_MS; ;) {
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-          try { await call(); break; } catch (again) { if (!away(again) || Date.now() > until || ctx.signal?.aborted) throw again; }
-        }
-      }
+      await askCompany(ctx, id, START_MS, () => callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS }));
       return { ok: true as const };
     }
     await ctx.extras.company.leaveAll();

@@ -11,6 +11,8 @@ declare module '../api/methods.ts' {
     'github.signIn': { params: void; result: GitHubSignIn };
     /** Stops a running sign-in, or signs out (the catalog entry goes). */
     'github.signOut': { params: void; result: GitHubSignIn };
+    /** The stored token for one git command of an agent, asked for by its credential helper (runtime/wf-cli/git-credential.ts). Handler: github-git.ts. */
+    'github.credential': { params: { protocol: string; host: string }; result: { token: string } };
   }
 }
 

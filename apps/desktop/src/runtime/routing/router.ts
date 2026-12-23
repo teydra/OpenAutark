@@ -5,26 +5,25 @@
 //   account = among all accounts that run that same model: the one the agent chose, then plans (the week that resets
 //             soonest), then plan API credits, then keys a person entered (accounts/paid-lock.ts workCause; what a plan
 //             bills beyond its quota only with routing.allowPaidFallback).
-//   none    = another connected model stands in at once, of any maker (stand-in.ts says which), and the route says for
-//             which model and why. 22.12.2026 (2.1.112) this replaced "wait for the chosen model": an agent stood still for
-//             days on a model whose plan was gone, while others could run. The choice itself stays, so the first turn
-//             after the chosen model can run again is back on it. A pause of a few minutes after an error is waited out,
-//             and a plan that can stand in goes before a key that bills the chosen model.
+//   none    = another connected model about as strong stands in at once, of any maker (stand-in.ts says which), and the
+//             route says for which model and why. 22.12.2026 (2.1.112) this replaced "wait for the chosen model": an agent
+//             stood still for days on a model whose plan was gone, while others could run. The choice itself stays, so the
+//             first turn after the chosen model can run again is back on it. A pause of a few minutes after an error is
+//             waited out, also that of one about as strong while only a weaker one could stand in (2.1.172), and a plan
+//             that can stand in goes before a key that bills the chosen model.
 //             Only when nothing connected can run does the turn wait - for whichever is back first.
 //   never   = a model, connection or maker the company excludes (policies.ts `excluded`): not chosen, not standing in.
 //   effort  = what was asked for this turn (a task, a part), else the agent's, else the default, else medium.
 // Runtime helper calls (agent 'system'): the Decisions model, else a small one (helper-default.ts).
 // Owns: that rule and its reason. Never: changes state or asks a model.
 
-import type { RouteRequest, Router, RuntimeServices } from '../contracts.ts';
-import type { Agent } from '../../shared/model/org.ts';
+import type { RouteRequest, Router, RuntimeServices, Strength } from '../contracts.ts';
 import type { Account, ModelInfo, RouteDecision } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isProviderChoice, chosenFor } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';
 import { blockedUntil, compareAccounts } from '../../shared/model/account-order.ts';
-import { isManager } from '../../shared/model/agent-kind.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { clampEffort } from '../models/efforts.ts';
@@ -36,7 +35,7 @@ import { effectivePolicy, excludes } from './policies.ts';
 import { resolvePin, routeOrder } from './pins.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank, type PoolEntry } from './pool.ts';
 import { smallModel } from './helper-default.ts';
-import { lacking, pickStandIn, smartsOf, stoodIn } from './stand-in.ts';
+import { lacking, near, pickStandIn, smartsOf, stoodIn, type StandInFor } from './stand-in.ts';
 import { accountsReason, backAt, EXCLUDED_MESSAGE, LIMITED_MESSAGE, NO_MODEL_MESSAGE, pausedOnly, PAUSED_MESSAGE } from './unfit.ts';
 
 export { NO_MODEL_MESSAGE };
@@ -52,6 +51,9 @@ export const EFFORT_TEXT = 'effort asked for';
 export type Choice = { route: RouteDecision; waiting?: undefined } | { route?: undefined; waiting: { error: WorkforceError; models: ModelInfo[] } };
 
 interface Seat { model: ModelInfo; account: Account }
+
+/** What a stand-in is measured against: the chosen model, or its name alone when no connection lists it. */
+type Wanted = Pick<ModelInfo, 'model'> & Partial<Pick<ModelInfo, 'tier' | 'smarts' | 'scores'>>;
 
 /** How soon a turn that waits for a reading under way asks again (the account's own event usually comes first). */
 const READING_MS = 20_000;
@@ -141,16 +143,19 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
   const billed = (entry: PoolEntry) => entry.accounts.every((account) => access.pays(entry.model, account));
   const live = request.best ? undefined : find(request.on);
 
+  const strength = (model: Wanted): Strength => {
+    const byName = model.smarts === undefined || !model.scores ? s.catalog.strength?.(model.model) : undefined;
+    return { smarts: model.smarts ?? byName?.smarts, overall: model.scores?.overall ?? byName?.overall };
+  };
+  const wishFor = (wanted?: Wanted): StandInFor => ({
+    floor: Math.min(tierRank('strong'), wanted?.tier ? tierRank(wanted.tier) : Infinity), like: wanted ? strength(wanted) : {}, strength,
+    on: live && modelKey(live), now, pays: billed,
+  });
   /** What runs in place of `models`, of which none can or should now; `full`: only one that lacks nothing. */
-  const instead = (models: readonly ModelInfo[], wanted?: ModelInfo, full = false): Seat | undefined => {
+  const instead = (models: readonly ModelInfo[], wanted?: Wanted, full = false): Seat | undefined => {
     const out = new Set(models.map(modelKey));
     const tools = fits().some((model) => model.caps?.tools !== false); // 3.1.223: one that cannot call tools only where no other is connected
-    let staff: Agent[] = [];
-    try { staff = s.org.list(); } catch { /* no staff list: its template says whether it leads */ }
-    const wish = {
-      floor: Math.min(tierRank('strong'), wanted ? tierRank(wanted.tier) : Infinity), smarts: wanted && smartsOf(wanted), lead: isManager(request.agent, staff),
-      on: live && modelKey(live), now, pays: billed,
-    };
+    const wish = wishFor(wanted);
     const entry = pickStandIn(able().filter(({ model }) => !out.has(modelKey(model)) && (!tools || model.caps?.tools !== false)), wish);
     if (!entry || (full && lacking(entry, wish))) return undefined;
     return { model: entry.model, account: entry.accounts.find((account) => account.id === policy.account) ?? entry.accounts[0] };
@@ -168,14 +173,25 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
    * One of `models` is back within minutes (paused after an error, failed only just now in this turn, or a plan whose quota
    * is being read), so the turn waits that long - unless another model already stands in: that one goes on.
    */
-  const soon = (models: readonly ModelInfo[]): boolean => (!live || models.some((model) => modelKey(model) === modelKey(live)))
-    && s.accounts.list().some((account) => isUsableState(account) && models.some((model) => {
-      if (!servesModel(account, model)) return false;
-      const until = blockedUntil(account, now, model.model);
-      if (until !== undefined) return until - now <= OVERLOAD_COOLDOWN_MS;
-      return exclude.has(account.id) || (s.accounts.reading?.(account.id) === true
-        && access.lockedFor(model).some((locked) => locked.account.id === account.id && locked.cause === 'extra_usage_unverified'));
-    }));
+  const soon = (models: readonly ModelInfo[]): boolean => (!live || models.some((model) => modelKey(model) === modelKey(live))) && backSoon(models);
+  const backSoon = (models: readonly ModelInfo[], failed = true): boolean => s.accounts.list().some((account) => isUsableState(account) && models.some((model) => {
+    if (!servesModel(account, model)) return false;
+    const until = blockedUntil(account, now, model.model);
+    if (until !== undefined) return until - now <= OVERLOAD_COOLDOWN_MS;
+    return (failed && exclude.has(account.id)) || (s.accounts.reading?.(account.id) === true
+      && access.lockedFor(model).some((locked) => locked.account.id === account.id && locked.cause === 'extra_usage_unverified'));
+  }));
+  /**
+   * The turn goes on without `models`, on the stand-in – but while only a clearly weaker one can run, it waits the few minutes
+   * until one about as strong is back. One that failed in this turn without a pause is not waited for: it could fail for ever.
+   */
+  const goOn = (models: readonly ModelInfo[], wanted: Wanted | undefined, why: string): Choice | undefined => {
+    const seat = instead(models, wanted);
+    if (!seat) return undefined;
+    const wish = wishFor(wanted);
+    const back = near(seat.model, wish) ? undefined : fits().find((model) => near(model, wish) && tierRank(model.tier) >= wish.floor && backSoon([model], false));
+    return back ? wait([back], back, READING_MS) : standsIn(seat, why);
+  };
 
   /** The best connected model at the top tier (at least `floor`), a plan's provider chosen as the company default first; when none there can run, a stand-in. */
   const best = (floor: number, lead: string): Choice => {
@@ -198,11 +214,10 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
     const seat = (entry: PoolEntry) => seatsOf([entry.model])[0];
     const [first] = entries.sort((a, b) => (access.allowPaid ? 0 : Number(billed(a)) - Number(billed(b))) || Number(b.model.provider === preferred) - Number(a.model.provider === preferred)
       || Number(!b.model.newer) - Number(!a.model.newer) || smartsOf(b.model) - smartsOf(a.model) || compareAccounts(seat(a).account, seat(b).account, now) || a.model.id.localeCompare(b.model.id));
-    if (first && !(yields(seat(first), atTop) && instead(atTop, undefined, true))) return decide(seat(first), 'rules', lead);
     const [missed] = [...atTop].sort((a, b) => Number(b.provider === preferred) - Number(a.provider === preferred) || smartsOf(b) - smartsOf(a));
+    if (first && !(yields(seat(first), atTop) && instead(atTop, missed, true))) return decide(seat(first), 'rules', lead);
     if (soon(atTop)) return wait(atTop, missed, READING_MS);
-    const other = instead(atTop);
-    return other ? standsIn(other, missed ? cannot(missed.name, atTop) : lead) : wait(fits(), missed);
+    return goOn(atTop, missed, missed ? cannot(missed.name, atTop) : lead) ?? wait(fits(), missed);
   };
 
   if (runtime) {
@@ -252,9 +267,8 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
     if (next) return decide(next, 'fallback', `${next.model.name} replaces ${name}`);
   }
   if (soon(copies)) return wait(copies, wanted, READING_MS);
-  const other = instead(copies, wanted);
-  if (other) return standsIn(other, barred ? `${name} is excluded for this company` : wanted ? cannot(name, copies) : `${name} is not connected`);
-  return wait([...new Set([...copies, ...fits()])], { id: wanted?.id ?? named, name });
+  return goOn(copies, wanted ?? barred ?? { model: name }, barred ? `${name} is excluded for this company` : wanted ? cannot(name, copies) : `${name} is not connected`)
+    ?? wait([...new Set([...copies, ...fits()])], { id: wanted?.id ?? named, name });
 }
 
 const NEED_TEXT = {

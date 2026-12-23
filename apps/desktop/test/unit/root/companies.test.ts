@@ -206,7 +206,7 @@ test('16.11.2026 companies.remove / export / import: secure; remove names the co
   for (const name of ['companies.remove', 'companies.export', 'companies.import']) assert.deepEqual(table.get(name)!.rule, { secure: true }, name);
   const removed: unknown[] = [];
   const host = { app: { dataDir: first, companies: { first, dir } }, removeCompany: async (input: unknown) => { removed.push(input); return { ok: true }; } };
-  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;
+  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: { company: { leaveAlone: async () => () => undefined } }, topics: new Set(), signal: new AbortController().signal }) as never;
   const call = async (method: string, params: unknown, h: unknown = host) => { try { return await table.get(method)!.handler(params as never, ctx(h)); } catch (error) { return (error as WorkforceError).code; } };
   assert.deepEqual(await call('companies.remove', { id: 'company-2' }), { ok: true });
   assert.deepEqual(await call('companies.remove', { id: null }), { ok: true });
@@ -221,15 +221,18 @@ test('16.11.2026 companies.remove / export / import: secure; remove names the co
   assert.equal(await call('companies.import', { path: path.join(tmp, 'no-export') }), 'unavailable', 'no openCompany on this host');
 });
 
-test('20.11.2026 companies.remove of the company open here: it says the goodbye "left" to its links first, also as the only one; another one does it itself', async () => {
+test('20.11.2026 companies.remove of the company open here: it says its goodbye first, also as the only one; another one does it itself', async () => {
   const table = createHandlerTable();
   const steps: string[] = [];
   const host = { app: { dataDir: first, companies: { first, dir } }, removeCompany: async (input: { id: unknown }) => { steps.push(`remove ${String(input.id)}`); return { ok: true }; } };
-  const mesh = { bye: async (reason: string) => { steps.push(`bye ${reason}`); } };
-  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: { mesh }, topics: new Set(), signal: new AbortController().signal }) as never;
+  const company = { leaveAlone: async () => { steps.push('goodbye'); return () => { steps.push('stays'); }; } };
+  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: { company }, topics: new Set(), signal: new AbortController().signal }) as never;
   const call = (params: unknown, h: unknown = host) => table.get('companies.remove')!.handler(params as never, ctx(h));
   await call({ id: null }); // the first company is the one open here (dataDir)
-  assert.deepEqual(steps, ['bye left', 'remove null'], 'its linked PCs drop this PC before it stops');
+  assert.deepEqual(steps, ['goodbye', 'remove null'], 'its other devices drop this PC before it stops');
+  steps.length = 0;
+  await assert.rejects(async () => call({ id: null }, { ...host, removeCompany: async () => { throw new Error('in use'); } }));
+  assert.deepEqual(steps, ['goodbye', 'stays'], 'it could not go: its goodbye is taken back');
   steps.length = 0;
   await call({ id: 'company-2' });
   assert.deepEqual(steps, ['remove company-2'], 'another company says its own goodbye when main asks it over loopback');
@@ -237,7 +240,7 @@ test('20.11.2026 companies.remove of the company open here: it says the goodbye 
   const alone = path.join(tmp, 'Alone');
   settingsIn(alone, '{ "profile": { "company": "Solo" } }');
   await call({ id: null }, { ...host, app: { dataDir: alone, companies: { first: alone, dir: path.join(tmp, 'Alone Companies') } } });
-  assert.deepEqual(steps, ['bye left', 'remove null'], '2.1.118: the only company goes like any other');
+  assert.deepEqual(steps, ['goodbye', 'remove null'], '2.1.118: the only company goes like any other');
   steps.length = 0;
   // Review fix: Leave on another running company – main writes the removal mark, then asks that company over loopback;
   // its own runtime no longer lists itself, yet it is the one asked (its folder is its data folder) and says goodbye.
@@ -246,7 +249,7 @@ test('20.11.2026 companies.remove of the company open here: it says the goodbye 
   writeFileSync(path.join(other, REMOVED_FILE), '{"at":1}');
   try {
     await call({ id: 'company-7' }, { ...host, app: { dataDir: other, companies: { first, dir } } });
-    assert.deepEqual(steps, ['bye left', 'remove company-7'], 'the marked company itself says the goodbye before it quits');
+    assert.deepEqual(steps, ['goodbye', 'remove company-7'], 'the marked company itself says the goodbye before it quits');
   } finally { rmSync(other, { recursive: true, force: true }); }
 });
 

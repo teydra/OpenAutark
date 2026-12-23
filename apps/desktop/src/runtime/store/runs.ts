@@ -71,7 +71,7 @@ function toItem(row: Row): RunItem {
   });
 }
 
-/** B-059 #16: the error of a run a crashed or killed process left 'running' (interruptRunning; tasks/crash-repeat.ts counts these). */
+/** B-059 #16: the error of a run a crashed or killed process left 'running' (interruptRunning; agents/turn-cuts.ts counts these). */
 export const CRASH_ERROR = 'The app stopped before this run finished.';
 
 export class RunRepo {

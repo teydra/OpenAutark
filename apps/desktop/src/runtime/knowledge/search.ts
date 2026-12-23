@@ -1,8 +1,8 @@
 // The one search: a word search over everything an agent may find again – memory notes (title, summary line, tags, text), skills,
-// the home project's instructions and skills, the secrets catalog's names, the chats it is in and its own earlier answers, split
-// parts marked as parts with the model that ran them. Knowledge comes first (two thirds of the places), history after it; either
-// side fills what the other leaves. Nothing is copied or stored: the indexes live in memory and follow the files and rows as they
-// are read. open.ts opens a hit.
+// the home project's instructions and skills, the secrets catalog's names, the chats it is in and the saved runs' answers: its own
+// and (2.1.133) its teammates', as acl.ts runReach lets it, each named as whose it is, split parts marked as parts, with the model
+// that ran them. Knowledge comes first (half of the places), history after it; either side fills what the other leaves. Nothing is
+// copied or stored: the indexes live in memory and follow the files and rows as they are read. open.ts opens a hit.
 // Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
 import { statSync } from 'node:fs';
@@ -22,20 +22,23 @@ import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
 import { holdsAt, isPinned, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { OPENED_SPAN, openedLately, ProvenSources, type Proof } from './opened.ts';
+import { SavedRuns, type SavedRun } from './saved-runs.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
-/** Notes and earlier turns indexed at most (the newest). */
+/** Notes indexed at most (the newest). */
 const NOTES_MAX = 20_000;
 const READ_BATCH = 8;
-const TURNS_MAX = 2000;
 const LINE_CHARS = 200;
-/** A teammate's note ranks a little below one's own or the company's. */
+/** A teammate's note or run ranks a little below one's own or the company's. */
 const TEAMMATE = 0.8;
 /** What the agent opened (knowledge.open) in the last week ranks up to this much higher, the newest most: it decides near ties, never
  *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
 const OPENED_BONUS = 0.05;
-const OPENED_SPAN = 7 * 24 * 3600_000;
+/** 3.1.34: what stood behind checked results in this company more often than the average ranks up to this much higher; it too decides
+ *  near ties only (opened.ts). */
+const PROVEN_BONUS = 0.05;
 /** WS7 C: a hint's length at most; an id in it is whole, on one line. */
 export const HINT_CHARS = 320;
 const SAFE_ID = /^[\w:.\-/]{1,160}$/;
@@ -51,18 +54,6 @@ function lineFor(query: string, description: string | undefined, body: string): 
   return excerpt(found ?? (description || body), LINE_CHARS, query);
 }
 
-/** The text of a turn's final answer. */
-export function answerOf(db: Db, runId: string): string {
-  return db.all<{ data: string }>(`SELECT data FROM run_items WHERE run_id = ? AND kind = 'note' AND name = 'Answer' ORDER BY seq`, [runId])
-    .map((row) => { try { return String((JSON.parse(row.data) as { text?: unknown }).text ?? ''); } catch { return ''; } }).join('');
-}
-
-/** What a split part's turn was: "part 2 "title" of <goal>". */
-export function partOf(db: Db, splitId: string): string | undefined {
-  const row = db.get<{ idx: number; title: string; goal: string }>('SELECT s.idx, s.title, g.goal FROM splits s JOIN split_groups g ON g.id = s.group_id WHERE s.id = ?', [splitId]);
-  return row && `part ${row.idx} "${row.title}" of the split "${excerpt(row.goal, 80)}"`;
-}
-
 export class Searcher {
   private readonly db: Db;
   private readonly clock: Clock;
@@ -76,8 +67,8 @@ export class Searcher {
   private readonly routedSkills = new Map<string, SkillInfo[]>();
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
-  /** One index of earlier answers per agent. */
-  private readonly turns = new Map<string, WordIndex>();
+  private readonly runs: SavedRuns;
+  private readonly proven: ProvenSources;
   /** Per skill: its folder's mtime and the pages it held then. */
   private readonly skillPages = new Map<string, { at: number; files: string[] }>();
 
@@ -86,12 +77,14 @@ export class Searcher {
     this.clock = deps.clock;
     this.tree = deps.tree;
     this.services = deps.services;
+    this.runs = new SavedRuns(deps.db);
+    this.proven = new ProvenSources(deps.db, deps.tree);
   }
 
   async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
     const max = Math.max(1, Math.min(limit, MAX_LIMIT));
     if (!queryTerms(query).length) return [];
-    return this.afterWalk(() => this.rank(query, max, by));
+    return this.afterWalk(async () => this.rank(query, max, by, await this.runs.refresh()));
   }
 
   /** Recall (knowledge/recall.ts): the earlier pieces most likely to belong to `focus`, best first, at most `limit`. `until`: only
@@ -103,7 +96,7 @@ export class Searcher {
 
   /** Share only a walk that has not started: even a search just after a direct file edit gets a fresh snapshot. Queue the
    *  synchronous ranking per caller (its own permissions), yielding to the hub between them. */
-  private afterWalk<T>(work: () => T): Promise<T> {
+  private afterWalk<T>(work: () => T | Promise<T>): Promise<T> {
     const walk = this.queuedWalk ??= this.tail.then(() => {
       this.queuedWalk = undefined;
       return this.refresh();
@@ -117,10 +110,12 @@ export class Searcher {
     return result;
   }
 
-  private rank(query: string, max: number, by: SearchBy): SearchHit[] {
+  private rank(query: string, max: number, by: SearchBy, runs: SavedRun[]): SearchHit[] {
     const known = [...this.knowledgeHits(query, max, by), ...quiet(() => this.secretHits(query))].sort((a, b) => b.score - a.score);
-    const history = [...quiet(() => this.chatHits(query, max, by)), ...quiet(() => this.turnHits(query, max, by))].sort((a, b) => b.score - a.score);
-    const share = Math.min(known.length, Math.max(Math.ceil(max * 2 / 3), max - history.length));
+    // Half for knowledge, and runs and chat lines in turn (their scores do not compare: a chat line's is only its place). Graded blind
+    // on 36 past queries of a real company, 8 hits each: 37 useful hits, 32 with two thirds for knowledge and history by score.
+    const history = inTurn(quiet(() => this.runs.hits(query, max, by.agentId, runs, { teammate: TEAMMATE, lineChars: LINE_CHARS })), quiet(() => this.chatHits(query, max, by)));
+    const share = Math.min(known.length, Math.max(Math.ceil(max / 2), max - history.length));
     return [...known.slice(0, share), ...history.slice(0, max - share)];
   }
 
@@ -203,29 +198,32 @@ export class Searcher {
       return reach(rel) && holdsAt(note, now);
     };
     let opened = new Map<string, number>();
-    try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
+    let proven: ReadonlyMap<string, Proof> = new Map();
+    try { opened = openedLately(this.db, this.tree, by.agentId, now); proven = this.proven.read(now); } catch { /* no runs to read: plain word ranking */ }
     const hitId = (id: string) => (id.startsWith('note:') ? `note:${memoryId(id.slice(5))}` : mine.get(id)!.id);
     const mateOf = (id: string) => { const [top, owner] = id.split('/'); return top === 'note:agents' ? mates.get(owner) : undefined; };
     const weigh = (id: string, score: number) => {
       const at = opened.get(hitId(id));
-      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0);
+      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0)
+        + PROVEN_BONUS * (proven.get(hitId(id))?.lift ?? 0);
     };
-    return { now, reach, byId, keep, hitId, mateOf, weigh };
+    const checked = (id: string) => { const count = proven.get(id)?.checked ?? 0; return count > 1 ? { checked: count } : {}; };
+    return { now, reach, byId, keep, hitId, mateOf, weigh, checked };
   }
 
   private knowledgeHits(query: string, limit: number, by: SearchBy): SearchHit[] {
-    const { byId, keep, hitId, mateOf, weigh } = this.scope(by);
+    const { byId, keep, hitId, mateOf, weigh, checked } = this.scope(by);
     return this.knowledge.search(query, limit, keep, weigh).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
-      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score };
+      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score, ...checked(hitId(id)) };
       const rel = id.slice(5);
       const mate = mateOf(id);
       // A tagged range's description holds the situations the tagger imagined for later ("Later: …"): its line is what happened.
       const tagged = RANGE_NOTE.test(rel) || RUNTIME_NOTE.test(rel);
       return {
         id: hitId(id), kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
-        line: lineFor(query, tagged ? undefined : this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
+        line: lineFor(query, tagged ? undefined : this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score, ...checked(hitId(id)),
       };
     });
   }
@@ -312,7 +310,7 @@ export class Searcher {
       return { id: hitId(key), kind: 'range', title: note.text.title, text: summary, lines, when: note.updated };
     }
     const runtime = RUNTIME_NOTE.exec(rel);
-    // A teammate's runtime range shows its summary only, as knowledge.open does (open.ts); one's own brings its best turns.
+    // Unasked, a teammate's runtime range brings its summary only – knowledge.open shows its turns; one's own brings its best turns.
     if (runtime && runtime[1] !== agentId) return { id: hitId(key), kind: 'runtime', title, text: summary, lines: [], when: note.updated };
     if (runtime) {
       const zone = quiet(() => { const services = this.services?.(); return services ? [profileZone(services)] : []; })[0];
@@ -326,26 +324,6 @@ export class Searcher {
     const description = note.description?.trim();
     const body = excerpt(note.text.body, 700, query);
     return { id: hitId(key), kind: 'note', title, text: description && !body.includes(description) ? `${description}\n${body}` : body, lines: [], when: note.updated };
-  }
-
-  /** Hit id → when the agent last opened it, this week; a skill opened by its bare name counts as `skill:<name>`. */
-  private openedLately(agentId: string, now: number): Map<string, number> {
-    const opened = new Map<string, number>();
-    for (const row of this.db.all<{ args: string; at: number }>(
-      `SELECT json_extract(i.data, '$.args') AS args, MAX(i.created_at) AS at FROM runs r JOIN run_items i ON i.run_id = r.id
-        WHERE r.agent_id = ? AND r.started_at > ? AND i.kind = 'tool_call' AND i.name = 'knowledge.open' GROUP BY args`, [agentId, now - OPENED_SPAN])) {
-      let id = '';
-      try { id = String((JSON.parse(row.args) as { id?: unknown }).id ?? '').trim(); } catch { continue; } // a cut preview: no id
-      if (!id) continue;
-      // The spellings knowledge.open reads as a note (note:…, a path or colon path ending .md) get their hit's id.
-      const [prefix, ...rest] = id.split(':');
-      let key = id.includes(':') ? id : `skill:${id}`;
-      if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) {
-        try { key = `note:${memoryId(this.tree.fileRel(prefix === 'note' ? rest.join(':') : id))}`; } catch { continue; } // outside the memory folder
-      }
-      opened.set(key, Math.max(row.at, opened.get(key) ?? 0));
-    }
-    return opened;
   }
 
   private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
@@ -392,28 +370,16 @@ export class Searcher {
     });
   }
 
-  /** The agent's own earlier answers, split parts among them. */
-  private turnHits(query: string, limit: number, by: SearchBy): SearchHit[] {
-    let index = this.turns.get(by.agentId);
-    if (!index) this.turns.set(by.agentId, index = new WordIndex());
-    const runs = this.db.all<{ id: string; ended_at: number; model: string | null; split_id: string | null }>(
-      `SELECT r.id, r.ended_at, r.model, r.split_id FROM runs r WHERE r.agent_id = ? AND r.ended_at IS NOT NULL
-         AND EXISTS (SELECT 1 FROM run_items i WHERE i.run_id = r.id AND i.kind = 'note' AND i.name = 'Answer')
-       ORDER BY r.started_at DESC LIMIT ?`, [by.agentId, TURNS_MAX]);
-    const byId = new Map(runs.map((run) => [run.id, run]));
-    index.sync(runs.map((run) => ({
-      id: run.id, version: String(run.ended_at),
-      text: () => ({ title: (run.split_id && partOf(this.db, run.split_id)) || '', description: '', body: answerOf(this.db, run.id) }),
-    })));
-    return index.search(query, limit).map(({ id, score }) => {
-      const run = byId.get(id)!;
-      const part = run.split_id ? partOf(this.db, run.split_id) : undefined;
-      return {
-        id: `turn:${id}`, kind: 'turn' as const, title: `${part ?? 'my earlier answer'}${run.model ? ` · ${run.model}` : ''}`,
-        line: excerpt(answerOf(this.db, id), LINE_CHARS, query), when: run.ended_at, score,
-      };
-    });
-  }
+}
+
+/** The best of each in turn; an answer that also stands in the chat comes once, as whichever ranks first. */
+function inTurn(turns: SearchHit[], chats: SearchHit[]): SearchHit[] {
+  const seen = new Map<string, SearchHit['kind']>();
+  return Array.from({ length: Math.max(turns.length, chats.length) }, (_, i) => [turns[i], chats[i]]).flat().filter((hit) => {
+    if (!hit || (seen.get(hit.line) ?? hit.kind) !== hit.kind) return false;
+    seen.set(hit.line, hit.kind);
+    return true;
+  });
 }
 
 /** A source that cannot be read gives nothing; the others still answer. */

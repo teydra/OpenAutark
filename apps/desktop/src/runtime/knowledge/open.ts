@@ -1,8 +1,9 @@
 // Opening what the one search found, by its id, page by page: a note (a chat range's note brings its original lines, a range of
-// one's own runtime its turns), a skill (2.1.89: with its pages' names; a page or file by `<skill>/<page>`, an old merged name as
-// what it became), a home-project text, a secret's catalog line, the chat lines around a hit or an earlier answer of one's own. A skill of the home
-// project or of a folder is opened by the tool itself (tools/builtin/find.ts).
-// Owns: the ids and the paging. Never: returns a secret value, another chat than the agent's own or more than one page.
+// an agent's runtime its turns), a skill (2.1.89: with its pages' names; a page or file by `<skill>/<page>`, an old merged name as
+// what it became), a home-project text, a secret's catalog line, the chat lines around a hit or a saved run, one's own or a
+// teammate's (run-text.ts). A skill of the home project or of a folder is opened by the tool itself (tools/builtin/find.ts).
+// Owns: the ids and the paging. Never: returns a secret value, another chat than the agent's own, a run acl.ts keeps from it, or
+// more than one page.
 
 import { readFileSync, statSync } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
@@ -17,7 +18,8 @@ import { dayName, fullDateTime, profileZone } from '../context/time.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
-import { answerOf, partOf } from './search.ts';
+import { runReach } from './acl.ts';
+import { RUN_COLUMNS, runStepText, runText, type SavedRunRow } from './run-text.ts';
 
 export const PAGE_CHARS = 6000;
 /** The largest file of a skill's folder that opens (a page or a file by its path). */
@@ -77,12 +79,12 @@ function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, 
   const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, now)}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
   const range = RANGE_NOTE.exec(rel);
   const runtime = RUNTIME_NOTE.exec(rel);
-  // A tagged range of one's own runtime brings its turns; a teammate's shows its summary and tags only.
-  const turns = runtime && runtime[1] === agentId
-    ? turnsBetween(services.db, agentId, Number(runtime[2]), Number(runtime[3])).map((turn) => `${turnDigest(services.db, turn, zone)}\n  (knowledge.open turn:${turn.id} shows the whole answer)`).join('\n')
-    : '';
+  // A tagged range of an agent's runtime brings its turns, a teammate's those the reader may open.
+  const whose = runReach(services.db, agentId);
+  const turns = runtime ? turnsBetween(services.db, runtime[1], Number(runtime[2]), Number(runtime[3])).filter((turn) => whose(turn) !== undefined)
+    .map((turn) => `${services.secrets.redact(turnDigest(services.db, turn, zone, runtime![1] !== agentId))}\n  (knowledge.open turn:${turn.id} shows it whole)`).join('\n') : '';
   const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}`
-    : turns ? `\n\nMy turns then:\n${turns}` : '';
+    : turns ? `\n\n${runtime![1] === agentId ? 'My' : 'Its'} turns then:\n${turns}` : '';
   const opened = paged(`${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`, page);
   if (holdsAt(item, now)) return opened;
   const when = [['from', item.validFrom], ['until', item.validTo]] as const;
@@ -112,12 +114,10 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
     return paged(lines, page ?? 1 + pagesOf(lines).findIndex((part) => (end += part.length) > start));
   }
   if (prefix === 'turn') {
-    const run = services.db.get<{ agent_id: string; model: string | null; split_id: string | null; ended_at: number | null }>(
-      'SELECT agent_id, model, split_id, ended_at FROM runs WHERE id = ?', [value]);
-    if (!run || run.agent_id !== agentId) return gone();
-    const what = (run.split_id && partOf(services.db, run.split_id)) || 'my earlier answer';
-    const head = `${what}${run.model ? ` · model ${run.model}` : ''}${run.ended_at ? ` · ${dayName(run.ended_at, profileZone(services), services.clock.now())}` : ''}`;
-    return paged(`${head}\n\n${answerOf(services.db, value) || gone()}`, page);
+    const [runId, step] = rest;
+    const run = services.db.get<SavedRunRow>(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ?`, [runId]) ?? gone();
+    const whose = runReach(services.db, agentId)(run) ?? gone();
+    return paged((step === undefined ? runText(services, run, whose) : runStepText(services, run, whose, Number(step))) ?? gone(), page);
   }
   if (prefix === 'doc') {
     const home = services.agentCore?.homes?.usable(agentId);

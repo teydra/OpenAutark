@@ -258,7 +258,7 @@ test('a phone of a revoked person is refused in its handshake – its link never
   assert.equal(desk.links.online(PHONE_ID), false);
 });
 
-test('file requests prefer the direct link and name quota when the fallback closes', async (t) => {
+for (const [op, args] of [['files', { action: 'list', path: '.' }], ['shell', { do: 'state' }]] as const) test(`op '${op}' prefers the direct link and names the quota when the fallback closes`, async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
   const handset = await pairedPhone(desk);
@@ -267,10 +267,12 @@ test('file requests prefer the direct link and name quota when the fallback clos
   const relay = await link(desk, handset, {
     'phoneUse.request': () => { started = true; return new Promise(() => {}); },
   }, { quotaOnClose: true });
-  const params = { op: 'files', args: { action: 'list', path: '.' } };
+  const params = { op, args };
+  assert.equal(desk.links.direct(PHONE_ID), true);
   assert.equal(await desk.links.call(PHONE_ID, 'phoneUse.request', params), 'direct');
   direct.channel.close();
   await settle();
+  assert.equal(desk.links.direct(PHONE_ID), false);
   const waiting = desk.links.call(PHONE_ID, 'phoneUse.request', params);
   const checked = assert.rejects(waiting, /daily transfer limit/);
   await until(() => started, 'the relayed file request');

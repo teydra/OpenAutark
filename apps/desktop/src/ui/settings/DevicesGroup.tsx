@@ -1,6 +1,6 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
-// "This phone" (a phone or browser only): install, notifications, forget; where the app has no such switch also shared files and
+// "This phone" (a phone or browser only): install, notifications, delete from this phone; where the app has no such switch also shared files and
 // "Run agents on this phone" (PhonePcRow.tsx).
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
 // (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. A row says whether the device
@@ -12,7 +12,8 @@
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
-// "Cloud machine" (CloudMachineRows.tsx, 2.1.107) last: it is no device, so it has a group of its own.
+// "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
+// "Companies" last (CompaniesField.tsx, 23.12.2026), folded: the person's companies on their other devices, each with "Add to this device".
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -39,8 +40,10 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
+import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
 import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, hereMark, IDS_HELP, INSIDE_THIS, insideGoes, insideHint, linkHint, NOBODYS_DEVICES, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
 import { devicePeople, type DeviceNode, type DevicePerson } from './device-people.ts';
@@ -93,8 +96,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; wakes: boolean; unde
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
   const remove = () => inline.ask({
-    // each company keeps its own word on a PC of the person's account (remote/profile-pc.ts), so the text says where else it holds
-    title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.`, yes: 'Remove',
+    title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once. It comes back only after Accept on a device of the company.`, yes: 'Remove',
     run: () => rpc.call('devices.revoke', { id: device.id }),
   });
   // the runtime refuses while an agent has its home there – its words are the row's error
@@ -201,8 +203,8 @@ function BrowserRows(props: { ceo: boolean }) {
         </Row>
       )}
       {isPhoneApp() && (
-        <Row label="Forget this phone" hint={forgetHint(phonePcMayGo(true), livesHere(usePhonePc()))}>
-          <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
+        <Row label="Delete from this phone" hint={forgetHint(phonePcMayGo(true), phoneOffers(), livesHere(usePhonePc()))}>
+          <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Delete…</button>
         </Row>
       )}
     </Group>
@@ -243,6 +245,7 @@ export function DevicesGroup() {
       {!asking && add}
       {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
+      <CompaniesField />
     </>
   );
 }

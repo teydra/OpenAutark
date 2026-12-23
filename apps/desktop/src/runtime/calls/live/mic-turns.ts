@@ -6,7 +6,7 @@
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { planVoices } from '../../voice/plan-hear.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
-import { callParticipants, labelLine, renameSpeaker } from './speakers.ts';
+import { callNames, labelLine, renameSpeaker } from './speakers.ts';
 import { TurnSpeakers, type HeardLine, type TurnSpeakersDeps } from './turn-speakers.ts';
 
 interface Kept { entry: LiveEntry; turns: TurnSpeakers }
@@ -36,7 +36,7 @@ export function micTurns(hub: CallLive, entry: LiveEntry, write: (text: string, 
     },
     label: (rowId, speaker, said) => labelLine(s, callId, rowId, speaker, said),
     rename: (placeholder, name) => { renameSpeaker(s, conversationId, callId, placeholder, name); },
-    participants: () => callParticipants(entry.state, hub.person()),
+    participants: () => callNames(entry.state, hub.person()),
     failed: (error) => { s.log.warn('call turns: failed', { callId, error: String(error) }); },
   });
   calls.set(callId, { entry, turns });

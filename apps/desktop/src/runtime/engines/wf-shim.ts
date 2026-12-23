@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { unpackedPath } from '../computer/service.ts';
 import { AGENT_ENV, AGENT_PROOF_ENV } from '../../shared/api/protocol.ts';
 import { agentIdentity } from '../security/agent-proof.ts';
+import { withGitSignIn } from './git-signin.ts';
 
 export interface ShimFile { name: string; text: string }
 
@@ -265,12 +266,13 @@ export interface AgentEnvOptions {
  * Without app/wf.mjs (unit tests, a runtime run from source) nothing is written and PATH keeps its folders.
  * B-080: plus withTools (PYTHONUTF8, PYTHONUNBUFFERED, POWERSHELL_TELEMETRY_OPTOUT, on Windows Codex's rg and pwsh last
  * on PATH). B-085: AUTARK_AGENT
- * only for `agent`.
+ * only for `agent`. 2.1.101: with the shim, git's sign-in at github.com (git-signin.ts).
  */
 export function agentEnv(data: string, options: AgentEnvOptions = {}): NodeJS.ProcessEnv {
   const platform = options.platform ?? process.platform;
   const entry = options.entry ?? wfEntry(fileURLToPath(import.meta.url));
   const dir = shimDir(data);
   const ready = existsSync(entry) && writeShim(dir, shimFiles({ executable: options.executable ?? process.execPath, entry }, platform, dir));
-  return withTools(withShim(options.env ?? process.env, data, ready ? dir : undefined, platform, options.agent), platform);
+  const env = withTools(withShim(options.env ?? process.env, data, ready ? dir : undefined, platform, options.agent), platform);
+  return ready ? withGitSignIn(env, path.join(dir, 'wf')) : env;
 }

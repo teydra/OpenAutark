@@ -7,7 +7,7 @@
 //    the shared voice is cut at the leg, a mouth closes and its words, which nobody heard, wait again.
 //  - the person wins: their speech closes a speaking mouth (the shared voice has its engine's own barge-in), and what it
 //    was told is not said again.
-// A mouth that must stop is closed – a cut, an answer out of turn, a Stop, a sick one alike: it is deaf, so
+// A mouth that must stop is closed – a cut, an answer out of turn, a sick one alike: it is deaf, so
 // muting it would not end its answer. Otherwise it stays open until a newer grant needs its slot or the call ends – no
 // idle close. In quiet mode no mouth is asked.
 // Owns: the held words, which session the running answer is on, and asking the device for a mouth. Never: a session's life
@@ -91,14 +91,6 @@ export class CallMouths {
     if (talk?.on !== agentId) return; // it speaks through the shared voice: the engine's barge-in does it
     talk.told.delete(agentId);
     this.shut(entry, agentId);
-  }
-
-  /** A Stop: every mouth closes, and nothing held or told is said later (it stays in the chat). */
-  stop(entry: LiveEntry): void {
-    const talk = this.talks.get(entry);
-    if (talk) { talk.waiting = []; talk.told.clear(); }
-    for (const key of mouthsOf(entry)) this.shut(entry, key);
-    this.talks.delete(entry);
   }
 
   /** A mouth ended (sick, lost, its slot taken, out of turn): what is still to be said of it goes to the shared voice. */

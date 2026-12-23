@@ -4,5 +4,5 @@
 // Building it reads the table once, right after the safety copy of the same update has brought the file into memory.
 
 export const sql = /* sql */ `
-CREATE INDEX run_items_pending ON run_items(effect_status) WHERE effect_status = 'pending';
+CREATE INDEX IF NOT EXISTS run_items_pending ON run_items(effect_status) WHERE effect_status = 'pending';
 `;

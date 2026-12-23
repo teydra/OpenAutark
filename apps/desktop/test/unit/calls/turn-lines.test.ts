@@ -138,7 +138,7 @@ test('a text written anew takes the open turn\'s place with its times; once line
   assert.equal(tape.text(0, tape.length), 'Alte Zeile Wir fangen mit dem Angebot an heute');
 });
 
-test('written anew after lines were cut: a word more or less before the cut doubles none, and no old wording stays', () => {
+test('written anew after lines were cut: a word more or less before the cut doubles none, and what follows it has the new wording', () => {
   const more = new HeardTape();
   say(more, '', 'Wir fangen beim Angebot an', 1_000);
   more.grow('Also wir fangen mit dem Angebot an', 5_000, 2);
