@@ -27,14 +27,18 @@ const WORDS = [TOKEN, HEADER, base64(TOKEN)];
 
 // ---- what the agent does in each turn: one shell command per step, and what it must give ----------------------------------------------
 
-const NO = /^exit [1-9]/;
+const NO = /^ERROR: exit [1-9]/;
 const TURNS = {
-  'no-signin': [[`git clone -q ${REPO} none`, /^exit [1-9][^]*Settings › Apps › GitHub/]],
+  'no-signin': [[`git clone -q ${REPO} none`, /^ERROR: exit [1-9][^]*Settings › Apps › GitHub/]],
   work: [
     [`git clone -q ${REPO} repo && cat repo/README.md`, /^exit 0\b[^]*the first line/],
     ['cd repo && echo "written on the train" > notes.txt && git add . && git commit -q -m "From the train" && git push -q && git log -1 --format="%an <%ae>: %s"', /^exit 0\b[^]*Autark <autark@localhost\.invalid>: From the train/],
   ],
-  pull: [['cd repo && git pull -q && cat README.md notes.txt', /^exit 0\b[^]*a colleague's line[^]*written on the train/]],
+  pull: [
+    ['cd repo && git pull -q && cat README.md notes.txt', /^exit 0\b[^]*a colleague's line[^]*written on the train/],
+    // Asked by hand, the helper's answer reaches the model masked, as every stored secret does (secrets/redact.ts).
+    ["printf 'capability[]=authtype\\nprotocol=https\\nhost=github.com\\n\\n' | wf git-credential get", /^exit 0\b[^]*authtype=Basic\s+credential=\S*secret:\/\/sec_github-signin/],
+  ],
   strangers: [
     [`git ls-remote https://${LOOKALIKE}/acme/private.git`, NO],
     [`git ls-remote https://${OTHER}/acme/private.git`, NO],
