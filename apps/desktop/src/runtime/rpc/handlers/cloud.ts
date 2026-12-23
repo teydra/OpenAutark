@@ -1,14 +1,14 @@
 // RPC handlers of the cloud machines' rows (Settings › Devices, 2.1.107). Starting, renaming and removing one is the person's
-// own step, and so is how many Autark may run (6.1.12): they run on their Claude plan, and Claude Code asks them whether it
-// may trust and upload the machine's small folder – in a window on this PC, so a phone starts none and allows no more.
+// own step: it runs on their Claude plan, and Claude Code asks them whether it may trust and upload the machine's small folder
+// – in a window on this PC, so a phone starts none. Once it stands, agents start further ones (cloud.run, 6.1.12).
 // Owns: param checks and scope rules. Never: the machines' behaviour (runtime/cloud/machines.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-cloud.ts';
-import { MOST_MACHINES, type CloudMachineView } from '../../../shared/model/cloud-machine.ts';
+import type { CloudMachineView } from '../../../shared/model/cloud-machine.ts';
 import '../../contracts/cloud.ts';
 import type { CloudService } from '../../contracts/cloud.ts';
-import { id, input, num, optId, text } from '../params.ts';
+import { id, input, optId, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 const ID = { type: 'string', maxLength: 128 };
@@ -28,21 +28,6 @@ export function register(table: HandlerTable): void {
   table.add('cloud.list', { agent: 'open', secure: true, params: {
     type: 'object', description: "This PC's cloud machines with their state and open jobs.", properties: {}, additionalProperties: false,
   } }, (_params, ctx) => { const cloud = cloudOf(ctx); return cloud.jobs.line.views(cloud.jobs.open()); });
-
-  table.add('cloud.line', { agent: 'open', secure: true, params: {
-    type: 'object', description: 'How many cloud machines the person lets Autark run side by side, and how many jobs wait for a free one.', properties: {}, additionalProperties: false,
-  } }, (_params, ctx) => { const cloud = cloudOf(ctx); return cloud.jobs.line.view(cloud.jobs.open()); });
-
-  table.add('cloud.allow', { agent: 'person', secure: true, params: {
-    type: 'object', description: "How many cloud machines Autark may run side by side on the person's Claude plan. Above 1 it starts a further one by itself when all are busy.", properties: { machines: { type: 'integer', minimum: 1, maximum: MOST_MACHINES } }, required: ['machines'], additionalProperties: false,
-  } }, (params, ctx) => {
-    if (ctx.scope.kind === 'device') throw new WorkforceError('forbidden', 'Change it in Autark on the PC: a further machine opens a window there.');
-    const cloud = cloudOf(ctx);
-    cloud.jobs.line.allow(num(input(params), 'machines', { min: 1, max: MOST_MACHINES }));
-    ctx.services.bus.emit('cloud.changed', { id: cloud.machines.list()[0]?.id ?? '' });
-    cloud.jobs.spread();
-    return cloud.jobs.line.view(cloud.jobs.open());
-  });
 
   table.add('cloud.start', { agent: 'person', secure: true, params: {
     type: 'object', description: "Starts this PC's first cloud machine, or a failed one anew (id, else the first): Claude Code opens in a window here and asks the person its questions.", properties: { id: ID }, additionalProperties: false,

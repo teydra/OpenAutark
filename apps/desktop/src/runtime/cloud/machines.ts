@@ -2,8 +2,8 @@
 // at until its runner's signed line proves that it is set up; only such a line makes it ready, never the end of a command or
 // what a model wrote. Whether it sleeps is read off the clock (shown), so nothing runs here while nothing happens there.
 // What went wrong keeps one of a few reasons, each with its sentence (shared/text/cloud-text.ts) and its next step.
-// The first machine is the person's start; a further one comes from cloud/line.ts and runs on the first one's plan. One starts
-// at a time: they all start from the same folder, which is written anew each time.
+// The first machine is the person's start; a further one comes on an agent's word (cloud/further.ts). Their windows open one
+// after another: they all start from the same folder, which is written anew each time.
 // Owns: the machines' records on this PC (kv cloud.machines) and every change of their state. Never: writes a devices row or
 // a number, hands a record to the sync, shows the key, or judges a job (cloud/jobs.ts).
 
@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { againIn } from '../../shared/flow/again.ts';
 import { newId } from '../../shared/ids.ts';
-import { OPEN_JOB, shown, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import { limitUntil, OPEN_JOB, shown, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { CLOUD_TEXT } from '../../shared/text/cloud-text.ts';
 import type { Logger } from '../contracts.ts';
@@ -46,14 +46,19 @@ export class CloudMachines {
   private readonly closing = new AbortController();
   /** What each plan's sign-in was when last heard of: only a change back to signed in is news. */
   private readonly signedIn = new Map<string, boolean>();
-  /** A window may still read the folder a machine starts from, also once that machine was removed here. */
-  private opening = false;
+  /** Starts whose window is still to open or to close; it may read the folder also once its machine was removed here. */
+  private opening = 0;
+  private windows: Promise<unknown> = Promise.resolve();
   constructor(deps: MachineDeps) { this.deps = deps; }
 
   list(): CloudMachine[] {
-    return this.deps.kv.list<CloudMachine>(NS).map((row) => row.value).sort((a, b) => (a.addedAt ?? a.startedAt) - (b.addedAt ?? b.startedAt));
+    return this.deps.kv.list<CloudMachine>(NS).map((row) => this.asNow(row.value)).sort((a, b) => (a.addedAt ?? a.startedAt) - (b.addedAt ?? b.startedAt));
   }
-  get(id: string): CloudMachine | undefined { return this.deps.kv.get<CloudMachine>(NS, id); }
+  get(id: string): CloudMachine | undefined { const machine = this.deps.kv.get<CloudMachine>(NS, id); return machine && this.asNow(machine); }
+  /** A start that met a used-up plan made no session: once the limit is over there is no machine a job could go to. */
+  private asNow(machine: CloudMachine): CloudMachine {
+    return machine.state === 'limit' && !machine.session && this.deps.clock.now() >= limitUntil(machine) ? { ...machine, state: 'failed', why: 'no_session' } : machine;
+  }
   private known(id: string): CloudMachine {
     const machine = this.get(id);
     if (!machine) throw new WorkforceError('not_found', 'This cloud machine is not here any more.');
@@ -85,16 +90,17 @@ export class CloudMachines {
     return this.begin(account, before);
   }
 
-  /** One more beside the first, on its plan; cloud/line.ts says when. */
-  another(): CloudMachine | undefined {
-    const first = this.list()[0];
-    return first && !this.startsNow() ? this.begin(first.account, undefined, true) : undefined;
+  /** One more on this plan, with its window out of the way; one whose start failed before is taken anew. `needed` is asked right
+   *  before the window opens: if not, it is as if nobody had asked. */
+  further(account: string, needed: (machine: CloudMachine) => boolean): CloudMachine {
+    const spent = this.list().slice(1).find((machine) => machine.state === 'failed' && (!machine.session || machine.why === 'gone'));
+    return this.begin(account, spent, needed);
   }
 
   /** Whether a machine is on its way, or a window of a start is still open. */
-  startsNow(): boolean { return this.opening || this.list().some((machine) => machine.state === 'starting'); }
+  startsNow(): boolean { return this.opening > 0 || this.list().some((machine) => machine.state === 'starting'); }
 
-  private begin(account: string, before?: CloudMachine, quiet = false): CloudMachine {
+  private begin(account: string, before?: CloudMachine, needed?: (machine: CloudMachine) => boolean): CloudMachine {
     const now = this.deps.clock.now();
     const names = this.list().map((machine) => machine.name);
     let name = before?.name ?? 'Cloud machine';
@@ -102,9 +108,9 @@ export class CloudMachines {
     const machine: CloudMachine = {
       id: before?.id ?? newId('cm', now), name, account, key: randomBytes(24).toString('base64url'), startedAt: now, addedAt: before?.addedAt ?? before?.startedAt ?? now, state: 'starting', since: now,
     };
-    this.opening = true;
+    this.opening += 1;
     this.save(machine);
-    void this.open(machine, quiet);
+    void this.open(machine, needed && (() => needed(machine) || this.undo(machine, before)));
     return machine;
   }
 
@@ -166,9 +172,26 @@ export class CloudMachines {
 
   close(): void { this.closing.abort(); }
 
-  private async open(machine: CloudMachine, quiet: boolean): Promise<void> {
+  /** The start is not needed any more: the list is as it was. */
+  private undo(machine: CloudMachine, before?: CloudMachine): false {
+    if (before) this.save(before); else this.remove(machine.id);
+    return false;
+  }
+
+  /** The window of one start, once those before it are closed; its session, or undefined when nothing was started. */
+  private window(machine: CloudMachine, go?: () => boolean): Promise<string | undefined> {
+    const run = this.windows.then(async () => {
+      if (this.closing.signal.aborted || this.get(machine.id)?.key !== machine.key || go?.() === false) return undefined;
+      return this.deps.channel.start(machine, await this.deps.bundle(machine.key), hello(), go !== undefined);
+    }).finally(() => { this.opening -= 1; });
+    this.windows = run.catch(() => undefined);
+    return run;
+  }
+
+  private async open(machine: CloudMachine, go?: () => boolean): Promise<void> {
     try {
-      const session = await this.deps.bundle(machine.key).then((folder) => this.deps.channel.start(machine, folder, hello(), quiet)).finally(() => { this.opening = false; });
+      const session = await this.window(machine, go);
+      if (session === undefined) return;
       this.turn(machine, { state: 'starting', session });
       const until = this.deps.clock.now() + READY_MS;
       let last = '';

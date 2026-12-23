@@ -1,12 +1,12 @@
 // Settings › Devices › Cloud machine (2.1.107): Linux machines in Claude's cloud that agents give whole jobs to. Start opens
 // Claude Code in a window of this PC, where the person answers its own two questions (trust and upload of the small folder
 // Autark wrote); the row then says how the machine stands, in the one sentence per state of shared/text/cloud-text.ts. Its
-// "…" menu: Check again, Rename, Open in Claude, Remove; each acts on the machine it stands at. Below the machines stands how
-// many Autark may run side by side (6.1.12). A phone sees the rows of its PC, starts none and changes no number.
+// "…" menu: Check again, Rename, Open in Claude, Remove; each acts on the machine it stands at. A further one an
+// agent started (6.1.12) is a row like the first. A phone sees the rows of its PC and starts none.
 // Owns: these rows. Never: a state of its own – what the runtime's list says stands (settings-lists.ts cloudList).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ASLEEP_AFTER_MS, limitUntil, MOST_MACHINES, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import { ASLEEP_AFTER_MS, limitUntil, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import { CLOUD_TEXT, machineText } from '../../shared/text/cloud-text.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { listTime } from '../lib/format.ts';
@@ -15,8 +15,8 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { ActionButton, Group, Row, Segmented, useInline } from './controls.tsx';
-import { cloudLine, cloudList } from './settings-lists.ts';
+import { ActionButton, Group, Row, useInline } from './controls.tsx';
+import { cloudList } from './settings-lists.ts';
 
 const DOT: Record<CloudMachineView['state'], string> = { ready: 'online', working: 'online', starting: 'connecting', asleep: 'offline', limit: 'pairing', failed: 'revoked', signed_out: 'revoked' };
 
@@ -64,22 +64,6 @@ function MachineRow(props: { machine: CloudMachineView }) {
   );
 }
 
-const NUMBERS = Array.from({ length: MOST_MACHINES }, (_one, at) => ({ value: String(at + 1), label: String(at + 1) }));
-
-function NumberRow() {
-  const line = cloudLine.use()[0];
-  const inline = useInline();
-  if (!line) return null;
-  const waiting = line.waiting ? ` ${line.waiting === 1 ? '1 job waits' : `${line.waiting} jobs wait`} for a free one.` : '';
-  return (
-    <Row label={CLOUD_TEXT.number} hint={`${CLOUD_TEXT.numberHint}${waiting}`} inline={inline}>
-      {platform === 'desktop' && can('cloud.allow')
-        ? <Segmented label={CLOUD_TEXT.number} value={String(line.machines)} options={NUMBERS} disabled={inline.busy} onChange={(value) => void inline.run(() => rpc.call('cloud.allow', { machines: Number(value) }))} />
-        : <span class="muted">{line.machines}</span>}
-    </Row>
-  );
-}
-
 export function CloudMachineRows() {
   const machines = cloudList.use();
   const inline = useInline();
@@ -88,7 +72,6 @@ export function CloudMachineRows() {
   return (
     <Group title="Cloud machine" id="settings-cloud">
       {machines.map((machine) => <MachineRow key={machine.id} machine={machine} />)}
-      {machines.length > 0 && can('cloud.line') && <NumberRow />}
       {!machines.length && (
         <Row label="Cloud machine" hint={CLOUD_TEXT.hint} inline={inline}>
           <ActionButton label="Start" busy={inline.busy} onClick={() => void inline.run(() => rpc.call('cloud.start'))} />

@@ -2169,7 +2169,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
-  or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
+  or on Check again. *Several* (6.1.12): queued jobs belong to no machine; the first usable one that is free takes the oldest
+  (`line.ts`), and one with `after` goes to the machine of the job it builds on, whose disk has the files. An agent starts a
+  further machine with `machine: "new"` in `cloud.run` or `cloud.job` (`further.ts`), on the plan of the machine the person set
+  up, unless one is free or enough are starting; there is no fixed number and no question. Starts run one after another, because
+  they share one folder, in a window that stays minimised until somebody has to look (`accounts/terminal-login.ts`, `quiet`; Windows only). None starts after
+  Stop all, without the person's machine, or while the plan is signed out or used up. A further one goes after 30 minutes without
+  a job: Autark forgets its record, the paused session stays in the Claude account. The figures an agent reads are `CLOUD_FACTS`
+  (`shared/model/cloud-machine.ts`). *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
   kept folders; the job's agent is woken once at its end, or the part of it that started the job reads it (`splits/commands.ts`), and until then the job counts as its task's coming wake
   (`tasks/ownership.ts`), except one that a finished part left running. Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every

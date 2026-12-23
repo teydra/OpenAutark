@@ -1,26 +1,22 @@
 // 6.1.12: one line of jobs for all cloud machines. A queued job belongs to no machine; the first free one that is usable takes
 // the oldest. One that names an earlier job (`after`) needs that job's files, so it waits for its machine alone and goes first
 // there. While no machine is usable the likeliest one holds the line, so its loop waits or fails as with a single machine; a
-// machine that becomes usable takes over what was only held. The person says how many machines may run (kv cloud.line, first 1);
-// when all are busy and a job still waits, one further machine is started, at most one at a time, and none beside a machine
-// that is not simply ready: a used-up plan or a sign-out hits all of them, and a start that failed is the person's to repeat.
-// Machines above the number end what they have. Who has a queued job is known in memory only: after a restart it waits again.
-// Owns: the number, who takes the next job, and when a further machine starts. Never: starts the first machine, sends
-// anything, changes a job's row (cloud/jobs.ts) or removes a machine.
+// machine that becomes usable takes over what was only held. Who has a queued job is known in memory only: after a restart it
+// waits again.
+// Owns: who takes the next job, and what stands in the line now. Never: starts a machine or lets one go (cloud/further.ts),
+// sends anything, or changes a job's row (cloud/jobs.ts).
 
-import { limitUntil, MOST_MACHINES, type CloudJob, type CloudLineView, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
-import type { KvRepo } from '../store/kv.ts';
+import { limitUntil, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 
 export interface LineDeps {
-  kv: Pick<KvRepo, 'get' | 'set'>;
-  machines: Pick<CloudMachines, 'list' | 'views' | 'another' | 'startsNow'>;
-  /** Whether agent work may start now: not after "Stop all". */
-  mayStart?(): boolean;
+  machines: Pick<CloudMachines, 'list' | 'views'>;
   clock: CloudClock;
 }
 
-const NS = 'cloud.line';
+/** The machines as an agent weighs them, and how many jobs none of them does yet. */
+export interface LineCounts { free: number; busy: number; starting: number; waiting: number }
+
 /** How soon a machine will do a job: 0 now. */
 const RANK: Record<CloudMachine['state'], number> = { ready: 0, starting: 1, limit: 2, signed_out: 3, failed: 4 };
 /** Waits in the line: no machine has it, or one only holds it. */
@@ -32,18 +28,16 @@ export class CloudLine {
   private readonly taken = new Map<string, string>();
   constructor(deps: LineDeps) { this.deps = deps; }
 
-  /** How many machines may run. */
-  allowed(): number { return Math.min(MOST_MACHINES, Math.max(1, Math.round(this.deps.kv.get<number>(NS, 'machines') ?? 1))); }
-  allow(machines: number): void { this.deps.kv.set(NS, 'machines', machines, this.deps.clock.now()); }
-
-  /** The machines that take new jobs, in the order they came. */
-  machines(): CloudMachine[] { return this.deps.machines.list().slice(0, this.allowed()); }
   /** The machine a job without `after` most likely gets. */
   first(): CloudMachine | undefined { return this.takers()[0]; }
 
+  /** Whether a machine does a job now; a limit that is over is tried again. */
+  usable(machine: CloudMachine): boolean { return this.rank(machine) === 0; }
+  private rank(machine: CloudMachine): number { return machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine) ? 0 : RANK[machine.state]; }
+
   /** The machines that take jobs now: every usable one, else the one that is usable soonest. */
   private takers(): CloudMachine[] {
-    const line = this.machines().map((machine) => ({ machine, rank: machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine) ? 0 : RANK[machine.state] }));
+    const line = this.deps.machines.list().map((machine) => ({ machine, rank: this.rank(machine) }));
     const best = Math.min(...line.map(({ rank }) => rank));
     return line.filter(({ rank }) => rank === best).slice(0, best ? 1 : undefined).map(({ machine }) => machine);
   }
@@ -51,6 +45,7 @@ export class CloudLine {
 
   /** What this machine does next: what it was handed, what needs its files, then the oldest of the line, which is its from here on. */
   next(machine: string, open: readonly CloudJob[]): CloudJob | undefined {
+    for (const id of this.taken.keys()) if (!open.some((job) => job.id === id && shared(job))) this.taken.delete(id);
     const own = open.find((job) => job.machine === machine && job.state !== 'queued') ?? open.find((job) => job.machine === machine && job.after);
     if (own || !this.takes(machine)) return own;
     const job = open.find((one) => shared(one) && (this.holder(one) ?? machine) === machine);
@@ -61,39 +56,46 @@ export class CloudLine {
   /** The machine that prepares a job of the line. One that takes none any more has lost it. */
   private holder(job: CloudJob): string | undefined { const machine = this.taken.get(job.id); return machine !== undefined && this.takes(machine) ? machine : undefined; }
 
-  /** Whether a queued job is still this machine's: a usable one may have taken it, or the person lowered the number. */
+  /** Whether a queued job is still this machine's: a usable one may have taken it. */
   holds(job: CloudJob, machine: string): boolean { return shared(job) ? this.holder(job) === machine : job.machine === machine; }
   /** Whether a job waits for this machine and for no other. */
   waitsFor(job: CloudJob, machine: string): boolean { return shared(job) ? this.takes(machine) : job.machine === machine; }
   /** Whether a job ends with this machine: one in the line only when no machine is left. */
-  endsWith(job: CloudJob, machine: string): boolean { return shared(job) ? !this.machines().length : job.machine === machine; }
+  endsWith(job: CloudJob, machine: string): boolean { return shared(job) ? !this.deps.machines.list().length : job.machine === machine; }
 
-  /** The machine a job is on; undefined while it waits for whichever is free first. With one machine in the line that is always this one. */
-  private place(job: CloudJob, line: readonly CloudMachine[]): string | undefined {
-    return shared(job) ? line.length === 1 ? line[0].id : this.holder(job) : job.machine;
-  }
-  /** What stands before a new job in the line: nothing when a machine is free, else how many jobs no machine has yet. */
-  before(open: readonly CloudJob[]): { free: boolean; waiting: number } {
-    return { free: this.takers().some(({ id }) => !this.busy(id, open)), waiting: open.filter((job) => shared(job) && !this.holder(job)).length };
-  }
-  private busy(machine: string, open: readonly CloudJob[]): boolean { return open.some((job) => (shared(job) ? this.holder(job) : job.machine) === machine); }
+  // ---- what stands in the line, for readers
 
-  /** Starts a further machine when a job waits that none of the ready ones can take now. */
-  grow(open: readonly CloudJob[]): void {
-    for (const id of this.taken.keys()) if (!open.some((job) => job.id === id && shared(job))) this.taken.delete(id);
+  /** The machine that does an open job, or will before any other; undefined while the job only waits. */
+  private doer(job: CloudJob): string | undefined {
+    if (!shared(job)) return job.machine;
+    const machine = this.holder(job);
+    return this.takers().some((one) => one.id === machine && this.usable(one)) ? machine : undefined;
+  }
+  /** The same, but with one machine that is always this one. */
+  private place(job: CloudJob): string | undefined {
+    const [only, more] = this.deps.machines.list();
+    return this.doer(job) ?? (only && !more ? only.id : undefined);
+  }
+
+  /** Whether a job waits in the line and no machine does it yet. */
+  waits(job: CloudJob): boolean { return shared(job) && this.doer(job) === undefined; }
+  /** Whether an open job is this machine's, also one that waits for its files. */
+  busy(machine: string, open: readonly CloudJob[]): boolean { return open.some((job) => this.doer(job) === machine); }
+
+  /** Where an open job stands: on a machine or in the line, after so many others there. */
+  stands(id: string, open: readonly CloudJob[]): { machine?: string; before: number } {
+    const at = open.findIndex((job) => job.id === id);
+    const machine = at < 0 ? undefined : this.place(open[at]);
+    return { ...(machine === undefined ? {} : { machine }), before: open.slice(0, Math.max(0, at)).filter((job) => this.place(job) === machine).length };
+  }
+
+  counts(open: readonly CloudJob[]): LineCounts {
     const all = this.deps.machines.list();
-    if (!all.length || all.length >= this.allowed() || all.some(({ state }) => state !== 'ready') || this.deps.machines.startsNow() || this.deps.mayStart?.() === false) return;
-    if (this.before(open).waiting && all.every(({ id }) => this.busy(id, open))) this.deps.machines.another();
+    const usable = all.filter((machine) => this.usable(machine));
+    const busy = usable.filter(({ id }) => this.busy(id, open)).length;
+    return { free: usable.length - busy, busy, starting: all.filter(({ state }) => state === 'starting').length, waiting: open.filter((job) => this.waits(job)).length };
   }
 
-  view(open: readonly CloudJob[]): CloudLineView {
-    const line = this.machines();
-    return { machines: this.allowed(), waiting: open.filter((job) => this.place(job, line) === undefined).length };
-  }
-  /** Every machine with the jobs that are its own; one above the number rests. */
-  views(open: readonly CloudJob[]): CloudMachineView[] {
-    const line = this.machines();
-    return this.deps.machines.views(open.map((job) => ({ ...job, machine: this.place(job, line) ?? '' })))
-      .map((view, at) => (at < line.length ? view : { ...view, rests: true as const }));
-  }
+  /** Every machine with the jobs that are its own. */
+  views(open: readonly CloudJob[]): CloudMachineView[] { return this.deps.machines.views(open.map((job) => ({ ...job, machine: this.place(job) ?? '' }))); }
 }

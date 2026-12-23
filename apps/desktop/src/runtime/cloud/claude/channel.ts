@@ -2,7 +2,7 @@
 // ordinary terminal window (Claude Code refuses a pipe), where Claude Code asks its own questions – may this folder be
 // trusted, may it be uploaded –, and those are the person's to answer: Autark types nothing there. The session's id stands
 // only in that window, so the window keeps its last lines in a file (accounts/terminal-login.ts).
-// A machine Autark starts by itself opens its window minimised (Windows); it comes to the front when Claude Code is not done
+// A machine an agent starts opens its window minimised (Windows); it comes to the front when Claude Code is not done
 // soon, because then it most likely asks something.
 // Owns: starting a session and finding out its id. Never: answers a question of Claude Code, or judges a job.
 

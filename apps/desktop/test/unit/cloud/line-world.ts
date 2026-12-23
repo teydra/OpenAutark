@@ -1,0 +1,101 @@
+// Several cloud machines beside each other for tests, put together as compose/cloud.ts does: each machine a fake one (fake.ts)
+// of its own, all on one clock, and every start waits until the test lets it go on, as a window with a question does.
+// Owns: nothing in production. Never: a real start.
+
+import type { MachineChannel } from '../../../src/runtime/cloud/channel.ts';
+import { FurtherMachines } from '../../../src/runtime/cloud/further.ts';
+import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
+import { CloudMachines } from '../../../src/runtime/cloud/machines.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
+import { memoryDb } from '../store/helpers.ts';
+import { FakeClock, FakeFiles, FakeMachine, jobRow, machineRow, quiet, T0, type Plan } from './fake.ts';
+
+export const MIN = 60_000;
+export const HOUR = 60 * MIN;
+
+/** Naps of several machines side by side: the time moves on to the next one that ends, and only when asked to. */
+class SideBySide extends FakeClock {
+  private readonly waiting = new Set<{ till: number; wake: () => void }>();
+  override sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new Error('aborted')); return; }
+      const nap = { till: this.at + ms, wake: () => { this.waiting.delete(nap); resolve(); } };
+      this.waiting.add(nap);
+      signal?.addEventListener('abort', () => { this.waiting.delete(nap); reject(new Error('aborted')); }, { once: true });
+    });
+  }
+  async run(ms: number): Promise<void> {
+    const end = this.at + ms;
+    for (;;) {
+      for (let i = 0; i < 40; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      const next = [...this.waiting].sort((a, b) => a.till - b.till)[0];
+      if (!next || next.till > end) break;
+      this.at = Math.max(this.at, next.till);
+      next.wake();
+    }
+    this.at = end;
+  }
+}
+
+interface Start { id: string; quiet: boolean; account: string; ready: () => void; fail: (error: Error) => void }
+
+/** This PC with `rows` as its machines. */
+export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })], more: { plan?: (job: string) => Plan } = {}) {
+  const kv = new KvRepo(memoryDb()); const clock = new SideBySide();
+  const there = new Map<string, FakeMachine>(); const every: Array<[string, FakeMachine]> = [];
+  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = [];
+  let windows = 0; let most = 0;
+  const on = { stopped: false };
+  const put = (id: string): FakeMachine => {
+    const made = new FakeMachine(clock); made.plan = more.plan ?? (() => ({ ms: 25 * MIN }));
+    there.set(id, made); every.push([id, made]); return made;
+  };
+  const at = (id: string): FakeMachine => there.get(id) ?? put(id);
+  const channel: MachineChannel = {
+    start: (machine, _folder, _first, small = false) => {
+      windows += 1; most = Math.max(most, windows);
+      return new Promise<string>((resolve, reject) => {
+        starts.push({
+          id: machine.id, quiet: small, account: machine.account,
+          ready: () => { windows -= 1; put(machine.id); resolve(`session_${machine.id}`); },
+          fail: (error) => { windows -= 1; reject(error); },
+        });
+      });
+    },
+    send: (machine, text) => at(machine.id).send(machine, text),
+    look: (machine) => at(machine.id).look(),
+  };
+  for (const one of rows) { kv.set('cloud.machines', one.id, one, T0); at(one.id); }
+  const app = () => {
+    const parts: { jobs?: CloudJobs; further?: FurtherMachines } = {};
+    const machines = new CloudMachines({
+      kv, channel, clock, log: quiet, bundle: async () => '/bundle', account: () => 'acc_other',
+      changed: (id) => { parts.further?.look(); parts.jobs?.poke(id); parts.jobs?.spread(); },
+    });
+    const jobs = new CloudJobs({
+      kv, channel, machines, files: new FakeFiles(), clean: (text) => text, clock, log: quiet,
+      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, changed: () => { parts.further?.look(); },
+    });
+    const further = new FurtherMachines({ machines, jobs, clock, halted: () => on.stopped, log: { info: (_message, fields) => { letGo.push(fields); } } });
+    Object.assign(parts, { jobs, further });
+    return { machines, jobs, further };
+  };
+  const w = {
+    kv, clock, starts, wakes, held, letGo, on, at, ...app(), most: () => most,
+    add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
+    /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
+    ask: (id: string): string => { const start = w.further.start(1, String); w.add(id); return 'none' in start ? start.none : start.machine.name; },
+    remove: (id: string) => { w.machines.remove(id); w.jobs.drop(id); },
+    restart: () => { w.further.close(); w.jobs.close(); w.machines.close(); Object.assign(w, app()); w.machines.recover(); w.jobs.recover(); w.further.look(); },
+    counts: () => w.jobs.line.counts(w.jobs.open()),
+    ids: () => w.machines.list().map((machine) => machine.id),
+    /** Which machines really ran a job; never more than one, and once. */
+    ran: (job: string) => every.flatMap(([id, one]) => Array.from({ length: one.ran.get(job) ?? 0 }, () => id)),
+    states: (): Record<string, string> => Object.fromEntries(w.jobs.list().map((job) => [job.id, job.state])),
+  };
+  return w;
+}
+export const row = (id: string, more: Partial<CloudMachine> = {}) => machineRow({ id, name: id, addedAt: T0 + ['cm_one', 'cm_two', 'cm_three'].indexOf(id), ...more });
+export const TWO = () => [row('cm_one'), row('cm_two')];
+export const THREE = () => [...TWO(), row('cm_three')];

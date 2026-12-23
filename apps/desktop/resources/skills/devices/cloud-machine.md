@@ -9,8 +9,8 @@ minApp: 0.3.77
 # The Claude cloud machine
 
 A Linux machine in Claude's cloud, on the person's own Claude plan. It is no device: tools with `device` do not reach it.
-There may be up to three, as many as the person allows. Each does one job at a time, and all share one line of jobs: the
-first machine that is free takes the oldest one that waits, so several jobs given at once run side by side.
+There may be several. Each does one job at a time, and all share one line of jobs: the first machine that is free takes
+the oldest one that waits, so several jobs given at once run side by side.
 A machine takes one kind of thing, a whole job (`cloud.run`), and the job's end comes back by itself to whoever started it: my
 main turn is woken, a part of me reads it at its next step or waits for it. `devices.list` shows whether there is a
 machine, and `cloud.job` without an id shows each one's state, how many jobs wait, and the latest jobs.
@@ -24,6 +24,19 @@ machine, and `cloud.job` without an id shows each one's state, how many jobs wai
   pack a folder I leave out `.env` and key files. A file with other people's data I leave out myself: no check knows it
   for what it is.
 - Not for a window or a website to look at. There is no live screen, only text and files.
+
+## When my job has to wait
+The answer to `cloud.run` then says which machines are free, busy or starting, how many jobs stand before mine, and what
+a further machine costs. I weigh that and decide it myself; nobody has to be asked.
+- `cloud.run` with `machine: "new"` starts a further one with the job, in the same call. For a job that waits already,
+  `cloud.job` with its id and `machine: "new"` does it. When a machine is free, or enough are starting, none is started
+  and the answer says so.
+- It pays when the wait is clearly longer than a start: about a minute, and a new machine has an empty disk, so a job that
+  first installs much takes longer there.
+- When Claude refuses the start, the answer says why and, if Claude said it, from when it goes again. My job stays in the
+  line and runs on the next free machine. Autark does not repeat a failed start by itself.
+- A further machine without a job goes again after 30 minutes, with the files on its disk. Its session stays in the
+  person's list at claude.ai, asleep; Autark deletes nothing there.
 
 ## A job that comes back right
 - One script does the whole of it: install, fetch, work, check, print. I cannot answer it, so every command runs
@@ -61,10 +74,9 @@ machine, and `cloud.job` without an id shows each one's state, how many jobs wai
 ## What stays with the person
 - Starting the first one: Settings › Devices › Cloud machine › Start, once, on the PC where Claude Code is signed in. A window
   opens in which Claude Code asks whether it may trust a small folder and upload it. Those two answers are theirs.
-- How many run at once: Settings › Devices › Cloud machine › Machines at once, 1 to 3, first 1. Above 1, Autark starts a
-  further machine by itself when all are busy and a job waits, on the same plan. I cannot change the number. When jobs
-  often wait long I may tell them it is there, and that more at once uses the plan up faster.
-- A further machine whose start failed stays in that list until they press Try again or remove it. The others go on.
+- That first start is also their yes to further ones on the same plan. When they removed the machine or pressed Stop all,
+  I start none, and the answer says so.
+- A further machine whose start failed stands in that list with its reason. The others go on.
 - **"signed out"**: they sign in to Claude Code again (Settings › Models). **"Plan limit reached"**: it goes on at the
   time that stands there, and I do the work here if it cannot wait. **"no longer exists"**: Try again starts a new one,
   with an empty disk.

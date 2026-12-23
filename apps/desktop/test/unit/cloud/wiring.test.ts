@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { bindWorkStop, type WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { cloudAccount, createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
 import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
@@ -52,8 +53,7 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(seen.map((one) => [one.name, one.state, one.url]), [['Cloud machine', 'ready', 'https://claude.ai/code/session_fake']]);
   assert.doesNotMatch(JSON.stringify(seen), /fake-key/);
   assert.match((await phone.request('cloud.start')).error!.message, /Start it in Autark on the PC/);
-  assert.match((await phone.request('cloud.allow', { machines: 2 })).error!.message, /Change it in Autark on the PC/);
-  for (const [method, params] of [['cloud.start', undefined], ['cloud.start', { id: 'cm_one' }], ['cloud.allow', { machines: 3 }], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
+  for (const [method, params] of [['cloud.start', undefined], ['cloud.start', { id: 'cm_one' }], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
     assert.equal((await agent.request(method, params)).error?.code, 'forbidden', method);
   }
   await person.call('events.subscribe', { topics: ['system'] });
@@ -65,18 +65,24 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.match((await person.request('cloud.start')).error!.message, /Sign in to Claude Code first/);
 });
 
-test('how many machines may run: first one, the person says two or three, and anybody may read it', async (t) => {
+test('Try again on a machine that is there leaves it, and one that is gone is said to be gone', async (t) => {
   const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
-  const [person, phone, agent] = [OWNER, PHONE, AGENT].map((scope) => new TestClient(f.server, scope));
-  for (const reader of [person, phone, agent]) assert.deepEqual(await reader.call('cloud.line'), { machines: 1, waiting: 0 });
-  await agent.request('cloud.allow', { machines: 3 });
-  assert.deepEqual(await agent.call('cloud.line'), { machines: 1, waiting: 0 }, 'an agent\'s call changed nothing');
-  for (const machines of [0, 4, 1.5, '2']) assert.ok((await person.request('cloud.allow', { machines })).error, String(machines));
-  assert.deepEqual(await person.call('cloud.allow', { machines: 3 }), { machines: 3, waiting: 0 });
-  assert.deepEqual(await phone.call('cloud.line'), { machines: 3, waiting: 0 });
-  assert.equal(f.calls(), 0, 'the number alone starts nothing');
-  assert.equal((await person.call<CloudMachineView>('cloud.start', { id: 'cm_one' })).state, 'ready', 'one that is there stays');
+  const person = new TestClient(f.server, OWNER);
+  assert.equal((await person.call<CloudMachineView>('cloud.start', { id: 'cm_one' })).state, 'ready');
   assert.equal((await person.request('cloud.start', { id: 'cm_gone' })).error?.code, 'not_found');
+  assert.equal(f.calls(), 0);
+});
+
+test('a further machine that had no job for half an hour is gone after a start of Autark; the person\'s own stays', async (t) => {
+  const f = app(t, (kv, now) => {
+    for (const [i, id] of ['cm_one', 'cm_two', 'cm_new'].entries()) kv.set('cloud.machines', id, machineRow({ id, addedAt: i, since: now - 31 * 60_000, ...(id === 'cm_new' ? { activeAt: now - 60_000 } : {}) }), now);
+  });
+  assert.deepEqual(f.services.cloud!.machines.list().map((one) => one.id), ['cm_one', 'cm_new']);
+  const { further } = f.services.cloud!;
+  assert.match((further.start(0, String) as { none: string }).none, /is free/);
+  const stop = new AbortController(); stop.abort();
+  bindWorkStop(f.services, { signal: stop.signal } as WorkStop);
+  assert.equal((further.start(0, String) as { none: string }).none, 'No further cloud machine was started: The person stopped all agent work.');
 });
 
 test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with quota left first', () => {

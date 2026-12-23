@@ -16,7 +16,7 @@
 // last lines go to a file, and the window closes by itself when they hold what was wanted. Windows reads the console's own
 // buffer afterwards, macOS and Linux run it under `script`. Those lines hold what the person typed there too, as the
 // console showed it: whoever asks for them takes what it needs and deletes the file (cloud/claude/channel.ts).
-// A window nobody asked for just now (`quiet`: a further cloud machine that Autark starts by itself, 6.1.12) stays minimised on
+// A window nobody asked for just now (`quiet`: a further cloud machine that an agent starts, 6.1.12) stays minimised on
 // Windows, and comes to the front by itself, without taking the keyboard, when the program in it has not ended after a few
 // seconds or ended without what was wanted: then somebody has to look. Where Windows cannot be asked for that, and on macOS
 // and Linux, it opens in sight like any other.

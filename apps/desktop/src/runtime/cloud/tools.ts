@@ -4,15 +4,16 @@
 // shape is refused, in a program, a database or a tar as in a text (not inside a compressed archive), and so is a file out
 // of an Autark data folder, a login folder or a browser profile (the kept folders of files/delete-zones.ts). What was
 // checked is copied, and the copy is what goes (cloud/files.ts). Which machine takes it, the line decides (cloud/line.ts);
-// only `after` binds a job to one, the machine where the files of an earlier job lie.
+// only `after` binds a job to one, the machine where the files of an earlier job lie. Whether a further machine is worth its
+// start the agent decides (machine: "new", cloud/further.ts), from the plain facts in the answer to a job that has to wait.
 // Owns: the tools' texts, these checks, and a job's row as an agent gives it. Never: sends anything, or runs what came back.
 
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { newId } from '../../shared/ids.ts';
-import { OPEN_JOB, shown, type CloudFile, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
+import { CLOUD_FACTS, OPEN_JOB, shown, type CloudFile, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
-import { CLOUD_TEXT, jobReport, jobText, machineText } from '../../shared/text/cloud-text.ts';
+import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
 import { workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
@@ -107,38 +108,62 @@ async function readFiles(ctx: ToolContext, given: readonly string[]): Promise<Ar
   return out;
 }
 
-/** The machine a job is for: the one that ran `after`, else the one that is free first. */
-async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string): Promise<CloudMachine> {
+/** Times as the texts for an agent write them. */
+function clockOf(ctx: ToolContext): (at: number) => string {
+  const zone = profileZone(ctx.services); const now = ctx.services.clock.now();
+  return (at) => stampText(at, zone, now);
+}
+
+/** The machine a job is for: the one that ran `after`, else the one that is free first. With `more` it may be one that cannot
+ *  work now, as long as a further one can start. */
+async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string, more = false): Promise<CloudMachine> {
   const earlier = after === undefined ? undefined : cloud.jobs.get(after);
   if (after !== undefined && !earlier) refuse(`There is no cloud job ${clip(after, 40)} here; the last 20 are kept. Nothing was sent.`);
   if (earlier && earlier.agentId !== ctx.agent.id) refuse(`${earlier.id} is the job of ${ctx.services.org.get(earlier.agentId)?.name ?? 'another agent'}; after names a job of mine. Nothing was sent.`);
   if (earlier && earlier.sentAt === undefined) refuse(`${earlier.id} ${OPEN_JOB.has(earlier.state) ? 'has not started yet, so no machine has its files' : 'never ran, so it left no files'}. Nothing was sent. One script can do both.`);
-  const pick = () => (earlier ? cloud.jobs.line.machines().find((one) => one.id === earlier.machine) : cloud.jobs.line.first());
+  const pick = () => (earlier ? cloud.machines.get(earlier.machine) : cloud.jobs.line.first());
   let machine = pick();
   if (machine?.state === 'failed' && machine.session) { await cloud.machines.check(machine.id); machine = pick(); } // it may be back
-  if (earlier && (!machine || machine.startedAt > earlier.sentAt!)) refuse(`The files of ${earlier.id} are out of reach: its machine was removed, was started anew or takes no new jobs. Nothing was sent; without after the job goes to any machine and sets itself up.`);
+  if (earlier && (!machine || machine.startedAt > earlier.sentAt!)) refuse(`The files of ${earlier.id} are out of reach: its machine is gone or was started anew. Nothing was sent; without after the job goes to any machine and sets itself up.`);
   if (!machine) return refuse(CLOUD_TEXT.none);
-  const now = ctx.services.clock.now();
-  if (['failed', 'signed_out', 'limit'].includes(shown(machine, 0, now))) {
-    const zone = profileZone(ctx.services);
-    refuse(`${machineText({ ...machine, jobs: [] }, (at) => stampText(at, zone, now))}. Nothing was sent; the person sees it in Settings › Devices.`);
+  const clock = clockOf(ctx);
+  if (['failed', 'signed_out', 'limit'].includes(shown(machine, 0, ctx.services.clock.now())) && !(more && !cloud.further.refusal(clock))) {
+    refuse(`${machineText({ ...machine, jobs: [] }, clock)}. Nothing was sent; the person sees it in Settings › Devices.`);
   }
   return machine;
 }
 
 /** Where a job goes and what stands before it, as its agent reads it. */
-function goesText({ jobs }: CloudService, machine: CloudMachine, after?: string): string {
-  const open = jobs.open();
-  const then = (count: number, words = '') => (count ? `, after the ${count === 1 ? 'job' : `${count} jobs`} ${words}before it` : '');
-  const { free, waiting } = jobs.line.before(open);
-  if (after === undefined && jobs.line.allowed() > 1) return free ? 'goes to the first free cloud machine' : `waits for the first free cloud machine${then(waiting, 'waiting ')}`;
-  const own = jobs.line.views(open).find((one) => one.id === machine.id)?.jobs.length ?? 0;
-  return `goes to ${after === undefined ? 'the cloud machine' : `${machine.name}, where ${after} ran`}${then(own)}`;
+function goesText({ jobs, machines }: CloudService, id: string): string {
+  const open = jobs.open(); const job = jobs.get(id)!;
+  if (!open.some((one) => one.id === id)) return jobText(job);
+  const { machine, before } = jobs.line.stands(id, open);
+  const then = (words = '') => (before ? `, after the ${before === 1 ? 'job' : `${before} jobs`} ${words}before it` : '');
+  if (machine === undefined) return `waits for the first free cloud machine${then('waiting ')}`;
+  return `goes to ${job.after ? `${machines.get(machine)?.name}, where ${job.after} ran` : machines.list().length > 1 ? machines.get(machine)?.name : 'the cloud machine'}${then()}`;
 }
 
-const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; results?: string[]; minutes?: number; after?: string }>({
+/** What came of a start an agent asked for, once its window got through or was refused. */
+async function startText(ctx: ToolContext, { further }: CloudService, start: ReturnType<CloudService['further']['start']>): Promise<string> {
+  if ('none' in start) return start.none;
+  const now = await further.settled(start.machine, ctx.signal);
+  const clock = clockOf(ctx);
+  if (!now) return `No further cloud machine was started: ${further.refusal(clock) ?? 'no job waits for it any more.'}`;
+  if (now.state === 'starting') return `${now.name} is starting.`;
+  return now.state === 'ready' ? `${now.name} is ready.` : `${now.name} did not start: ${machineText({ ...now, jobs: [] }, clock)}. The job stays in the line.`;
+}
+
+/** The facts for an agent whose job only waits: the machines now, and what a further one costs when it can have one. */
+function waitText(ctx: ToolContext, { jobs, further }: CloudService, how: string, id?: string): string {
+  const open = jobs.open(); const counts = jobs.line.counts(open);
+  const waits = id === undefined ? counts.waiting > 0 : open.some((job) => job.id === id && !job.after && jobs.line.waits(job));
+  if (!waits) return '';
+  return `${machinesText(counts)}${further.refusal(clockOf(ctx)) ? '' : ` ${furtherText(how)}`}`;
+}
+
+const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; results?: string[]; minutes?: number; after?: string; machine?: 'new' }>({
   name: 'cloud.run',
-  description: `Gives a cloud machine of this PC one whole job: a bash script for Linux. The call answers at once; when the job ends, its exit code and the end of its output come by themselves to whoever started it: my main turn is woken with them, a part of me reads them at its next step or waits for them. One job is one script – install, build, test, print what came out – never single commands, because each job takes some seconds before it starts. A machine runs one job at a time; the person allows one to three machines, all agents share them, and the first free one takes the oldest waiting job. The machine is no PC of the company: it has no company files, no logins and no secrets, and all that a job holds passes through Claude's cloud and stays in that session. Software and data the job needs it fetches from the internet, or files brings them. Its disk stays between jobs (HOME), running programs do not; but the next job may land on another machine, where HOME is empty, so a script sets up what it needs, or after names the job whose files it builds on. The person starts the first machine in Settings › Devices.`,
+  description: `Gives a cloud machine of this PC one whole job: a bash script for Linux. The call answers at once; when the job ends, its exit code and the end of its output come by themselves to whoever started it: my main turn is woken with them, a part of me reads them at its next step or waits for them. One job is one script – install, build, test, print what came out – never single commands, because each job takes some seconds before it starts. A machine runs one job at a time; all agents share the machines, and the first free one takes the oldest waiting job. When mine has to wait, the answer says how many stand before it and what a further machine costs; machine: "new" starts one. The machine is no PC of the company: it has no company files, no logins and no secrets, and all that a job holds passes through Claude's cloud and stays in that session. Software and data the job needs it fetches from the internet, or files brings them. Its disk stays between jobs (HOME), running programs do not; but the next job may land on another machine, where HOME is empty, so a script sets up what it needs, or after names the job whose files it builds on. The person starts the first machine in Settings › Devices.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -148,6 +173,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       results: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: 'Names of files the script leaves in its folder that I want back, e.g. "report.pdf"; at most 5 MB together. They land in cloud/<job>/ of the workspace.' },
       minutes: { type: 'integer', minimum: 1, maximum: MAX_MINUTES, description: `How long it may take; then it is stopped and counts as failed. Default ${DEFAULT_MINUTES}.` },
       after: { type: 'string', maxLength: 60, description: 'An earlier job of mine, "cj_…", whose files this one needs (HOME, ~/.autark/jobs/<job>/work): it runs on that machine after it, also when another one is free. It has to have started.' },
+      machine: { type: 'string', enum: ['new'], description: `"new": starts a further cloud machine for this job, unless one is free or enough are starting. Ready after about ${CLOUD_FACTS.startSeconds} s; about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate), nothing while it waits. Not with after.` },
     },
     required: ['script'],
     additionalProperties: false,
@@ -164,7 +190,8 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     const cloud = ctx.services.cloud;
     if (!cloud) return failure(CLOUD_TEXT.none);
     try {
-      const machine = await machineFor(ctx, cloud, args.after);
+      if (args.machine && args.after !== undefined) refuse('after and machine: "new" do not go together: the files of an earlier job lie on its own machine. Nothing was sent.');
+      const machine = await machineFor(ctx, cloud, args.after, args.machine === 'new');
       const results = args.results ?? [];
       const odd = results.find((name) => !plainName(name));
       if (odd !== undefined) refuse(`"${clip(odd, 80)}" is no plain file name: results names files of the job's own folder, without a path.`);
@@ -186,11 +213,15 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       const over = endedMeanwhile(ctx, work); // no list held the job until here, so the drop itself did not reach it
       const halted = workStopSignal(ctx.services)?.aborted;
       if (over || halted) { await cloud.files.drop(job.id); refuse(`${halted ? 'The person stopped all agent work' : `The task of this job was ${over}`} while its files were read. Nothing was sent.`); }
-      const goes = `Job ${job.id} "${job.name}" ${goesText(cloud, machine, args.after)}.`;
-      cloud.jobs.add(job);
+      const there = args.after === undefined ? cloud.jobs.line.first() : cloud.machines.get(machine.id);
+      if (!there) { await cloud.files.drop(job.id); refuse('The cloud machine was removed while the files of this job were read. Nothing was sent.'); }
+      const start = args.machine && cloud.further.start(1, clockOf(ctx)); // from here to the line nothing else runs: two agents count each other
+      cloud.jobs.add({ ...job, machine: there!.id });
       let ours = false; // the part that started it has its end
       if (splitId) try { ours = ctx.services.splits?.commandStarted?.(splitId, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true }) ?? false; } catch (error) { ctx.services.log?.warn('cloud job not handed to its part', { splitId, error: String(error) }); }
 
+      const came = start && await startText(ctx, cloud, start);
+      const goes = [`Job ${job.id} "${job.name}" ${goesText(cloud, job.id)}.`, came, waitText(ctx, cloud, `cloud.job {id: "${job.id}", machine: "new"}`, job.id)].filter(Boolean).join(' ');
       return text(ours
         ? `${goes} It has at most ${job.minutes} min of its own. When it ends I read how it ended and the end of its output at my next step – no need to check on it; cloud.job shows it before that. ${PART_WAITS}`
         : `${goes} I am woken when it ends (at most ${job.minutes} min of its own); cloud.job shows it before that.`);
@@ -201,9 +232,9 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
   },
 });
 
-const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?: boolean }>({
+const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?: boolean; machine?: 'new' }>({
   name: 'cloud.job',
-  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. Without id: the machines, how many jobs wait for a free one, and my latest jobs. A job\'s end comes by itself to the turn or the part that started it, so I do not keep asking.',
+  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. machine: "new" starts a further cloud machine for a job of mine that still waits. Without id: the machines, how many jobs wait for a free one, and my latest jobs. A job\'s end comes by itself to the turn or the part that started it, so I do not keep asking.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -211,6 +242,7 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
       from: { type: 'integer', minimum: 0, description: 'The first byte of the output to read, once the job ended.' },
       bytes: { type: 'integer', minimum: 1, maximum: OUTPUT_BYTES, description: `Default ${OUTPUT_BYTES}.` },
       stop: { type: 'boolean', description: 'true: ends the job. Nobody is woken for it then; a part of me that waits for it goes on.' },
+      machine: { type: 'string', enum: ['new'], description: '"new": starts a further cloud machine for this waiting job, unless one is free or enough are starting; what it costs stands at cloud.run.' },
     },
     additionalProperties: false,
   },
@@ -224,13 +256,13 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     const zone = profileZone(ctx.services);
     const now = ctx.services.clock.now();
     if (!args.id) {
-      if (args.stop) return failure('id names the job to stop.');
+      if (args.stop || args.machine) return failure(args.stop ? 'id names the job to stop.' : 'id names the waiting job a further machine is for; a new job asks for one in cloud.run.');
       const machines = cloud.jobs.line.views(cloud.jobs.open());
-      const { waiting } = cloud.jobs.line.view(cloud.jobs.open());
+      const { waiting } = cloud.jobs.line.counts(cloud.jobs.open());
       const latest = cloud.jobs.list().filter((job) => job.agentId === ctx.agent.id).slice(-8).reverse();
       return text([
         ...(machines.length ? machines.map((machine) => `${machine.name}: ${machineText(machine, (at) => clockText(at, zone))}`) : [CLOUD_TEXT.none]),
-        ...(waiting ? [`Waiting for a free machine: ${waiting === 1 ? '1 job' : `${waiting} jobs`} of all agents`] : []),
+        ...(waiting ? [`Waiting for a free machine: ${waiting === 1 ? '1 job' : `${waiting} jobs`} of all agents. ${waitText(ctx, cloud, 'machine: "new" with the id of my waiting job')}`] : []),
         ...latest.map((job) => `${job.id} "${job.name}" (${stampText(job.at, zone, now)}): ${jobText(job)}`),
       ].join('\n'));
     }
@@ -244,6 +276,12 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
       const stopped = cloud.jobs.stop(job.id, own ? undefined : ctx.split ? 'another part of me stopped it' : 'my origin stopped it');
       if (own && job.splitId) ctx.services.splits?.commandEnded?.(job.splitId, job.id, undefined);
       return text(`${stopped?.state === 'stopped' ? `${job.id} is stopped; it had not started.` : `${job.id} is told to stop. Nobody is woken for it.`}${own || !job.splitId ? '' : ' The part of me that started it reads that.'}`);
+    }
+    if (args.machine) {
+      if (job.after) return failure(`${job.id} needs the files of ${job.after}, which lie on its machine; a further one would not have them.`);
+      if (!cloud.jobs.line.waits(job)) return text(`No further cloud machine was started: ${job.id} does not wait for one. ${jobReport(job)}`);
+      const came = await startText(ctx, cloud, cloud.further.start(0, clockOf(ctx)));
+      return text(`${came} Job ${job.id} "${job.name}" ${goesText(cloud, job.id)}.`);
     }
     if (args.from === undefined && args.bytes === undefined) return text(jobReport(job));
     if (OPEN_JOB.has(job.state)) return failure('Its output can be read once it ended.');

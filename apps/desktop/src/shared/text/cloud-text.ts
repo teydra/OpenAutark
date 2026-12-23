@@ -3,7 +3,7 @@
 // Autark's own word.
 // Owns: these texts. Never: a state's meaning (shared/model/cloud-machine.ts).
 
-import { limitUntil, OPEN_JOB, type CloudJob, type CloudMachine, type CloudMachineView, type JobWhy, type MachineWhy } from '../model/cloud-machine.ts';
+import { CLOUD_FACTS, limitUntil, OPEN_JOB, type CloudJob, type CloudMachine, type CloudMachineView, type JobWhy, type MachineWhy } from '../model/cloud-machine.ts';
 import { cleanText } from './clean.ts';
 
 const MACHINE_WHY: Record<MachineWhy, string> = {
@@ -24,10 +24,7 @@ export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =
   [MACHINE_WHY[machine.why ?? 'other'], machine.why === 'no_session' || machine.why === 'other' ? said(machine.detail) : machine.why === 'setup' ? machine.detail ?? '' : ''].filter(Boolean).join(' ') || 'Claude Code gave no reason.';
 
 /** A machine's state in one line; `clock` writes a time of day the way its reader sees times. */
-export const machineText = (machine: Parameters<typeof stateText>[0] & Pick<CloudMachineView, 'rests'>, clock: (at: number) => string): string =>
-  `${stateText(machine, clock)}${machine.rests ? ' – takes no new jobs, more machines than you allow' : ''}`;
-
-function stateText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
+export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
   switch (machine.state) {
     case 'starting': return 'Starting…';
     case 'ready': return 'Ready';
@@ -74,6 +71,11 @@ export function jobText(job: CloudJob): string {
   }
 }
 
+/** The machines as they stand now, and what a further one costs: what an agent weighs while its job waits. */
+export const machinesText = (now: { free: number; busy: number; starting: number }): string => `Cloud machines now: ${now.free} free, ${now.busy} busy, ${now.starting} starting.`;
+export const furtherText = (how: string): string =>
+  `A further one is ready about ${CLOUD_FACTS.startSeconds} s after its start and goes again, with the files on its disk, after ${CLOUD_FACTS.idleMinutes} min without a job. It uses about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate; its share of the 5-hour limit is not known) and nothing while it waits. ${how} starts one.`;
+
 const FILES_SHOWN = 10;
 const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
@@ -104,11 +106,9 @@ export const jobHeldNote = (job: Pick<CloudJob, 'name' | 'id'>): string =>
   `My cloud job "${job.name}" (${job.id}) stands still: Claude Code is signed out on this PC, and only the person can sign it in again (Settings › Models). I do not wait for it: I go on without its result, or say what is missing and why. The job stays, and its end still comes by itself after the sign-in.`;
 
 export const CLOUD_TEXT = {
-  hint: "A Linux machine in Claude's cloud that agents give whole jobs to – builds, tests, long downloads. It runs on your Claude plan and sleeps when idle. It gets no company data and no secrets.",
+  hint: "A Linux machine in Claude's cloud that agents give whole jobs to – builds, tests, long downloads. It runs on your Claude plan and sleeps when idle. When jobs would wait long, agents start further ones on the same plan; those go again after 30 minutes without a job. It gets no company data and no secrets.",
   starting: 'Claude Code opens in a window on this PC. If it asks whether it may trust this small folder and upload it, answer there. Autark wrote the folder, and nothing of yours is in it.',
   oneStart: 'Another cloud machine is still starting, or its window is still open on this PC. One starts at a time: finish it or close that window, then try again.',
-  number: 'Machines at once',
-  numberHint: 'Agents can run this many jobs side by side. Autark starts a further machine by itself when all are busy. More at once uses up your Claude plan faster.',
   signIn: 'Sign in to Claude Code first (Settings › Models).',
   remove: 'Removes it here. The session stays in your Claude account until you delete it there.',
   none: 'No cloud machine here. The person starts one in Settings › Devices › Cloud machine – one click; Claude Code must be signed in on this PC.',

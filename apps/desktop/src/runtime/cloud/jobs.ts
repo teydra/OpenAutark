@@ -29,7 +29,6 @@ export interface JobDeps {
   kv: Pick<KvRepo, 'get' | 'set' | 'delete' | 'list'>;
   channel: MachineChannel;
   machines: Pick<CloudMachines, 'get' | 'seen' | 'fault'> & LineDeps['machines'];
-  mayStart?: LineDeps['mayStart'];
   files: JobFiles;
   /** Stores the wake of the job's agent, or gives the end to the part that started it; the job is handled once this returned. */
   wake(job: CloudJob): void;
@@ -88,11 +87,10 @@ export class CloudJobs {
 
   add(job: CloudJob): void { this.save(job); this.spread(); }
 
-  /** Every free machine takes its next job, also one that became usable; what then still waits may bring a further machine. */
+  /** Every free machine takes its next job, also one that became usable. */
   spread(): void {
     if (this.closed) return;
     for (const { id } of this.deps.machines.list()) this.go(id);
-    this.line.grow(this.open());
   }
 
   /** Ends a job on the word of its agent or the person; nobody is woken for it. `why`: the part that started it reads this
@@ -149,6 +147,9 @@ export class CloudJobs {
     this.closed = true;
     for (const nap of this.naps.values()) nap.abort();
   }
+
+  /** Whether something runs with this machine: a job, or a read of an output. */
+  works(machine: string): boolean { return this.loops.has(machine); }
 
   /** Settles once no job is open (tests, and a proof that waits for the end). */
   async idle(): Promise<void> { while (this.loops.size) await Promise.allSettled(this.loops.values()); }

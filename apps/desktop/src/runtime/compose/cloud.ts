@@ -1,7 +1,7 @@
 // Composition of the cloud machines (2.1.107): the records and jobs (runtime/cloud) on RuntimeServices, with the Claude Code
 // channel, their files and the wake of a job's agent. createCloud(s) picks up what was open when Autark last ended; with no
 // open job nothing runs. stopCloud(s) ends every wait – a job goes on on its machine and is asked for after the next start.
-// Every change of a machine lets the line look again (cloud/line.ts); while "Stop all" is on it starts no further machine.
+// Every change of a machine lets the line look again (cloud/line.ts), and with it which machine has no work (cloud/further.ts).
 // Owns: this wiring, which plan a new machine runs on and what of a job's output is kept. Never: behaviour.
 
 import path from 'node:path';
@@ -18,6 +18,7 @@ import { workStopSignal } from '../agents/work-stop.ts';
 import type { MachineChannel } from '../cloud/channel.ts';
 import { ClaudeChannel } from '../cloud/claude/channel.ts';
 import { CloudFiles } from '../cloud/files.ts';
+import { FurtherMachines } from '../cloud/further.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
 import { CloudJobs } from '../cloud/jobs.ts';
 import { CloudMachines, type CloudClock } from '../cloud/machines.ts';
@@ -44,12 +45,12 @@ export function cleanOutput(text: string, redact: (text: string) => string): str
   return stripInvisible(cleanText(masked)).text;
 }
 
-/** `channel` and `clock` stand in for the machine and the time in tests. */
-export function createCloud(s: RuntimeServices, { channel: given, clock: time, ...deps }: { supervisor: Supervisor; finder: Pick<ExecutableFinder, 'find'>; channel?: MachineChannel; clock?: CloudClock }): void {
+/** `channel`, `clock` and `idleMs` stand in for the machine and the time in tests. */
+export function createCloud(s: RuntimeServices, { channel: given, clock: time, idleMs, ...deps }: { supervisor: Supervisor; finder: Pick<ExecutableFinder, 'find'>; channel?: MachineChannel; clock?: CloudClock; idleMs?: number }): void {
   const dir = path.join(s.paths.data, 'cloud');
   const kv = new KvRepo(s.db);
   const clock: CloudClock = time ?? { now: () => s.clock.now(), sleep: async (ms, signal) => { await sleep(ms, undefined, { ref: false, ...(signal ? { signal } : {}) }); } };
-  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); };
+  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); s.cloud?.further.look(); };
   const files = new CloudFiles({ data: dir, workspace: s.paths.workspace });
   const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
@@ -67,7 +68,6 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
   };
   const jobs = new CloudJobs({
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
-    mayStart: () => !workStopSignal(s)?.aborted,
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },
@@ -77,11 +77,13 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
     },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });
-  s.cloud = { machines, jobs, files };
+  const further = new FurtherMachines({ machines, jobs, clock, log: s.log, halted: () => workStopSignal(s)?.aborted === true, ...(idleMs === undefined ? {} : { idleMs }) });
+  s.cloud = { machines, jobs, further, files };
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
-  offs.set(s, () => { off(); jobs.close(); machines.close(); });
+  offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });
   machines.recover();
   jobs.recover();
+  further.look();
   s.splits?.settleCommands?.();
 }
 

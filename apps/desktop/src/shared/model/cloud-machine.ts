@@ -92,11 +92,11 @@ export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'
   return now - (machine.activeAt ?? machine.since) >= ASLEEP_AFTER_MS ? 'asleep' : 'ready';
 }
 
-/** How many machines the person may let Autark run side by side; until they choose, one. */
-export const MOST_MACHINES = 3;
-
-/** The one line all machines take from: how many may run side by side, and how many jobs no machine has yet. */
-export interface CloudLineView { machines: number; waiting: number }
+/** What an agent weighs before it starts a further machine, in one place.
+ *  Usage: tokens of the team's machine on 23.12.2026, the step from tokens to the plan calculated (range 0.001 to 0.07 %); the
+ *  share of the 5-hour limit is not known; a machine that waited 97 minutes made no model call (6.1.12, cloud-usage/result.md).
+ *  Start: measured from the start to its first signed line. */
+export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 45, idleMinutes: 30 } as const;
 
 /** A machine as windows, phones and agents see it (no key). */
 export interface CloudMachineView {
@@ -111,6 +111,4 @@ export interface CloudMachineView {
   url?: string;
   account: string;
   jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'agentId'>>;
-  /** It stands above the number the person allows: it ends what it has and takes nothing new. */
-  rests?: true;
 }

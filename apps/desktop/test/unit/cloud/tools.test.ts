@@ -8,13 +8,15 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cleanOutput } from '../../../src/runtime/compose/cloud.ts';
+import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { CloudFiles } from '../../../src/runtime/cloud/files.ts';
+import { FurtherMachines } from '../../../src/runtime/cloud/further.ts';
 import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
 import { CloudMachines } from '../../../src/runtime/cloud/machines.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
-import type { CloudJob, CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
+import { CLOUD_FACTS, type CloudJob, type CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
 import { jobNote } from '../../../src/shared/text/cloud-text.ts';
 import { memoryDb } from '../store/helpers.ts';
 import { FakeClock, FakeMachine, jobRow, machineRow, quiet, T0 } from './fake.ts';
@@ -35,9 +37,10 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
   const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
+  const further = new FurtherMachines({ machines, jobs, clock, halted: () => false, log: { info: () => {} } });
   const ctx = {
     agent: { id: 'ag_one', name: 'Mira' }, taskId: 'task_one', signal: new AbortController().signal,
-    services: { cloud: { machines, jobs, files }, clock, paths, secrets: { redact }, settings: { get: () => ({ profile: { timezone: 'UTC' } }) }, org: { get: () => ({ name: 'Otto' }) } },
+    services: { cloud: { machines, jobs, further, files }, clock, paths, secrets: { redact }, settings: { get: () => ({ profile: { timezone: 'UTC' } }) }, org: { get: () => ({ name: 'Otto' }) } },
   } as unknown as ToolContext;
   const call = async (name: string, args: Record<string, unknown>, more: object = {}) => {
     const out: ToolOutput = await cloudTools.find((tool) => tool.name === name)!.run(args, { ...ctx, ...more } as ToolContext);
@@ -49,7 +52,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
     const copies = path.join(paths.data, 'cloud', 'jobs');
     assert.deepEqual(existsSync(copies) ? readdirSync(copies) : [], []);
   };
-  return { root, paths, kv, clock, cloud, jobs, wakes, call, put, nothingLeft };
+  return { root, paths, kv, clock, cloud, machines, jobs, wakes, call, put, nothingLeft };
 }
 
 test('no secret goes along: a handle, a stored value and a key by its shape are refused, in the script and in a file', async (t) => {
@@ -144,7 +147,7 @@ test('names that would leave the folder, twice the same name, a folder and too m
 
 test('the tools name no environment, no device and no folder, and only an agent of this company here may call them', () => {
   assert.deepEqual(cloudTools.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties as object)]), [
-    ['cloud.run', ['script', 'name', 'files', 'results', 'minutes', 'after']], ['cloud.job', ['id', 'from', 'bytes', 'stop']],
+    ['cloud.run', ['script', 'name', 'files', 'results', 'minutes', 'after', 'machine']], ['cloud.job', ['id', 'from', 'bytes', 'stop', 'machine']],
   ]);
   for (const tool of cloudTools) assert.deepEqual([tool.remote, tool.localAgentOnly, tool.inputSchema.additionalProperties], [undefined, true, false]);
   assert.deepEqual([cloudTools[0].needs!.gate, cloudTools[0].needs!.files], ['commands', ['files']], 'the gate asks for the script, and for each file it reads');
@@ -155,6 +158,7 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.match((await none.call('cloud.run', { script: 'true' })).said, /^No cloud machine here\. The person starts one in Settings › Devices/);
   const out = world(t, { state: 'signed_out' });
   assert.match((await out.call('cloud.run', { script: 'true' })).said, /^Claude Code is signed out on this PC\. Nothing was sent/);
+  assert.match((await out.call('cloud.run', { script: 'true', machine: 'new' })).said, /^Claude Code is signed out on this PC\. Nothing was sent/, 'a further one runs on the same plan');
   const limit = world(t, { state: 'limit', freeAt: T0 + 60 * 60_000 });
   assert.match((await limit.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – goes on at .*\. Nothing was sent/);
   const unnamed = world(t, { state: 'limit', since: T0 });
@@ -174,37 +178,79 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.equal(back.jobs.list()[0].state, 'done');
 });
 
-test('what stands before a job is said as it is: at one machine all that wait, with more than one only what no machine has yet', async (t) => {
-  for (const [machines, says] of [[1, 'goes to the cloud machine, after the 3 jobs before it.'], [2, 'waits for the first free cloud machine, after the 2 jobs waiting before it.']] as const) {
+test('what stands before a job is said as it is, with the machines and the price of a further one as plain facts', async (t) => {
+  for (const [second, says, starting] of [[false, 'goes to the cloud machine, after the 3 jobs before it.', 0], [true, 'waits for the first free cloud machine, after the 2 jobs waiting before it.', 1]] as const) {
     const w = world(t);
-    w.kv.set('cloud.line', 'machines', machines, T0);
+    if (second) w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1, state: 'starting' }), T0);
     w.kv.set('cloud.jobs', 'cj_runs', jobRow('cj_runs', { state: 'running', sentAt: T0 }), T0);
     for (const id of ['cj_b', 'cj_c']) w.kv.set('cloud.jobs', id, jobRow(id), T0);
     const { said } = await w.call('cloud.run', { script: 'true', name: 'Next' });
-    assert.ok(said.includes(`"Next" ${says}`), said);
+    const id = w.jobs.list().find((job) => job.name === 'Next')!.id;
+    assert.ok(said.startsWith(`Job ${id} "Next" ${says} Cloud machines now: 0 free, 1 busy, ${starting} starting. A further one is ready about ${CLOUD_FACTS.startSeconds} s after its start`), said);
+    assert.ok(said.includes(`about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate; its share of the 5-hour limit is not known) and nothing while it waits. cloud.job {id: "${id}", machine: "new"} starts one. I am woken`), said);
     w.jobs.close();
   }
   const free = world(t);
-  free.kv.set('cloud.line', 'machines', 3, T0);
-  assert.match((await free.call('cloud.run', { script: 'true' })).said, /goes to the first free cloud machine\. I am woken/);
+  assert.match((await free.call('cloud.run', { script: 'true' })).said, /goes to the cloud machine\. I am woken/, 'nothing to weigh when it does not wait');
   await free.jobs.idle();
 });
 
-test('cloud.job without id shows every machine by its name, and how many jobs wait for a free one', async (t) => {
+/** A machine that works for 40 minutes, so that the next job has to wait. */
+async function busy(t: TestContext) {
   const w = world(t);
-  w.kv.set('cloud.line', 'machines', 2, T0);
-  w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1 }), T0);
-  w.kv.set('cloud.machines', 'cm_three', machineRow({ id: 'cm_three', name: 'Cloud machine 3', addedAt: T0 + 2 }), T0);
+  w.cloud.plan = () => ({ ms: 40 * 60_000 });
+  await w.call('cloud.run', { script: 'true', name: 'Long', minutes: 60 });
+  return { ...w, id: (name: string) => w.jobs.list().find((job) => job.name === name)!.id };
+}
+
+test('machine: "new" starts one for a job that would wait, in the same call; a free one is taken instead', async (t) => {
+  const w = await busy(t);
+  const out = await w.call('cloud.run', { script: 'true', name: 'Next', machine: 'new' });
+  assert.match(out.said, /"Next" waits for the first free cloud machine\. Cloud machine 2 is starting\. Cloud machines now: 0 free, 1 busy, 1 starting\./);
+  assert.deepEqual(w.machines.list().map((one) => one.name), ['Cloud machine', 'Cloud machine 2']);
+  w.jobs.close(); w.machines.close();
+  const free = world(t);
+  assert.match((await free.call('cloud.run', { script: 'true', machine: 'new' })).said, /goes to the cloud machine\. A cloud machine is free, so no further one was started\. I am woken/);
+  assert.equal(free.machines.list().length, 1);
+  await free.jobs.idle();
+  const both = await free.call('cloud.run', { script: 'true', machine: 'new', after: free.jobs.list()[0].id });
+  assert.ok(both.failed); assert.match(both.said, /do not go together/);
+});
+
+test('a start Claude refuses is said in the answer with its reason and time, and the job is in the line all the same', async (t) => {
+  const w = await busy(t);
+  w.cloud.start = async () => { throw new CloudError('limit', '', { freeAt: T0 + 5 * 60 * 60_000 }); };
+  const out = await w.call('cloud.run', { script: 'true', name: 'Next', machine: 'new' });
+  assert.equal(out.failed, false);
+  assert.match(out.said, /Cloud machine 2 did not start: Plan limit reached – goes on at .*\. The job stays in the line\. Cloud machines now: 0 free, 1 busy, 0 starting\. I am woken/, 'and no price of one it cannot have');
+  assert.equal(w.jobs.get(w.id('Next'))!.state, 'queued');
+  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; that holds for all cloud machines\. Job /);
+  await w.jobs.idle();
+  assert.equal(w.jobs.get(w.id('Next'))!.state, 'done');
+});
+
+test('cloud.job machine: "new" starts one for a job that waits already, and for no other', async (t) => {
+  const w = await busy(t);
+  await w.call('cloud.run', { script: 'true', name: 'Next' });
+  assert.match((await w.call('cloud.job', { id: w.id('Long'), machine: 'new' })).said, /^No further cloud machine was started: cj_\w+ does not wait for one\./);
+  assert.ok((await w.call('cloud.job', { machine: 'new' })).failed);
+  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^Cloud machine 2 is starting\. Job cj_\w+ "Next" waits for the first free cloud machine\./);
+  assert.equal(w.machines.list().length, 2);
+  w.jobs.close(); w.machines.close();
+});
+
+test('cloud.job without id shows every machine by its name, how many jobs wait for a free one, and the same facts', async (t) => {
+  const w = world(t);
+  w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1, state: 'starting' }), T0);
   w.kv.set('cloud.jobs', 'cj_a', jobRow('cj_a', { state: 'running', sentAt: T0 }), T0);
   w.kv.set('cloud.jobs', 'cj_b', jobRow('cj_b'), T0);
   const { said } = await w.call('cloud.job', {});
-  assert.match(said, /^Cloud machine: Working on "cj_a".*\nCloud machine 2: .*\nCloud machine 3: .*takes no new jobs.*\nWaiting for a free machine: 1 job of all agents\n/);
+  assert.match(said, /^Cloud machine: Working on "cj_a".*\nCloud machine 2: Starting….*\nWaiting for a free machine: 1 job of all agents\. Cloud machines now: 0 free, 1 busy, 1 starting\. A further one is ready .* starts one\.\n/);
   assert.match(said, /cj_b "cj_b" \(.*\): .*waits here for a free machine/);
 });
 
 test('after: a job that builds on an earlier one goes to that one\'s machine, or the agent reads why it cannot', async (t) => {
   const w = world(t);
-  w.kv.set('cloud.line', 'machines', 2, T0);
   w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1 }), T0);
   const done = { state: 'done', told: true, sentAt: T0 + 5, machine: 'cm_two' } as const;
   w.kv.set('cloud.jobs', 'cj_ran', jobRow('cj_ran', done), T0);
