@@ -7,7 +7,7 @@
 // Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callHolder, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { callHolder, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
 export type AttachKind = 'answer' | 'join' | 'take';
@@ -29,6 +29,14 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
   const mine = device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
   return mine ? 'take' : 'join';
 }
+
+/**
+ * Whether Call on `device` (`who` in the call) means the Join of its person's own call: it sits quiet in it, and the PC that
+ * holds it is out of reach (`seen`), so the call stands in no list (ring.ts goesOn) and Join is offered nowhere. While that
+ * PC is seen, a start without the call's id never takes the sound back.
+ */
+export const callMeansJoin = (record: CallRecord | undefined, now: number, device: Pick<CallDevice, 'personId'>, who: string, seen: (pc: string) => boolean): boolean =>
+  record?.pc !== undefined && !seen(record.pc) && callHolder(record) !== who && attachKind(record, callState(record, now), device) === 'take';
 
 /**
  * A take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true`). Without it – a speech

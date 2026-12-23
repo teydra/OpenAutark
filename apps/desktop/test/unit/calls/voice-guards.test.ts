@@ -55,7 +55,7 @@ test('5A12: scripts and ignore-me lines count as a script; a real reason, also a
 
 test('5A13: the same voice line stands once while recent; an older or another line does not block it', () => {
   const now = 10 * REPEAT_MS;
-  const line = 'ChatGPT Live didn\'t connect – no voice available; connect an account to call.';
+  const line = 'ChatGPT Live didn\'t connect – no voice available; try again in a moment.';
   const status = (body: string, ago: number) => ({ kind: 'status', body, createdAt: now - ago });
   assert.equal(repeatsRecent([status(line, 60_000)], line, now), true);
   assert.equal(repeatsRecent([status(` ${line} `, 60_000)], line, now), true, 'trimmed');

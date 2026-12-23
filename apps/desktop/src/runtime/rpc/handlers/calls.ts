@@ -31,6 +31,7 @@ import { callHolder, callSignal, type CallDevice } from '../../../shared/model/c
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { autoCall } from '../../calls/auto-target.ts';
+import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
@@ -41,7 +42,7 @@ import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
 import { relayLogin } from '../../calls/relay/relay-wiring.ts';
-import { voiceOffer } from '../../calls/voice/wiring.ts';
+import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
@@ -149,7 +150,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const device = { ...callDevice(ctx), ...stayIn(o['stay']) };
     const requested = id(o, 'conversationId');
-    const take = optText(o, 'callId', { max: 64 });
+    let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
     const handoff = optBool(o, 'handoff'); // Meetings 10.12.2026: false joins a person's second device without taking its sound (the one explicit action is Join, absent or true)
@@ -174,16 +175,26 @@ export function register(table: HandlerTable): void {
     if (!take) {
       let opened = false;
       const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
-      if (!opened) return answer(callId); // the chat's running call: this device is in it, its roles stay
-      const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
-      for (const person of place.people) {
-        const state = hub?.state(callId);
-        if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
+      if (opened) {
+        const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
+        for (const person of place.people) {
+          const state = hub?.state(callId);
+          if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
+        }
+        return answer(callId, undefined, live);
       }
-      return answer(callId, undefined, live);
+      // The chat's running call: this device is in it, its roles stay. 8.1.22: out of a PC that is out of reach it brings the call
+      // back like a Join – it only heard "you are in", so the button did nothing.
+      const { clock, devices } = ctx.services;
+      if (handoff === false || !callMeansJoin(log.record(conversationId, callId), clock.now(), device, log.who(device.key), (pc) => devices.online(pc))) return answer(callId);
+      take = callId;
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.
+    if (handoff !== false) {
+      await voiceReached(ctx.services, log.record(conversationId, take), device); // 8.1.22: the voice there ends with the take, so first the way to a new one
+      if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
+    }
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
