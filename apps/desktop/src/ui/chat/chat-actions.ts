@@ -80,6 +80,8 @@ const leaveEnv: LeaveEnv = {
 
 /** Who may come into its meetings through a guest link. */
 export const setGuests = (chat: ConversationSummary, guests: GuestAccess): Promise<void> => update(chat, { settings: { guests } }, 'Guests not changed');
+/** Everyone in the company is in the meeting, people who join later too; off: who is in stays in. */
+export const setEveryone = (chat: ConversationSummary, everyone: boolean): Promise<void> => update(chat, { settings: { everyone } });
 /** The meeting's own link on Google Meet, Teams, Zoom …; '' takes it out. */
 export const setOutsideLink = (chat: ConversationSummary, outsideLink: string): Promise<void> => update(chat, { settings: { outsideLink } }, 'Link not saved');
 /** b2 G6: the agents who may join the meeting's outside link; null: every agent of the meeting (JSON null clears). */

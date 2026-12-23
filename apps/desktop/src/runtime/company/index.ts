@@ -226,7 +226,8 @@ export class Company {
     const me = self && numbers ? numbers.user(self.user) : undefined;
     const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
     const removed = new Set(this.state.removals().map((removal) => fingerprintOf(fromB64url(removal.key))));
-    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key) removed.add(fingerprintOf(fromB64url(device.key)));
+    // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
+    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 

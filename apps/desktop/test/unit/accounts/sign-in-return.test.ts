@@ -14,6 +14,7 @@ import { AWAY_MS, SignIns } from '../../../src/runtime/accounts/sign-in.ts';
 import { replay } from '../../../src/runtime/accounts/sign-in-return.ts';
 import { returnPoint, returnsTo, RETURN_QUERY_MAX } from '../../../src/shared/model/sign-in-return.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
+import { awayAsk } from '../../../src/runtime/rpc/handlers/sign-ins.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { account, fakeFinder, fakeOs, fakeSpawn, tick, type FakeChild, type SpawnCall } from '../engines/fakes.ts';
@@ -156,6 +157,28 @@ test('claude: confirming in the phone\'s browser is enough – no code, nothing 
   for (const secret of ['good', STATE, 'oauth', String(cli.port)]) assert.ok(!log.includes(secret), `${secret} is not logged`);
   assert.match(log, /"away":"returns"/);
   await h.service.dispose();
+});
+
+test('2.1.101: inside the asking phone its browser reaches the CLI itself – the app only opens the page, and the CLI\'s own word ends it', async (t) => {
+  let finish: (ok: boolean) => void = () => {};
+  const cli = await listener(t, (_url, response) => { response.writeHead(302, { location: 'https://platform.claude.com/oauth/code/success' }); response.end(); h.state = 'ok'; finish(true); });
+  const h = rig(claudeScript(() => cli.port, (done) => { finish = done; }));
+  const page = pageOf(CLAUDE, cli.port, '/callback');
+  assert.deepEqual(await h.service.login(claude, true, true, true, { inside: true, device: 'dev_1' }), { started: true, url: page, confirm: true }, 'also for a browser there that could take no answer');
+  assert.ok(h.calls[0].args.includes('stream-json'), 'the way without a code');
+  assert.deepEqual(h.service.pending('dev_1'), { id: 'acc_claude', url: page, confirm: true });
+  await fetch(`http://127.0.0.1:${cli.port}/callback?code=good&state=${STATE}`, { redirect: 'manual' }); // the phone's browser, straight to the CLI
+  for (let i = 0; i < 100 && h.service.pending('dev_1'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(h.service.pending('dev_1'), undefined, 'it ended');
+  assert.deepEqual(h.failed, []);
+  await h.service.dispose();
+});
+
+test('2.1.101: only the phone this runtime runs in counts as inside', () => {
+  const ctx = (deviceId: string, onPhone?: string) => ({ scope: { kind: 'device', deviceId }, services: { devices: { self: () => ({ caps: { onPhone } }) } } }) as unknown as Parameters<typeof awayAsk>[0];
+  assert.deepEqual(awayAsk(ctx('dev_phone', 'dev_phone'), { returns: true }), { returns: true, inside: true, device: 'dev_phone' });
+  assert.deepEqual(awayAsk(ctx('dev_other', 'dev_phone'), { returns: true }), { returns: true, device: 'dev_other' });
+  assert.deepEqual(awayAsk(ctx('dev_phone'), {}), { device: 'dev_phone' });
 });
 
 test('claude: a refused confirmation and an answer the CLI does not take end the sign-in with a no', async (t) => {

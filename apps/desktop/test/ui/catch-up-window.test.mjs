@@ -3,8 +3,9 @@
 // <chat to> blocks into the chat (agents/chat-out.ts – the first carries an ask block → a to-do for the person); a
 // finished to-do and a new member add quiet status lines. Then:
 //   * opening the chat shows one "New messages" divider before the first new message (the list opens at the newest
-//     message – opening at the divider went with the digest, Umbau Einfachheit); the divider stays after markRead
-//     cleared the unread count;
+//     message – opening at the divider went with the digest, Umbau Einfachheit);
+//   * the chat stays unread in the open window while nobody is at it (5.1.2) and is read as the mouse moves in it; the
+//     divider stays after markRead cleared the unread count;
 //   * scrolled up, an answer that arrives below makes "↓ N new"; a click goes to the newest message and hides it;
 //   * the phone layout (640×480, phone width) remounts the chat after markRead – no divider there any more (keeping it
 //     over a remount went with the catch-up extras, Umbau Einfachheit); once the person writes there is none either;
@@ -90,6 +91,10 @@ test('Catch-up: 40 new messages show the divider and "↓ N new"', { timeout: 60
   const cleared = rpc.waitFor('conversation.upserted', (summary) => summary.id === chat.id && summary.unread === 0, 30_000);
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('.unread-divider').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1_500);
+  assert.ok((await rpc.call('chats.get', { id: chat.id })).unread > 0, 'open and visible, nobody at the window: still unread');
+  await page.mouse.move(600, 400);
+  await page.mouse.move(620, 410);
   await cleared;
   await page.waitForTimeout(500);
   assert.equal(await page.locator('.unread-divider').count(), 1, 'one divider, kept after markRead');

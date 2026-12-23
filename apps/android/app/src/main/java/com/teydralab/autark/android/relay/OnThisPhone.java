@@ -1,0 +1,73 @@
+// Owns: which PC of a company runs on this phone itself (a company started without a PC, 23.12.2026) and the port its peer
+// listener has on 127.0.0.1 right now. PhoneConnection asks it: that PC is there while its port is known, with the meeting
+// server reachable, away or blocked, and is dialed at that port before anything else. The port changes with every start of
+// the runtime, so it is kept here in memory only and never in the stored pairing.
+// Never: decides trust (whatever answers on that port passes the same pinned handshake as any other address), starts or
+// ends the runtime (phonepc.PhonePc does), or names a PC that runs somewhere else.
+package com.teydralab.autark.android.relay;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+public final class OnThisPhone {
+    private static final String STARTING = "Autark is starting on this phone…";
+
+    /** One PC and its port; port 0: it cannot be dialed yet, and `why` is what the person reads meanwhile. */
+    private static final class Here {
+        final String fingerprint, why;
+        final int port;
+        Here(String fingerprint, int port, String why) { this.fingerprint = fingerprint; this.port = port; this.why = why; }
+    }
+
+    private static volatile Here here;
+    /** What wakes each running connection when the port comes, changes or goes. */
+    private static final List<Runnable> CONNECTIONS = new CopyOnWriteArrayList<>();
+
+    private OnThisPhone() {}
+
+    /** The PC with this fingerprint runs on this phone; `port`: its listener on 127.0.0.1, 0 while it has none. */
+    public static void at(String fingerprint, int port) { put(fingerprint == null ? null : new Here(fingerprint, port > 0 && port < 65536 ? port : 0, STARTING)); }
+
+    /** It belongs on this phone and does not run; `why`: one sentence for the person, who has no page that could say it. */
+    public static void stopped(String fingerprint, String why) { put(fingerprint == null ? null : new Here(fingerprint, 0, why)); }
+
+    /** No PC of any company belongs on this phone. */
+    public static void gone() { put(null); }
+
+    private static void put(Here next) {
+        synchronized (CONNECTIONS) {
+            Here before = here;
+            if (before == next || (before != null && next != null && before.port == next.port && before.fingerprint.equals(next.fingerprint) && before.why.equals(next.why))) return;
+            here = next;
+        }
+        for (Runnable wake : CONNECTIONS) wake.run();
+    }
+
+    /** True while `fp` runs on this phone and can be dialed. */
+    static boolean up(String fp) {
+        Here now = here;
+        return now != null && now.port > 0 && now.fingerprint.equals(fp);
+    }
+
+    /** Why the one of `fps` that belongs on this phone cannot be dialed now, or null when it can or none does. */
+    static String waiting(List<String> fps) {
+        Here now = here;
+        return now != null && now.port == 0 && fps.contains(now.fingerprint) ? now.why : null;
+    }
+
+    /** The addresses to dial `fp` at: this phone's own first while it runs here, then the ones its pairing keeps. */
+    static List<String> addresses(String fp, List<String> kept) {
+        Here now = here;
+        if (now == null || now.port == 0 || !now.fingerprint.equals(fp)) return kept;
+        List<String> out = new ArrayList<>(kept.size() + 1);
+        out.add("http://127.0.0.1:" + now.port);
+        out.addAll(kept);
+        return out;
+    }
+
+    /** `wake` runs on whatever thread brought the news, until quiet(wake); it only marks and notifies. */
+    static void listen(Runnable wake) { CONNECTIONS.add(wake); }
+
+    static void quiet(Runnable wake) { CONNECTIONS.remove(wake); }
+}

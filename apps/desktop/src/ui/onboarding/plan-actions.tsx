@@ -13,6 +13,7 @@ import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
 import { startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
 import { awayAsk } from '../settings/away-sign-in.ts';
+import { getCli } from '../settings/phone-clis.ts';
 import { planFlow } from './plan-status.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
@@ -47,7 +48,7 @@ export function signInPlan(provider: PlanProvider): void {
   flow?.cancel();
   planFlow.value = { running: provider };
   const report = () => setupReport();
-  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
+  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report, fetch: getCli, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
   void handle.done.then((result) => {
     if (flow !== handle) return; // replaced by a newer flow

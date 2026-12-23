@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clip, logger, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { clip, logger, memory, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 
 const [appArg, workArg, agentsArg] = process.argv.slice(2);
 if (!appArg || !workArg) { console.error('usage: node turn.mjs <runtime folder> <work folder> [agents]'); process.exit(2); }
@@ -29,19 +29,6 @@ const plan = ({ dir }) => [
   { tool: /shell.?.?exec$/, args: { command: './hello.sh | tee result.txt && uname -sr && id -u && git status --short', cwd: dir }, gives: /^exit 0\b[^]*hello from / },
   { tool: /files.?.?read$/, args: { path: path.join(dir, 'result.txt') }, gives: /^\s*(?:\d+\s+)?hello from / },
 ];
-
-/** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */
-function memory(rootPid) {
-  if (process.platform !== 'linux') return undefined;
-  try {
-    const rows = execFileSync('ps', ['-o', 'pid,ppid,rss,comm'], { encoding: 'utf8' }).trim().split('\n').slice(1).map((line) => line.trim().split(/\s+/));
-    const kb = (text) => /m$/i.test(text) ? parseFloat(text) * 1024 : /g$/i.test(text) ? parseFloat(text) * 1048576 : Number(text);
-    const kids = new Set([String(rootPid)]);
-    for (let grew = true; grew;) { grew = false; for (const [pid, ppid] of rows) if (kids.has(ppid) && !kids.has(pid)) { kids.add(pid); grew = true; } }
-    const mine = rows.filter(([pid]) => kids.has(pid));
-    return { processes: mine.length, rssMb: Math.round(mine.reduce((sum, row) => sum + (kb(row[2]) || 0), 0) / 1024) };
-  } catch (error) { return { error: String(error.message).split('\n')[0] }; }
-}
 
 const model = await standIn({ plan, log });
 log(`machine: ${os.type()} ${os.release()} ${os.arch()}, node ${process.version}, ${Math.round(os.totalmem() / 1048576)} MB RAM, uid ${process.getuid?.() ?? '-'}`);

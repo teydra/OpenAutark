@@ -787,3 +787,14 @@ test('playback: a mouth nobody hears goes, and the runtime lets the shared voice
   assert.equal(s.h.peer.closed, false);
   s.leg.stop();
 });
+
+test('2.1.114: the microphone\'s turns are followed from the leg\'s start to its end, once', async () => {
+  const h = harness();
+  const turns: string[] = [];
+  const leg = new MediaLeg(CALL, ME, { ...h.deps, turns: (callId) => { turns.push(`on ${callId}`); return () => { turns.push('off'); }; } }, events().events);
+  await leg.start();
+  assert.deepEqual(turns, [`on ${CALL}`]);
+  leg.stop();
+  leg.stop();
+  assert.deepEqual(turns, [`on ${CALL}`, 'off']);
+});
