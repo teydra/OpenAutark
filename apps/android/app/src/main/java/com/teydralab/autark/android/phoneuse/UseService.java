@@ -1805,7 +1805,6 @@ public final class UseService extends AccessibilityService {
 
         List<long[]> times = new ArrayList<>();
         List<Path> paths = new ArrayList<>();
-        float[] starts = new float[((List<?>) strokesValue).size() * 2];
         for (Object item : (List<Object>) strokesValue) {
             if (!(item instanceof Map)) throw new UseError("bad_request", "A stroke is malformed. Nothing was touched.");
             Map<String, Object> stroke = (Map<String, Object>) item;
@@ -1820,8 +1819,6 @@ public final class UseService extends AccessibilityService {
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
             times.add(new long[] { Math.max(0, Json.num(stroke, "t", 0)), Math.max(1, Json.num(stroke, "d", 60)) });
-            starts[paths.size() * 2] = ((Number) flat.get(0)).floatValue();
-            starts[paths.size() * 2 + 1] = ((Number) flat.get(1)).floatValue();
             paths.add(path);
         }
         int most = Math.max(1, GestureDescription.getMaxStrokeCount());
@@ -1831,7 +1828,7 @@ public final class UseService extends AccessibilityService {
         TodoButton button = todo;
         DarkCover cover = coverNow();
         boolean covered = cover != null && cover.up();
-        passThrough(shown, button, cover, true, starts);
+        passThrough(shown, button, cover, true, null); // no place named: ADB can read a window's openings, and this may be a PIN
         BubbleTyping.aiGesture(end + 1_000);
         long started = SystemClock.uptimeMillis();
         try {

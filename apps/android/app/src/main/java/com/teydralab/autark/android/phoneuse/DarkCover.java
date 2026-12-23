@@ -4,7 +4,8 @@
 // while the AI's gesture runs. From Android 13 on the cover opens only a few pixels then, where the gesture's strokes begin:
 // Android asks what lies under a finger only as it comes down, so the stroke goes on below, and any other finger meets the
 // cover. Before that the whole cover lets touches through, and Android only tells it that a finger came down: the phone locks
-// then too, but that first touch can reach the page below. The same holds while ADB's touches pass (`starts` null).
+// then too, but that first touch can reach the page below. The same holds for `starts` null: while ADB's touches pass, and for
+// a stored input, whose places nobody may read from the openings (Android lists them to ADB).
 // Android takes a moment to let touches through, so one that lands on the cover meanwhile is the AI's own: `landed` counts them,
 // so the step knows that the page below got nothing, and they count as nobody's finger. Relock decides when the cover is up.
 // Never: takes the focus, or stays when the display went off.
@@ -98,7 +99,7 @@ final class DarkCover {
     }
 
     /** While the AI's own gesture runs, it passes through (a step's thread; on: returns once applied). `starts`: x, y where each
-     *  of its strokes begins; null when this app does not know them. */
+     *  of its strokes begins; null when this app does not know them or they are a secret. */
     void passThrough(boolean on, float[] starts) {
         if (on) landed = 0;
         change(on, () -> open(on, starts));

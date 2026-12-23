@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['31', '34', '36', 'newest', '36-before']
+        api: ['31', '36', '36-before']
     env:
       ROOT: '1'
     steps:

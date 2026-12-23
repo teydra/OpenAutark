@@ -28,7 +28,7 @@ const locked = () => /deviceLocked=1/.test(sh('dumpsys trust'));
 const panel = () => /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(sh('dumpsys display'))?.slice(1).find(Boolean) ?? '?';
 /** The person's own display. Android calls the phone awake as long as a second screen is open. */
 const awake = () => panel() === 'ON';
-const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? '';
+const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? (+sh('getprop ro.build.version.sdk') < 33 ? /mFocusedApp=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys window'))?.[1] : undefined) ?? '';
 let shots = 0;
 /** What an eye sees: the share of pixels that are not black in Android's own picture of the display, and that picture. */
 function eye(name) {
@@ -220,7 +220,7 @@ function points() {
 const alike = (a, b) => Math.round(1000 * a.filter((one, i) => b[i] && one.every((value, k) => Math.abs(value - b[i][k]) < 16)).length / a.length) / 10;
 /** Settings on its first page, opened by the person. */
 async function settingsByHand() {
-  await byHand(); sh(`am force-stop ${SETTINGS}`); sh('am start -W -a android.settings.SETTINGS'); await sleep(3000); return front();
+  await byHand(); sh(`am force-stop ${SETTINGS}`); sh('am force-stop com.google.android.settings.intelligence'); sh('am start -W -a android.settings.SETTINGS'); await sleep(3000); return front();
 }
 // The phone's own delays: the display goes off after 30 s, and Android itself would lock only ten minutes later. So a lock at once is ours.
 const slowLock = () => sh('settings put system screen_off_timeout 30000; settings put secure lock_screen_lock_after_timeout 600000');
@@ -287,7 +287,7 @@ async function met(label, run, from, before) {
   const at = Date.now(), shut = await until(locked, 4000, 150), took = Date.now() - at;
   await sleep(1500); const there = now(`${label}-touched`), page = front();
   await run.at('end'); const said = await run.said(HEAD + 2, 400); run.go('end'); await run.ended();
-  if (BEFORE) { check(!shut && page !== before && !/Somebody touched/.test(said), `${label}, the app before this change: the finger reached the page below (${before} → ${page}), ${there.text}, the step said: ${said}`); await lockedWithin(label, 8000, from); return; }
+  if (BEFORE) { check(!shut && page !== before && !/Somebody touched/.test(said), `${label}, the app before this change: the finger reached the page below (${before} → ${page}), ${there.text}, the step said: ${said}`); await lockedWithin(label, 8000, from); sh(`am force-stop ${SETTINGS}`); return; }
   check(shut && /locks: finger/.test(since(from)), `${label}: the finger locked the phone ${shut ? `within ${took} ms` : 'NOT'} · ${there.text} · ${since(from)}`);
   check(/^REFUSED .*Somebody touched the phone/.test(said), `${label}: the step says so: ${said}`);
   check(await byHand(), 'the person unlocks it'); await sleep(1500); const after = front();
