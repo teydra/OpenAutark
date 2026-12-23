@@ -9,6 +9,7 @@
 // (the manifest's <queries>).
 package com.teydralab.autark.android.phoneuse;
 
+import android.annotation.SuppressLint;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -203,6 +204,7 @@ final class Shortcuts {
     }
 
     /** Adds the shortcuts this icon's app declares and Autark may start, each id once (the first one, as Android does). */
+    @SuppressLint("ResourceType") // ATTRS are Android's own attributes, read by their place in that list, as Android itself reads this file
     private static void declared(PackageManager pm, ActivityInfo icon, Map<String, Declared> out) {
         if (icon.metaData == null || !icon.metaData.containsKey(META)) return;
         try (XmlResourceParser xml = icon.loadXmlMetaData(pm, META)) {
