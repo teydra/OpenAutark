@@ -34,13 +34,23 @@ public final class WebViewAgeTest {
         check(WebViewAge.title(WebViewAge.GOOGLE, 0).equals("Android System WebView is missing"), "or that there is none");
         check(WebViewAge.reason("com.android.webview", 83).contains("version 83") && WebViewAge.reason(null, 83).contains("needs 85 or newer"), "both versions stand there");
         check(WebViewAge.step(83, true).contains("Google Play") && !WebViewAge.step(83, false).contains("Google Play") && WebViewAge.step(83, false).contains("system update"), "the step is one this phone can take");
+        check(WebViewAge.step(0, false).contains("turn it on under Settings › Apps") && WebViewAge.step(0, false).contains("system update") && !WebViewAge.step(83, false).contains("turn it on"), "without Google Play too, one that is turned off is turned on");
         check(WebViewAge.button(83, true).equals("Update") && WebViewAge.button(83, false).equals("Open system update") && WebViewAge.button(0, true).equals("Open Google Play"), "the button says where it leads");
 
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String start = main.substring(main.indexOf("private void start(Bundle state) {"));
         check(start.indexOf("WebViewScreen.missing(this)") < start.indexOf("port = new NativePort("), "a missing WebView is asked for before anything needs one");
         String load = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + \"/\")"));
-        check(load.contains("if (WebViewAge.tooOld(agent)) { leaveWeb(); WebViewScreen.show(this, content, agent); return; }"), "the page never starts on one too old");
+        check(load.contains("if (tooOld()) return;"), "the page never starts on one too old");
+        check(main.contains("private void showPair(String code, boolean adding) {\n        if (tooOld()) return;"), "nor does a pairing, which would only end there");
+        check(main.contains("unhandled = state == null ? getIntent() : state.getParcelable(UNHANDLED);") && main.contains("out.putParcelable(UNHANDLED, unhandled);")
+                && start.contains("if (!WebViewScreen.on(content)) { Intent intent = unhandled; unhandled = null; arrive(intent); }"), "a pair link, share or notice waits for a WebView that can show it, and is handled once");
+        check(main.contains("if (port != null && !WebViewScreen.on(content)) arrive(intent);\n        else if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) unhandled = intent;"), "one that comes in meanwhile waits too; the app's icon does not take its place");
+        check(main.contains("if (state != null && state.getBoolean(SENT)) sent = unhandled;") && main.contains("out.putBoolean(SENT, unhandled == sent);"), "a link just tapped stays a fresh one for ConnectionAddress.follows");
+        String look = main.substring(main.indexOf("private void lookAgain() {"), main.indexOf("private void resumed() {"));
+        check(look.contains("keys.removeCallbacks(look);\n        if (paused) return;") && look.contains("if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);")
+                && main.contains("if (viewless) { paused = false; lookAgain(); return; }"), "without a WebView the app in front looks again by itself");
+        check(main.contains("if (incoming != null && !WebViewScreen.on(content)) incomingCard.addView("), "no Accept over a screen that cannot take the call");
         String manifest = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
         check(manifest.substring(0, manifest.indexOf("</queries>")).contains("<package android:name=\"com.android.vending\" />"), "Android 11+ lets the app see Google Play, else the button misses it");
         System.out.println(assertions + " WebView age assertions passed.");

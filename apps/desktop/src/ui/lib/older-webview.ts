@@ -1,6 +1,6 @@
 // Owns: the few built-ins the page and its libraries call that an older phone's WebView lacks (3.1.59: Android 12 came with
 // Chrome 91, and "Something went wrong" was a missing .at()): at (92), Object.hasOwn (93), findLast (97), replaceChildren
-// (86). main.tsx imports it first. The app stops only engines below 85, which cannot read the script (WebViewAge.java).
+// (86). index.html loads it before main.js (its chunks run before its own body). The app stops only engines below 85, which cannot read the script (WebViewAge.java).
 // Never: replaces one the browser has, or fills in what only a lazy part needs.
 
 type Items = ArrayLike<unknown>;

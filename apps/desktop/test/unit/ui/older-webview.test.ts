@@ -29,8 +29,14 @@ test('a function the browser has stays its own; an added one is hidden', () => {
   assert.match(Function.prototype.toString.call(Array.prototype.at), /native code/);
 });
 
-test('main.tsx loads them first', () => {
-  assert.match(read('src/ui/main.tsx'), /^(?:\/\/.*\n|\n)*import '\.\/lib\/older-webview\.ts'/);
+test('the page loads them first, as a file of their own: main.js runs its chunks before its own body', () => {
+  assert.deepEqual([...read('src/ui/index.html').matchAll(/<script type="module" src="([^"]+)"/g)].map((m) => m[1]), ['older-webview.js', 'main.js']);
+  assert.match(read('scripts/build.mjs'), /entryPoints: \['src\/ui\/lib\/older-webview\.ts'\], outfile: output\('older-webview\.js'\)/);
+  assert.match(read('src/ui/pwa/sw.ts'), /const SHELL = .*'\/older-webview\.js'/);
+});
+
+test('a mini-app has no fallbacks, so its helper calls nothing newer than Chrome 85', () => {
+  assert.doesNotMatch(read('src/ui/sandbox/wf.ts'), /\.replaceChildren\(|\.at\(|\.findLast|Object\.hasOwn/);
 });
 
 test('without container queries the Tasks page keeps its narrow layout', () => {

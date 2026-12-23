@@ -116,6 +116,8 @@ const targets = {
     await build({ ...common, entryPoints: ['src/ui/sandbox/wf.ts'], outfile: output('sandbox/wf.js'), platform: 'browser', format: 'iife', target: 'chrome140' });
     // D13: the microphone tap's AudioWorklet module (lib/microphone.ts addModule('pcm-worklet.js'), next to index.html)
     await build({ ...common, entryPoints: ['src/ui/lib/pcm-worklet.ts'], outfile: output('pcm-worklet.js'), platform: 'browser', format: 'esm', target: 'chrome140' });
+    // 3.1.59: what an older phone's WebView lacks, before main.js in index.html
+    await build({ ...common, entryPoints: ['src/ui/lib/older-webview.ts'], outfile: output('older-webview.js'), platform: 'browser', format: 'esm', target: 'chrome85' });
     await cp('src/ui/index.html', output('index.html'));
     await cp('src/ui/pwa/manifest.webmanifest', output('manifest.webmanifest'));
     await cp('assets/icons', output('icons'), { recursive: true });

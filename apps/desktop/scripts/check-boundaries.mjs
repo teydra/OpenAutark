@@ -56,6 +56,7 @@ export const ENTRIES = [
   'src/ui/pwa/sw.ts',
   'src/ui/sandbox/wf.ts',
   'src/ui/lib/pcm-worklet.ts', // D13: the microphone's AudioWorklet module, bundled as its own file (app/ui/pcm-worklet.js)
+  'src/ui/lib/older-webview.ts', // 23.12.2026: what an older phone's WebView lacks, its own file before main.js (app/ui/older-webview.js, index.html)
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/ui/meeting/picture-page.ts', // 22.12.2026: the page that sends what an agent shows in a call (app/call-picture-page.js, main/picture-window.ts)
