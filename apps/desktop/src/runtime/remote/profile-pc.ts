@@ -287,7 +287,8 @@ export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remov
     const lock = lockOf(root, mark.key);
     if (!takeLock(lock)) continue;
     try {
-      if (stillEmpty(dir, read)) await deps.remove?.({ id });
+      const still = followMarkAt(dir); // read again: until the lock was held the person may have taken the folder (useByHand)
+      if (still?.key === mark.key && still.from === own && stillEmpty(dir, read)) await deps.remove?.({ id });
     } catch (error) {
       deps.log.warn('a folder whose add broke off stays', { folder: folderOf({ id }), error: errorText(error) });
     } finally { freeLock(lock); }

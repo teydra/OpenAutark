@@ -295,11 +295,11 @@ export class TargetRequests {
 
   /** A phone that deleted this company itself is in again as the person it was; everything else asks for an Accept as ever. */
   private async letBack(request: Request): Promise<void> {
-    request.back = false;
     const { back, mark } = request.about ?? {};
     const user = back && await this.deps.back(back, request.info, mark).catch(() => undefined);
     if (request.stage !== 'shown' || !this.live(request)) return;
     if (user === undefined) {
+      request.back = false; // only now: taking its goodbye tells everybody what stands here, and it is no request to accept yet
       const clash = this.clash(request.info.pub, request.proposedName, request.newAccount);
       return clash ? this.end(request, 'declined', clash) : this.tell(request);
     }
@@ -314,7 +314,7 @@ export class TargetRequests {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
     if (body.about !== undefined && !request.about && request.info.kind === 'phone') request.about = await openAbout(request.key, request.t!, body.about) ?? {};
-    if (request.back) await this.letBack(request);
+    if (request.back) await (request.lettingBack ??= this.letBack(request));
     if (request.stage === 'shown') {
       await new Promise<void>((resolve) => {
         const done = () => { request.waiters.delete(done); this.deps.timers.clear(timer); resolve(); };

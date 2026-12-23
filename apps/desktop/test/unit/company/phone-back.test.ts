@@ -35,13 +35,22 @@ async function linked(label: string) {
 /** The phone asks to come back under a new key, as the person it was (a PC cannot accept a Company ID's request without a name). */
 async function comes(dev: Dev, about: (pub: string) => About, name = OWNER) {
   const before = dev.shown.length;
+  const told: number[] = []; // how many requests each state sent to the window and the phones held
+  const emit = dev.bus.emit.bind(dev.bus);
+  dev.bus.emit = ((event: string, state: { incoming: unknown[] }) => {
+    if (event === 'remote.updated') told.push(state.incoming.length);
+    return (emit as (event: string, state: unknown) => void)(event, state);
+  }) as typeof dev.bus.emit;
   const request = await ask(dev, { name, new: false }, false, phoneKeys(), { back: true });
   assert.equal(request.second.ok, true);
   assert.equal(dev.shown.length, before, 'nobody is asked before the goodbye was looked at');
   assert.deepEqual(dev.remote.state().incoming, [], 'nor is there a row to accept');
   const answer = request.wait(about(request.pub));
   await settle(30);
-  return { answer, pub: request.pub, asked: dev.shown.length > before };
+  dev.bus.emit = emit;
+  const asked = dev.shown.length > before;
+  if (!asked) assert.ok(told.every((rows) => rows === 0), 'no state on the way held a request to accept');
+  return { answer, pub: request.pub, asked, told };
 }
 
 /** It stands as an ordinary request on the PC, and an Accept there still lets it in. */
@@ -62,6 +71,7 @@ for (const heard of [true, false]) {
     const came = await comes(dev, (pub) => ({ have: [], mark: phone.mark, back: backOf(gone, old, pub) }));
     assert.equal((await came.answer).status, 'accepted');
     assert.equal(came.asked, false, 'no request on the PC');
+    assert.ok(came.told.length > 0, 'the window heard of the change');
     assert.deepEqual(phones(dev).map((row) => [row.key, row.user]), [[came.pub, dev.numbers.self()!.user]]);
     assert.equal(dev.notes.at(-1)?.title, 'Pixel is now in the company', 'the person hears that it is in');
 

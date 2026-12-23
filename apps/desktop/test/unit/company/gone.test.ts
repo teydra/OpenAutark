@@ -3,13 +3,16 @@
 // on; nobody online, so the first PC that comes back hears it; what is not signed by that device, not about it, changed or
 // older than its new entry removes nothing; a device somebody took out stays "taken out", whatever it says later; the person
 // stays in the company after their last device; the company put back from the recycle bin; a phone's own goodbye; one that is
-// known from the list only; two PCs that cannot end the row tell each other once, not without end.
+// known from the list only; two PCs that cannot end the row tell each other once, not without end; nor do two whose lists of
+// goodbyes are full and not the same.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goneText, type Gone } from '../../../src/shared/company/index.ts';
+import { Gones, MAX_GONE } from '../../../src/runtime/company/gone.ts';
 import { STATE_METHOD } from '../../../src/runtime/company/index.ts';
 import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
+import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import { settle, type Dev } from './rig.ts';
 import { Stage, off, parcels, targets, until } from './stage.ts';
 
@@ -244,6 +247,28 @@ test('the ended row came with the list before the goodbye itself: the goodbye st
   await b.company.takeGone([gone], a.company.selfKey);
   await settle(10);
   assert.equal(told, 1, 'the same one again goes nowhere');
+});
+
+test('two PCs with as many goodbyes as a list holds, but not the same ones: once each heard the other, both keep the newest and nothing is new any more', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const key = c.company.selfKey;
+  // two of each time: which one stays must not hang on who came first
+  const all = Array.from({ length: MAX_GONE + 1 }, (_, n) => signed(c, { ref: `dev_old${String(n).padStart(13, '0')}`, key, at: 1_000 + Math.floor(n / 2) }));
+  const rows = new Map(all.map((gone) => [gone.ref, { ref: gone.ref, key, removedAt: gone.at }]));
+  const numbers = { deviceByRef: (ref: string) => rows.get(ref) } as unknown as Numbers;
+  const keeps = [a, b].map((dev) => new Gones({ db: dev.db, selfKey: dev.company.selfKey, sign: () => '', now: () => dev.clock.now(), removeHere: () => assert.fail('these rows ended long ago') }));
+  for (const gone of all.slice(0, MAX_GONE)) assert.equal(await keeps[0]!.take(numbers, gone, 'pc'), 'ended');
+  for (const gone of all.slice(1).reverse()) assert.equal(await keeps[1]!.take(numbers, gone, 'pc'), 'ended');
+  let rounds = 0;
+  for (let news = true; news; rounds++) {
+    assert.ok(rounds < 4, 'they tell each other without end');
+    news = false;
+    const lists = keeps.map((keep) => keep.list()); // both sent before either heard the other
+    for (const [i, keep] of keeps.entries()) for (const gone of lists[1 - i]!) if (await keep.take(numbers, gone, 'pc') === 'ended') news = true;
+  }
+  const newest = all.slice(1).reverse().map((gone) => gone.ref);
+  for (const keep of keeps) assert.deepEqual(keep.list().map((gone) => gone.ref), newest);
 });
 
 for (const [how, removeHere] of [

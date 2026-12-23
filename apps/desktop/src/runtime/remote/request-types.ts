@@ -50,6 +50,8 @@ export interface PairRequest {
   about?: About;
   /** The phone says it brings a goodbye of its own (About.back): nobody is told of the request before that was looked at. */
   back?: boolean;
+  /** That look, once for all its waits. */
+  lettingBack?: Promise<void>;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;
