@@ -1,0 +1,36 @@
+// Which shell commands queue while memory is low (tools/builtin/heavy-command.ts, 2.1.131): what a line runs counts, not what it
+// mentions. The lines are shaped like the ones the agents of teydra-server gave on 22.12.2026.
+// Owns: these assertions only. Never: starts a command.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isHeavyCommand } from '../../../src/runtime/tools/builtin/heavy-command.ts';
+
+test('PowerShell: a build, a test, a type check or an install is heavy, also behind a wrapper or a variable', () => {
+  for (const command of [
+    'npm test', 'npm run typecheck 2>&1 | Select-Object -Last 5', 'cd apps\\desktop; npx tsc -p . --noEmit', '$out = npm ci', '$out=npm ci',
+    'node --test --test-concurrency=2 test/unit/**/*.test.ts', 'node --test $files', 'node --test test/e2e/runtime-move.test.mjs',
+    'node node_modules\\typescript\\bin\\tsc --noEmit', 'node scripts\\build.mjs', '.\\gradlew.bat assembleDebug', 'cargo test --release',
+    '& "C:\\ws\\scripts\\heavy.ps1" -Kind test -Dir x -Log y -Run "echo hi"', 'pwsh -NoProfile -File C:\\ws\\heavy.ps1 -Kind types',
+    "$h='C:\\ws\\scripts\\heavy.ps1'; & $h -Kind types -Dir x", '$h = "$WS\\heavy.ps1"\npwsh -File $h -Kind test', 'cmd /c "cd x && npm run build"',
+    "wsl -d Ubuntu -- bash -lc 'cd ~/x && npm run build'", 'wsl bash /mnt/c/ws/build-wsl.sh', 'if ($ok) { npm install }', 'foreach ($d in $dirs) { cd $d; vitest run }',
+  ]) assert.equal(isHeavyCommand(command, true), true, command);
+});
+
+test('PowerShell: a line that only mentions such work, asks a version, starts a server or runs a few named tests is not', () => {
+  for (const command of [
+    '', 'git status', "Select-String -Path package.json -Pattern 'tsc|vitest|npm test'", 'rg -n "npm run build" docs', 'Get-Content scripts\\build.ps1',
+    "$p = 'scripts\\build.mjs'; $t = [IO.File]::ReadAllText($p)", '$p="$PWD\\scripts\\build.mjs"; $t=[IO.File]::ReadAllText($p)', "$h='C:\\ws\\heavy.ps1'; Get-Content $h",
+    "Set-Content note.md @'\nnpm test\ntsc --noEmit\n'@", 'git commit -m "npm test; npm run build"', '# npm test\nls', '<# npm test #> ls',
+    'tsc --version', 'npm -v', 'npm run dev', 'vitest --watch', 'npm view typescript version', 'git log -- build.ps1', 'node --test test/unit/a.test.ts test\\unit\\b.test.ts',
+  ]) assert.equal(isHeavyCommand(command, true), false, command);
+});
+
+test('sh: the same reading with its own quotes, assignments and here-documents', () => {
+  for (const command of ['CI=1 npm test', 'cd x && ./gradlew build', './scripts/build.sh', 'time make -j4', '(cd a; cargo build)', 'npm test > log 2>&1 &', "bash -c 'npm ci'"]) assert.equal(isHeavyCommand(command, false), true, command);
+  for (const command of ['grep -rn "npm test" .', "cat <<'EOF' > a.md\nnpm test\nEOF", 'echo npm test', 'echo \\"; npm\\ test', 'make --version']) assert.equal(isHeavyCommand(command, false), false, command);
+});
+
+test('a broken line is read to its end: an open quote, an open here-string, very deep wrappers', () => {
+  for (const command of ['echo "npm test', "$x = @'\nnpm test", '`', '$', '&', '&&', 'pwsh -c pwsh -c pwsh -c pwsh -c pwsh -c echo']) assert.doesNotThrow(() => isHeavyCommand(command, true), command);
+});

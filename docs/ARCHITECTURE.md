@@ -742,7 +742,12 @@ ends its turn with the call where the engine can; `end: "wake"` wakes the origin
 its next step or turn. The choice is the row's `notify`, which starts as the origin's wish (`agents.split` `notify`), so it
 survives a restart; plain last words follow that wish. A part that did not finish always wakes, and so does the group's last
 end (one wake with the counts). The origin calls a working part back early with `agents.split_tell {to: n, end}`: the part
-reads at its next step that it ends now with what it has. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+reads at its next step that it ends now with what it has. **A part's background command reports to that part**
+(`splits/commands.ts`, 2.1.177), never to the agent's main turn: at work it reads the end at its next step; with its turn
+over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
+ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
+result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
+keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1209,6 +1214,15 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
+  - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
+    teammates (`knowledge/saved-runs.ts`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
+    take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
+    and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
+    task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
+    (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
+    whole, its output from the stored copy. What a colleague looked up with its own reach (chats, notes, its context) is
+    named, not shown.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).

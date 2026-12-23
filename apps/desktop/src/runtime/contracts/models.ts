@@ -86,9 +86,14 @@ export interface DecisionService {
   available(): boolean;
 }
 
+/** How strong a model is, on the scales known for it: `smarts` (our judgement, 0–100) and `overall` (the model table's averaged benchmarks). */
+export interface Strength { smarts?: number; overall?: number }
+
 export interface ModelCatalog {
   list(): ModelInfo[];
   get(id: string): ModelInfo | undefined;
+  /** 2.1.172: a model's strength by its name, also of one no connection lists; a version without a benchmark yet has its predecessor's. */
+  strength?(model: string): Strength;
   refresh(options?: { force?: boolean }): Promise<void>;
 }
 
@@ -162,7 +167,7 @@ export interface EngineRegistry {
 // ------------------------------------------------------------------ knowledge
 
 export interface KnowledgeService {
-  /** The one search over notes, skills, secrets, chats and earlier answers, best first (knowledge/search.ts). */
+  /** The one search over notes, skills, secrets, chats and saved runs, best first (knowledge/search.ts). */
   search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
   /** WS7 C: a new request's pointers – one routed skill, one note of its chat – as one line, from the warm search (knowledge/search.ts). */
   hint?(query: string, by: SearchBy): Promise<string | undefined>;

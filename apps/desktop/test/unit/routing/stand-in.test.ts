@@ -1,8 +1,10 @@
 // 2.1.112: an agent never hangs on a model without a plan. The chosen model cannot run (its plan is signed out, gone or
-// used up for hours): the turn runs at once on a connected one, says so, and goes back by itself.
+// used up for hours): the turn runs at once on a connected one, says so, and goes back by itself. 2.1.172 (Stanislaus:
+// intelligence first): the one that stands in is about as strong as the chosen one by the benchmarks – of those the cheaper –
+// for every agent; a clearly weaker one only while nothing near can run, and then the strongest of them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Priors } from '../../../src/runtime/models/priors.ts';
+import { baseOf, Priors } from '../../../src/runtime/models/priors.ts';
 import { choose } from '../../../src/runtime/routing/router.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
@@ -28,6 +30,7 @@ const PRIORS = Priors.parse({
   version: 'stand-in', categories: {}, models: [
     { match: 'claude-opus-5-5*', name: 'Claude Opus 5.5', tier: 'frontier', relCost: 0.6, smarts: 94, caps },
     { match: 'claude-sonnet-5-5*', name: 'Claude Sonnet 5.5', tier: 'strong', relCost: 0.35, smarts: 88, caps },
+    { match: 'gpt-6.3-astra*', name: 'GPT-6.3 Astra', tier: 'frontier', relCost: 0.8, smarts: 95, caps },
     { match: 'gpt-6.1-sol*', name: 'GPT-6.1 Sol', tier: 'frontier', relCost: 0.3, smarts: 91, caps },
     { match: 'gpt-6.1-terra*', name: 'GPT-6.1 Terra', tier: 'strong', relCost: 0.1, smarts: 86, caps },
     { match: 'gpt-6-luna*', name: 'GPT-6 Luna', tier: 'small', relCost: 0.03, smarts: 72, caps: { tools: true, structuredOutput: true } },
@@ -39,8 +42,8 @@ const listed = (...models: string[]): EngineModel[] => models.map((model) => ({ 
 const week = (usedPercent: number, resetsAt?: number): AccountLimits => ({ readAt: T0, windows: [{ name: 'week', windowMinutes: 10_080, usedPercent, ...(resetsAt ? { resetsAt } : {}) }] });
 
 /** The Mac of the report: two Codex plans, and a Claude plan the model was chosen from. Paid use is off, as delivered. */
-async function mac(options: { claude?: Parameters<typeof account>[2]; more?: ReturnType<typeof account>[]; routing?: Record<string, unknown> } = {}) {
-  const h = setup({ priors: PRIORS });
+async function mac(options: { claude?: Parameters<typeof account>[2]; more?: ReturnType<typeof account>[]; routing?: Record<string, unknown>; priors?: Priors } = {}) {
+  const h = setup({ priors: options.priors ?? PRIORS });
   h.accounts.candidates = (engine, model?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);
   h.settings.update({ routing: { allowPaidFallback: false, work: OPUS, ...options.routing } });
   h.accounts.upsert(account('codex_1', 'codex', { limits: week(10) }), false);
@@ -89,23 +92,79 @@ test('every plan of the chosen model used up for days: another model answers now
   const reset = T0 + 3 * DAY;
   const { h, route } = await mac({ claude: { limits: week(100, reset) } });
   const first = await route();
-  assert.equal(first.modelId, TERRA, 'a clever one that is good value');
-  assert.match(first.reason, /^Claude Opus 5\.5 cannot run now \(claude_1 .+\) – GPT-6\.1 Terra stands in$/);
+  assert.equal(first.modelId, SOL, 'about as strong, not the cheapest');
+  assert.match(first.reason, /^Claude Opus 5\.5 cannot run now \(claude_1 .+\) – GPT-6\.1 Sol stands in$/);
   h.clock.advance(HOUR);
   const next = await route(undefined, { on: first.modelId });
-  assert.deepEqual([next.modelId, next.standIn], [TERRA, true]);
+  assert.deepEqual([next.modelId, next.standIn], [SOL, true]);
   h.clock.set(reset + MIN);
   h.accounts.updateLimits('claude_1', { ...week(0, reset + 7 * DAY), readAt: h.clock.now() });
   const back = await route(undefined, { on: first.modelId });
   assert.deepEqual([back.modelId, back.accountId, back.standIn, back.by], [OPUS, 'claude_1', undefined, 'pin']);
 });
 
-test('whoever leads gets the strongest that runs, the others good value; a session that stands in already keeps its model', async () => {
+test('intelligence first for every agent, whoever leads or not; a session that stands in keeps its model while it is about as strong', async () => {
   const { route } = await mac({ claude: { state: 'needs_login' } });
-  assert.equal((await route(lead)).modelId, SOL);
+  for (const who of [lead, agent('ag_x'), pinned]) assert.equal((await route(who)).modelId, SOL, who.id);
+  assert.equal((await route(undefined, { on: SOL })).modelId, SOL);
+  for (const on of [TERRA, LUNA]) assert.equal((await route(undefined, { on })).modelId, SOL, `${on}: a weaker one is no place to stay`);
+});
+
+test('the scores of 22.12.2026, Opus 5.6 chosen and no Claude plan: Astra stands in, not Sol, Sonnet or Terra – and Terra only when nothing else runs', async () => {
+  const smarts: Record<string, number> = { 'claude-opus-5-5': 94, 'claude-fable-5-2': 92, 'claude-sonnet-5-5': 88, 'gpt-6.3-astra': 95, 'gpt-6.2-sol': 93, 'gpt-6.1-terra': 86, 'gpt-6-luna': 72 };
+  const cost: Record<string, number> = { 'claude-opus-5-5': 0.4, 'claude-fable-5-2': 0.8, 'claude-sonnet-5-5': 0.2, 'gpt-6.3-astra': 0.8, 'gpt-6.2-sol': 0.3, 'gpt-6.1-terra': 0.1, 'gpt-6-luna': 0.03 };
+  const row = (overall: number) => ({ overall, costs: [], solved: [] });
+  const priors = Priors.parse({
+    version: 'feed', categories: {},
+    models: Object.keys(smarts).map((model) => ({ match: `${model}*`, name: model, tier: model === 'gpt-6-luna' ? 'small' : /terra|sonnet/.test(model) ? 'strong' : 'frontier', relCost: cost[model], smarts: smarts[model], caps })),
+    scores: { [baseOf('claude-opus-5-5')]: row(57.1), [baseOf('claude-fable-5-2')]: row(64), [baseOf('claude-sonnet-5-5')]: row(51.2), [baseOf('gpt-6.3-astra')]: row(62.5), [baseOf('gpt-6.2-sol')]: row(50.5), [baseOf('gpt-6.1-terra')]: row(47.5), [baseOf('gpt-6-luna')]: row(28) },
+  });
+  const NEW_OPUS = 'claude:claude-opus-5-6'; // newer than every row: it counts as Opus 5.5 until it has its own
+  const { h, route } = await mac({ priors, routing: { work: NEW_OPUS }, claude: { state: 'needs_login' } });
+  const lists = async (codex: string[], claude: string[] = []) => {
+    h.engine('codex').lists.set('codex', listed(...codex));
+    h.engine('claude').lists.set('claude', listed(...claude));
+    await h.catalog.refresh({ force: true });
+  };
+  const GPT = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
+  await lists(GPT);
+  for (const who of [lead, agent('ag_x')]) {
+    const got = await route(who, { on: TERRA });
+    assert.deepEqual([got.modelId, got.standIn], ['codex:gpt-6.3-astra', true], got.reason);
+  }
+  await lists(GPT.slice(1));
+  assert.equal((await route()).modelId, 'codex:gpt-6.2-sol', 'none is near: the one least behind');
+  await lists(GPT.slice(2));
+  assert.equal((await route()).modelId, TERRA, 'an answer from Terra goes before none');
+
+
+  // a part that names a cheap model runs on it
+  await lists(GPT);
+  for (const model of [LUNA, 'codex:gpt-6.2-sol', TERRA]) {
+    const got = await route(undefined, { model });
+    assert.deepEqual([got.modelId, got.standIn], [model, undefined]);
+  }
+});
+
+test('only a weaker one can run while one about as strong is back in minutes: the turn waits for that one, not for hours', async () => {
+  const { h, route } = await mac({ claude: { state: 'needs_login' } });
+  h.engine('codex').lists.set('codex_1', listed('gpt-6.1-sol'));
+  h.engine('codex').lists.set('codex_2', listed('gpt-6.1-terra'));
+  await h.catalog.refresh({ force: true });
+  h.accounts.markLimited('codex_1', T0 + 3 * MIN);
+  await assert.rejects(route(), (error: Error & { retryAfterMs?: number }) => /Waiting for GPT-6\.1 Sol/.test(error.message) && error.retryAfterMs === 3 * MIN);
+  h.accounts.markLimited('codex_1', T0 + 5 * HOUR);
   assert.equal((await route()).modelId, TERRA);
-  assert.equal((await route(undefined, { on: SOL })).modelId, SOL, 'no hop to a cheaper one mid-session');
-  assert.equal((await route(undefined, { on: LUNA })).modelId, TERRA, 'but a weak one is no place to stay');
+  // failed in this turn without a pause: it could fail for ever, so the weaker one answers
+  h.accounts.upsert(account('codex_1', 'codex', { limits: week(10) }), false);
+  assert.equal((await route(undefined, { exclude: ['codex_1'] })).modelId, TERRA);
+});
+
+test('two about as strong as the chosen one: the cheaper, although it is minimally weaker', async () => {
+  const { h, route } = await mac({ claude: { state: 'needs_login' } });
+  h.engine('codex').lists.set('codex', listed('gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6.1-terra'));
+  await h.catalog.refresh({ force: true });
+  for (const who of [lead, agent('ag_x')]) assert.equal((await route(who)).modelId, SOL, who.id);
 });
 
 test('what the company excludes never stands in, is never best, named, pinned or a helper – set by maker, connection or model', async () => {
@@ -164,9 +223,9 @@ test('a pause of minutes is waited out, a longer one is not – and a model that
   const { h, route } = await mac();
   h.accounts.markLimited('claude_1', T0 + 3 * MIN);
   await assert.rejects(route(), (error: { retryAfterMs?: number }) => error.retryAfterMs === 3 * MIN);
-  assert.equal((await route(undefined, { on: TERRA })).modelId, TERRA);
+  assert.equal((await route(undefined, { on: SOL })).modelId, SOL);
   h.accounts.markLimited('claude_1', T0 + 15 * MIN);
-  assert.equal((await route()).modelId, TERRA);
+  assert.equal((await route()).modelId, SOL);
 });
 
 test('failed only just now in this turn: the turn waits a moment for its model instead of changing it', async () => {

@@ -1,0 +1,287 @@
+// 2.1.177 (23.12.2026): the end of a background command goes to the part that started it (splits/commands.ts) and never
+// wakes the agent's main turn: a part at work reads it at its next step, one whose turn is over waits for it and goes on,
+// one that ended for good leaves a quiet line for its origin – and no end is lost or told twice, a restart included.
+// Owns: these checks over the real shell.exec and the real split service (fixture.ts). Never: a real shell, an engine.
+
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { anyBackground, backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
+import { COMMAND_WAIT } from '../../../src/runtime/splits/commands.ts';
+import type { AgentActivity } from '../../../src/shared/model/runs.ts';
+import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+const wakesOf = (w: World) => w.wakes.list('ag_ava').length;
+const statusOf = (w: World, id: string) => w.splits.get(id)!.split.status;
+const errorOf = (w: World, id: string) => w.splits.get(id)!.split.error;
+/** What the last started attempt had in its input. */
+const inputOf = (w: World, lanes = w.lanes) => lanes.turns.at(-1)!.notes.map((note) => note.text).join('\n');
+
+/** shell.exec with a shell whose commands end on demand. */
+function shell(w: World) {
+  const children: Array<{ end: (code: number, output?: string) => Promise<void> }> = [];
+  const tool = fileTools({
+    shell: () => {
+      const child = new EventEmitter();
+      const out = new PassThrough();
+      let closed = false;
+      const close = (code: number | null) => { if (!closed) { closed = true; out.end(); setImmediate(() => child.emit('close', code)); } };
+      children.push({ end: async (code, output) => { if (output) out.write(output); close(code); await settle(); } });
+      return Object.assign(child, { stdout: out, stderr: null, kill: () => { close(null); return true; } }) as never;
+    },
+  }).find((item) => item.name === 'shell.exec')!;
+  const ctx = (splitId?: string) => ({
+    agent: { id: 'ag_ava' }, runId: 'run_1', conversationId: CHAT, mode: 'manager', services: Object.assign(w.services, { paths: { workspace: process.cwd() } }),
+    signal: new AbortController().signal, status: () => {}, ...(splitId ? { split: { splitId } } : {}),
+  }) as unknown as ToolContext;
+  const run = async (args: Record<string, unknown>, splitId?: string) => ((await tool.run(args, ctx(splitId))).content[0] as { text: string }).text;
+  /** Starts a background command and gives its id. */
+  const start = async (splitId?: string, command = 'npm test') => {
+    const text = await run({ command, background: true }, splitId);
+    return { text, id: /bg_\w+/.exec(text)![0], ...children.at(-1)! };
+  };
+  return { run, start };
+}
+
+/** What running lanes are told, read on demand; `main`: a main turn of the agent that runs. */
+function hears(w: World, main?: string) {
+  const offered: Array<{ runId: string; read: () => string; take: () => void }> = [];
+  Object.assign(w.lanes, {
+    activity: (): AgentActivity[] => (main ? [{ agentId: 'ag_ava', runId: main, conversationId: CHAT, note: '', startedAt: 0 }] : []),
+    tell: async (_agentId: string, runId: string, text: string | (() => string), _onLost?: () => void, onTold?: () => void) => {
+      offered.push({ runId, read: () => (typeof text === 'string' ? text : text()), take: () => onTold?.() });
+      return 'all';
+    },
+  });
+  if (main) w.runs.start({ id: main, agentId: 'ag_ava', conversationId: CHAT, trigger: 'message' });
+  return offered;
+}
+
+test('a part at work reads the end of its command at its next step, once; the main turn is not woken', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const offered = hears(w);
+  const bg = await shell(w).start(a);
+  assert.match(bg.text, /When it ends I read its exit code and last lines at my next step/);
+  assert.doesNotMatch(bg.text, /I am woken/);
+  await bg.end(3, 'two tests failed');
+  assert.equal(wakesOf(w), 0, 'nobody else hears of it');
+  assert.equal(offered.length, 1);
+  assert.equal(offered[0].runId, w.lanes.lanes.get(a)!.runId, 'its own lane');
+  assert.match(offered[0].read(), new RegExp(`^My background command "npm test" \\(${bg.id}\\) ended – exit 3\\ntwo tests failed`));
+  offered[0].take();
+  assert.equal(offered[0].read(), '', 'once');
+  w.lanes.end(a, 'done', { answer: 'Two tests failed; I fixed them.' });
+  assert.equal(statusOf(w, a), 'done', 'nothing is open: it ended');
+  assert.doesNotMatch(w.splits.pendingResults('ag_ava', CHAT)!.text, /background command/);
+});
+
+test('a part whose turn is over waits for its command, holds no lane and goes on when it ends', async () => {
+  const w = world({ partsAtOnce: 1 });
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const { start } = shell(w);
+  const bg = await start(a);
+  w.lanes.end(a, 'done', { answer: 'The tests run; I read them when they end.' });
+  assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['queued', COMMAND_WAIT]);
+  assert.equal(w.splits.get(a)!.split.attempts, 0, 'no attempt used');
+  assert.equal(w.lanes.started.length, 2, 'its place went to B');
+  assert.equal(backgroundRunning('ag_ava'), true, 'something will bring it back');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'not a result');
+  assert.match(w.splits.results('ag_ava', {}), /waiting for a background command it started/);
+  await bg.end(0, 'all green');
+  assert.equal(wakesOf(w), 0);
+  assert.equal(w.lanes.started.length, 2, 'B holds the only place');
+  w.lanes.end(w.lanes.started[1], 'done', { answer: 'B is done.' });
+  assert.equal(w.lanes.started[2], a);
+  assert.match(inputOf(w), /ended – exit 0\nall green\nI had ended my turn to wait for this; I go on from here\. My last words now are my whole result/);
+  w.lanes.end(a, 'done', { answer: 'All tests are green.' });
+  assert.equal(statusOf(w, a), 'done');
+  assert.equal(wakesOf(w), 1, 'the group came back');
+  assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /All tests are green\./);
+});
+
+test('a part that waits for its command inside its turn reads the end there, and nobody reads it again', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  const offered = hears(w);
+  const { run, start } = shell(w);
+  const bg = await start(a);
+  assert.match(await run({ wait: bg.id, seconds: 0.01 }, a), new RegExp(`^${bg.id} still runs after 0 s; it has not ended\\. I need not wait for it: its end comes to me by itself\\. Output so far:\\n\\(none yet\\)`));
+  const waits = run({ wait: bg.id }, a);
+  await bg.end(0, 'stock 7341');
+  assert.match(await waits, new RegExp(`^${bg.id} ended after 0 s\\.`));
+  assert.equal(offered.length, 0, 'the wait brought it');
+  w.lanes.end(a, 'done', { answer: 'Stock: 7341.' });
+  assert.equal(statusOf(w, a), 'done', 'nothing is open');
+  // Somebody else's wait shows how it stands and takes the end from nobody.
+  const other = await start(b);
+  const looks = run({ wait: other.id });
+  await other.end(1, 'broken');
+  assert.match(await looks, /ended after 0 s/);
+  assert.equal(offered.length, 1, 'its own part reads it all the same');
+  assert.equal(wakesOf(w), 0);
+});
+
+test('an end the turn did not read is in the part\'s next input, also after a failed attempt', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  const { start } = shell(w);
+  const bg = await start(a);
+  await bg.end(0, 'built'); // no tell on these lanes: it reached nobody
+  w.lanes.end(a, 'failed', { error: 'overloaded', retryable: true });
+  assert.equal(w.lanes.started.length, 2, 'the retry');
+  assert.match(inputOf(w), /ended – exit 0\nbuilt/);
+  w.lanes.end(a, 'done', { answer: 'Built.' });
+  assert.equal(statusOf(w, a), 'done', 'read is read: it does not go round again');
+  assert.equal(w.lanes.started.length, 2);
+
+  const x = world();
+  splitAndEnd(x, [part('A')]);
+  const [first] = x.lanes.started;
+  const late = await shell(x).start(first);
+  await late.end(1, 'broken');
+  x.lanes.end(first, 'done', { answer: 'It runs.' });
+  assert.equal(x.lanes.started.length, 2, 'its last words did not know the end');
+  assert.match(inputOf(x), /ended – exit 1\nbroken/);
+  x.lanes.end(first, 'done', { answer: 'It is broken.' });
+  assert.equal(statusOf(x, first), 'done');
+});
+
+test('a note to a waiting part, or its origin calling it back, starts it at once', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a);
+  w.lanes.end(a, 'done', { answer: 'I wait.' });
+  assert.equal(w.splits.noteFor(a, 'My origin: leave the tests.'), true);
+  assert.equal(statusOf(w, a), 'running');
+  assert.match(inputOf(w), /leave the tests/);
+  assert.match(inputOf(w), /to wait for "npm test" \(bg_\w+\), which still runs/);
+  w.splits.callBack(a, false);
+  w.lanes.end(a, 'done', { answer: 'Half of it stands.' });
+  assert.equal(statusOf(w, a), 'done', 'called back: it waits no more');
+  await bg.end(0);
+  assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /Its background command: My background command "npm test" \(bg_\w+\) ended – exit 0/);
+});
+
+test('"Finished" or its own end ends the part although its command runs: its origin reads that in one quiet line', async () => {
+  for (const own of [false, true]) {
+    const w = world();
+    splitAndEnd(w, [part('A'), part('B')]);
+    const [a] = w.lanes.started;
+    const bg = await shell(w).start(a, 'npm run dev');
+    if (own) journalAnswer(w.services, w.lanes.lanes.get(a)!.runId, 'The page stands.', 'internal', undefined, { id: 'call_1', wake: false });
+    w.lanes.end(a, 'done', { answer: own ? 'I wait for the server.' : 'Finished: the page stands.' });
+    assert.equal(statusOf(w, a), 'done');
+    assert.equal(anyBackground('ag_ava'), false, 'it brings nobody back');
+    const first = w.splits.pendingResults('ag_ava', CHAT)!;
+    assert.match(first.text, new RegExp(`Its background command "npm run dev" \\(${bg.id}\\) still runs\\.`));
+    w.splits.markGathered('run_next', first.splitIds);
+    assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+    await bg.end(1, 'port in use');
+    assert.equal(wakesOf(w), 0, 'quiet');
+    const late = w.splits.pendingResults('ag_ava', CHAT)!;
+    assert.match(late.text, /^A background command that a part of me had left running ended after I read that part's result:\n- #1 "A" \(group sgr_\w+\): My background command "npm run dev" \(bg_\w+\) ended – exit 1\nport in use/);
+    w.splits.markGathered('run_after', late.splitIds);
+    assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'once');
+  }
+});
+
+test('a running turn of the origin reads such a late end at its next step', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a);
+  w.lanes.end(a, 'done', { answer: 'Finished.' });
+  w.splits.markGathered('run_next', w.splits.pendingResults('ag_ava', CHAT)!.splitIds);
+  const offered = hears(w, 'run_later');
+  await bg.end(0, 'fine');
+  assert.equal(offered.length, 1);
+  assert.equal(offered[0].runId, 'run_later');
+  assert.match(offered[0].read(), /ended – exit 0\nfine/);
+  offered[0].take();
+  assert.equal(offered[0].read(), '');
+  w.splits.afterParentTurn('run_later', 'done');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'read is read');
+  assert.equal(wakesOf(w), 0);
+});
+
+test('a restart loses no end: the waiting part goes on, an ended part leaves its line, both "outcome unknown"', async (t) => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B'), part('C')]);
+  const [a, b, c] = w.lanes.started;
+  const { start } = shell(w);
+  const running = [await start(a, 'build a'), await start(b, 'build b'), await start(c, 'build c')];
+  t.after(async () => { for (const bg of running) await bg.end(0); }); // their time limits must not hold the run
+  w.lanes.end(a, 'done', { answer: 'I wait.' });
+  w.lanes.end(b, 'done', { answer: 'Finished.' });
+  w.runs.finish(w.lanes.lanes.get(c)!.runId, { status: 'done', endedAt: w.clock.now() }); // C's turn ended, the app before it was told
+  const again = w.restart();
+  again.splits.reconcile();
+  again.splits.pump();
+  assert.ok(again.lanes.started.includes(a));
+  const input = again.lanes.turns[again.lanes.started.indexOf(a)].notes.map((note) => note.text).join('\n');
+  assert.match(input, /Autark restarted while my background command "build a" \(bg_\w+\) ran; its outcome is unknown/);
+  assert.match(again.splits.pendingResults('ag_ava', CHAT)!.text, /### #2 B[\s\S]*Its background command: Autark restarted while my background command "build b"/);
+  assert.equal(wakesOf(w), 0);
+  const known = again.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
+  assert.equal(known.split('"build a"').length - 1, 1, 'told once');
+});
+
+test('a stopped part takes its commands with it, and nobody hears of them', async () => {
+  const w = world();
+  const groupId = splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  const { start } = shell(w);
+  await start(a);
+  await start(b);
+  assert.equal(backgroundRunning('ag_ava'), true);
+  w.lanes.end(b, 'done', { answer: 'I wait.' });
+  w.splits.stop({ splitId: b }, 'Not needed.');
+  await settle();
+  assert.equal(statusOf(w, b), 'stopped', 'a waiting part can be stopped');
+  w.splits.stop({ groupId }, 'Stopped.');
+  await settle();
+  assert.equal(anyBackground('ag_ava'), false, 'both commands ended');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT)?.text.includes('background command') ?? false, false);
+});
+
+test('who ends a part\'s command: itself hears nothing more, its origin ending it is told to it', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  const offered = hears(w);
+  const { run, start } = shell(w);
+  const own = await start(a);
+  await run({ stop: own.id }, a);
+  await settle();
+  assert.equal(offered.length, 0, 'it knows');
+  const other = await start(a, 'npm run dev');
+  await run({ stop: other.id });
+  await settle();
+  assert.equal(offered.length, 1);
+  assert.match(offered[0].read(), /^My background command "npm run dev" \(bg_\w+\) was stopped: my origin stopped it\.$/);
+  assert.equal(wakesOf(w), 0);
+});
+
+test('the main turn\'s own command wakes it as before, and so does one whose part nobody knows', async () => {
+  const w = world();
+  const { start } = shell(w);
+  const own = await start();
+  assert.match(own.text, /When it ends I am woken/);
+  await own.end(0);
+  assert.equal(wakesOf(w), 1);
+  const lost = await start('spl_gone', 'npm run other');
+  assert.match(lost.text, /When it ends I am woken/);
+  await lost.end(4);
+  assert.match(w.wakes.list('ag_ava').map((wake) => wake.note).join('\n'), /npm run other[\s\S]*exit 4/);
+});

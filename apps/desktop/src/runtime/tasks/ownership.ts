@@ -28,7 +28,7 @@ import { isOutage } from '../agents/outages.ts';
 import { cutKey, forgetCuts } from '../agents/turn-cuts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { HELD_AT } from '../wakes/queue.ts';
-import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';
+import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
