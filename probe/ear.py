@@ -98,6 +98,11 @@ def acted(began):
     return min(at) if at else None
 
 
+def there_still():
+    """Rig 2 went on for half an hour after its emulator had died; every row of that was empty."""
+    return any(adb('echo here').strip() == 'here' for _ in range(3))
+
+
 def lit_hears():
     recovers()
     while LITER:
@@ -275,4 +280,7 @@ for lang in LANGS:
                     run(row)
                 except Exception as error:  # a broken step is a result too, and the next case still comes
                     keep(dict(lang=lang, case=case['name'], ear=ear, round=turn, want=case['want'], verdict='rig', outcome=f'it broke: {type(error).__name__}: {error}'[:300]))
+                if not there_still():
+                    note('the emulator is gone: this job ends here, run it again')
+                    sys.exit(3)
 note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in ('right', 'wrong', 'not heard', 'rig')}))

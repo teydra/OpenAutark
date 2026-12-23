@@ -112,6 +112,7 @@ jobs:
       - if: always()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p out; tail -c 300000 emulator.log > out/emulator.txt || true; free -m; sudo dmesg | grep -iE 'oom|killed|segfault' | tail -5 || true
           timeout 40 adb logcat -d > out/logcat.txt || true
           grep -E 'heytest|AndroidRuntime| autark ' out/logcat.txt | tail -60 || true; grep RESULT out/drive.txt || true; tail -5 out/server.txt emulator.log || true
       - if: always()
