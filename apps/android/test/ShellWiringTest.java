@@ -76,7 +76,8 @@ public final class ShellWiringTest {
         String main = source("MainActivity.java");
         check(main.contains("port.crash(crash)") && main.contains("@Override public void refused() { if (link != null) link.refused(); }"), "the activity wires Report and refused");
         // 2.1.145: a task's old pair link is not followed again when Android starts the task anew (after an update)
-        check(main.contains("if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) {\n            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();")
+        check(main.contains("if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);")
+                && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();\n        showPair(code, companies.size() > 0);")
                 && main.contains("sent = intent;\n        setIntent(intent);"), "a pair link is followed once per task, one just opened always");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
@@ -157,6 +158,8 @@ public final class ShellWiringTest {
         check(send.contains("UsageCount.address(app)") && !send.contains("AIza") && send.contains("setInstanceFollowRedirects(false)") && !send.contains("link.call"), "a report goes straight to the shipped address, with no key in the code and no PC");
         // 18.12.2026 (CEO): the pair also works on the pairing screens; they are parked, never stopped, behind the feedback form.
         String lines = main.replace("\r\n", "\n"), parkedPair = pair.substring(pair.indexOf("public static void park()"), pair.indexOf("public static void stop()"));
+        String loads = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + \"/\")"));
+        check(loads.contains("if (setup) freshWebView();") && loads.indexOf("freshWebView();") < loads.indexOf("setup = false;") && loads.indexOf("freshWebView();") < loads.indexOf("content.addView(web,"), "after a pairing or an emptied page the app's page starts in a WebView of its own: WebView 91 gives it no port after about:blank");
         check(main.contains("FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen())") && main.contains("if (setup) { parked = true; PairScreens.park(); loadPage(); }"), "a pairing screen is parked for the feedback form");
         check(port.contains("case \"feedback.closed\": listener.feedbackClosed(); break;") && main.contains("@Override public void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }"), "the form closed by the person shows the parked pairing again");
         check(lines.contains("if (!parked) PairScreens.stop();\n        String gate") && main.contains("PairScreens.show(this, pairHost, code,"), "opening a page keeps a parked pairing; the levels have a host of their own");

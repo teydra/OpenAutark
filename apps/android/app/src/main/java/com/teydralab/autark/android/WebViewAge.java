@@ -31,11 +31,11 @@ final class WebViewAge {
     }
 
     /** Whether a call can start on this phone: its page needs the WebView. `installed`: the WebView package's own version,
-     *  null when there is none. From LOWEST on that number is enough, so nothing is loaded for a ring. A lower one may be a
-     *  maker's own count: then the engine itself is asked (`agent`, null when it cannot start). */
+     *  null when Android names none. From LOWEST on that number is enough, so nothing is loaded for a ring. A lower one may be
+     *  a maker's own count, and none may be a WebView just being replaced: then the engine itself is asked (`agent`, null when
+     *  it cannot start). */
     static boolean takesCalls(String installed, Supplier<String> agent) {
-        if (installed == null) return false;
-        Matcher number = LEADING.matcher(installed);
+        Matcher number = LEADING.matcher(installed == null ? "" : installed);
         if (number.find() && Integer.parseInt(number.group(1)) >= LOWEST) return true;
         String engine = agent.get();
         return engine != null && !tooOld(engine);
