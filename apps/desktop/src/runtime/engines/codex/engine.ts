@@ -130,7 +130,7 @@ export class CodexEngine implements Engine {
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
         onLimits: (params) => this.limitsPushed(account.id, params),
         onExit: () => { this.loaded.delete(account.id); },
-        log: this.deps.log,
+        log: this.deps.log, tempDir: this.deps.tempDir,
       });
       this.servers.set(account.id, server);
     }
@@ -223,8 +223,8 @@ export class CodexEngine implements Engine {
     try {
       if (ref) {
         threadId = ref;
-        // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over.
-        if (loaded.has(threadId) && (this.modes.get(threadId) ?? mode) !== mode) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
+        // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over. So does one whose recording is nearly full (recording.ts).
+        if (loaded.has(threadId) && ((this.modes.get(threadId) ?? mode) !== mode || rpc.recording.full(threadId))) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
         if (!loaded.has(threadId)) {
           // After a process restart the thread must be resumed (dynamic tools persist with it: live 23.10., codex 0.163 – e2e/runtime-real-restart).
           try {

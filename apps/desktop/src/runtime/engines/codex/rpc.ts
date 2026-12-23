@@ -7,6 +7,7 @@
 import type { ChildLike } from '../../system/supervisor.ts';
 import { LineRpc } from '../line-rpc.ts';
 import { CODEX_LINE_MAX } from '../shared.ts';
+import { OWN_RECORDS, type TurnRequests } from './recording.ts';
 
 export class RpcError extends Error {
   readonly rpcCode: number;
@@ -30,6 +31,9 @@ export function threadGone(error: RpcError): boolean {
 }
 
 export class RpcClient extends LineRpc {
+  /** Where the context view's requests of this connection's turns come from (server.ts sets the process's recording). */
+  recording: TurnRequests = OWN_RECORDS;
+
   constructor(child: ChildLike) {
     super(child, {
       jsonrpc2: false, lineMax: CODEX_LINE_MAX,

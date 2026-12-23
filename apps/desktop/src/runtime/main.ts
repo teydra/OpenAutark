@@ -110,7 +110,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // what a crash left of a browser login import
-  clearBodies(paths.temp, paths.data); // … and of Claude Code's request bodies, which can hold unmasked secrets
+  clearBodies(paths.temp, paths.data); // … and of Claude Code's and Codex's recorded requests, which can hold unmasked secrets
 
   let port = 0;
   const coreAt = Date.now(); // 20.12.2026: 'runtime ready' says where a slow start went (the database, the core, the reconciliation)
