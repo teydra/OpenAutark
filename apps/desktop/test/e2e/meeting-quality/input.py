@@ -11,6 +11,7 @@ import subprocess
 import sys
 import urllib.request
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -28,10 +29,16 @@ def fetch(name, frames):
     path = os.path.join(work, 'clips', name)
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        ask = urllib.request.Request(SITE + name, headers={'Range': f'bytes=0-{200 + frames * FRAME}'})
-        with urllib.request.urlopen(ask, timeout=120) as page, open(path + '.part', 'wb') as out:
-            while chunk := page.read(1 << 20):
-                out.write(chunk)
+        size, piece = 200 + frames * FRAME, 16 << 20
+
+        def part(start):  # the site gives one connection about 0.8 MB/s, so eight fetch side by side
+            ask = urllib.request.Request(SITE + name, headers={'Range': f'bytes={start}-{min(start + piece, size) - 1}'})
+            with urllib.request.urlopen(ask, timeout=120) as page:
+                return page.read()
+
+        with ThreadPoolExecutor(8) as pool, open(path + '.part', 'wb') as out:
+            for got in pool.map(part, range(0, size, piece)):
+                out.write(got)
         os.rename(path + '.part', path)
     return path
 
