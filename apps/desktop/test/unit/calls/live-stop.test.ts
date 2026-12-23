@@ -42,7 +42,7 @@ async function avaWorks(s: Setup) {
 /** The voice answers, as an engine reports it: started, the words as they come, the whole answer, done. */
 function answers(sink: Sink, text: string): void {
   sink.answerStarted();
-  sink.answerDelta?.(text);
+  sink.answerDelta?.();
   sink.said(text, { words: text.split(' ').length });
   sink.answerDone();
 }
