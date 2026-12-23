@@ -128,6 +128,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
     private static final int CALL_MIC_REQUEST = 44;
+    /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
+    private static final String LINK_TASK = "linkTask";
+    private Intent sent; // the last one that came in while the app was open: a person just opened it
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -204,6 +207,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        sent = intent;
         setIntent(intent);
         if (port != null) arrive(intent);
     }
@@ -212,7 +216,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void arrive(Intent intent) {
         if (intent == null) return;
         String linked = ConnectionAddress.fromLink(intent.getDataString());
-        if (linked != null) showPair(linked, companies.size() > 0);
+        if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) {
+            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+            showPair(linked, companies.size() > 0);
+        }
         String route = AppNotices.route(intent);
         String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
