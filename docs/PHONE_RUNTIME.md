@@ -349,10 +349,53 @@ What follows for the stages below:
 - In the background an iPhone app gets minutes, not hours, unless it plays sound, navigates or holds a call (2.5.4 forbids using those
   for other things). Agents that work on while the phone is in a pocket cannot live there.
 
-**The best remaining way:** the company runs in a Claude Code cloud session or on any small server, and the iPhone app is its screen, as
-it is for a PC today. The runtime for that exists (`runtime-cli --cloud-bundle`, `--join`); what is missing is that the iPhone can start
-it without a PC. For the person that is "no PC, only a phone". An agent inside the app, with API keys only, can follow for quick
-questions while the app is open.
+**For work that goes on while the iPhone is in a pocket**, the company needs another home, and the iPhone app is its screen, as it is for a
+PC today: see the next section.
+
+## iPhone: the company on a small server or an Android phone
+
+Not built yet. This is the plan and what it costs; prices and rules were read at their sources on 23 Dec 2026.
+
+**Which home.** It has to run day and night and keep its disk. A Claude Code cloud session does neither: it pauses a few minutes after a
+turn and may be taken back with its data ([Claude Code on the web][cloudcode]), so it can help a company but not hold the only copy of one. Two homes are left:
+
+| Home | Cost per person and month, without the AI plan | What is there today |
+| --- | --- | --- |
+| **An Android phone** that stays plugged in | nothing | "A company that lives only on the phone" is built. An iPhone as its second device goes through Settings › Devices like any other, and reaches it through the meeting server only (`--peer self`); nobody has tried that pair yet. |
+| **A small Linux server** the person rents, 2 processors, 4 GB | [OVH VPS-1][ovh] from €3.81, a weekly backup included; [Hetzner CX23][hetzner] €5.99, marked "not available" that day; [netcup VPS 500][netcup] €9.50 by the month (the first two without VAT, the third with 19 %) | `install-runtime.sh` installs and starts the runtime, but only to join a company that a PC already holds |
+
+4 GB are enough: the runtime with three agents took under 300 MB and one turn of Claude Code 140 MB ("What was measured"). Large builds
+need more; 8 GB cost €7.21 at OVH.
+
+**Who pays.** The person, at the provider, as for a PC. Teydra rents nothing and holds nobody's data. If Teydra ran the servers itself,
+the same €4 to €6 would come up for every person each month, with their data, their backups and misuse in our hands; that would be a
+product with a price of its own, and the owner's decision.
+
+**What the person does.** "Start without a PC" on the iPhone shows one text to copy. They paste it into the start-script field when they
+order the server: Hetzner calls it ["Cloud config"][hetzner-create], OVH takes it with a rebuild (`postInstallScript` in [its API][ovh-api]).
+The app waits, and the ordinary page of a new company opens at "AI". No terminal, no password for Autark to keep.
+
+**What has to be built**, in this order, each a pull request:
+
+1. **A direct way from the iPhone to a public address.** It comes first because it decides the cost for Teydra. Phones reach a PC in the
+   same network directly and otherwise through the meeting server's tunnel, which allows 256 MiB per device and 10 GiB in total each day;
+   about 40 busy iPhones would use that up. Autark's link encrypts by itself, but iOS lets the app connect without TLS in the local network
+   only (`NSAllowsLocalNetworking`). So a server needs a certificate for its address, or its own meeting server beside the runtime. To
+   be tried: which of the two iOS accepts without a domain name.
+2. **A company that starts on a server.** `--own` makes one today only for an app that holds the runtime's stdin. On a server the pasted text
+   names the phone instead: its id, its public key and a code that works once and for one hour. The server seals the company's
+   grant for that key and sends it through the meeting server, so what the provider stores of the text opens nothing later.
+3. **It stays up.** `install-runtime.sh` starts the runtime with `nohup`: after a restart of the server it is gone. A systemd unit starts it
+   again and brings updates. The archive is for x86_64 only; ARM servers need a second one.
+4. **The iPhone's start screen**, with the text to copy, the wait, and plain words when nothing answers.
+
+**App Store.** Rule 4.2.7 covers apps that mirror another computer's screen, allows them only inside one local network and calls "thin
+clients for cloud-based apps" not appropriate. Autark's iPhone app is not of that kind: its whole interface is inside the app, and only
+data comes from the company. A reviewer may still ask, so the review notes say it. Rule 3.1.3 forbids urging people towards a payment
+outside in-app purchase in most countries, so the app says "a small Linux server" and names no shop, price or link; those belong on the
+website.
+
+**Which first.** The Android phone needs one test and one line of help. The server needs the four steps above.
 
 ## What only a real phone will show
 
@@ -381,7 +424,8 @@ anywhere else in the Linux.
    Android's limit. *It is back by itself after a restart.*
 5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
    from the phone's Files app. *Work on a repository from the train.*
-6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
+6. **iPhone without a PC.** The company lives on an Android phone or a small server, and the iPhone is its screen: see "iPhone: the company on
+   a small server or an Android phone". *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
 
 ## The proof, and how to run it
@@ -429,6 +473,12 @@ in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
 [avf]: https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/main/libs/framework-virtualization/README.md
 [terminal]: https://www.androidauthority.com/snapdragon-android-linux-terminal-3732212
 [apple]: https://developer.apple.com/app-store/review/guidelines/
+[cloudcode]: https://code.claude.com/docs/en/claude-code-on-the-web
+[ovh]: https://www.ovhcloud.com/en-ie/vps/
+[ovh-api]: https://eu.api.ovh.com/v1/vps.json
+[hetzner]: https://www.hetzner.com/cloud/cost-optimized
+[hetzner-create]: https://docs.hetzner.com/cloud/servers/getting-started/creating-a-server/
+[netcup]: https://www.netcup.com/en/server/vps
 [ish]: https://ish.app/blog/ish-jit-and-eu
 [ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
 [ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android
