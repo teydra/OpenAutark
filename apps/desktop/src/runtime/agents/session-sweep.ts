@@ -14,8 +14,9 @@
 // marks and may be bound to a session this company let go (accounts/company-copies.ts).
 // It runs when a turn ended, at most once in EVERY_MS – no timer, nothing at the start. Codex deletes through its app-server, so
 // an account's threads go after a Codex turn of it, when the server is up anyway; the sweep never starts one. Codex reads all
-// rollouts of the login for each delete (1.3–3.2 s among 1,000 on 23.12.2026), so a sweep ends after SWEEP_MS and the next goes on:
-// with those not tried yet, then the longest ago tried. So one that Codex refuses (a fork still reads it) blocks no other.
+// rollouts of the login for each delete (1.3–3.2 s among 1,000 on 23.12.2026), so a sweep ends after SWEEP_MS and takes the
+// due ones in random order: those Codex refuses (a fork still reads them) then block no others for good, however many they are
+// and however often the app starts, and one whose fork has gone gets its turn among any number of new ones.
 // Owns: which sessions go and when. Never: deletes a file itself, reads a transcript, starts a process for it.
 
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
@@ -45,6 +46,8 @@ export interface SessionSweepDeps {
   copy: () => string | undefined;
   /** The folders this company's turns run in: its workspace and its agents' home projects. */
   folders: () => string[];
+  /** The order of a sweep (Math.random; tests pass their own). */
+  random?: () => number;
 }
 
 interface Row { account_id: string; session_ref: string; transcript_bytes: number | null }
@@ -52,7 +55,6 @@ interface Row { account_id: string; session_ref: string; transcript_bytes: numbe
 export class SessionSweep {
   private readonly d: SessionSweepDeps;
   private readonly last = new Map<string, number>(); // 'claude' or 'codex:<account>' → when it was swept
-  private readonly tried = new Map<string, number>(); // a session that was due and is still there → when a sweep last tried it
   private off: (() => void) | undefined;
   private stopped = false;
   private told: string | undefined; // the copy the log named last
@@ -123,22 +125,20 @@ export class SessionSweep {
     let bytes = 0;
     let why: unknown;
     const began = this.d.clock.now();
-    const tried = (row: Row) => this.tried.get(row.session_ref) ?? 0;
-    for (const row of rows.sort((a, b) => tried(a) - tried(b))) { // the oldest first among equals
+    const random = this.d.random ?? Math.random;
+    for (const { row } of rows.map((row) => ({ row, place: random() })).sort((a, b) => a.place - b.place)) {
       if (this.stopped || this.d.clock.now() - began >= SWEEP_MS) break;
       const account = accounts.get(row.account_id);
       if (!account) continue;
       const stale: StaleSession = { before, folders, free: () => !this.stopped && this.free(engineId, row, before) };
-      this.tried.set(row.session_ref, began);
       try {
         if (await engine.deleteSession(account, row.session_ref, stale) !== 'deleted') continue;
-        this.tried.delete(row.session_ref);
         done.deleted++;
         bytes += row.transcript_bytes ?? 0;
       } catch (error) {
         done.failed++;
         why ??= error;
-        if (engineId === 'codex') break; // its server does not answer (a refusal of one thread is 'kept'): the next sweep tries again
+        if (engineId === 'codex' && !(error as { answered?: boolean }).answered) break; // its server does not answer: the next sweep tries again
       }
     }
     if (done.deleted) this.d.log?.info('old engine sessions deleted', { engine: engineId, count: done.deleted, mb: Math.round(bytes / 1048576) });

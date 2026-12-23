@@ -60,9 +60,11 @@ function codexWorld(t: TestContext) {
   };
   const bind = (ref: string) => db.run("INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, updated_at) VALUES ('ag_1', 'main', 'codex', 'acc_x', ?, 1)", [ref]);
   const marks = () => db.all<{ session_ref: string }>('SELECT session_ref FROM managed_paths WHERE updated_at < ? ORDER BY session_ref', [NOW - HOUR]).map((row) => row.session_ref);
-  const sweep = new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [acc], folders: () => [workspace], copy: () => undefined, engine: () => codex });
+  /** The sweep of one app start. */
+  const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [acc], folders: () => [workspace], copy: () => undefined, engine: () => codex, random });
+  const sweep = start(() => 0); // all alike: the oldest first
   const serve = async () => assert.equal((await codex.run(turnInput({ account: acc }).input)).stop, 'done');
-  return { acc, workspace, other, codex, clock, logged, on, deletes, calls, put, bind, marks, sweep, serve };
+  return { acc, workspace, other, codex, clock, logged, on, deletes, calls, put, bind, marks, start, sweep, serve };
 }
 
 test('Codex: the sweep deletes over a server that runs and starts none; a refused delete keeps the mark for the next sweep', async (t) => {
@@ -138,9 +140,11 @@ test('Codex: a parent that a fork still reads is refused, the fork behind it goe
   await assert.rejects(w.codex.deleteSession(w.acc, 'thr_parent'), /still references it/, 'a person who asked for it hears of it');
 });
 
-test('Codex: anything but a refusal of that one thread ends the sweep; the next one begins with the others', async (t) => {
+test('Codex: any other refusal is counted and logged and the sweep goes on; only a server that does not answer ends it', async (t) => {
+  const SILENT = -32000;
   const answers: [number, string][] = [
-    [-32000, 'codex did not answer thread/delete'],
+    [SILENT, 'codex did not answer thread/delete'],
+    [-32600, 'failed to locate archived thread id thr_first: Permission denied (os error 13)'],
     [-32601, 'method not found'],
     [-32600, 'Invalid request: unknown variant `thread/delete`, expected one of `thread/start`'],
     [-32603, 'failed to delete thread state: disk I/O error'],
@@ -153,29 +157,59 @@ test('Codex: anything but a refusal of that one thread ends the sweep; the next 
     w.put('thr_second');
     await w.serve();
     w.on.answer = () => ({ code, message });
-    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes.splice(0), w.marks().length], [{ deleted: 0, failed: 1 }, ['thr_first'], 2], message);
+    const asked = code === SILENT ? ['thr_first'] : ['thr_first', 'thr_second'];
+    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes.splice(0), w.marks().length], [{ deleted: 0, failed: asked.length }, asked, 2], message);
+    assert.deepEqual(w.logged.map((line) => line.message), ['old engine sessions not deleted'], message);
     w.on.answer = () => undefined;
-    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes], [{ deleted: 2, failed: 0 }, ['thr_second', 'thr_first']], message);
+    assert.deepEqual([await w.sweep.sweep('codex'), w.deletes], [{ deleted: 2, failed: 0 }, ['thr_first', 'thr_second']], message);
   }
   assert.equal(threadHeld(new RpcError(-32600, HELD)), true);
   assert.equal(threadHeld(new RpcError(-32600, 'thread thr_a already has an active writer')), true);
+  assert.equal(threadHeld(new RpcError(-32600, 'cannot delete thread while attached thread thr_b exists; delete the attached thread first')), true);
   assert.equal(threadHeld(new RpcError(-32600, 'no rollout found for thread id thr_a')), false, 'gone, not held');
 });
 
-test('Codex: a sweep ends after its time, and the next one goes on with those not tried yet', async (t) => {
+/** Always the same row of numbers. */
+const seeded = () => { let at = 1; return () => (at = (at * 48271) % 2147483647) / 2147483647; };
+
+/** Threads that are due, and a server that needs 1.1 s for each answer: 19 fit into one sweep. */
+function slow(t: TestContext) {
   const w = codexWorld(t);
-  w.put('thr_a', { mark: 50 });
-  w.put('thr_b', { mark: 40 });
-  w.put('thr_c');
+  const small = (ref: string) => JSON.stringify({ type: 'session_meta', payload: { id: ref, cwd: w.workspace } });
+  const due = (name: string, mark: number, count = 20) => { for (let i = 0; i < count; i++) w.put(`${name}_${i}`, { mark, first: small(`${name}_${i}`) }); };
+  const held = (is: (ref: string) => boolean) => { w.on.answer = (ref) => { w.clock.at += 1100; return is(ref) ? { code: -32600, message: HELD } : undefined; }; };
+  return { ...w, due, held };
+}
+
+test('Codex: a sweep ends after its time', async (t) => {
+  const w = slow(t);
+  w.due('thr_new', 30);
   await w.serve();
-  w.on.answer = (ref) => {
-    w.clock.at += SWEEP_MS / 2;
-    return ref === 'thr_c' ? undefined : { code: -32600, message: HELD };
-  };
-  const tried: string[][] = [];
-  for (let i = 0; i < 3; i++) {
-    await w.sweep.sweep('codex');
-    tried.push(w.deletes.splice(0));
-  }
-  assert.deepEqual([tried, w.marks()], [[['thr_a', 'thr_b'], ['thr_c', 'thr_a'], ['thr_b', 'thr_a']], ['thr_a', 'thr_b']]);
+  w.held(() => false);
+  assert.deepEqual([await w.sweep.sweep('codex'), w.marks().length], [{ deleted: Math.ceil(SWEEP_MS / 1100), failed: 0 }, 1]);
+});
+
+test('Codex: more held parents than one sweep can ask for do not keep their forks from going, also with one sweep per app start', async (t) => {
+  const w = slow(t);
+  w.due('thr_parent', 40);
+  w.due('thr_fork', 30);
+  await w.serve();
+  w.held((ref) => w.marks().includes(ref.replace('parent', 'fork')) && ref.startsWith('thr_parent'));
+  const random = seeded();
+  let rounds = 0;
+  while (w.marks().length && rounds < 20) { rounds++; await w.start(random).sweep('codex'); }
+  assert.deepEqual(w.marks(), [], `after ${rounds} app starts`);
+});
+
+test('Codex: a parent held once goes after its fork, although every sweep finds more new threads than it can delete', async (t) => {
+  const w = slow(t);
+  w.due('thr_parent', 40, 1);
+  await w.serve();
+  const sweep = w.start(seeded());
+  w.held(() => true);
+  assert.deepEqual([await sweep.sweep('codex'), w.marks()], [{ deleted: 0, failed: 0 }, ['thr_parent_0']]);
+  w.held(() => false); // its fork is gone
+  let rounds = 0;
+  while (w.marks().includes('thr_parent_0') && rounds < 10) { w.due(`thr_new${rounds++}`, 30); await sweep.sweep('codex'); }
+  assert.ok(!w.marks().includes('thr_parent_0'), `after ${rounds} sweeps`);
 });

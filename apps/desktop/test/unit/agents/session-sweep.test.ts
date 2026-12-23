@@ -44,7 +44,8 @@ function world(t: TestContext, options: { files?: Partial<FileOps>; device?: str
   const device = options.device ?? 'dev_self';
   const companies = { first: path.join(root, 'Autark'), dir: path.join(root, 'Autark Companies') };
   const { db, store } = options.onDisk ? company(path.join(companies.dir, 'company-3'), device, () => clock.at) : managedStore(device, () => clock.at);
-  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
+  const open = [db]; // closed before the folder goes: Windows removes no open file
+  t.after(() => { for (const one of open) one.close(); rmSync(root, { recursive: true, force: true }); });
   const accountsRoot = path.join(root, 'logins');
   const own = account({ id: 'acc_c', provider: 'claude', home: path.join(accountsRoot, 'claude', 'acc_c') });
   const accounts = [own];
@@ -87,7 +88,7 @@ function world(t: TestContext, options: { files?: Partial<FileOps>; device?: str
     db.run("INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, status, created_at, parent_session) VALUES (?, 'ag_1', 'run_p', 'main', 'g', 'running', 1, ?)", [id, parent]);
   };
   const ended = (patch: Record<string, unknown> = {}) => { for (const handler of [...handlers]) handler({ id: 'run_e', status: 'done', endedAt: clock.at, ...patch }); return sweep.settled(); };
-  return { root, companies, db, store, clock, own, accounts, accountsRoot, workspace, other, claude, sweep, sessions, folders, logged, log, bus, handlers, put, bind, run, group, ended };
+  return { root, companies, open, db, store, clock, own, accounts, accountsRoot, workspace, other, claude, sweep, sessions, folders, logged, log, bus, handlers, put, bind, run, group, ended };
 }
 
 test('a session nothing is bound to any more goes a day after its last write, with the folder beside it and its mark', async (t) => {
@@ -295,7 +296,7 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
 });
 
 test('headless (no companies known): it sweeps the logins in its own data folder; in a copied folder the original\'s login stays', async (t) => {
-  const w = world(t);
+  const w = world(t, { device: '' }); // no device row
   const data = path.join(w.root, 'copy');
   const login = (id: string, folder: string) => account({ id, provider: 'claude', home: path.join(folder, 'accounts', 'claude', id) });
   const accounts = [login('acc_o', path.join(w.root, 'original')), login('acc_h', data)];
@@ -316,7 +317,7 @@ test('a raw copy of the company beside it: neither sweeps, and the log says so o
   w.bind('main', bound.ref);
   const dir = path.join(w.companies.dir, 'company-4');
   const copy = company(dir, 'dev_new', w.clock.now); // the copied folder, its app running beside the first
-  t.after(() => copy.db.close());
+  w.open.push(copy.db);
   w.db.run('ATTACH DATABASE ? AS copy', [path.join(dir, 'workforce.db')]);
   for (const table of ['managed_paths', 'devices']) { w.db.run(`DELETE FROM copy.${table}`); w.db.run(`INSERT INTO copy.${table} SELECT * FROM main.${table}`); }
   w.db.run('DETACH DATABASE copy');

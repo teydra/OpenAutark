@@ -11,16 +11,18 @@ import { CODEX_LINE_MAX } from '../shared.ts';
 export class RpcError extends Error {
   readonly rpcCode: number;
   readonly data: unknown;
+  /** Codex answered, with a refusal; false: it did not answer. */
+  readonly answered: boolean;
   constructor(code: number, message: string, data?: unknown) {
     super(message);
     this.name = 'RpcError';
     this.rpcCode = code;
     this.data = data;
+    this.answered = code !== RPC_TIMEOUT;
   }
 }
 
 export const RPC_TIMEOUT = -32000; // RpcClient's code for "codex did not answer" (a timeout, not a refusal)
-const RPC_INVALID = -32600; // JSON-RPC "invalid request"
 const RPC_NO_METHOD = -32601; // JSON-RPC "method not found"
 const UNKNOWN_METHOD = /method not found|unknown (variant|method|request)|unsupported/i;
 
@@ -31,10 +33,10 @@ export function threadGone(error: RpcError): boolean {
   return /\bthread\b[^\n]{0,80}\b(not found|does not exist|unknown|missing)\b|\b(no such|unknown) thread\b|\bno rollout found\b/i.test(error.message); // B-080: Codex's own answer for a deleted thread
 }
 
-/** 6.1.17: `thread/delete` refused for this one thread only: a fork still reads its history, another writer has it (-32600,
- * Codex 0.180: "cannot delete thread …: forked history still references it"). Others may go. Not a timeout, a closed connection or a Codex without the method. */
+/** 6.1.17: `thread/delete` refused because the thread is still needed: a fork reads its history, a thread is attached to it, a
+ * writer has it open. Codex 0.180 gives these the same code (-32600) as a rollout it cannot read, so only their words tell them apart. */
 export function threadHeld(error: RpcError): boolean {
-  return error.rpcCode === RPC_INVALID && !UNKNOWN_METHOD.test(error.message) && /\bthread\b/i.test(error.message) && !threadGone(error);
+  return /forked history still references it|while attached thread \S+ exists|already has an active writer/i.test(error.message);
 }
 
 export class RpcClient extends LineRpc {

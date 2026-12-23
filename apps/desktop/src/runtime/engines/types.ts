@@ -246,7 +246,7 @@ export interface Engine {
   /**
    * Deletes one native session the app started: Codex through its app-server (`thread/delete`; with `stale` only one that runs
    * already), Claude Code by its files (claude/stale.ts – only with `stale`). 'missing' when the provider has it no more, 'kept'
-   * when it may not go now; its mark goes with it.
+   * when it may not go now; its mark goes with it. An error with `answered: true` is about this session alone.
    */
   deleteSession?(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'>;
   /**

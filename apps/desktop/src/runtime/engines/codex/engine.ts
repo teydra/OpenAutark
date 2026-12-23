@@ -331,7 +331,7 @@ export class CodexEngine implements Engine {
     if (this.loaded.get(account.id)?.has(ref) && !(await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(may, may))) return 'kept';
     try { await rpc.request('thread/delete', { threadId: ref }, 30_000); } catch (error) {
       if (error instanceof RpcError && threadGone(error)) { this.trust.forget(account, ref); return 'missing'; }
-      if (stale && error instanceof RpcError && threadHeld(error)) return 'kept'; // a fork of it is there: it goes in a later sweep
+      if (stale && error instanceof RpcError && threadHeld(error)) return 'kept'; // still needed: it goes in a later sweep
       throw error;
     }
     this.trust.forget(account, ref);
