@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '../../../src/shared/model/my-id.ts';
+import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
   askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, givesUp, newsLine, noticeLine, numberLine, removeLabel, stopOf, tooMany,
@@ -112,6 +113,17 @@ test('an answer that has not its shape is no answer: least of all a yes', () => 
   assert.equal(readAnswer('myId.falls', { ok: true }), undefined, 'a removal is never asked for without its list');
   assert.equal(readAnswer('myId.qr', null), null);
   assert.equal(readAnswer('myId.qr', { number: '482913076', url: 'https://example.test/x', qrDataUrl: 'https://example.test/pixel.png' }), undefined, 'a picture from outside is no code');
+});
+
+test('digits of every script are 0 to 9, and what a copy brings along is gone', () => {
+  for (const zero of ['٠', '۰', '०', '০', '０', '\u{1D7CE}', '\u{1D7F6}']) {
+    const from = zero.codePointAt(0)!;
+    const all = Array.from({ length: 10 }, (_, n) => String.fromCodePoint(from + n)).join('');
+    assert.equal(plainDigits(all), '0123456789', zero);
+  }
+  assert.equal(plainDigits('48'), '48');
+  assert.equal(plainDigits('\u200f۴۸۲ ۹۱۳-۰۷۶\u200e'), '482 913-076');
+  assert.equal(plainDigits('4a½²'), '4a½²', 'only digits change');
 });
 
 test('one door: beside door.ts no My ID screen reaches a runtime or the app by itself', () => {

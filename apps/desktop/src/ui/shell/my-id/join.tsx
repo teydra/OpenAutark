@@ -13,6 +13,7 @@ import { codeDigits, groupDigits, typedCode } from '../../settings/connect-text.
 import { useSubmit } from '../../settings/controls.tsx';
 import { TwoDigits } from './ask.tsx';
 import { BackRow, Choices } from './bar.tsx';
+import { plainDigits } from './digits.ts';
 import { onPhone } from './door.ts';
 import { connectTo, digitsSince, newNumbers, scanTo, usePassed } from './state.ts';
 import { companiesLine, givesUp, NOTHING_ARRIVES, SET_UP_AGAIN, stopOf, TYPE_THEM } from './words.ts';
@@ -21,7 +22,7 @@ const ARRIVES_MS = 20_000;
 
 /** What the field holds: a whole My ID, or why it cannot be one (nothing while it is incomplete). */
 export function readMyNumber(value: string): { number?: string; problem?: string } {
-  const digits = codeDigits(value);
+  const digits = codeDigits(plainDigits(value));
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };
@@ -42,7 +43,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
       <label class="my-id-field">
         <span>Type My ID</span>
         <input data-first class="input" autoComplete="off" inputMode="numeric" placeholder="482 913 076" value={typed} disabled={form.busy}
-          onInput={(event) => { const field = event.currentTarget; const shown = typedCode(field.value); field.value = shown; setTyped(shown); form.clear(); }} />
+          onInput={(event) => { const field = event.currentTarget; const shown = typedCode(plainDigits(field.value)); field.value = shown; setTyped(shown); form.clear(); }} />
       </label>
       <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
       <div class="my-id-buttons">

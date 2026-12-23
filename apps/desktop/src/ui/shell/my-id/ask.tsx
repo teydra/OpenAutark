@@ -10,6 +10,7 @@ import { Button } from '../../lib/ui.tsx';
 import { useSubmit } from '../../settings/controls.tsx';
 import { ShowButton } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
+import { plainDigits } from './digits.ts';
 import { askMyId } from './door.ts';
 import { andLoad } from './state.ts';
 import { askElsewhere, askTitle, enteredLine, enterLine, NOT_YOURS, tooMany } from './words.ts';
@@ -24,7 +25,7 @@ export function TwoDigits(props: { value: string; label: string; busy?: boolean;
   return (
     <label class="my-id-digits" aria-busy={props.busy || undefined}>
       <input data-first inputMode="numeric" autoComplete="off" enterKeyHint="done" aria-label={props.label} value={props.value} readOnly={props.busy}
-        onInput={(event) => { const field = event.currentTarget; const digits = field.value.replace(/\D/g, '').slice(0, 2); field.value = digits; props.onType!(digits); }} />
+        onInput={(event) => { const field = event.currentTarget; const digits = plainDigits(field.value).replace(/\D/g, '').slice(0, 2); field.value = digits; props.onType!(digits); }} />
       {boxes}
     </label>
   );

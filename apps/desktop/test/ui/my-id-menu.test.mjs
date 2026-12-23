@@ -17,6 +17,8 @@ const root = path.resolve(import.meta.dirname, '../..');
 const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
 const numberFrom = (eight) => [...'0123456789'].map((last) => eight + last).find(isPersonNumber);
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+/** The same number in the digits of another script, named by its zero. */
+const inScript = (digits, zero) => [...digits].map((digit) => String.fromCodePoint(zero.codePointAt(0) + Number(digit))).join('');
 const MINE = numberFrom('48291307');
 const OTHER = numberFrom('73150264');
 const DAY = 86_400_000;
@@ -383,6 +385,21 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-remove-one`);
     await button('Back').click();
     assert.equal((await calls('remove')).length, 2, 'Back removes nothing');
+
+    // Refused: the reason stands there in the words it came with, and the device stays.
+    for (const reason of [
+      'Nothing was removed: this device has reached the number of removals one My ID allows. Remove it on another of your devices, or start a new My ID.',
+      'Another device is working this PC’s screen right now. Stop it, then press again.',
+    ]) {
+      await answer('remove', { error: reason });
+      await button('Remove Home PC').click();
+      await button('Remove').click();
+      await see(reason);
+      await fits('a refused removal');
+      await shoot(`${at}-remove-refused`);
+      await button('Back').click();
+      await button('Remove Home PC').waitFor({ timeout: 5000 });
+    }
     assert.deepEqual(errors, []);
   });
 
@@ -474,7 +491,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.press('Enter');
     assert.deepEqual(await calls('connect'), [], 'a typo goes nowhere');
     await field.fill('');
-    await page.keyboard.type(OTHER);
+    await page.keyboard.type(phone ? inScript(OTHER, '٠') : OTHER); // the number pad of a phone set to Arabic
     assert.equal(await field.inputValue(), grouped(OTHER));
     await page.keyboard.press('Enter');
     await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
@@ -588,8 +605,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-asks-wrong`);
     await clean();
     await answer('enter', { result: { no: 'scan' } });
-    await page.keyboard.type('18');
+    await page.keyboard.type(inScript('18', '۰')); // Persian digits
     await waitCalls('enter', 2);
+    assert.deepEqual((await calls('enter')).at(-1).params, { digits: '18' });
     await see('That did not match. Tap New numbers on the new device.'); // a new PC has no camera of ours
     assert.doesNotMatch(await text(), /scan/i);
 
