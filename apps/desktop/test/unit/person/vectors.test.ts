@@ -1,0 +1,61 @@
+// The committed test cases of a person's device list (test/link-vectors/person-v1.json) are what the PC's rule gives today, and
+// they are right by something other than that rule: the design's model says who is in, the meeting server takes the proofs.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
+import { entryOk, isKey, leaveText, proofOk, type Entry } from '../../../src/shared/person/index.ts';
+import * as server from '../../../../../services/remote-relay/src/numbers.ts';
+import { PERSON_VECTORS_FILE, personVectors } from '../../link-vectors/person.ts';
+import { key, listOf, model, shuffled, randomFrom, standingNames, verify } from './people.ts';
+
+const file = JSON.parse(readFileSync(PERSON_VECTORS_FILE, 'utf8'));
+const entry = (n: number): Entry => file.entries[n].entry;
+
+test('the committed test cases are what the shared code gives today', async () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(await personVectors())), file);
+});
+
+test('every entry holds as the file says, over the texts it names; every refused one is refused', () => {
+  for (const { entry: one, texts, holds } of file.entries) {
+    assert.equal(Boolean(entryOk(one, verify)), holds);
+    if (!holds) continue;
+    const signer = one.t === 'open' ? one.root : one.by;
+    const sigs = one.yes ? [[signer, one.yes], [one.key, one.sig]] : [[signer, one.sig]];
+    assert.equal(texts.length, sigs.length);
+    for (const [i, [pub, sig]] of sigs.entries()) assert.equal(verify(fromB64url(pub), texts[i], fromB64url(sig)), true);
+  }
+  assert.ok(file.refused.length >= 18);
+  for (const { why, entry: one } of file.refused) assert.equal(entryOk(one, verify), undefined, why);
+});
+
+test('the key of small order in the file is dangerous: its signature fits every text, only the check of the key stops it', () => {
+  const { entry: one } = file.refused.find(({ why }: { why: string }) => why.startsWith('a key of small order'));
+  for (const text of [leaveText(one.root, one.by), 'anything', '']) assert.equal(verify(fromB64url(one.by), text, fromB64url(one.sig)), true);
+  assert.equal(isKey(one.by), false);
+});
+
+test('the lists are the model\'s, in any order', () => {
+  const random = randomFrom(5);
+  for (const { why, entries, kept, ever, in: now } of file.lists) {
+    const given: Entry[] = entries.map(entry);
+    for (let i = 0; i < 5; i++) {
+      const list = listOf(shuffled(given, random));
+      assert.equal(list.length, kept, why);
+      assert.deepEqual(standingNames(list), { ever, in: now }, why);
+      assert.deepEqual([...model(list)].sort(), now.map((name: string) => key(name).pub).sort(), why);
+    }
+  }
+});
+
+test('the meeting server takes the proofs and gives the same person', () => {
+  for (const { key: name, proof } of file.proofs) {
+    const { pub } = key(name);
+    assert.ok(proofOk(proof, pub, verify));
+    const person = server.personOf(proof, fingerprintOf(fromB64url(pub)));
+    assert.ok(person);
+    assert.equal(person.long, file.people[0].long);
+    assert.equal(person.number, file.people[0].number);
+  }
+});
