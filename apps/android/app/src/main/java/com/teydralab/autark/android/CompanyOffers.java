@@ -108,7 +108,7 @@ final class CompanyOffers {
         running.mark = DeviceMark.of(app);
         if (person != null) running.whoJoins = () -> running.choose(person, false);
         if (deleted != null) running.comesBack(deleted.paired, deleted.at);
-        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> shown.say(key, "asking", true)),
+        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> shown.say(key, "asking", true, "digits", digits)),
                 (paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.remove(key); shown.store(key, running.companies, paired, why); }));
     }
 
