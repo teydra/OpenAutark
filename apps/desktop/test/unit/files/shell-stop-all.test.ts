@@ -30,6 +30,7 @@ function stage(t: TestContext) {
   h.dispatcher.start();
   t.after(() => h.dispatcher.stop()); // also when a check fails: a dispatcher left running keeps the whole test run alive
   const children: Array<{ signal: AbortSignal; close: (code: number | null) => void }> = [];
+  t.after(() => { for (const child of children) child.close(null); }); // so does a command still open then: its time limit is an hour
   const tool = fileTools({ shell: (_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
     options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
