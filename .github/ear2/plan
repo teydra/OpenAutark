@@ -9,3 +9,8 @@
 side others kokoro en as:others-kokoro-en-2
 side others kokoro xx as:others-kokoro-xx-2
 side others kokoro en marvin as:others-kokoro-en-marvin-2
+# The calls of each way people say the words, and which clips of the training are nearly the same. Neither needs a new net.
+2 ways 600 as:ways1
+side alike voices-de-60 voices-en-75 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 voices-de-short voices-en-short turn-de-short foreign-300 pocket-0-40 joined-20 as:alike1
+# A try of the stage heard on the pieces of the proof. Its limits come from two hours a set: not a result.
+3 heard ways1 table-proof1 ground-choose-proof1 wide=wide1 as:heard-try
