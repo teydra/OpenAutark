@@ -1,1 +1,11 @@
-1 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-still-train rows-still-choose as:two-still
+# The second round, part B: the hurried and slow calls and 1200 more real voices. Push it when the mixes of part A are whole. All of it is mixed with the music without the 232 songs (base, talk-train-3-10, talk-choose-2-10 of 23 December, 18:00 or later).
+# The mixes have names of their own (rows-old-2, rows-short-2) and no "try:": a training whose rows are missing stops, it never takes the rows with the old music.
+# Every training also hears the quiet noises (rows-still-*). Against two-still, two-voices differs in one thing; two-all takes together what should help most.
+# A training that was cut ends green with "Half a training" in its log and in the run. Its second half: this same line with on=<its name>
+# before as:, e.g. "... rows-old-2 wrong=3 on=two-strict as:two-strict", as the only lines of a plan pushed when this run has ended.
+1 mix 3 talk-train-3-10 talk-choose-2-10 voices-lost turn-de-lost as:rows-lost
+1 mix 3 talk-train-3-10 talk-choose-2-10 into-a1-de into-a1-en clean-a1-de clean-a1-en as:rows-new
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose as:two-lost
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-new rows-still-train rows-still-choose as:two-voices
+2 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-new rows-air rows-still-train rows-still-choose look=600000 floor=.01 warp=.1 as:two-all
+2 train 16000 64 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-new rows-air rows-still-train rows-still-choose look=600000 floor=.01 warp=.1 as:two-all-small
