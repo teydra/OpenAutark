@@ -34,6 +34,12 @@ public final class BubbleLockTest {
         check(Outbox.marks(null, true).equals(java.util.Arrays.asList(Outbox.NOTE, Outbox.ASK)), "Send: with the note, and the PC reads it first");
         check(Outbox.marks("keep", true).equals(java.util.Collections.singletonList(Outbox.WAIT)), "Keep for me: it waits, and is his own once he sends it");
         check(Outbox.marks("off", true) == null, "Off: nothing goes");
+        // second review of 23.12.2026: Send tapped in a take on the locked phone, and unlocked before its words were there
+        java.util.List<String> unlocked = Outbox.marks(null, false), noted = Outbox.marks(null, true), held = Outbox.marks("keep", true);
+        check(Outbox.stricter(noted, unlocked).equals(noted) && Outbox.stricter(held, unlocked).equals(held), "what held at the tap holds");
+        check(Outbox.stricter(unlocked, noted).equals(noted) && Outbox.stricter(unlocked, held).equals(held) && Outbox.stricter(unlocked, unlocked).isEmpty(), "so does what came since");
+        check(Outbox.stricter(noted, held).containsAll(noted) && Outbox.stricter(noted, held).containsAll(held) && Outbox.stricter(noted, noted).equals(noted), "and both, once each");
+        check(Outbox.stricter(null, unlocked) == null && Outbox.stricter(unlocked, null) == null, "nothing may go stays that");
         for (String stored : new String[] { null, "keep", "off" }) check(Outbox.marks(stored, false).isEmpty() && BubbleLock.shows(stored, false), "unlocked the choice changes nothing");
         check(BubbleLock.shows(null, true) && BubbleLock.shows("keep", true) && !BubbleLock.shows("off", true), "the bubble stays but in Off");
 

@@ -388,7 +388,8 @@ public final class OutboxTest {
     /** From the locked phone (23.12.2026): the PC reads the words first, the note goes in front, and what it holds waits for the owner. */
     private static void fromLockedPhone(File folder) throws Exception {
         String line = "Buy milk", name = BubbleChat.dictationName(2000, 1);
-        for (String pc : new String[] { "fine", "older", "holds", "silent" }) {
+        // second review of 23.12.2026: only words it read whole, as something to send, are checked ones. What it takes for a call it never looks at for a risk
+        for (String pc : new String[] { "fine", "commas", "older", "holds", "silent", "calls", "asks", "shorter", "other", "nothing" }) {
             File place = new File(folder, pc);
             Map<String, Object> how = Json.map("spoken", List.of(BubbleChat.spokenAt(line, line, name)));
             for (String mark : Outbox.marks(null, true)) how.put(mark, true);
@@ -399,7 +400,12 @@ public final class OutboxTest {
                     asked.add(params);
                     if (pc.equals("silent")) throw new Outbox.Waiting();
                     if (pc.equals("older")) throw new Outbox.Refused("Unknown parameter locked.", "bad_request");
-                    return pc.equals("holds") ? Json.map("kind", "send", "text", line, "hold", true) : Json.map("kind", "send", "text", line);
+                    if (pc.equals("calls")) return Json.map("kind", "call", "conversationId", "c1", "name", "Thomas", "text", line);
+                    if (pc.equals("asks")) return Json.map("kind", "ask", "action", "tell", "among", List.of(), "text", line);
+                    if (pc.equals("shorter")) return Json.map("kind", "send", "text", "Buy");
+                    if (pc.equals("other")) return Json.map("kind", "request", "text", line);
+                    if (pc.equals("nothing")) return null;
+                    return pc.equals("holds") ? Json.map("kind", "send", "text", line, "hold", true) : Json.map("kind", "send", "text", pc.equals("commas") ? "buy, milk." : line);
                 }
                 if (!method.equals("tasks.addLine")) return Json.map("received", 1, "file", Json.map("id", "file_1"));
                 sent.add(params);
@@ -421,7 +427,7 @@ public final class OutboxTest {
                 check(asked.size() == 1 && sent.size() == 1 && sent.get(0).get("text").equals(line) && sent.get(0).containsKey("attachments"), "his own now: not read again, and without the note");
                 continue;
             }
-            if (pc.equals("older")) { check(sent.isEmpty() && round.held.size() == 1 && outbox.waiting(HERE).size() == 1, "a PC that cannot say what is risky: it waits for him"); continue; }
+            if (!pc.equals("fine") && !pc.equals("commas")) { check(sent.isEmpty() && round.held.size() == 1 && outbox.waiting(HERE).size() == 1, pc + ": a PC that did not say that it may go: it waits for him: " + sent); continue; }
             check(round.sent.size() == 1 && sent.size() == 1 && sent.get(0).get("text").equals(BubbleLock.NOTE_TEXT + ": " + line), pc + ": it goes with the note in front: " + sent);
             Map<?, ?> take = (Map<?, ?>) ((List<?>) ((Map<?, ?>) sent.get(0).get("marks")).get("dictated")).get(0);
             int from = ((Number) take.get("start")).intValue(), to = ((Number) take.get("end")).intValue();

@@ -14,8 +14,9 @@ each; `settings.open {page}` shows every setting of it with its value and meanin
 with its params. `settings.change {set: {"preferences.theme": "dark"}}` sets keys (`null` = the default) and answers with
 what holds now; `settings.change {call: {method, params}}` runs one of the commands.
 - **Another PC:** `device: <number>` on either tool works on that PC's own settings while it is reachable.
-- **A phone or browser:** it keeps its text sizes, phone audio and "Hey Autark" itself: `screen: <number>` with the
-  `screen.*` keys, while Autark is open there. Without `screen` they are those of the PC's window.
+- **A phone or browser:** it keeps its text sizes and phone audio itself: `screen: <number>` with the `screen.*` keys,
+  while Autark is open there. Without `screen` they are those of the PC's window. "Hey Autark" is set only on the phone,
+  in the bubble's settings (the gear).
 - A device that does not answer says so, and nothing changed there.
 - What asks the person in Secure mode asks here too. The section `security` and the steps marked as the person's own
   stay theirs in every mode. A secret goes in as its `secret://` handle.
