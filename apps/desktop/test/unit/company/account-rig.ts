@@ -14,6 +14,7 @@ import { folderOf, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/
 import type { Added, Offer } from '../../../src/shared/model/remote.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { AccountOffers } from '../../../src/runtime/remote/company-offers.ts';
 import { addingHere, approvedPc, dropFollowMark, followHere, takeFollow, takePc, useByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { approvedPhone, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
@@ -39,6 +40,8 @@ const pcs: Pc[] = [];
 /** What each device key said about itself. */
 const marks = new Map<string, string>();
 const markOf = (text: string) => b64url(Buffer.from(text.padEnd(32, '.').slice(0, 32)));
+/** The company a device counts as holding: none once it was removed from it (company-keys.ts heldKey, devices/connect.ts ownKey). */
+const held = (dev: Dev): string | undefined => (removedHere(dev.db) ? undefined : dev.company.keys.pub());
 const running = (dir: string): { pc: Pc; dev: Dev } | undefined => {
   for (const pc of pcs) { const dev = pc.devs.get(dir); if (dev) return { pc, dev }; }
   return undefined;
@@ -115,7 +118,7 @@ export class Pc {
   }
   /** Which company a folder holds and whose it is: from the one running there, or as it was when it ran last (company-keys.ts reads its database). */
   readonly checks = {
-    read: (dir: string) => (dir === this.busy ? null : running(dir)?.dev.company.keys.pub() ?? this.keys.get(dir)),
+    read: (dir: string) => { const at = running(dir); return dir === this.busy ? null : at ? held(at.dev) : this.keys.get(dir); },
     person: (dir: string) => this.persons.get(dir),
     call: call as never,
   };
@@ -133,7 +136,7 @@ export class Pc {
     const offers = new AccountOffers({
       ...this.checks, bus: dev.bus, log: silentLog, mesh: dev.mesh, now: () => dev.clock.now(), startMs: 0,
       here: () => ({ app: this.app(dir), db: dev.db, numbers: dev.numbers }), name: () => this.name, records: () => dev.repo.list(),
-      mark: (key) => marks.get(key ?? dev.company.selfKey), isDevice: (key, mark) => marks.get(key) === mark, ownKey: () => dev.company.keys.pub(),
+      mark: (key) => marks.get(key ?? dev.company.selfKey), isDevice: (key, mark) => marks.get(key) === mark, ownKey: () => held(dev),
       open: async (input) => { this.opened.push(input); await this.run(this.dir(input.id), input.create ? { setUp: false } : {}); },
       remove: ({ id }) => this.remove(this.dir(id)),
     });
@@ -150,7 +153,7 @@ export class Pc {
   /** Its app is quit: the folder stays, nothing runs there. */
   quit(dir: string): void {
     const dev = this.devs.get(dir);
-    if (dev) { this.keys.set(dir, dev.company.keys.pub()); this.persons.set(dir, dev.numbers.user(dev.numbers.self()!.user)?.name); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
+    if (dev) { this.keys.set(dir, held(dev)); this.persons.set(dir, dev.numbers.user(dev.numbers.self()!.user)?.name); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
     this.offered.get(dir)?.stop();
     this.offered.delete(dir);
     this.devs.delete(dir);

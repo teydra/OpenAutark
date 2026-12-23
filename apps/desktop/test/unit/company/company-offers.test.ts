@@ -12,6 +12,7 @@ import { takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { linkKindOf } from '../../../src/runtime/company/index.ts';
 import { localProfile, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { ownWord } from '../../../src/runtime/rpc/own-word.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -127,6 +128,30 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   for (const clock of new Set([b1.clock, joining.clock])) clock.advance(1_000);
   await two.deleteHere(asked, b1); // it goes by itself this time
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk' }, 'its last goodbye was its own: a tap again');
+});
+
+test('a PC that heard that it was removed keeps its folder and is offered the company again: the tap asks, one Accept adds it in a new folder', async () => {
+  const { world, one, two, b1, a2Dir, b } = await twoPcs('removed-stays');
+  await two.offers(a2Dir).addHere(b);
+  await settle(20);
+  const out = two.dev('company-2');
+  b1.company.remove(out.company.selfKey);
+  await settle();
+  assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY], 'as long as it has not heard it, the company counts as here');
+  const removal = b1.company.state.removals().find((entry) => entry.key === out.company.selfKey)!;
+  setRemovedHere(out.db, removal, out.clock.now()); // as company/removed.ts does (removed-pc.test.ts)
+  const code = b1.company.ids().myId!;
+  assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', ask: true, code });
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code });
+
+  const joining = await two.run(two.later('Joining'), { setUp: false });
+  await world.ask(joining, code);
+  await accept(one, one.dir('company-2'));
+  assert.equal(joining.remote.state().outgoing?.status, 'accepted');
+  assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop']);
+  assert.notEqual(joining.company.selfKey, out.company.selfKey, 'a device key of its own: the old removal is not about it');
+  assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY], 'here again, so no offer');
+  assert.deepEqual([two.ids().includes('company-2'), hasMark(two, 'company-2'), out.company.keys.pub()], [true, false, b], 'the folder of before stays as it was, until the person deletes it');
 });
 
 test('a company that did not run says only at the tap that it took this PC out: then the tap asks, and no empty folder stays', async () => {

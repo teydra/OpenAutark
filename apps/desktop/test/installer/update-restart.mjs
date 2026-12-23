@@ -306,6 +306,7 @@ try {
     assert.ok(said.some(body => /not started again/.test(body)), 'the command it was in was not repeated blindly');
     const { version, notice } = await rpc.call('system.info');
     assert.equal(version, '0.0.4');
+    assert.match(notice?.text ?? '', /^Updated to 0\.0\.4 · [1-9]\d* tasks? continued$/, 'the chat whose turn was cut off is counted (6.1.10)');
     console.log(await updateLog());
     await writeFile(path.join(out, 'verification.json'), JSON.stringify({ mode: 'busy agent, nobody clicks', minutesFromReadyToRestart: Number(minutes.toFixed(1)), versions: starts.map(line => line.version), workAfterRestart: done.status, notice: notice?.text }, null, 2));
     say('PASS: a busy PC updated itself once, into the newest version, and its work went on');

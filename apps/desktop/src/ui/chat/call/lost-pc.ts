@@ -12,7 +12,7 @@ import { effect, untracked } from '@preact/signals';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
-import { connectionFailure } from '../../lib/rpc-error.ts';
+import { UNLINKED_PHONE, connectionFailure, errorText } from '../../lib/rpc-error.ts';
 import { callLinkLost } from './call-link.ts';
 
 /** Runs `gone` once the link to the PC, up before, was down for DROP_GRACE_MS without a break; returns the end of the watch. */
@@ -29,7 +29,7 @@ export function watchLostPc(gone: () => void): () => void {
 /** Tells the PC that this device left the call; one that the connection lost is said again, once, when the link is back. */
 export async function leaveCall(call: typeof rpc.call, callId: string): Promise<unknown> {
   try { return await call('calls.end', { callId }); } catch (error) {
-    if (connectionFailure(error)) onceLinked(() => { void call('calls.end', { callId }).catch(() => undefined); });
+    if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', { callId }).catch(() => undefined); });
     throw error;
   }
 }
@@ -58,18 +58,25 @@ export async function throughBreak<T>(send: () => Promise<T>, over: () => boolea
   for (let left = REPEATS; ; left--) {
     try { return await send(); } catch (error) {
       if (!connectionFailure(error) || left <= 0) throw error;
-      await new Promise<void>((resolve) => { onceLinked(resolve); });
+      await new Promise<void>((resolve) => { onceLinked(error, resolve); });
       if (over()) throw error;
     }
   }
 }
 
-/** Runs `then` as soon as the link is up: what it sends at once goes ahead of what the person asked for meanwhile (rpc.ts onOpen sends that after it). */
-function onceLinked(then: () => void): void {
-  if (!callLinkLost.peek()) { then(); return; }
+/**
+ * Runs `then` as soon as the link that broke with `error` is up: what it sends at once goes ahead of what the person asked for
+ * meanwhile (rpc.ts onOpen sends that after it). The phone app says that it has no channel before the page hears that its link
+ * is down: a link that still counts as up is then waited for to go and come back, DROP_GRACE_MS at most.
+ */
+function onceLinked(error: unknown, then: () => void): void {
+  let ahead = !callLinkLost.peek() && errorText(error) === UNLINKED_PHONE;
+  if (!ahead && !callLinkLost.peek()) { then(); return; }
+  const run = () => { clearTimeout(timer); off(); untracked(then); };
+  const timer = ahead ? setTimeout(run, DROP_GRACE_MS) : undefined;
   const off: () => void = effect(() => {
-    if (callLinkLost.value) return;
-    off();
-    untracked(then);
+    if (!callLinkLost.value) { if (!ahead) run(); return; }
+    if (ahead) clearTimeout(timer);
+    ahead = false;
   });
 }

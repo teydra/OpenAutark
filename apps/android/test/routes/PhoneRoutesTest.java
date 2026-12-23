@@ -94,19 +94,36 @@ public final class PhoneRoutesTest {
         check(opened.take(1_200) == null, "a place without a call came after it");
     }
 
-    /** 23.12.2026: what came while the app was still starting is handled once, when it can be; it keeps the time it came. */
+    /** 23.12.2026: what came while the app was still starting, or while a WebView too old kept the page away, is handled once, when it can be; it keeps the time it came. */
     private static void arrivals() {
         java.util.List<String> taken = new java.util.ArrayList<>();
-        Arrivals<String> arrivals = new Arrivals<>((one, came) -> taken.add(one + "@" + came));
+        boolean[] ready = {false};
+        Arrivals<String> arrivals = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one + "@" + came); return !one.startsWith("icon"); });
+        check(arrivals.last() == null && arrivals.since() == 0 && !arrivals.pass(), "nothing came yet");
         arrivals.came(null, 1);
         arrivals.came("launch", 2);
         arrivals.came("call", 3);
-        check(taken.isEmpty(), "nothing before the screen is ready");
-        arrivals.ready();
+        check(taken.isEmpty() && !arrivals.pass() && taken.isEmpty(), "nothing before the screen is ready");
+        check("call".equals(arrivals.last()) && arrivals.since() == 3, "the last one that waits, for the saved state");
+        ready[0] = true;
+        check(arrivals.pass() && arrivals.last() == null, "a call brought something, and nothing waits any more");
         check(taken.equals(java.util.Arrays.asList("launch@2", "call@3")), "each once, in order, with its time: " + taken);
         arrivals.came("later", 9);
-        arrivals.ready();
-        check(taken.equals(java.util.Arrays.asList("launch@2", "call@3", "later@9")), "then at once, and never again: " + taken);
+        check(!arrivals.pass() && taken.equals(java.util.Arrays.asList("launch@2", "call@3", "later@9")), "then at once, and never again: " + taken);
+        ready[0] = false;
+        arrivals.came("icon", 10);
+        check(taken.size() == 3 && "icon".equals(arrivals.last()), "a screen that cannot take one any more: it waits");
+        ready[0] = true;
+        check(!arrivals.pass() && taken.size() == 4, "the app's icon is taken too, and brought nothing");
+
+        // the first one leads to a screen that takes no more: the second waits
+        taken.clear();
+        Arrivals<String> closing = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one); ready[0] = false; return true; });
+        ready[0] = false;
+        closing.came("link", 1);
+        closing.came("notice", 2);
+        ready[0] = true;
+        check(closing.pass() && taken.equals(java.util.Arrays.asList("link")) && "notice".equals(closing.last()), "asked before each one: " + taken);
     }
 
     /** 23.12.2026: the bubble waits 20 s for its call; one that waited longer for the page opens the chat. */

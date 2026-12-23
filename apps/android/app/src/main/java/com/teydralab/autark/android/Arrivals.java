@@ -1,27 +1,50 @@
-// Owns: what the app was opened with (an Intent) until the screen can take it: after a crash report, and after page storage that is
-// wiped first. Each goes to `take` once, in the order it came, with the time it came. Pure, so a host test pins it.
-// Never: looks into one (MainActivity.arrive does).
+// Owns: what the app was opened with (an Intent) until the screen can take it: after a crash report, after page storage that is wiped
+// first, and after WebViewScreen, where it waits for the next start. Each goes to `take` once, in the order it came, with the time it
+// came. Pure, so a host test pins it (PhoneRoutesTest). Never: looks into one (MainActivity.arrive does).
 package com.teydralab.autark.android;
 
 import java.util.ArrayDeque;
-import java.util.function.ObjLongConsumer;
+import java.util.function.BooleanSupplier;
 
 final class Arrivals<T> {
-    private final ObjLongConsumer<T> take;
-    private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
-    private boolean ready;
+    interface Take<T> {
+        /** Handles one; whether it brought something, a link, a place or a share. The app's icon brings nothing. */
+        boolean take(T one, long came);
+    }
 
-    Arrivals(ObjLongConsumer<T> take) { this.take = take; }
+    private static final class Waiting<T> {
+        final T one;
+        final long came;
+        Waiting(T one, long came) { this.one = one; this.came = came; }
+    }
 
-    /** One came in: taken at once when the screen is ready, else as soon as it is. */
+    private final BooleanSupplier ready;
+    private final Take<T> take;
+    private final ArrayDeque<Waiting<T>> waiting = new ArrayDeque<>();
+
+    /** `ready`: whether the screen can take one now; asked before each. */
+    Arrivals(BooleanSupplier ready, Take<T> take) { this.ready = ready; this.take = take; }
+
+    /** One came in: taken at once when the screen is ready, else with a later pass(). */
     void came(T one, long now) {
         if (one == null) return;
-        if (ready) take.accept(one, now); else waiting.add(() -> take.accept(one, now));
+        waiting.add(new Waiting<>(one, now));
+        pass();
     }
 
-    /** The screen can take them now. */
-    void ready() {
-        ready = true;
-        while (!waiting.isEmpty()) waiting.poll().run();
+    /** Hands on what waits, as far as the screen takes it; whether any of it brought something. */
+    boolean pass() {
+        boolean brought = false;
+        while (!waiting.isEmpty() && ready.getAsBoolean()) {
+            Waiting<T> next = waiting.poll();
+            brought |= take.take(next.one, next.came);
+        }
+        return brought;
     }
+
+    /** The last one that still waits, or null. */
+    T last() { return waiting.isEmpty() ? null : waiting.peekLast().one; }
+
+    /** When last() came; 0 when none waits. */
+    long since() { return waiting.isEmpty() ? 0 : waiting.peekLast().came; }
 }

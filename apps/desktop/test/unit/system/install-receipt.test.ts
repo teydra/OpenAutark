@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { buildVersion, dropInstall, installBuild, noteUpdate, readStartNotice, recordStart, type InstallRecord } from '../../../src/runtime/system/install-record.ts';
+import { buildVersion, dropInstall, installBuild, noteUpdate, readStartNotice, recordStart, startNotice, type InstallRecord } from '../../../src/runtime/system/install-record.ts';
 import { appInstallTools } from '../../../src/runtime/tools/builtin/app-install.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
@@ -62,7 +62,7 @@ test('a start on the new version: "Updated to", the landed note to the agent, th
   h.ownership.recover({ interruptedRuns: [] });
   assert.deepEqual(notes(h), ['Autark started again at 09:00 on 0.3.5 – the install I started at 08:58 landed.']);
   const landed = recordStart(h.services, { version: '0.3.5', interrupted: 0, continued: 0 });
-  assert.equal(landed?.text, 'Updated to 0.3.5 · 0 tasks continued');
+  assert.equal(landed?.text, 'Updated to 0.3.5', 'nothing was cut off: no "0 tasks" (6.1.10)');
   assert.equal(landed?.failed, undefined, 'F25: a landed install is no failure');
   assert.equal(record(h), undefined, 'answered once');
 });
@@ -152,9 +152,10 @@ test('a start under the same app process followed no install: a postponed update
   h.ownership.recover({ interruptedRuns: [] });
   assert.deepEqual(notes(h), ['At 09:00 Autark still runs 0.3.4 – the install I started at 08:59 did not start.']);
   assert.equal(recordStart(h.services, { version: '0.3.4', interrupted: 1, continued: 1 })?.text, 'Restarted after an interruption · 1 task continued');
+  assert.equal(startNotice({ version: '0.3.4', interrupted: 1, continued: 0, at: 0 })?.text, 'Restarted after an interruption');
   const later = team('0.3.5', 5150);
   new KvRepo(later.h.db).set('system', 'install', { to: '0.3.5', from: '0.3.4', pid: 4242, at: 0 }, 0);
-  assert.equal(recordStart(later.h.services, { version: '0.3.5', interrupted: 0, continued: 0 })?.text, 'Updated to 0.3.5 · 0 tasks continued', 'another app process: answered as before');
+  assert.equal(recordStart(later.h.services, { version: '0.3.5', interrupted: 0, continued: 0 })?.text, 'Updated to 0.3.5', 'another app process: answered as before');
 });
 
 test('an install main gave up without a restart (system.prepareRestart {cancel}): the agent hears it at once, the record goes', () => {

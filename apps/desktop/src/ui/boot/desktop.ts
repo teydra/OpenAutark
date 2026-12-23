@@ -96,7 +96,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
 /** The floating bubble's End: this page's call in that chat ends (and a call still asked for does not start). */
 export function endCallHere(conversationId: string): void {
   if (callRequest.peek() === conversationId) callRequest.value = null;
-  if (realtimeChat.peek() === conversationId) stopRealtime();
+  stopRealtime(conversationId);
   void stopVoice(conversationId);
 }
 
@@ -106,8 +106,9 @@ export function endCallHere(conversationId: string): void {
 export function stopAllVoice(): void {
   callLink.value = null;
   callRequest.value = null;
-  if (realtimeChat.peek()) stopRealtime();
+  stopRealtime();
   for (const chat of voiceSessions.peek()) void stopVoice(chat.conversationId);
+  void stopVoice(); // one whose microphone still opens is in no list yet
   const key = dictating.peek();
   const line = keepOf(key ?? undefined);
   if (key && line) void fieldTake(key, stopFieldTake(key, line.say), line.say); // the Tasks line's words go there
