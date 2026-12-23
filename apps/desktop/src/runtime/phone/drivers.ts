@@ -27,10 +27,11 @@
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
-import type { PhoneDevice } from './uiautomator.ts';
+import type { AdbReach, PhoneDevice } from './uiautomator.ts';
 import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
-import { pickAdbDevice, type AdbPhone } from './adb.ts';
+import type { AdbPhone } from './adb.ts';
+import { pickAdbDevice } from './adb-find.ts';
 import type { AppShell, ShellOpened } from './app-shell.ts';
 import { phoneAway } from './late.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
@@ -70,7 +71,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program' | 'known' | 'repairing' | 'trouble'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
   const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
@@ -123,9 +124,9 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     }
     return { driver: adb, serial };
   };
-  const adbOf = async (appSerial: string): Promise<string | undefined> => {
+  const adbOf = async (appSerial: string, known?: PhoneDevice[]): Promise<string | undefined> => {
     if (!app.has(appSerial) || !(await adb.available().catch(() => false))) return undefined;
-    const listed = await adbPhones().catch(() => [] as PhoneDevice[]);
+    const listed = known ?? await adbPhones().catch(() => [] as PhoneDevice[]);
     const same: string[] = [];
     // a phone with phone use or agents off throws here: it has no twin, so nothing reaches it this way
     for (const device of listed) if (device.state === 'device' && await appOf(device, listed, 'step').catch(() => null) === appSerial) same.push(device.serial);
@@ -149,6 +150,21 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     if (own !== undefined) return { shown, adb: own, ...(shell!.relayed(shown) ? { relay: true } : {}) };
     const twin = await adbOf(shown);
     return { shown, ...(twin === undefined ? {} : { adb: twin }), ...(why === undefined ? {} : { why }) };
+  };
+  // 23.12.2026: phone.status named a phone as "Autark app" alone while its ADB link through the app was open – this list leaves that
+  // link's serial out, because the phone is there already –, and an agent waited hours for a line that could not come. So every phone
+  // says whether adb reaches it, and that its link is being repaired; the status itself does not wait for that repair.
+  const listNow = async (): Promise<PhoneDevice[]> => adb.repairing?.() && adb.known ? adb.known()
+    : (await adb.available().catch(() => false)) ? adb.devices().catch(() => []) : [];
+  const notApp = (device: PhoneDevice): boolean => !shell?.deviceOf(device.serial);
+  const reachOf = (device: PhoneDevice): AdbReach => adb.repairing?.(device.serial) ? 'repairing' : device.state === 'device' ? 'up' : 'off';
+  /** The same for a phone with the Autark app: through that app, or as the one ADB phone it certainly is. */
+  const appReach = async (id: string, listed: PhoneDevice[]): Promise<AdbReach> => {
+    if (adb.repairing?.(id)) return 'repairing';
+    const own = shell?.serialOf(id);
+    const serial = own !== undefined && listed.some((device) => device.serial === own && device.state === 'device') ? own : await adbOf(id, listed.filter(notApp));
+    const device = listed.find((item) => item.serial === serial);
+    return device ? reachOf(device) : 'off';
   };
   // One route decision for a maintenance call (quest 3.1.31 step 2): a phone named by its app device id, or any app phone when none is
   // named, answers over the Autark link what the app can – phone.status and phone.logcat (Autark's own log), app-maintenance.ts. Every
@@ -178,11 +194,15 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
           }
           if (why !== undefined) throw new WorkforceError('unavailable', `phone.${op.kind} needs ADB. ${why}`);
         }
-        return appMaintenance(link, serial, op, signal, job);
+        const answer = await appMaintenance(link, serial, op, signal, job);
+        const { serial: shown } = answer as { serial?: string };
+        return op.kind === 'status' && shown !== undefined ? { ...answer as object, adb: await appReach(shown, await listNow()) } : answer;
       }
+      if (op.kind === 'status' && !op.waitS && adb.repairing?.(serial)) return { serial, online: false, state: 'the adb link is being repaired, ask again in a few seconds', adb: 'repairing' };
       await away(serial, false); // an empty ADB list stays ADB's: phone.status waitS waits there for a phone that restarts
       if (!adb.runMaintenance) throw new WorkforceError('unavailable', 'ADB maintenance is not set up on this PC.');
-      return adb.runMaintenance(serial, op, signal, checkMaintenance);
+      const answer = await adb.runMaintenance(serial, op, signal, checkMaintenance);
+      return op.kind === 'status' ? { ...answer as object, adb: (answer as { online?: boolean }).online ? 'up' : 'off' } : answer;
     } : undefined,
     adbOf: async (appSerial) => shell?.serialOf(appSerial) ?? adbOf(appSerial),
     adbLink,
@@ -195,9 +215,13 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     available: async () => (await app.available()) || adb.available().catch(() => false),
     devices: async () => {
       const own = await app.devices();
-      const viaAdb = (await adb.available().catch(() => false)) ? await adbPhones().catch(() => [] as PhoneDevice[]) : [];
-      return [...own, ...viaAdb];
+      const listed = await listNow();
+      return [
+        ...await Promise.all(own.map(async (device) => ({ ...device, adb: await appReach(device.serial, listed) }))),
+        ...listed.filter(notApp).map((device) => ({ ...device, adb: reachOf(device) })),
+      ];
     },
+    adbTrouble: () => adb.trouble?.(),
     screenshot: async (asked?: string, step?: PhoneStepOptions): Promise<PhoneShot> => {
       const serial = named(asked);
       if (viaApp(serial)) return app.screenshot(serial, step);
@@ -223,7 +247,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       if (!transport || !/^[1-9]\d*$/.test(transport) || listed.filter((item) => item.transport === transport).length !== 1) {
         throw new WorkforceError('unavailable', UNMATCHED);
       }
-      return adb.screenshot(device.serial, step, { transport, check: checkTarget });
+      return adb.screenshot(device.serial, step, { transport, check: checkTarget, ...(device.link === undefined ? {} : { link: device.link }) });
     },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
     appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },

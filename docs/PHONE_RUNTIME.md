@@ -146,6 +146,19 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
   An agent's own `adb forward` listens on a file there too; one that names a port is refused (`files/shell-phone.ts`).
 - **One phone.** The server looks for no others, on USB, in the network or as emulators.
 
+**The link repairs itself** (`runtime/phone/adb-repair.ts`, on a PC as on a phone). On 23.12.2026 adb's server hung: its port still took
+connections, no command got an answer, and only ending the process helped. So a step still running after three seconds now asks the
+server itself for its version (`host:version`), which needs no phone:
+
+- **It answers:** it is well and stays, however slow the phone or the file is, because Android Studio and others share it. When the step's
+  whole time is over and the phone does not react to an empty command either, that one phone's connection is renewed.
+- **It is silent twice in a row, three seconds each time:** it hangs. If the program that holds the port is adb, that process is ended and a fresh
+  server started; any other program is left alone, and the message names it. The phones it had are connected again, those that come through
+  the Autark app over a new port. `adb forward` rules other programs had set there are gone, as they were with the hung server.
+- **The step** runs again if it only reads. A tap or typed text may have arrived, so the agent is told to look at the phone first.
+- **Once per hang:** steps that fail together share one repair, and within a minute there is no second. If it did not help, the message and
+  `phone.status` say why. `phone.status` also says for every phone whether its adb link is up or being repaired.
+
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
 keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
 
