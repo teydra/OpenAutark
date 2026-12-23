@@ -179,8 +179,8 @@ public final class BubbleNowTest {
                 && tap.contains("submit(text, picture, to, toPlace, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
         check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
-        String dropped = method(button, "private void dropDictation()");
-        check(dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
+        String dropped = method(button, "private void dropSend()");
+        check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
         String submit = method(button, "private void submit(String text,");
         check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");
