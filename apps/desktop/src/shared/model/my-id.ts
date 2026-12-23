@@ -110,8 +110,8 @@ export interface MyId {
   quiet?: true;
   joining?: MyIdJoining;
   news: MyIdNews[];
-  /** Another window of this device speaks for the key; `company` is its id for companies.open. Buttons that sign say "Show". */
-  elsewhere?: { company: string };
+  /** Another window of this device speaks for the key; `company` is its id for companies.open (null: the first company). Buttons that sign say "Show". */
+  elsewhere?: { company: string | null };
 }
 
 export interface MyIdQr {
