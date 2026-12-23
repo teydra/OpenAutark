@@ -1,8 +1,8 @@
 // A phone paired again under its key (the app reinstalled, or it left and came back) gets a new row and a new number; its
 // earlier row left (pwa/service.ts pairPhone). Every PC has to end with that one phone under its new number, in whatever order
 // the rows come: the other PC off meanwhile, its earlier row's end first or last, by a third PC, at a PC that joins later.
-// What a CEO took out on purpose stays out, also when a PC that was off still says otherwise. At the end: a number two PCs
-// gave twice while they were apart, and what was changed on the way there.
+// What a person took out on purpose stays out, also when a PC that was off still says otherwise, until somebody pairs it
+// again. At the end: a number two PCs gave twice while they were apart, and what was changed on the way there.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { goneText, removalText } from '../../../src/shared/company/index.ts';
 import { apart, company as companyOf, join, level, makePc, pair, phonesOf, row, together, type Pc } from './pcs.ts';
-import { ask, phoneKeys } from './phone.ts';
+import { phoneKeys } from './phone.ts';
 import { World } from './rig.ts';
 
 /** This PC is off: it hears nothing and says nothing. */
@@ -216,7 +216,7 @@ test('a goodbye for the earlier row that comes before the word that it left does
 
 for (const [what, by, after, back] of [
   ['paired before it at a CEO\'s PC', 'ceo', -1, false], ['paired at the same moment at a CEO\'s PC', 'ceo', 0, false],
-  ['paired after it at a CEO\'s PC', 'ceo', 1, true], ['paired after it at a member\'s PC', 'member', 1, false],
+  ['paired after it at a CEO\'s PC', 'ceo', 1, true], ['paired after it at a member\'s PC', 'member', 1, true],
 ] as const) {
   test(`a phone a CEO took out, ${what}: it ${back ? 'is in again' : 'stays out'}, whichever comes first`, async () => {
     for (const first of ['removal', 'row'] as const) {
@@ -234,12 +234,12 @@ for (const [what, by, after, back] of [
   });
 }
 
-test('a phone a CEO took out does not come back by the word of a member\'s device', async () => {
-  const { a, b, again, hear, removal, inUse } = await byHand('ceo');
+test('a phone a CEO took out is in again as the member\'s who paired it later, by the word of their PC', async () => {
+  const { b, again, hear, removal, inUse } = await byHand('ceo');
+  const { user, device } = b.dev.numbers.self()!;
   await removal(again.addedAt - 1);
-  // paired for Bea, by her PC's word at the CEO's PC: also where it names that PC as the one that paired it
-  await hear(b, { ...again, user: b.dev.numbers.self()!.user, addedBy: a.dev.numbers.self()!.device });
-  assert.deepEqual(inUse(), []);
+  await hear(b, { ...again, user, addedBy: device });
+  assert.deepEqual(inUse(), [again.n]);
 });
 
 test('a CEO pairs a phone again that they took out, their clock set back meanwhile: it is in again on both PCs', async () => {
@@ -276,21 +276,18 @@ test('a phone that left on its own is paired again at the PC that knows it left,
   }
 });
 
-test('a phone a CEO took out is refused at a member\'s PC, and in again once a CEO paired it', async () => {
+test('a phone a CEO took out is paired again at a member\'s PC, its clock behind: in again on both, then at the CEO\'s', async () => {
   const { a, b, keys, old } = await withPhone('member');
   a.dev.company.remove(a.dev.numbers.device(old)!.key);
+  const { at } = a.dev.company.state.removals()[0]!;
   await level(a, b);
-  later([a, b]);
-  const refused = await ask(b.dev, undefined, true, keys);
-  await b.dev.remote.decide(b.dev.shown.at(-1)!.id, true);
-  const answer = await refused.wait();
-  assert.equal(answer.status, 'declined');
-  assert.match(String(answer.reason), /Only a device of a CEO can add it again/);
+  everywhere([a, b], [], 'taken out');
+  b.clock.advance(-3_600_000);
+  const back = await pair(b, { keys });
+  assert.ok(b.dev.numbers.device(back)!.addedAt > at, 'dated after the removal');
   await level(a, b);
-  everywhere([a, b], [], 'refused');
-  const back = await pair(a, { keys });
-  await level(a, b);
-  everywhere([a, b], [back], 'by the CEO');
+  everywhere([a, b], [back], 'by the member');
+  b.clock.advance(3_600_000);
   later([a, b]);
   const own = await pair(a, { keys });
   await level(a, b);

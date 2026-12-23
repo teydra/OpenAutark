@@ -165,7 +165,7 @@ export class PwaService {
    * person, its number goes to that user (devices/repo.ts upsert). An earlier pairing of the same key here ends, so one
    * phone never holds two accesses. `old`: the earlier rows it takes the place of – they still stand, and whoever accepted
    * it ends them for the whole company once the phone has its grant (remote/accept.ts, devices/removals.ts endEverywhere).
-   * `after`: when a CEO took this phone out; its new pairing is dated later, also where this clock is behind.
+   * `after`: when this phone left or was taken out; its new pairing is dated later, also where this clock is behind.
    */
   pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean; after?: number }): { deviceId: string; person?: string; old: string[] } {
     const key = fromB64url(input.publicKey);

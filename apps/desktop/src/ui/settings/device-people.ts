@@ -1,7 +1,7 @@
 // Settings › Devices as the person reads it (2.1.163, CEO 22.12.2026: "list the users and below each their devices"): one group
 // per person – the one using this page first, then the others by name, devices of nobody known last –, each with their devices:
 // the one in the hand first, then the order of device-wake.ts shownDevices. A PC inside a phone's Autark app (caps.onPhone)
-// stands under its phone, whoever it is entered for: it is that phone.
+// stands under its phone, if both are the same person's: it says that phone itself, and it leaves with it (devices/remove.ts).
 // Whose a device is, says its user number (Device.user); its person link and its name only where a row has none. Which device this
 // page runs on, the runtime says: `self` in the PC's own window, session.info `device` for a phone or browser (the PC such a page
 // is connected to is `self` too, but not the device in the hand).
@@ -113,16 +113,16 @@ export function devicePeople(list: readonly Device[], page: DevicePage): DeviceP
   const human = (!colleague && self && owner.key(self)) || yours;
   const names = new Map<string, number>();
   for (const { name } of shown) names.set(name, (names.get(name) ?? 0) + 1);
-  const phones = new Set(shown.filter((device) => device.kind === 'phone').map((device) => device.id));
-  const isInside = (device: Device): boolean => device.kind === 'pc' && device.caps.onPhone !== undefined && phones.has(device.caps.onPhone);
+  const phoneOf = (device: Device): Device | undefined => (device.kind === 'pc' && device.caps.onPhone !== undefined
+    ? shown.find((entry) => entry.kind === 'phone' && entry.id === device.caps.onPhone && entry.user === device.user) : undefined);
   const node = (device: Device): DeviceNode => ({
     device, here: device === here, twin: (names.get(device.name) ?? 0) > 1,
-    inside: device.kind === 'phone' ? shown.filter((entry) => isInside(entry) && entry.caps.onPhone === device.id).map(node) : [],
+    inside: device.kind === 'phone' ? shown.filter((entry) => phoneOf(entry) === device).map(node) : [],
   });
 
   const groups = new Map<string, DevicePerson>();
   for (const device of shown) {
-    if (isInside(device)) continue;
+    if (phoneOf(device)) continue;
     const key = owner.key(device);
     let group = groups.get(key);
     if (!group) {

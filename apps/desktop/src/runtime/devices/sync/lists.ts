@@ -16,9 +16,10 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
 import { placeable } from '../../company/rules.ts';
+import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { mayHave, shapeOut, takenOut } from './access.ts';
+import { endOfEarlier, mayHave, shapeOut } from './access.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
 import type { Wire } from './kinds/kind.ts';
@@ -77,7 +78,7 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier
 async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): Promise<void> {
   const sender = core.peer(id);
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
-  const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry, sender.user));
+  const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
   renumber(core, core.numbers.take({ users: lists.users, devices }));
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number

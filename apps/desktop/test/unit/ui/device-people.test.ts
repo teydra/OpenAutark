@@ -93,9 +93,10 @@ test('a device without a person is shown last, with no name put to it', () => {
   assert.deepEqual(says([device('desk', { self: true }), device('b')], window), ['–: *desk b'], 'a company without numbers yet');
 });
 
-test('the PC inside a phone stands under its phone, whoever it is entered for; without its phone it stands for itself', () => {
-  const inside = device('linux', { ...anna, caps: { onPhone: 'phone' } });
+test('the PC inside a phone stands under its phone, if both are one person\'s; without its phone it stands for itself', () => {
+  const inside = device('linux', { ...stan, caps: { onPhone: 'phone' } });
   assert.deepEqual(says([...company, inside], window), ['Stan (you): *desk tower phone(linux)', 'Anna: studio annas-phone']);
+  assert.deepEqual(says([...company, { ...inside, ...anna }], window), ['Stan (you): *desk tower phone', 'Anna: studio linux annas-phone'], 'hers says it is in his phone: it stays hers, as it does not leave with his phone');
   assert.deepEqual(says([device('desk', { ...stan, self: true }), { ...inside, ...stan }], window), ['Stan (you): *desk linux']);
   assert.deepEqual(says([device('desk', { ...stan, self: true }), device('phone', { ...stan, kind: 'phone', status: 'revoked' }), { ...inside, ...stan }], window), ['Stan (you): *desk linux'], 'its phone was removed');
 });

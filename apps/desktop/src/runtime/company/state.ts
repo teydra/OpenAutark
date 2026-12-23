@@ -12,16 +12,18 @@
 // itself by the time it is passed on, or be no CEO's, which an older app does not believe: the sender vouches (index.ts confirmed).
 // 23.12.2026: the removal of this very device is heard too (takeOwn) – not beside a row about it, which the sender signs
 // only for a device it lists: a device that was added again under its key gets its old removal with every message.
-// Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'). Never: takes a key, row or
-// removal from a device outside my list.
+// Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'), and whether an entry from
+// elsewhere is of a device taken out (takenOut: the lists exchange, the sync and the row in a hello ask it). Never: takes a
+// key, row or removal from a device outside my list.
 
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
-import type { Numbers } from '../numbers/types.ts';
+import { heldPairing } from '../numbers/pairing.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
 import type { CompanyKeys } from './keys.ts';
-import { isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
+import { bringsBack, isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
 
 export const STATE_METHOD = 'company.state';
 const NS = 'company';
@@ -47,6 +49,18 @@ export interface StateDeps {
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
+const removalsOf = (db: Db): Removal[] => new KvRepo(db).get<Removal[]>(NS, 'removals') ?? [];
+
+/**
+ * Whether an entry in use, brought from elsewhere, is of a key that was taken out (signed) and does not bring it back
+ * (rules.ts bringsBack). A pairing held here already speaks for itself: one that ended stays ended.
+ */
+export function takenOut(db: Db, numbers: Numbers, entry: DeviceEntry): boolean {
+  if (!entry.key || entry.removedAt !== undefined) return false;
+  const removal = removalsOf(db).find((one) => one.key === entry.key);
+  return removal !== undefined && !bringsBack(entry, removal.at) && !heldPairing(numbers, entry) && !isBack(numbers, entry.key, removal.at);
+}
+
 export class CompanyState {
   private readonly deps: StateDeps;
   constructor(deps: StateDeps) { this.deps = deps; }
@@ -66,7 +80,7 @@ export class CompanyState {
   private kept(): SignedRow[] { return new KvRepo(this.deps.db).get<SignedRow[]>(NS, 'rows') ?? []; }
 
   /** The signed removals this device keeps (and passes on). */
-  removals(): Removal[] { return new KvRepo(this.deps.db).get<Removal[]>(NS, 'removals') ?? []; }
+  removals(): Removal[] { return removalsOf(this.deps.db); }
 
   /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
   keepRow(row: SignedRow): boolean {

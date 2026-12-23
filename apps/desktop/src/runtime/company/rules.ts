@@ -145,15 +145,14 @@ export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntr
   user !== undefined && user.status !== 'removed' && (isCeo(user) || !device.key || (device.kind === 'phone' && device.user === user.n));
 
 /**
- * Whether `entry` brings back a key that a CEO's device took out at `at` (signed): only a phone's pairing strictly later than
- * that, made at a device of a CEO.
+ * Whether `entry` brings back a key that was taken out at `at` (signed): only a phone's pairing strictly later than that. As
+ * every person of the company may take a device out, each may also pair a phone again; for whom is mayAccept's and mayPlace's.
  */
-export const bringsBack = (numbers: Numbers, entry: DeviceEntry, at: number): boolean =>
-  entry.kind === 'phone' && entry.addedAt > at && entry.addedBy !== undefined && isCeo(numbers.user(numbers.device(entry.addedBy)?.user ?? 0));
+export const bringsBack = (entry: Pick<DeviceEntry, 'kind' | 'addedAt'>, at: number): boolean => entry.kind === 'phone' && entry.addedAt > at;
 
-/** Whether a phone taken out at `at` was brought back here since: that removal says nothing about it any more. */
+/** Whether a phone taken out at `at` was paired again since, as this device knows it: that removal says nothing about it any more. */
 export const isBack = (numbers: Numbers, key: string, at: number): boolean =>
-  numbers.devices({ withRemoved: true }).some((device) => device.key === key && bringsBack(numbers, device, at));
+  numbers.devices({ withRemoved: true }).some((device) => device.key === key && bringsBack(device, at));
 
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {

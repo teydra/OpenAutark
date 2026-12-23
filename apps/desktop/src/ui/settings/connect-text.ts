@@ -270,7 +270,7 @@ export const OTHER_USERS = 'Other users';
 /** What the PC inside the phone it stands under is. */
 export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
 
-type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
+type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status' | 'user'>;
 /** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */
 export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]): string {
   if (!device.caps.onPhone) return '';
@@ -278,8 +278,8 @@ export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]):
   return `Linux inside the Autark app${phone ? ` on ${phone.name}` : ' of a phone'}, no screen or browser`;
 }
 /** What Remove says of the PC inside this phone: it goes with it (rpc/handlers/devices.ts). */
-export function insideGoes(device: Pick<Device, 'id' | 'kind'>, all: readonly Named[]): string {
-  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id) : undefined;
+export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: readonly Named[]): string {
+  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id && entry.user === device.user) : undefined;
   return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
 }
 

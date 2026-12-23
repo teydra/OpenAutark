@@ -199,5 +199,6 @@ test('the PC inside a phone says which phone, to agents and in Settings › Devi
   assert.equal(insideHint(phone, [phone, inside]), '');
   assert.match(insideGoes(phone, [phone, inside]), /^S23 \(Linux\).*leaves with it\. $/);
   assert.equal(insideGoes(phone, [phone, { ...inside, status: 'revoked' }]), '');
+  assert.equal(insideGoes({ ...phone, user: 1 }, [phone, { ...inside, user: 2 }]), '', 'another person\'s PC that says so stays');
   assert.equal(insideGoes(inside, [phone, inside]), '');
 });
