@@ -6,10 +6,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { sign } from 'node:crypto';
+import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { startSync } from '../../../src/runtime/devices/sync/service.ts';
 import { receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
+import { goneText, removalText } from '../../../src/shared/company/index.ts';
 import { apart, company as companyOf, join, level, makePc, pair, phonesOf, row, together, type Pc } from './pcs.ts';
 import { phoneKeys } from './phone.ts';
 import { World } from './rig.ts';
@@ -147,6 +150,152 @@ for (const order of ['its earlier row left, then the new row', 'the new row, the
   });
 }
 
+// The same by hand and compared whole: whatever order the rows of a phone and the words about it come in, one end.
+/** Both PCs hear each other no more; one of them is told row by row. `gap`: how long after the earlier pairing the new one is. */
+async function byHand(listener: 'ceo' | 'member' = 'member', gap = 60_000) {
+  const { a, b, keys, old: n } = await withPhone();
+  for (const pc of [a, b]) off(pc);
+  const pc = listener === 'ceo' ? a : b;
+  pcAlone(pc);
+  const old = { ...pc.dev.numbers.device(n)! };
+  const again = { ...old, n: n + 1, ref: old.ref!.slice(0, -4) + (old.ref!.endsWith('aaaa') ? 'bbbb' : 'aaaa'), addedAt: old.addedAt + gap };
+  const left = { ...old, removedAt: again.addedAt + 20 };
+  let l = 1_000;
+  return {
+    a, b, pc, old, left, again,
+    hear: async (from: Pc, entry: DeviceEntry) => {
+      const by = from.dev.identity.deviceId;
+      await pc.sync.core!.apply([{ k: 'devices', id: String(entry.n), l: l++, at: pc.s.clock.now(), by, s: JSON.parse(JSON.stringify(entry)) as Record<string, unknown> }], pc.sync.core!.peer(by)!, false);
+      await level(pc);
+    },
+    goodbye: async (entry: DeviceEntry) => {
+      const body = { ref: entry.ref!, key: entry.key, at: pc.s.clock.now() };
+      assert.equal(await pc.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1, 'a goodbye of a row held here');
+      await level(pc);
+    },
+    removal: async (at: number) => {
+      const body = { key: old.key, at, by: a.dev.company.selfKey };
+      await pc.dev.company.state.takeRemoval(pc.dev.numbers, { ...body, sig: b64url(a.dev.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
+      await level(pc);
+    },
+    inUse: () => phonesOf(pc),
+    phones: () => pc.dev.numbers.devices({ withRemoved: true }).filter((device) => device.key === old.key).map(({ ref, key: _key, addedAt, removedAt, ...rest }) => ({
+      ...rest, ref: ref === old.ref ? 'the earlier' : ref === again.ref ? 'the new' : ref, addedAt: addedAt - old.addedAt, left: removedAt === undefined ? undefined : removedAt - old.addedAt, ended: row(pc, rest.n)?.status === 'revoked',
+    })),
+  };
+}
+
+for (const gap of [60_000, 0]) {
+  for (const bye of ['nobody', 'the earlier row', 'the new row'] as const) {
+    test(`both orders end the same, compared whole${gap ? '' : ', both pairings with one time'}; then a goodbye for ${bye}`, async () => {
+      const ends: unknown[][] = [];
+      for (const order of ['left first', 'new first'] as const) {
+        const { a, b, left, again, hear, goodbye, inUse, phones } = await byHand('member', gap);
+        for (const entry of order === 'left first' ? [left, again] : [again, left]) await hear(a, entry);
+        await hear(a, again); // once more
+        assert.deepEqual(inUse(), [again.n], order);
+        later([b]);
+        if (bye !== 'nobody') await goodbye(bye === 'the new row' ? again : left);
+        assert.deepEqual(inUse(), bye === 'the new row' ? [] : [again.n], `${order}, after the goodbye`);
+        ends.push(phones());
+      }
+      assert.deepEqual(ends[1], ends[0]);
+      assert.equal(ends[0]!.length, 2, 'a row per pairing');
+    });
+  }
+}
+
+test('a goodbye for the earlier row that comes before the word that it left does not end the new pairing', async () => {
+  const { a, old, left, again, hear, goodbye, inUse } = await byHand();
+  await hear(a, again);
+  await goodbye(old);
+  assert.deepEqual(inUse(), [again.n]);
+  await hear(a, left);
+  assert.deepEqual(inUse(), [again.n]);
+});
+
+for (const [what, by, after, back] of [
+  ['paired before it at a CEO\'s PC', 'ceo', -1, false], ['paired at the same moment at a CEO\'s PC', 'ceo', 0, false],
+  ['paired after it at a CEO\'s PC', 'ceo', 1, true], ['paired after it at a member\'s PC', 'member', 1, false],
+] as const) {
+  test(`a phone a CEO took out, ${what}: it ${back ? 'is in again' : 'stays out'}, whichever comes first`, async () => {
+    for (const first of ['removal', 'row'] as const) {
+      const { a, b, again, hear, removal, inUse } = await byHand();
+      const came = { ...again, addedBy: (by === 'ceo' ? a : b).dev.numbers.self()!.device };
+      const steps = [() => removal(again.addedAt - after), () => hear(a, came)];
+      for (const step of first === 'removal' ? steps : steps.reverse()) await step();
+      assert.deepEqual(inUse(), back ? [again.n] : [], `the ${first} first`);
+      for (const step of steps) await step(); // the same words once more
+      assert.deepEqual(inUse(), back ? [again.n] : [], `the ${first} first, both once more`);
+      if (!back) continue;
+      await removal(again.addedAt);
+      assert.deepEqual(inUse(), [], 'taken out again');
+    }
+  });
+}
+
+test('a phone a CEO took out does not come back by the word of a member\'s device', async () => {
+  const { a, b, again, hear, removal, inUse } = await byHand('ceo');
+  await removal(again.addedAt - 1);
+  // paired for Bea, by her PC's word at the CEO's PC: also where it names that PC as the one that paired it
+  await hear(b, { ...again, user: b.dev.numbers.self()!.user, addedBy: a.dev.numbers.self()!.device });
+  assert.deepEqual(inUse(), []);
+});
+
+test('a CEO pairs a phone again that they took out, their clock set back meanwhile: it is in again on both PCs', async () => {
+  const { a, b, keys, old } = await withPhone();
+  a.dev.company.remove(a.dev.numbers.device(old)!.key);
+  await level(a, b);
+  everywhere([a, b], [], 'taken out');
+  a.clock.advance(-3_600_000);
+  const fresh = await pair(a, { keys });
+  await level(a, b);
+  everywhere([a, b], [fresh]);
+});
+
+test('a CEO whose clock is behind takes out a phone paired again: it is out on both PCs', async () => {
+  const { a, b, keys } = await withPhone();
+  await pair(a, { keys });
+  await level(a, b);
+  a.clock.advance(-3_600_000);
+  a.dev.company.remove(a.dev.numbers.device(phonesOf(a)[0]!)!.key);
+  await level(a, b);
+  everywhere([a, b], []);
+});
+
+test('a phone of the CEO that left and is Bea\'s now stays hers at a PC that hears only then whose it was', async () => {
+  const world = new World({ realNumbers: true });
+  const { a, b } = await companyOf(world);
+  const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812');
+  await join(c, a); // the CEO's second PC
+  await level(a, b, c);
+  const keys = phoneKeys();
+  const of = (pc: Pc) => pc.dev.numbers.deviceByKey(b64url(keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)));
+  off(b);
+  off(c); // neither hears of the phone while it is the CEO's
+  const old = await pair(a, { keys });
+  later([a, b, c]);
+  const { ref, key } = a.dev.numbers.device(old)!;
+  const body = { ref, key, at: a.s.clock.now() };
+  assert.equal(await a.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
+  off(a);
+  later([a, b, c]);
+  await pair(b, { keys });
+  const bea = b.dev.numbers.self()!.user;
+  await on(c, b);
+  assert.equal(of(c)?.user, bea);
+  off(b);
+  off(c);
+  pcAlone(a);
+  await on(c, a);
+  assert.deepEqual([of(c)?.user, of(c)?.removedAt], [bea, undefined], 'after the word whose it was');
+  await on(b, a, c);
+  await level(a, b, c);
+  for (const pc of [a, b, c]) {
+    assert.deepEqual([of(pc)?.user, of(pc)?.removedAt], [bea, undefined], pc.dev.name);
+    assert.equal(phonesOf(pc).length, 1, pc.dev.name);
+  }
+});
 test('to another PC its list names a phone paired again once, under its new number; its earlier row goes beside it', async () => {
   const { a, b, keys, old } = await withPhone();
   const fresh = await pair(a, { keys });

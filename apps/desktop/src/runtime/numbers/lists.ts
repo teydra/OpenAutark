@@ -14,9 +14,10 @@ import type { Logger } from '../contracts.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { deviceEntries } from './entries.ts';
 import { mergeNumbers } from './merge.ts';
+import { pairedLater, samePairing } from './pairing.ts';
 import { restamp } from './restamp.ts';
 import { pcSecurityOf } from '../../shared/model/security-settings.ts';
-import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, writeFacts, writeSecurity, type DeviceRow } from './store.ts';
+import { USER_LIST, deviceRow, deviceRows, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, writeFacts, writeSecurity, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Renumbered, UserEntry } from './types.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
@@ -26,10 +27,10 @@ const isPc = (row: DeviceRow | undefined) => row?.kind === 'pc';
 
 /**
  * 5.1.8: a phone paired again under its key has an entry per pairing, each with its own number. By identity the one of a list
- * that counts: in use before one that left, then the one added last (named twice with one time, the smaller number).
+ * that counts: in use before one that left, then the one added last (with one time the higher number; of any other device, which is never paired again, the smaller).
  */
 export const current = (entries: readonly DeviceEntry[]): Map<string, DeviceEntry> => new Map(entries.filter((entry) => entry.key || entry.ref)
-  .sort((a, b) => Number(a.removedAt === undefined) - Number(b.removedAt === undefined) || a.addedAt - b.addedAt || b.n - a.n)
+  .sort((a, b) => Number(a.removedAt === undefined) - Number(b.removedAt === undefined) || a.addedAt - b.addedAt || (a.kind === 'phone' && b.kind === 'phone' ? a.n - b.n : b.n - a.n))
   .map((entry) => [deviceIdentity(entry), entry]));
 /**
  * What each entry of `list` is in a merge with `other`: the device – or, for an earlier pairing of it, that pairing alone
@@ -43,17 +44,23 @@ function identities(list: readonly DeviceEntry[], other: readonly DeviceEntry[])
     const id = deviceIdentity(entry);
     if (entry.kind !== 'phone') return id;
     const there = theirs.get(id);
-    return own.get(id) !== entry || (there !== undefined && there.n !== entry.n && there.addedAt > entry.addedAt) ? `${id}#${entry.n}` : id;
+    return own.get(id) !== entry || (there?.kind === 'phone' && pairedLater(there, entry)) ? `${id}#${entry.n}` : id;
   };
 }
-/** The PC that pairs a phone again stores its new row first and ends the earlier one right after it (pwa/service.ts pairPhone). */
-const PAIRING_MS = 5_000;
-/** Whether `entry` is a pairing of the phone `held` from before the one held here: it says nothing about that one. */
-const earlierPairing = (entry: DeviceEntry, held: DeviceRow): boolean => entry.kind === 'phone' && held.n !== undefined && held.n !== entry.n
-  && (entry.addedAt < (held.addedAt ?? 0) || (entry.removedAt !== undefined && held.removedAt === undefined && held.n > entry.n));
-/** Whether the phone `held`, which left, was paired again after that as `entry` says: a later pairing, not an old word of the one that left. */
-const pairedSince = (entry: DeviceEntry, held: DeviceRow): boolean => entry.kind === 'phone' && held.removedAt !== undefined && entry.removedAt === undefined
-  && held.n !== entry.n && entry.addedAt > (held.addedAt ?? 0) && entry.addedAt >= held.removedAt - PAIRING_MS;
+/**
+ * Where the phone entry `entry` goes among the rows of its key: the row of the same pairing, a row of its own beside them, or
+ * nowhere (an earlier pairing without a row id of its own). Beside them only the latest pairing is in use: `ended` is when the
+ * others left as long as nobody said it – the end their own PC gives them still comes and replaces it.
+ */
+function placeOf(db: Db, entry: DeviceEntry, keyed: DeviceRow): { row?: DeviceRow; ended?: number; latest?: boolean } | undefined {
+  const rows = deviceRows(db).filter((row) => row.key === entry.key).map((row) => ({ row, n: row.n, ref: row.id, addedAt: row.addedAt }));
+  const own = rows.find((held) => held.n !== undefined && samePairing(entry, held)) ?? rows.find((held) => held.n === undefined);
+  if (own) return { row: own.row };
+  const last = rows.reduce((a, b) => (pairedLater(b, a) ? b : a));
+  const later = pairedLater(entry, last);
+  if (!entry.ref || deviceRow(db, 'id', entry.ref)) return later ? { row: keyed } : undefined;
+  return { ended: later ? entry.addedAt : last.addedAt ?? entry.addedAt, latest: later };
+}
 /** What a user entry from elsewhere says of its record, kept for a device that does not hold it (entries.ts reads it there only). */
 const factsOf = (db: Db, n: number, entry: Partial<UserEntry>): void => {
   if (typeof entry.name === 'string' && entry.name) writeFacts(db, n, { name: entry.name, role: entry.role === 'ceo' ? 'ceo' : 'member', ...(entry.title ? { title: entry.title } : {}), status: entry.status === 'archived' || entry.status === 'removed' ? entry.status : 'active' });
@@ -181,11 +188,11 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     }
     const { entry } = input;
     const keyed = entry.key ? deviceRow(db, 'public_key', entry.key) : undefined;
-    // a phone paired again under its key: what its earlier row says is nothing about the one here; after it left it is in
-    // again as a row of its own, as on the PC that paired it – any other word of a device that left never brings it back
-    if (keyed && earlierPairing(entry, keyed)) return new Map<string, string>();
-    const back = keyed !== undefined && pairedSince(entry, keyed) && Boolean(entry.ref) && !deviceRow(db, 'id', entry.ref!);
-    const row = back ? undefined : keyed ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
+    // a phone paired again under its key has a row per pairing, as on the PC that paired it: what one says is nothing about
+    // another, and no word of a pairing that ended brings it back (who may bring a later one: company/rules.ts)
+    const place: ReturnType<typeof placeOf> = keyed && entry.kind === 'phone' && keyed.kind === 'phone' ? placeOf(db, entry, keyed) : { row: keyed ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined) };
+    if (!place) return new Map<string, string>();
+    const { row, ended, latest } = place;
     const holder = deviceRow(db, 'n', entry.n);
     const moved = new Map<number, number>();
     const pcs = new Map<number, number>();
@@ -197,7 +204,8 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
       db.run(`UPDATE devices SET n = ?, user_n = ?, name = ?, comm_only = ?, added_by = ?, added_at = ?, revoked_at = COALESCE(?, revoked_at) WHERE id = ?`,
         [entry.n, entry.user, entry.name, entry.commOnly ? 1 : 0, entry.addedBy ?? null, entry.addedAt, row.self ? null : entry.removedAt ?? null, row.id]); // this device itself never leaves by a list: a signed removal tells it
     } else {
-      addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n }, back);
+      addDevice(db, latest || ended === undefined ? entry : { ...entry, removedAt: entry.removedAt ?? ended }, entry.n, { user: (n) => n, device: (n) => n }, ended !== undefined);
+      if (latest && ended !== undefined) db.run('UPDATE devices SET revoked_at = ? WHERE public_key = ? AND id <> ? AND revoked_at IS NULL', [ended, entry.key, entry.ref!]);
     }
     writeSecurity(db, entry.n, pcSecurityOf(entry.security), entry.securityAt); // 2.1.83: absent (a PC before 151) keeps what the row says
     changed.push(['devices', entry.n]);
@@ -210,12 +218,12 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
 /**
  * A device of the other side's list that this device had no number for: a row I keep without one (removed before it got
  * one) takes the merged number; else it is stored as that list says (status offline). Until P5 a device row needs its
- * link id (`ref`): an entry without one is left to the next exchange that names it. `back`: a phone paired again after its
- * earlier row left, stored beside that one. True when a row was added.
+ * link id (`ref`): an entry without one is left to the next exchange that names it. `beside`: another pairing of a phone
+ * held here, stored beside its other rows. True when a row was added.
  */
-function addDevice(db: Db, entry: DeviceEntry, n: number, map: { user(n: number): number; device(n: number): number }, back = false): boolean {
+function addDevice(db: Db, entry: DeviceEntry, n: number, map: { user(n: number): number; device(n: number): number }, beside = false): boolean {
   const fields = [n, map.user(entry.user), entry.addedBy === undefined ? null : map.device(entry.addedBy), entry.addedAt] as const;
-  const kept = back ? undefined : (entry.key ? deviceRow(db, 'public_key', entry.key) : undefined) ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
+  const kept = beside ? undefined : (entry.key ? deviceRow(db, 'public_key', entry.key) : undefined) ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
   if (kept) {
     db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = ? WHERE id = ? AND n IS NULL', [...fields, kept.id]);
     return false;

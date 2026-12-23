@@ -161,7 +161,7 @@ export function nextDeviceNumber(db: Db): number {
  */
 export function numberDevice(db: Db, id: string, fields: { user: number; addedAt: number; addedBy?: number }): number | undefined {
   db.run(`UPDATE devices SET n = (SELECT COALESCE(MAX(n), 0) + 1 FROM devices), user_n = ?, added_by = ?,
-            added_at = MAX(?, COALESCE((SELECT MAX(MAX(COALESCE(earlier.added_at, 0) + 1, COALESCE(earlier.revoked_at, 0))) FROM devices earlier
+            added_at = MAX(?, COALESCE((SELECT MAX(MAX(COALESCE(earlier.added_at, 0), COALESCE(earlier.revoked_at, 0)) + 1) FROM devices earlier
               WHERE earlier.public_key = devices.public_key AND earlier.id <> devices.id), 0))
           WHERE id = ? AND n IS NULL AND revoked_at IS NULL AND COALESCE(json_extract(allow, '$.joinedAs'), '') <> 'employee'`,
   [fields.user, fields.addedBy ?? null, fields.addedAt, id]);

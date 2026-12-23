@@ -22,13 +22,13 @@ import { DevicesRepo } from '../devices/repo.ts';
 import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
-import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { isBack, isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { leaveOk, removalText, type Gone, type Leave } from '../../shared/company/index.ts';
+import { leaveOk, removalText, type Gone, type Leave, type Removal } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
 import { GONE_METHOD, Gones, MAX_GONE } from './gone.ts';
@@ -194,7 +194,7 @@ export class Company {
   }
 
   /** Whether this row of the list was ended by its device's own goodbye, not by somebody who took it out. */
-  wentItself(row: Pick<DeviceEntry, 'ref' | 'key'>): boolean { return this.gones.itself(row, this.state.removals()); }
+  wentItself(row: Pick<DeviceEntry, 'ref' | 'key' | 'addedAt'>): boolean { return this.gones.itself(row, this.state.removals()); }
 
   /** Offers this device's own goodbye to the linked PC `deviceId`: whether it answers that this device is off its list now. */
   async offerGone(deviceId: string, gone: Gone, timeoutMs: number): Promise<boolean> {
@@ -269,7 +269,8 @@ export class Company {
     const self = this.self();
     const me = self && numbers ? numbers.user(self.user) : undefined;
     const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
-    const removed = new Set(this.state.removals().map((removal) => fingerprintOf(fromB64url(removal.key))));
+    const back = (removal: Removal) => numbers !== undefined && liveDevice(numbers, removal.key) !== undefined && isBack(numbers, removal.key, removal.at);
+    const removed = new Set(this.state.removals().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
     // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
     for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
@@ -281,8 +282,9 @@ export class Company {
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
-    const body = { key, at: this.deps.clock.now(), by: this.selfKey };
     const device = liveDevice(numbers!, key);
+    // never before the pairing it ends, also where this clock is behind: only a pairing after the removal brings a phone back
+    const body = { key, at: Math.max(this.deps.clock.now(), device?.addedAt ?? 0), by: this.selfKey };
     if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, body.at); // what their person had left then (devices/sync/keep-one.ts)
     this.state.keepRemoval({ ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
     this.deps.removeHere(key, body.at);

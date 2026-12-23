@@ -80,7 +80,7 @@ export class Gones {
   }
 
   /** Whether this removed row went by its device's own goodbye, not because somebody took it out. */
-  itself(row: Pick<DeviceEntry, 'ref' | 'key'>, removals: readonly Removal[]): boolean {
-    return !removals.some((removal) => removal.key === row.key) && this.list().some((gone) => gone.ref === row.ref && gone.key === row.key);
+  itself(row: Pick<DeviceEntry, 'ref' | 'key' | 'addedAt'>, removals: readonly Removal[]): boolean {
+    return !removals.some((removal) => removal.key === row.key && removal.at >= row.addedAt) && this.list().some((gone) => gone.ref === row.ref && gone.key === row.key);
   }
 }

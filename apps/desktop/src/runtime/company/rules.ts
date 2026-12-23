@@ -16,6 +16,7 @@
 //   has: those are its own user's alone, also between two CEO users (devices/phones/whose.ts).
 // Owns: these rules. Never: storage, links or the person's answer.
 
+import { pairedLater } from '../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 
 /** How a device row is stored here (devices/repo.ts allow column). */
@@ -90,10 +91,12 @@ export function mayPlace(numbers: Numbers, by: number, forUser: UserEntry | unde
 /**
  * The device held here that `entry` is about: the one with its key, for an entry without a key the one with its row id. A
  * device that left stands only for itself: another entry under its key is a new one, which mayPlace has to let in (and
- * the key stays out all the same, unless it is a phone paired again after that: numbers/lists.ts put).
+ * the key stays out all the same, unless it is a phone paired again after that: numbers/lists.ts put). So is a phone's later
+ * pairing for somebody else: it is asked for the person it names, never for the one who had the phone before.
  */
-export function heldAs(numbers: Numbers, entry: Pick<DeviceEntry, 'key' | 'ref' | 'removedAt'>): DeviceEntry | undefined {
+export function heldAs(numbers: Numbers, entry: DeviceEntry): DeviceEntry | undefined {
   const row = entry.key ? numbers.deviceByKey(entry.key) : entry.ref ? numbers.deviceByRef(entry.ref) : undefined;
+  if (row?.kind === 'phone' && entry.kind === 'phone' && pairedLater(entry, row)) return row.user === entry.user ? row : undefined;
   return row?.removedAt === undefined || entry.removedAt !== undefined || row.ref === entry.ref ? row : undefined;
 }
 
@@ -113,8 +116,8 @@ export function placeable(numbers: Numbers, by: number, theirs: { users: UserEnt
   };
   const brought = new Set<string>(); // new persons, by their record: two numbers of a list can name the same one
   const may = new Set([...theirs.devices].sort((a, b) => a.addedAt - b.addedAt || a.n - b.n).filter((entry) => {
-    if (heldAs(numbers, entry)) return true;
     const user = userOf(entry.user);
+    if (heldAs(numbers, { ...entry, user: user?.n ?? entry.user })) return true;
     if (!user || !mayPlace(numbers, by, user)) return false;
     if (user.n === by || isCeo(numbers.user(by))) return true;
     if (brought.has(user.ref)) return false;
@@ -136,6 +139,17 @@ export function mayRemove(numbers: Numbers, by: string): string | undefined {
  */
 export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntry, 'kind' | 'user'>): boolean =>
   user !== undefined && user.status !== 'removed' && (isCeo(user) || (device.kind === 'phone' && device.user === user.n));
+
+/**
+ * Whether `entry` brings back a key that a CEO's device took out at `at` (signed): only a phone's pairing strictly later than
+ * that, made at a device of a CEO.
+ */
+export const bringsBack = (numbers: Numbers, entry: DeviceEntry, at: number): boolean =>
+  entry.kind === 'phone' && entry.addedAt > at && entry.addedBy !== undefined && isCeo(numbers.user(numbers.device(entry.addedBy)?.user ?? 0));
+
+/** Whether a phone taken out at `at` was brought back here since: that removal says nothing about it any more. */
+export const isBack = (numbers: Numbers, key: string, at: number): boolean =>
+  numbers.devices({ withRemoved: true }).some((device) => device.key === key && bringsBack(numbers, device, at));
 
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {
