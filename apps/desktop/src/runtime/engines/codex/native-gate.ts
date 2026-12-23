@@ -23,17 +23,25 @@ export type SecurityLookup = () => SecurityService | undefined;
 /** Whose turn a native step belongs to: the agent and its run (the service finds the run's chat and task). */
 export interface NativeTurn { agentId: string; runId?: string }
 
-/** The service when the company runs in Secure mode; undefined in Trust mode or without a service (today's flags). */
+/**
+ * The service when the company runs in Secure mode; undefined in Trust mode or without a service (today's flags).
+ * 23.12.2026: a service whose mode cannot be read counts as Secure – its gate then refuses what it cannot check (GATE_FAILED),
+ * where the turn ran with every step open before.
+ */
 export function secureService(lookup: SecurityLookup | undefined): SecurityService | undefined {
-  try {
-    const security = lookup?.();
-    return security?.current().mode === 'secure' ? security : undefined;
-  } catch { return undefined; }
+  const security = lookup?.();
+  return security && modeNow(security) === 'secure' ? security : undefined;
 }
 
 /** The company's security mode now ('trust' without a service): a Codex thread loaded under another mode is opened anew (engine.ts). */
 export function securityMode(lookup: SecurityLookup | undefined): string {
-  try { return lookup?.()?.current().mode ?? 'trust'; } catch { return 'trust'; }
+  const security = lookup?.();
+  return security ? modeNow(security) : 'trust';
+}
+
+/** The mode a service names; one that cannot say it is treated as the strict one. */
+function modeNow(security: SecurityService): string {
+  try { return security.current().mode; } catch { return 'secure'; }
 }
 
 /** Arguments that say what a step does. */

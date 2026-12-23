@@ -190,6 +190,22 @@ test('use, decline, add again and allowing extra usage are the person\'s click: 
   await assert.rejects(call('accounts.useFound', { key: 'k', extra: true }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 
+test('Trust AI mode opens the person\'s click to this company\'s own agents, never to a guest from another PC or company', async () => {
+  const { call, log } = handlers('trust', { host: { noScreen: true } }); // a phone: fetching a program there is a click too
+  const guest: ClientScope = { kind: 'owner', agentId: 'agt_other000001', guest: true, agentName: 'Other' };
+  const clicks = [
+    ['accounts.useFound', { key: 'codex:default' }],
+    ['accounts.update', { id: 'acc_x', extraUsage: true }],
+    ['accounts.install', { provider: 'codex' }],
+  ] as const;
+  for (const [method, params] of clicks) {
+    await assert.rejects(call(method, params, guest), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && /another PC or company/.test(error.message), method);
+  }
+  assert.deepEqual(log, [], 'nothing reached the service');
+  for (const [method, params] of clicks) await call(method, params, AGENT_WF);
+  assert.deepEqual(log, ['use codex:default', 'update acc_x {"extraUsage":true}', 'install codex'], 'its own agent does them');
+});
+
 // ------------------------------------------------------------------ who else gets a used login (U14)
 
 test('a used plan is not shared with the team until the person switches that on; only a plan login has the switch', async () => {
