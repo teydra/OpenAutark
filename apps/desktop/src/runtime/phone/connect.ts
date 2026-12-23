@@ -6,7 +6,7 @@
 // answers into results or clear errors, pair-then-connect (the connect port found nearby) and
 // which nearby phones are not connected yet. AdbPhone (adb.ts) runs these with its own adb.
 // Never: runs adb through a shell, puts the pairing code into an error, a log or a result, or
-// pairs/connects to anything but a validated host:port.
+// pairs/connects to anything but a validated host:port or an address Autark itself made.
 
 import { isIPv6 } from 'node:net';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -90,12 +90,14 @@ export async function pairPhone(run: AdbRun, address: string, code: string): Pro
   throw new WorkforceError('unavailable', `Pairing with ${target.address} did not complete${lastLine(out) ? `: ${lastLine(out)}` : ''}.`);
 }
 
-/** `adb connect host:port` to a paired phone; `already` when adb was connected before. */
-export async function connectPhone(run: AdbRun, address: string): Promise<{ address: string; already: boolean }> {
-  const target = parseAddress(address);
+/** `adb connect host:port` to a paired phone; `already` when adb was connected before. `made`: Autark itself listens there for this
+ *  one adb (app-shell.ts), so the address is taken as it is; it can be a file. */
+export async function connectPhone(run: AdbRun, address: string, made = false): Promise<{ address: string; already: boolean }> {
+  const target = made ? { address } : parseAddress(address);
   const out = said(await run(['connect', target.address], { timeoutMs: 20_000, allowFailure: true }));
   if (/already connected to/i.test(out)) return { address: target.address, already: true };
   if (/^\s*connected to /im.test(out)) return { address: target.address, already: false };
+  if (made) throw new WorkforceError('unavailable', `adb did not come${lastLine(out) ? `: ${lastLine(out)}` : ''}.`);
   if (/authenticate|unauthorized/i.test(out)) {
     throw new WorkforceError('unavailable', `The phone at ${target.address} did not accept this PC. Pair it first with the code from "Pair device with pairing code".`);
   }
@@ -106,10 +108,10 @@ export async function connectPhone(run: AdbRun, address: string): Promise<{ addr
   throw new WorkforceError('unavailable', `Could not connect to ${target.address}${lastLine(out) ? `: ${lastLine(out)}` : ''}.`);
 }
 
-/** `adb disconnect <serial>` for a phone on wireless debugging; `was` false when it was not connected. */
-export async function disconnectPhone(run: AdbRun, serial: string): Promise<{ serial: string; was: boolean }> {
+/** `adb disconnect <serial>` for a phone on wireless debugging; `was` false when it was not connected. `made` as in connectPhone. */
+export async function disconnectPhone(run: AdbRun, serial: string, made = false): Promise<{ serial: string; was: boolean }> {
   const value = typeof serial === 'string' ? serial.trim() : '';
-  const target = MDNS_SERIAL.test(value) ? value : (() => {
+  const target = made || MDNS_SERIAL.test(value) ? value : (() => {
     try { return parseAddress(value).address; } catch { throw new WorkforceError('bad_request', 'Only phones on wireless debugging can be disconnected here (unplug a USB cable instead).'); }
   })();
   const out = said(await run(['disconnect', target], { timeoutMs: 15_000, allowFailure: true }));
