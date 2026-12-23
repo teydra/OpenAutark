@@ -2,10 +2,11 @@
 // the person's own company has two under it that are nothing to each other: the person's own stays theirs – nothing of the
 // company's comes into it, no removal reaches it, and none of its lines go there (access.ts taken, employee.ts goesBack).
 // It is theirs when something was done in it before they joined and this PC held agents or tasks of their own then. A PC
-// that is only their seat takes the company's room, whatever its old local one held. Two that an app before this one mixed
-// stay as they are, and from then on nothing more goes either way. The person's own PCs say to each other which of the two a
-// line is about (kind.ts Wire.own), because one of them can hold the company's and another theirs – also a PC that was away
-// while another one joined, and is the member's only through the lists since.
+// that is only their seat takes the company's room, whatever its old local one held; what was in that one goes nowhere, not
+// to the person's other PCs either (fromBefore). Two that an app before this one mixed stay as they are, and from then on
+// nothing more goes either way. The person's own PCs say to each other which of the two a line is about (kind.ts Wire.own),
+// because one of them can hold the company's and another theirs – also a PC that was away while another one joined, and is
+// the member's only through the lists since.
 // Owns: which of the two it is. Never: writes or removes a row of either.
 
 import { json, type Db } from '../../db/database.ts';
@@ -46,9 +47,23 @@ export function withRoom(db: Db, wire: Wire): Wire {
   return own || fromCompany(db, COMPANY_ROOM_ID) ? { ...wire, own } : wire;
 }
 
+/**
+ * Whether a line is about the old local first meeting of a PC that is only the person's seat: made on one of their PCs before
+ * that PC joined the company. It stays there – to the others it would look like the company's, and they would pass it on.
+ */
+export function fromBefore(db: Db, wire: Pick<Wire, 'k' | 'id' | 's'> & Partial<Pick<Wire, 'by' | 'at'>>): boolean {
+  if (!aboutRoom(db, wire)) return false;
+  const maker = db.get<{ self: number; at: number | null }>(
+    'SELECT d.self, d.added_at AS at FROM devices d JOIN devices me ON me.self = 1 WHERE d.id = ? AND (d.self = 1 OR d.user_n = me.user_n)', [wire.by ?? '']);
+  const joined = !wire.by || maker?.self ? joinedAt(db) : maker?.at;
+  const made = wire.k === 'messages' && typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.at ?? 0;
+  return Boolean(joined) && made < Number(joined) && !theirRoom(db);
+}
+
 /** Whether a line from another PC of the person is about the other first meeting than the one this PC holds. */
 export function otherRoom(db: Db, wire: Wire, self: string): boolean {
   if (!aboutRoom(db, wire)) return false;
+  if (wire.own !== true && fromBefore(db, wire)) return true; // a seat with an app before this one sends its old local one
   const own = theirRoom(db);
   if (wire.own === true) {
     if (!own && fromCompany(db, COMPANY_ROOM_ID)) return true;
@@ -87,14 +102,17 @@ export function staysOwn(db: Db, id: string, by: string): boolean {
 
 /**
  * When this PC joined the company as the person's. Its own row says it: the company's list names when this PC was accepted
- * and by whom (numbers/lists.ts join). The rows of the company's PCs do not – they come with that list, each dated when the
- * company added it, often long before. Only a link from before there were lists has a time of its own. Undefined: it joined
- * nothing itself (another PC of the person did, and it knows the company through the lists).
+ * (numbers/lists.ts join) – by a PC of the company, or by one of the person's own that was in the company by then. The rows
+ * of the company's PCs do not: they come with that list, each dated when the company added it, often long before. Only a
+ * link from before there were lists has a time of its own. Undefined: it joined nothing itself (another PC of the person did
+ * later than the two were linked, and it knows the company through the lists).
  */
 function joinedAt(db: Db): number | undefined {
+  // `first`: a PC of the person's the company accepted, this one or one that was in before it.
   const accepted = db.get<{ at: number | null }>(
-    `SELECT me.added_at AS at FROM devices me JOIN devices there ON there.n = me.added_by
-      WHERE me.self = 1 AND json_extract(there.allow, '$.joinedAs') IN ('employee', 'colleague')`)?.at;
+    `SELECT me.added_at AS at FROM devices me JOIN devices first ON first.user_n = me.user_n AND first.added_at <= me.added_at
+        JOIN devices there ON there.n = first.added_by
+      WHERE me.self = 1 AND me.added_by IS NOT NULL AND json_extract(there.allow, '$.joinedAs') IN ('employee', 'colleague') LIMIT 1`)?.at;
   const at = accepted ?? db.get<{ at: number | null }>(
     "SELECT MIN(paired_at) AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') = 'employee' AND paired_at IS NOT added_at")?.at;
   return at ? Number(at) : undefined;

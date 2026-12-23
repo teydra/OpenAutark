@@ -27,7 +27,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
-import { aboutOwnRoom, otherRoom, withRoom } from './own-room.ts';
+import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -77,7 +77,7 @@ export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
-export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
+export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> & Partial<Pick<Wire, 'by' | 'at'>>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === ASSIGNED) return ceo(self.user) && (ceo(to.user) || !isRights(wire.id)); // nobody takes it from a member (taken); rights stay with CEO users
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
@@ -85,6 +85,7 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
+  if (!ceo(self.user) && !windowed(to.device) && fromBefore(s.db, wire)) return false; // it never was the company's
   if (same(self, to)) return true; // a person's own devices hold the same
   if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
