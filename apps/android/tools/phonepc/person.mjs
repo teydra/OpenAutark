@@ -17,7 +17,7 @@ const READER = '/data/local/tmp/read.jar';
 const SETUP = 'ShellSetup'; // the app's page "Full access"
 
 /** A line in adb's user shell; finding nothing is an answer. */
-const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
+export const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
 const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
 const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
@@ -40,6 +40,12 @@ export class Person {
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
   /** The app in front of the person, by Android's own word. */
   async front() { return /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(await mine('dumpsys activity activities'))?.[1] ?? 'none'; }
+  /** The display that app is on, by Android's own list; undefined: on none. */
+  async on(app) {
+    const parts = (await mine('dumpsys activity activities')).split(/^\s*Display #(\d+) /m);
+    const there = parts.findIndex((text, at) => at % 2 === 0 && at > 0 && new RegExp(`Hist +#\\d+: ActivityRecord\\{[^\\n]* ${app.replaceAll('.', '\\.')}/`).test(text));
+    return there < 0 ? undefined : Number(parts[there - 1]);
+  }
   comes(name, ms) { return until(() => this.front(), (front) => front.includes?.(name), `${name} in front`, ms, 700); }
   async keyboard() { const text = await mine('dumpsys input_method'); return (/mInputShown=(\w+)/.exec(text) ?? /mIsInputViewShown=(\w+)/.exec(text))?.[1] === 'true'; }
 
@@ -130,6 +136,12 @@ export class Person {
   }
   /** At home, and the agent's app not running. */
   async goesHome() { await key('HOME'); await mine(`am force-stop ${AGENTS}`); await sleep(1500); }
+  closes(app) { return mine(`am force-stop ${app}`); }
+  /** Autark's app opened from the home screen. */
+  async opens(app) {
+    await mine(`am start -W --display 0 -f 0x10200000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${app}/com.teydralab.autark.android.MainActivity`);
+    await this.comes(`${app}/`, 30_000); await sleep(1500);
+  }
   /** Their own app in front, a word begun in its field, the keyboard open. */
   async beginsToWrite(word) {
     await mine(`am force-stop ${THEIRS}`); await this.listens();

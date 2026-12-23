@@ -555,7 +555,10 @@ anywhere else in the Linux.
   agent opens brings adb. Then it reads, taps twice and types in a small test app (`probe/`) while the person writes in another, and once
   more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
   no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
-  sockets, and the app listens on no port it did not have before;
+  sockets, and the app listens on no port it did not have before. Then the agent opens Autark's own app there, reads it, taps from page
+  to page and takes a picture (`own-app.mjs`; the picture is in the run's artifact). A yes to paid use given on that screen does not
+  count, and the same yes on the person's screen does; for a company that is not on this phone the app shows nothing; and the switch to
+  Secure mode, made by touch while the agent works, closes the second screen at once, so its next app opens in front of the person;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
