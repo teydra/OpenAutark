@@ -63,6 +63,14 @@ test('an update keeps its time, then open work goes on', () => {
   assert.deepEqual(need({ run, work: work(true) }), { at: run.at + UPDATE_GRACE_MS, why: 'open' });
 });
 
+test('a company that ended itself to rest holds nothing: open work starts it at once, its next time at that time', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });
+  assert.deepEqual(need({ run, work: work(false, NOW + 90 * MIN) }), { at: NOW + 90 * MIN, why: 'due' });
+  assert.equal(need({ run, work: work(false) }), undefined, 'nothing to do: it stays at rest');
+  assert.equal(need({ run, work: { ...work(false, run.at - 2 * MIN), at: run.at - MIN } }), undefined, 'a time the running app already had');
+});
+
 test('from the third unexpected end in a row every start waits: 30 minutes from the last one, then twice as long each time, at most 8 hours', () => {
   const run = (fails: number) => ({ state: 'running', at: NOW - MIN, pid: 7, fails } as const); // the end just found comes on top
   assert.deepEqual(need({ run: run(1), work: work(true) }), { at: NOW, why: 'open' }, 'the second end');

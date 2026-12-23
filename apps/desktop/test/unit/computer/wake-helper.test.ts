@@ -10,7 +10,8 @@
 //    made again.
 // 4. When the company is needed (12.1.3): the C# rule answers like shared/model/company-need.ts for thousands of inputs, and both real
 //    helpers – this one and the Node one (runtime/devices/sleeper-main.ts, on every system) – start the stand-in app for open work and
-//    due times, once and in the background, and leave it closed when the rule says so.
+//    due times, once and in the background, and leave it closed when the rule says so. A company that stood still ends itself through
+//    the real quit (main/company-rest.ts, main/shutdown.ts) and is started again at its due time.
 // 5. When the meeting server's name cannot be looked up (12.1.8): both real helpers go to its last address, only for the same host and
 //    only with TLS, and the certificate check stays on the host name (a stand-in server with a certificate made here).
 // Owns: these assertions and their throwaway data folders. Never: touches the person's Autark, its data folders or the broker service.
@@ -31,6 +32,10 @@ import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-clien
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { PAIR_INFO, boxSigned, helloText, openJson, sealJson, toBox, type CounterCipher } from '../../../src/shared/link/index.ts';
 import { needOf } from '../../../src/shared/model/company-need.ts';
+import { REST_AFTER_MS } from '../../../src/shared/model/company-rest.ts';
+import { REST_LOOK_MS, watchRest } from '../../../src/main/company-rest.ts';
+import { RunStateMarks, readRunState, writeRunState } from '../../../src/main/launcher.ts';
+import { stopHarness } from '../main/stop-harness.ts';
 
 const framework = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const csc = path.join(framework, 'csc.exe');
@@ -88,7 +93,7 @@ function needCases(): string[] {
   const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, { at: 'x', open: false, next: now - 300 * min }, ...[true, false].flatMap((open) => [null, ...times].flatMap((next) => [1, now - min].map((at) => ({ v: 1, at, open, next }))))];
   const marks = [undefined, null, 'x', now - 600 * min, since - 1, since, now - min, now, now + 60 * min, now + 1440 * min - 1, now + 1440 * min];
   const fails = [undefined, null, 'x', -1, 0, 1, 2, 2.5, 3, 5, 6, 40];
-  const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit' }, {}];
+  const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit', by: 'rest' }, { state: 'quit' }, {}];
   const runs: unknown[] = [undefined, null, 'x', ...kinds.flatMap((kind) => marks.flatMap((at) => fails.map((row) => ({ ...kind, at, fails: row }))))];
   const lines: string[] = [];
   for (const run of runs) for (const work of works) for (const nextDue of work === undefined ? [null, now - 30_000, now + 9 * min] : [now + 9 * min]) {
@@ -564,6 +569,31 @@ for (const twin of ['native', 'node'] as const) {
     assert.equal(s.exited(), false);
     assert.ok(logOf(s).includes(`open work starts the app at ${new Date(last + 30 * 60_000).toISOString()}`), logOf(s));
     s.helper!.kill();
+  });
+
+  test(`rested (${twin} helper): a company that stood still ends itself, and its due time starts it again`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const due = Date.now() + 12_000;
+    writeRunState(s.data, { state: 'running', at: Date.now() - 1_000, pid: process.pid });
+    put(s, 'work-state.json', { ...workState(false, due), at: Date.now() - 500 });
+    // the real quit (shutdown.ts) with its real run state and the real helper; only Electron and the runtime are played
+    const h = stopHarness(s.data, { marks: new RunStateMarks(s.data), startSleeper: () => startHelper(s) });
+    let clock = due - 120 * 60_000; // the watch's own clock: half an hour passes in one go
+    const watch = watchRest({
+      packaged: true, waker: { script: sleeperMain, helper: twin === 'native' ? helperExe : undefined, dataDir: s.data },
+      wakeHelper: () => true, window: () => false, bubble: () => false, updating: () => false,
+      ask: async () => ({ busy: [], next: due, mark: 'still', awake: false }),
+      rest: (awake) => h.stop.rest(awake), log: () => undefined, now: () => clock, setTimer: () => 0, clearTimer: () => undefined,
+    });
+    let looks = 0;
+    for (; readRunState(s.data)?.state === 'running' && looks < 60; clock += REST_LOOK_MS) { await watch.look(); looks++; }
+    assert.equal(looks, REST_AFTER_MS / REST_LOOK_MS + 1, 'after half an hour of standing still, not before');
+    await h.done;
+    const rest = readRunState(s.data);
+    assert.deepEqual([rest?.state, rest?.by], ['quit', 'rest']);
+    if (Date.now() < due - 500) assert.deepEqual(s.stubLog(), [], 'nothing needs it yet: closed');
+    await startedOnce(s);
+    assert.ok(Date.now() >= due, 'not before its time');
   });
 }
 

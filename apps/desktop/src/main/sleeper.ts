@@ -1,8 +1,9 @@
 // Main's side of the wake helper (runtime/devices/sleeper.ts) – what waits at the meeting server while the app is closed, so
 // my own PCs and phones can start it again. Two ways it starts:
 // 1. Main starts it after the person's own quit when the runtime said a wake is possible (devices.bye answered
-//    `sleeper: true`: <data>/wake.json written), and at a launcher start that does not start the app while that file is there
-//    (launcher-companies.ts does the same for the other companies of this PC).
+//    `sleeper: true`: <data>/wake.json written), after a company ended itself to rest (company-rest.ts), and at a launcher
+//    start that does not start the app while that file is there (launcher-companies.ts does the same for the other companies
+//    of this PC).
 // 2. Windows: while "Wake while closed" (devices.wakeHelper, absent = on) is on, the installed app keeps a registration file at
 //    <Local AppData>\AutarkDesktopBroker\wakers\<key>.json (shared/model/launch.ts WakerRegistration); the desktop broker
 //    service (resources/broker/Waker.cs) reads it and starts the helper whenever neither the app nor a helper runs.
@@ -26,12 +27,13 @@ export const WAKE_FILE = 'wake.json';
 const unpacked = (file: string) => file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
 
 /**
- * After the quit: only the person's own quit, and only when the runtime wrote the helper's file. Never at 'system': that mark is
+ * After the quit: the person's own, when the runtime wrote the helper's file – and always when the company ended itself to rest:
+ * nothing else would bring it back (startSleeper looks for the file itself). Never at 'system': that mark is
  * made only once the session really ends (session-end.ts), a process started then dies with it, and on Windows it can bring up an
  * error box (0xc0000142) that holds the shutdown. After the restart the sign-in task looks after the company.
  */
 export function sleeperAtQuit(by: QuitBy | undefined, bye: { sleeper?: boolean } | undefined): boolean {
-  return by === 'person' && bye?.sleeper === true;
+  return by === 'rest' || (by === 'person' && bye?.sleeper === true);
 }
 
 /** At a launcher start that leaves the app closed – the person had quit, nothing needs it, or it ended unexpectedly too often – with the helper's file there. */

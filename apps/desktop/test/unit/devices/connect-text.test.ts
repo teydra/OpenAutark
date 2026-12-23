@@ -202,6 +202,12 @@ test('a PC whose Autark waits to be started reads "On, Autark closed", with when
   assert.deepEqual(waits({ away: { reason: 'update', at: NOW } }), ['offline', 'Updating… · since 14:02'], 'it comes back by itself');
   assert.deepEqual(waits({ status: 'online' }), ['online', 'Connected now']);
 });
+
+test('a PC whose company stood still and ended itself reads "Resting", whether its helper was asked yet or not', () => {
+  const away = { reason: 'quit', at: NOW, rests: true } as const;
+  assert.deepEqual(state({ status: 'offline', lastSeenAt: 1, away }), ['offline', 'Resting · 14:02']);
+  assert.deepEqual(state({ status: 'offline', lastSeenAt: 1, away }, { waiting: true }), ['offline', 'Resting · 14:02']);
+});
 const copy = (name: string, extra: Partial<FolderMember> = {}): FolderMember => ({ id: `m_${name}`, device: `dev_${name}`, name, path: `/${name}`, online: true, files: 3, waiting: 0, problems: 0, ...extra });
 
 test("a device's copy of a synced folder in a word or two: up to date only when it is there, works, has read its files and misses none", () => {

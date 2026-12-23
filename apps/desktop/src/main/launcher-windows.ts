@@ -3,7 +3,7 @@
 // main code loads; a start that goes on hands over to a detached ordinary start), MultipleInstancesPolicy
 // IgnoreNew, triggers: at the person's sign-in; 30 s after a crash ('Application Error' 1000) or hang
 // ('Application Hang' 1002) in the Application log whose event data names this executable's full path; and
-// one time trigger at the next due work – written only on an update's quit from next-due.json (a quit by the
+// one time trigger at the next due work – written only on the quit of an update or of a company at rest, from next-due.json (a quit by the
 // person removes it) (`armDueStart`: no schtasks call per re-arm of the scheduler, none when that time is
 // unchanged). With "Wake this PC for scheduled work" (preferences.wakeForWork, absent = on) the task has WakeToRun
 // and, while the app runs, its time trigger follows next-due.json (`armDueStart` 'running', desktop.ts),
@@ -159,13 +159,13 @@ export async function windowsTask(mode: LaunchMode, deps: WindowsTaskDeps): Prom
 }
 
 /**
- * A deliberate quit (the person's or an update's; not the system ending the session): an update's quit sets the
+ * A deliberate quit (the person's, an update's or a rest; not the system ending the session): an update's and a rest set the
  * task's one time trigger at the runtime's next due work (next-due.json, settled at runtime stop), the person's
  * removes it – a schtasks process only when that time changed; overdue work waits for the next start. 'running' (wake on
  * only): the same trigger while the app runs, at each new next-due.json, so it wakes the PC. Never throws.
  */
 export async function armDueStart(enabled: boolean, by: QuitBy | 'running' | undefined, deps: WindowsTaskDeps, budgetMs = QUIT_TIMEOUT_MS): Promise<void> {
-  if (!enabled || (by === 'running' ? !deps.wake : by !== 'person' && by !== 'update') || deps.platform !== 'win32' || !deps.packaged || deps.testMode) return;
+  if (!enabled || (by === 'running' ? !deps.wake : by !== 'person' && by !== 'update' && by !== 'rest') || deps.platform !== 'win32' || !deps.packaged || deps.testMode) return;
   try {
     const now = deps.now?.() ?? Date.now();
     const next = readNextDue(deps.dataDir);

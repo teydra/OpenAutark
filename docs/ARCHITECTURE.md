@@ -317,6 +317,12 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+* **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
+  time or on a start from another device. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
+  awake (`compose/rest-readiness.ts`, `system.restReadiness`), the rule is `shared/model/company-rest.ts`: 30 minutes without
+  a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
+  notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
+  is planned: `run-state.json` says `by: "rest"`, linked PCs keep `away.rests` and start it when it has to act (`devices/rest-wake.ts`).
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no

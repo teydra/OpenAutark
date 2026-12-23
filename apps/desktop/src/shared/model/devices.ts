@@ -32,6 +32,8 @@ export interface DeviceCaps {
   onPhone?: string;
   /** 22.12.2026 (2.1.101): phones that say themselves whether agents may work on them (device ids), as that PC last heard: their switch is on the phone. */
   switchPhones?: string[];
+  /** 23.12.2026: that PC's version starts a resting PC of mine when it has something for it (runtime/devices/rest-wake.ts); without it this PC does not rest. */
+  restWakes?: boolean;
 }
 
 /**
@@ -47,8 +49,12 @@ export const LINK_STALE_MS = 5 * 60_000;
 
 /** Why a linked PC is away: the person closed its app, it installs an update, or its Windows session ended. */
 export type AwayReason = 'quit' | 'update' | 'session-end';
-/** What a linked PC said with `device.bye` right before a deliberate stop (cleared when its link is back). */
-export interface DeviceAway { reason: AwayReason; at: number }
+/**
+ * What a linked PC said with `device.bye` right before a deliberate stop (cleared when its link is back). `rests`: nobody quit it –
+ * its company stood still and ended itself, and starts again when something is due or for it (shared/model/company-rest.ts); it
+ * comes with 'quit', which is all an older version reads.
+ */
+export interface DeviceAway { reason: AwayReason; at: number; rests?: true }
 
 /**
  * system.update's answer (E4): what the PC's own updater says right after its fresh check – 'downloading' / 'downloaded' /

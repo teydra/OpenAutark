@@ -63,6 +63,9 @@ export function missed(services: object, deviceId: string, who: Missed): boolean
   return true;
 }
 
+/** An agent waits here for a PC to come back: in memory only, so a company that ends now would forget it (compose/rest-readiness.ts). */
+export const waitsForDevice = (services: object): boolean => (states.get(services)?.pending.size ?? 0) > 0;
+
 /**
  * The device.upserted listener (wired beside startSync, main.ts): a PC that turned online and stayed online for its
  * wait wakes each of its entries once. Online again while waiting changes nothing; any other status stops the wait.

@@ -33,8 +33,8 @@ function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'>
 }
 
 /** What a PC can do as the list says it: its app phones are listed apart by number, its wake key is no fact for the AI. */
-function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey' | 'onPhone' | 'switchPhones'> & { wakeable?: true } {
-  const { appPhones: _phones, onPhone: _inside, switchPhones: _own, ...rest } = wakeSafeCaps(caps); // main 63d926cd: no wake helper key, only that it can be woken
+function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey' | 'onPhone' | 'switchPhones' | 'restWakes'> & { wakeable?: true } {
+  const { appPhones: _phones, onPhone: _inside, switchPhones: _own, restWakes: _rests, ...rest } = wakeSafeCaps(caps); // main 63d926cd: no wake helper key, only that it can be woken
   return rest;
 }
 

@@ -32,6 +32,7 @@ test('the words', () => {
   const konrad = { name: 'Konrad', pc: 'Tower' };
   assert.equal(pcOffLine(konrad), 'Konrad runs on Tower, and Tower can\'t be reached right now – the work waits there until it is back.', 'nothing known yet');
   assert.equal(pcOffLine(konrad, { waiting: true }), 'Konrad runs on Tower. Tower is on, but Autark is closed there – the work waits until it starts.');
+  assert.equal(pcOffLine(konrad, { waiting: true, rests: true }), 'Konrad runs on Tower. Autark is resting there and starts by itself when there is work.');
   assert.equal(pcOffLine(konrad, { waiting: false }), 'Konrad runs on Tower, and Tower can\'t be reached – it may be off, asleep or offline. The work waits there until it is back.');
   assert.equal(pcOffLine(konrad, { waiting: true, error: 'Autark did not start on Tower. Try again, or open it there.' }),
     'Konrad runs on Tower. Autark did not start on Tower. Try again, or open it there. The work waits there until it is back.', 'why the last start brought nothing comes first');

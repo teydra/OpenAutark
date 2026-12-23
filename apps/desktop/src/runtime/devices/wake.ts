@@ -110,6 +110,12 @@ export async function helperWaits(waker: Waker | undefined, device: DeviceRecord
   return Boolean((await findHelper(waker, device, AbortSignal.timeout(timeoutMs))).entry);
 }
 
+/** The start of an own PC whose company rests (Device.away.rests), when this PC has something for it (rest-wake.ts); true: its helper took it. */
+export async function startResting(record: DeviceRecord | undefined, online: boolean, signedWake: () => Promise<void>): Promise<boolean> {
+  if (!record || !ownPc(record) || online || !record.away?.rests) return false;
+  try { await signedWake(); return true; } catch { return false; }
+}
+
 /** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed. */
 export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number): Promise<void> {
   const { record, fp, entry } = await findHelper(waker, device);

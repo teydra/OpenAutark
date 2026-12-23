@@ -16,6 +16,7 @@ test('the helper after a quit: only the person\'s, only when the runtime wrote i
   assert.equal(sleeperAtQuit('person', undefined), false, 'no answer from the runtime');
   assert.equal(sleeperAtQuit('system', { sleeper: true }), false, 'the session ends: the helper would end with it');
   assert.equal(sleeperAtQuit('update', { sleeper: true }), false, 'an update starts the app again itself');
+  assert.equal(sleeperAtQuit('rest', undefined), true, 'a company at rest always has its helper: nothing else starts it');
 });
 
 test('the helper at a launcher start: one that leaves the app closed, with the file there', () => {

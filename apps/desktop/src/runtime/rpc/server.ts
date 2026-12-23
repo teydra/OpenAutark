@@ -118,6 +118,11 @@ export class RpcServer {
     return this.clients.size;
   }
 
+  /** Someone uses this company over a connection: anyone but main's own link and the window's (main itself says whether a window shows; compose/rest-readiness.ts). */
+  get used(): boolean {
+    return [...this.clients].some(({ scope }) => !(scope.kind === 'owner' && (scope.main || scope.desktop)));
+  }
+
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
     return this.table.methods();

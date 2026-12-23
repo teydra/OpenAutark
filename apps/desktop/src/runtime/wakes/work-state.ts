@@ -108,6 +108,9 @@ export class WorkStateFile {
     while (this.running) await this.running;
   }
 
+  /** The word as it is this moment, not the bundled one on disk (compose/rest-readiness.ts); undefined: it could not be read. */
+  now(): Word | undefined { return this.word(); }
+
   private changed(): void {
     const last = this.wanted ?? this.written;
     if (!last?.open) {

@@ -133,6 +133,14 @@ test('Windows: one task, created once, again when the installation moved, no log
   assert.deepEqual(h.lines, []);
 });
 
+test('Windows: a company that goes to rest leaves the time trigger at its next due work', async () => {
+  const h = harness('win32', 'win-rest');
+  await applyLauncher('login', h.deps);
+  h.due(NOW + 120 * MIN);
+  await armDueStart(true, 'rest', h.deps);
+  assert.match(h.xmls.at(-1)!, /<StartBoundary>2026-10-25T14:00:00Z<\/StartBoundary>/);
+});
+
 test('Windows: an update quit writes the one time trigger at the next due work, a quit by the person removes it – only when that time changed', async () => {
   const h = harness('win32', 'win-due');
   await applyLauncher('login', h.deps);

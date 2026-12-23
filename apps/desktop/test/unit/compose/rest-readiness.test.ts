@@ -1,0 +1,224 @@
+// What keeps a company awake (runtime/compose/rest-readiness.ts), on a real database: one case per kind of busy, each on a
+// company that is still without it – so a case proves its own word and that nothing else says it. A new check without a
+// case here fails the first test.
+// Owns: these assertions. Never: the rule and its times (test/unit/shared/company-rest.test.ts), a real device or network.
+
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { BROWSER_USED_MS, CHECKS, restReadiness, worksFor, type RestSources } from '../../../src/runtime/compose/rest-readiness.ts';
+import { missed } from '../../../src/runtime/devices/back-wake.ts';
+import { foldersOf } from '../../../src/runtime/devices/folders/service.ts';
+import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
+import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
+import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
+import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { CallLiveHub } from '../../../src/shared/model/call-live.ts';
+import { HUMAN_ID } from '../../../src/shared/model/org.ts';
+import { agent } from '../chat/harness.ts';
+import { rpcFixture } from '../rpc/s1-helpers.ts';
+
+const MINUTE = 60_000;
+
+/** A company at rest-readiness: set up, one own phone that is offline, a meeting server, nothing going on. */
+function stillCompany(t: TestContext) {
+  const f = rpcFixture();
+  t.after(f.cleanup);
+  const s = f.services as RuntimeServices;
+  const repo = new DevicesRepo(f.db);
+  const kv = new KvRepo(f.db);
+  const online = new Set<string>();
+  const held = { secrets: [] as Array<{ id: string }>, mailboxes: [] as Array<{ transport: string }>, waiting: false };
+  Object.assign(s, {
+    devices: { list: () => repo.list(), self: () => repo.self(), online: (id: string) => online.has(id) },
+    secrets: { list: () => held.secrets },
+    apps: { list: () => held.mailboxes },
+    notifications: { ...s.notifications, get waiting() { return held.waiting; } },
+    host: { ...s.host, app: { packaged: true } },
+  });
+  const device = (id: string, kind: 'pc' | 'phone' | 'browser', extra: Partial<DeviceRecord> = {}): DeviceRecord => {
+    const pub = rawPublic(generateEd25519().publicKey);
+    return repo.upsert({ id, name: id, kind, role: 'home', fingerprint: fingerprintOf(pub), publicKey: b64url(pub), addresses: [], caps: {}, status: 'offline', self: false, pairedAt: f.clock.now(), ...extra } as DeviceRecord);
+  };
+  device('dev_here', 'pc', { self: true });
+  device('dev_phone', 'phone');
+  s.settings.update({ devices: { relay: 'wss://meet.example/autark' }, onboarding: { step: 'done' } } as never);
+  f.org.add(agent('ag_a', 'Ada'));
+
+  const from = {
+    s,
+    core: {
+      dispatcher: f.dispatcher, leases: [] as Array<{ owner: string; turn?: boolean }>,
+      supervisor: { leases: () => from.core.leases },
+      word: { open: false, next: null } as { open: boolean; next: number | null } | undefined,
+      workState: { now: () => from.core.word },
+    },
+    isUsed: false, hasBrowser: false, held: false, typed: -Infinity,
+    state: { incoming: [] as unknown[] } as Record<string, unknown>, open: [] as Array<{ status: string }>,
+    used: () => from.isUsed, browserOpen: () => from.hasBrowser, peerHeld: () => from.held, typedAt: () => from.typed,
+    remote: { state: () => from.state, invites: () => from.open },
+  };
+  const read = () => restReadiness(from as unknown as RestSources);
+  return {
+    f, s, kv, repo, from, held, online, device, read, busy: () => [...read().busy],
+    now: () => f.clock.now(),
+    /** Another PC of the same person: online, on this version, and it has everything from here. */
+    tower: (extra: Partial<DeviceRecord> = {}) => {
+      const record = device('dev_tower', 'pc', { caps: { restWakes: true } as DeviceRecord['caps'], status: 'online', ...extra });
+      online.add(record.id);
+      kv.set(HAS_NS, String(record.n), { after: 1_000 }, f.clock.now());
+      return record;
+    },
+    /** A line of the change list. */
+    line: (kind: string, seq: number) => f.db.run('INSERT INTO feed (kind, id, seq, l, at) VALUES (?, ?, ?, ?, ?)', [kind, `x${seq}`, seq, seq, f.clock.now()]),
+  };
+}
+type Company = ReturnType<typeof stillCompany>;
+
+/** What makes each word true. */
+const CASES: Record<string, (c: Company) => unknown> = {
+  work: (c) => { c.f.dispatcher.active = [{ agentId: 'ag_a' } as never]; },
+  process: (c) => c.from.core.leases.push({ owner: 'shell:build' }),
+  browser: (c) => { c.from.hasBrowser = true; },
+  client: (c) => { c.from.isUsed = true; },
+  phone: (c) => c.repo.seen('dev_phone', 'online', c.now()),
+  page: (c) => c.device('dev_page', 'browser', { lastSeenAt: c.now() - BROWSER_USED_MS + MINUTE }),
+  typing: (c) => { c.from.typed = c.now() - 1_000; },
+  call: (c) => useCallHub(c.s, { all: () => [{ conversationId: 'c1' }] } as unknown as CallLiveHub),
+  'phone-answering': (c) => c.s.settings.update({ calls: { phone: { answer: true } } } as never),
+  watch: (c) => c.f.tasks.create({ title: 'Watch the folder', assigneeId: 'ag_a', createdBy: HUMAN_ID, watch: { on: { folder: 'C:/in' }, since: c.now() } } as never),
+  mail: (c) => c.held.mailboxes.push({ transport: 'mail' }),
+  folder: (c) => foldersOf(c.s).store.setMember('fo', 'here', { name: 'Papers', device: 'dev_here', path: 'C:/papers' }),
+  feedback: (c) => {
+    mkdirSync(path.join(c.s.paths.resources, 'feedback'), { recursive: true });
+    writeFileSync(path.join(c.s.paths.resources, 'feedback', 'receiver.json'), JSON.stringify({ project: 'example-project', apiKey: 'public' }));
+    c.held.secrets.push({ id: SERVICE_ACCOUNT_IDS[0] });
+  },
+  delivery: (c) => {
+    const chat = c.f.chats.create({ agentIds: ['ag_a'], createdBy: HUMAN_ID });
+    const message = c.f.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Hello' });
+    c.f.db.run('INSERT OR IGNORE INTO pending_deliveries (message_id) VALUES (?)', [message.id]);
+  },
+  notice: (c) => { c.held.waiting = true; },
+  'back-wake': (c) => missed(c.s, 'dev_tower', { agentId: 'ag_a', conversationId: 'c1' }),
+  handover: (c) => {
+    c.tower();
+    c.f.org.add(agent('ag_there', 'Tim', { deviceId: 'dev_tower' }));
+    c.f.wakes.wake({ agentId: 'ag_there', reason: 'task', dueAt: c.now() });
+  },
+  file: (c) => receivePiece(c.s, { id: '0'.repeat(36), begin: { name: 'plan.pdf', folder: false, size: 10 } }, 'dev_phone'),
+  sync: (c) => { c.tower(); c.line('messages', 1_001); },
+  people: (c) => c.tower({ personId: 'per_anna' } as Partial<DeviceRecord>),
+  'old-pc': (c) => c.tower({ caps: {} }),
+  'away-pc': (c) => { c.tower(); c.online.clear(); },
+  'no-helper': (c) => c.s.settings.update({ devices: { wakeHelper: false } } as never),
+  setup: (c) => { c.s.settings.update({ onboarding: { step: 'tour' } } as never); c.kv.delete('company.state', 'setUp'); },
+  linking: (c) => { c.from.held = true; },
+};
+
+test('every check has its case', () => {
+  assert.deepEqual(Object.keys(CASES).sort(), CHECKS.map(([word]) => word).sort());
+});
+
+for (const [word, make] of Object.entries(CASES)) {
+  test(`busy: ${word}`, async (t) => {
+    const c = stillCompany(t);
+    assert.deepEqual(c.busy(), [], 'still before');
+    await make(c);
+    assert.deepEqual(c.busy(), [word]);
+    if (word === 'file') await receivePiece(c.s, { id: '0'.repeat(36), abort: true }, 'dev_phone'); // its idle timer ends
+  });
+}
+
+test('open work and the next due time come from the work state; none to be had is no stillness', (t) => {
+  const c = stillCompany(t);
+  c.from.core.word = { open: false, next: c.now() + 5 * MINUTE };
+  assert.deepEqual([c.busy(), c.read().next], [[], c.now() + 5 * MINUTE]);
+  c.from.core.word = { open: true, next: null };
+  assert.deepEqual(c.busy(), ['work']);
+  c.from.core.word = undefined;
+  assert.deepEqual(c.busy(), ['unknown']);
+});
+
+test('a fact that cannot be read counts as busy, and the others are read all the same', (t) => {
+  const c = stillCompany(t);
+  c.from.browserOpen = () => { throw new Error('gone'); };
+  c.from.isUsed = true;
+  assert.deepEqual(c.busy().sort(), ['client', 'unknown']);
+});
+
+test('an own PC that is linked, current and has everything does not keep it awake', (t) => {
+  const c = stillCompany(t);
+  c.tower();
+  assert.deepEqual(c.busy(), []);
+  c.line('readings', 1_001);
+  assert.deepEqual(c.busy(), [], 'readings are written all the time');
+  c.line('messages', 1_002);
+  assert.deepEqual(c.busy(), ['sync']);
+});
+
+test("not busy: a page nobody opened for long, another PC's folder, another PC's watch, an ended watch, an old line typed", (t) => {
+  const c = stillCompany(t);
+  c.tower();
+  c.device('dev_page', 'browser', { pairedAt: c.now() - 3 * BROWSER_USED_MS, lastSeenAt: c.now() - BROWSER_USED_MS - MINUTE });
+  foldersOf(c.s).store.setMember('fo', 'there', { name: 'Papers', device: 'dev_tower', path: '/papers' });
+  c.f.org.add(agent('ag_there', 'Tim', { deviceId: 'dev_tower' }));
+  const watch = { on: { folder: 'C:/in' }, since: c.now() };
+  c.f.tasks.create({ title: 'There', assigneeId: 'ag_there', createdBy: HUMAN_ID, watch } as never);
+  const ended = c.f.tasks.create({ title: 'Ended', assigneeId: 'ag_a', createdBy: HUMAN_ID, watch } as never);
+  c.f.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [ended.id]);
+  c.f.db.run('DELETE FROM wakes'); // the new tasks woke their agents: not what this test is about
+  c.from.typed = c.now() - 2 * MINUTE;
+  assert.deepEqual(c.busy(), []);
+});
+
+test('linking: a request in or out, a code being entered, and an open invitation', (t) => {
+  const c = stillCompany(t);
+  for (const state of [{ incoming: [{}] }, { incoming: [], outgoing: {} }, { incoming: [], enter: {} }, { incoming: [], adding: {} }]) {
+    c.from.state = state;
+    assert.deepEqual(c.busy(), ['linking'], JSON.stringify(state));
+  }
+  c.from.state = { incoming: [] };
+  c.from.open = [{ status: 'used' }];
+  assert.deepEqual(c.busy(), []);
+  c.from.open.push({ status: 'open' });
+  assert.deepEqual(c.busy(), ['linking']);
+});
+
+test('programs: a kept engine server and a short look hold nothing, a turn and everything unnamed do', () => {
+  for (const owner of ['codex', 'acp:x', 'claude-usage', 'detect']) assert.equal(worksFor({ owner }), false, owner);
+  assert.equal(worksFor({ owner: 'codex', turn: true }), true);
+  for (const owner of ['shell:1', 'something-new']) assert.equal(worksFor({ owner }), true, owner);
+});
+
+test('"Keep this PC awake" is told, and a night with work ahead keeps the company up', (t) => {
+  const c = stillCompany(t);
+  assert.equal(c.read().awake, false);
+  c.s.settings.update({ preferences: { keepPcAwake: true } } as never);
+  assert.equal(c.read().awake, true);
+  c.f.clock.set(Date.UTC(2026, 9, 17, 23));
+  c.from.core.word = { open: false, next: Date.UTC(2026, 9, 18, 3) };
+  assert.deepEqual(c.busy(), ['night']);
+  c.from.core.word = { open: false, next: Date.UTC(2026, 9, 18, 9) };
+  assert.deepEqual(c.busy(), [], 'the work comes after the night');
+});
+
+test('the pulse changes with a message, a task and a typed word, and stays when nothing happens', (t) => {
+  const c = stillCompany(t);
+  const chat = c.f.chats.create({ agentIds: ['ag_a'], createdBy: HUMAN_ID });
+  let last = c.read().mark;
+  assert.equal(c.read().mark, last);
+  const changed = (what: string) => { const mark = c.read().mark; assert.notEqual(mark, last, what); last = mark; };
+  c.f.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Hello' });
+  changed('a message');
+  c.f.tasks.create({ title: 'Later', assigneeId: 'ag_a', createdBy: HUMAN_ID } as never);
+  changed('a task');
+  c.from.typed = c.now();
+  changed('a typed word');
+  assert.equal(c.read().mark, last);
+});

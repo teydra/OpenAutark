@@ -1,6 +1,8 @@
 // Owns: the running desktop's quit order and shared deadline. Never: Electron or pre-launch exits.
 // One stop for a running desktop. A request is either vetoed without side effects or
 // marked synchronously. The mark owns the drain; only its final app.quit goes through.
+// 23.12.2026: `rest` is the company's own end when it stood completely still (company-rest.ts); a quit or an install that is
+// already under way goes first.
 import type { QuitBy } from '../shared/model/launch.ts';
 import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
@@ -16,7 +18,8 @@ interface DesktopStop extends TimerHooks {
   now?(): number;
   cleanup: readonly (() => void)[];
   flushDrafts(ms: number): Promise<boolean>;
-  bye(reason: 'quit' | 'session-end', ms: number): Promise<{ sleeper?: boolean }>;
+  /** `rests`: the company only rests, so a linked own PC may start it when it has something for it. */
+  bye(reason: 'quit' | 'session-end', ms: number, rests: boolean): Promise<{ sleeper?: boolean }>;
   stopRuntime(ms: number): Promise<void>;
   startSleeper(): unknown;
   releasePower(): void;
@@ -38,7 +41,7 @@ export function desktopStop(deps: DesktopStop) {
     catch (error) { log.line(`shutdown step "${name}" failed: ${String(error)}`); }
   }
 
-  function requestStop(source: 'person' | 'system' | 'update' = 'person', readyLine?: string): void {
+  function requestStop(source: 'person' | 'system' | 'update' | 'rest' = 'person', readyLine?: string, awake = false): void {
     if (marks.by) return;
     // A failed installer may already have queued a quit. A resumed app must stay live.
     const drained = updates.phase === 'drained';
@@ -46,10 +49,12 @@ export function desktopStop(deps: DesktopStop) {
       log.line('update quit cancelled: installer did not start');
       return;
     }
-    const by = source === 'system' ? source : quitBy(drained, deps.installLockTime(), now());
+    const quit = quitBy(drained, deps.installLockTime(), now());
+    if (source === 'rest' && quit !== 'person') return; // an update needs this moment
+    const by = source === 'system' || source === 'rest' ? source : quit;
     const deadline = now() + (drained ? 10_000 : 20_000);
     const left = (limit: number) => Math.max(1, Math.min(limit, deadline - now()));
-    marks.quit(by);
+    marks.quit(by, awake);
     updates.commitQuit(source === 'update');
     if (drained && readyLine) log.lineNow(readyLine); // the Windows helper needs this exact attempt
     if (by === 'system') log.lineNow(SESSION_END_LINE);
@@ -58,7 +63,7 @@ export function desktopStop(deps: DesktopStop) {
     // Use the operations' own timeouts. Never race the whole sequence: a losing
     // drain could otherwise still start the wake helper after app.quit.
     async function drain(): Promise<void> {
-      const goodbye = () => step('bye', () => deps.bye(by === 'system' ? 'session-end' : 'quit', left(8000)));
+      const goodbye = () => step('bye', () => deps.bye(by === 'system' ? 'session-end' : 'quit', left(8000), by === 'rest'));
       // Windows may end the process before the first await. Send once, immediately.
       const early = by === 'system' && !drained ? goodbye() : undefined;
       // SIGTERM may kill the GPU first. Avoid Chromium's fatal GPU fallback during teardown.
@@ -91,6 +96,11 @@ export function desktopStop(deps: DesktopStop) {
 
   return {
     requestStop,
+    /** Ends the company to rest (`awake`: the wake helper goes on holding the PC awake); false: something else goes first. */
+    rest(awake: boolean): boolean {
+      requestStop('rest', undefined, awake);
+      return marks.by === 'rest';
+    },
     // Native installs may close the window before before-quit. Never latch a
     // release on the window itself: an installer failure cancels it immediately.
     beforeUpdate() { nativeUpdate = true; },

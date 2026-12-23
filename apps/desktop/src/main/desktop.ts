@@ -46,7 +46,7 @@ import { RendererLink } from './renderer-link.ts';
 import { MemoryTrail } from './runtime-exit.ts';
 import { RuntimeHost, type RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
-import { MediaArm } from './security.ts';
+import { watchRest } from './company-rest.ts'; import { MediaArm } from './security.ts'; // 23.12.2026: a still company rests
 import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
@@ -417,7 +417,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
     cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
-    bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
+    bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
     startSleeper: () => startSleeper(waker),
     releasePower: () => { stopPowerSource(); host.releaseAll(); },
@@ -438,8 +438,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   if (options.background) bubble.start();
   // ---------------------------------------------------------------- go
-  runtimeHost.start();
-  tray.create();
+  runtimeHost.start(); tray.create();
+  watchRest({ packaged: app.isPackaged, waker, wakeHelper: () => settings.current && settings.current.devices?.wakeHelper !== false, window: () => !!mainWindow.browserWindow && (mainWindow.browserWindow.isVisible() || mainWindow.browserWindow.isMinimized()), bubble: () => bubble.state().out, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: () => link.rpc.call('system.restReadiness'), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
   void sweepCompanies().then(() => wakes.leftovers()); // a company removed before this start, then folders and wake registrations without one
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers

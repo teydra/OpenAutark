@@ -85,6 +85,9 @@ export class Recordings {
   private get s(): RuntimeServices { return this.options.services(); }
   private get root(): string { return path.join(this.s.paths.data, 'recordings'); }
 
+  /** One is being recorded, or on its way to the chat. */
+  get busy(): boolean { return this.all.size > 0 || this.ending.size > 0; }
+
   /** Starts recording a call this PC is in; answers once the sign stands in the call, so everyone sees it first. */
   async start(conversationId: string, callId: string, device: CallDevice, wish?: string): Promise<{ id: string }> {
     const { log } = this.options;

@@ -66,6 +66,16 @@ function world(options: { write?: (file: string, text: string) => Promise<void> 
 const kept = () => ({ write: async () => {} });
 const word = ({ open, next }: WorkState) => ({ open, next });
 
+test('now() says what holds this moment, before the bundled write does (compose/rest-readiness.ts asks it)', async () => {
+  const w = world();
+  await w.boot();
+  assert.deepEqual(w.work.now(), { open: false, next: null });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() + 5 * MIN });
+  assert.deepEqual(w.work.now(), { open: false, next: w.now() + 5 * MIN });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() });
+  assert.equal(w.work.now()?.open, true);
+});
+
 test('the start writes the file; a due wake opens it at once, the turn keeps it open, its end closes it a moment later', async () => {
   const w = world();
   await w.boot();

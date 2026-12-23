@@ -19,7 +19,9 @@
 //   * an update install → not while its installer may run (10 minutes); the session ended (shutdown,
 //     restart, log-off, Fast Startup: session-end.ts) or a 'running' state from before this boot → start;
 //   * quit by the person → it stays quit (closing has to close): only a Windows task start from 5 minutes after the
-//     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does.
+//     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does;
+//   * it ended itself to rest (company-rest.ts): in the same session only when it is needed now (company-need.ts), whatever the
+//     mode; a rest from before this boot is a sign-in like any other.
 // A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app again detached
 // as an ordinary 'person' start, so the app never runs as the task's instance (re-registering the task cannot end it,
 // IgnoreNew never swallows a crash event). The boot journal (runtime/repair/journal.ts) is not touched.
@@ -68,7 +70,7 @@ export interface LaunchInput {
   now: number;
   bootAt: number; // when this system booted (a 'running' state from before it ended with the system; a quit before it: a task start is a sign-in)
   pid: number;
-  need?: Need | null; // 'wake' mode only: what company-need.ts says (null: nothing needs it)
+  need?: Need | null; // 'wake' mode, and a company at rest: what company-need.ts says (null: nothing needs it)
   byHand?: boolean; // the person opened it on this PC (no --background, no --launcher): the unexpected ends in a row are over
 }
 
@@ -120,7 +122,7 @@ function decide(input: LaunchInput): LaunchDecision {
   }
   if (previous.state === 'running') return { start: true, reason: 'resume', write: running }; // ended with the system before this boot
   if (updating) return { start: false, reason: 'updating' };
-  if (previous.by === 'update' || previous.by === 'system') return { start: true, reason: 'resume', write: running };
+  if (previous.by === 'update' || previous.by === 'system' || previous.by === 'rest') return { start: true, reason: 'resume', write: running };
   if (input.source === 'task' && (now - previous.at >= QUIT_SETTLE_MS || previous.at < input.bootAt)) return { start: true, reason: 'signin', write: running };
   return { start: false, reason: 'quit' };
 }
@@ -199,7 +201,8 @@ export function writeRunState(dataDir: string, state: RunState, log?: (line: str
 export function beginLaunch(input: Omit<LaunchInput, 'previous' | 'need' | 'bootAt'> & { dataDir: string; bootAt: SessionStart; mode?: LaunchMode }): LaunchDecision {
   const previous = readRunState(input.dataDir);
   const bootAt = sessionSince(input.bootAt, previous?.at);
-  const need = input.mode === 'wake' ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
+  const resting = previous?.state === 'quit' && previous.by === 'rest' && previous.at >= bootAt;
+  const need = input.mode === 'wake' || resting ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
   const decision = decideLaunch({ ...input, previous, bootAt, ...(need === undefined ? {} : { need }) });
   if (decision.write) writeRunState(input.dataDir, decision.write);
   return decision;
@@ -233,10 +236,10 @@ export class RunStateMarks {
     return this.first;
   }
 
-  quit(by: QuitBy): void {
+  quit(by: QuitBy, awake = false): void {
     if (this.first) return;
     this.first = by;
     const previous = readRunState(this.dataDir);
-    writeRunState(this.dataDir, { state: 'quit', by, at: this.now(), ...(previous?.ends?.length ? { ends: previous.ends } : {}) }, this.log);
+    writeRunState(this.dataDir, { state: 'quit', by, at: this.now(), ...(awake ? { awake: true as const } : {}), ...(previous?.ends?.length ? { ends: previous.ends } : {}) }, this.log);
   }
 }

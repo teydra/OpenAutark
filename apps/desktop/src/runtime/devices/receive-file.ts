@@ -46,6 +46,9 @@ function openOf(services: RuntimeServices): Open {
   return entry;
 }
 
+/** A linked PC is in the middle of sending a file or folder here. */
+export const receivingFiles = (services: object): boolean => (opened.get(services)?.map.size ?? 0) > 0;
+
 /** The idle check runs while a transfer is open or kept as finished, and only then. */
 function idleCheck(services: RuntimeServices): void {
   const entry = openOf(services);
