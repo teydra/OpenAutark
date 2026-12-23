@@ -446,11 +446,12 @@ final class TodoButton {
     /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
      *  preferences keep only a weak reference to it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice = (preferences, key) -> {
-        if (BubbleLock.KEY.equals(key)) {
+        boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key);
+        if (lock) {
             BubbleTyping.lockChanged(false);
             main.post(this::lockChoiceChanged);
         }
-        if (Hotword.KEY.equals(key) || BubbleLock.KEY.equals(key)) main.post(this::followWake);
+        if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);
         if (HIDDEN.equals(key) && !preferences.getBoolean(HIDDEN, false)) main.post(() -> { if (root == null) sync(); }); // "Hey Autark" turned on brings it back (Hotword.flip)
         if (Hotword.ALWAYS.equals(key)) main.post(() -> { if (!wakeTake) stopWake(); followWake(); }); // b1 G2: its other ear
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
@@ -637,8 +638,7 @@ final class TodoButton {
         renderQuickLater();
     }
 
-    /** The lock-screen choice as stored (null until the person chose: BubbleLock.mode). */
-    private String lockChoiceNow() { return place.getString(BubbleLock.KEY, null); }
+    private String lockChoiceNow() { return BubbleSettings.choice(place); }
 
     // ------------------------------------------------------------------ screenshot frame (a worker thread)
 
@@ -721,6 +721,7 @@ final class TodoButton {
 
     private void sync() {
         if (closed) return;
+        if (talk != null) talk.lockedMeanwhile();
         if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service); // after a restart or an update nobody opened the app yet
         boolean locked = locked();
         boolean fresh = root == null;
@@ -2898,7 +2899,7 @@ final class TodoButton {
     /** The lock-screen row: the next choice in place (Send, Keep for me, Off) – unlocked only; the change listener follows. */
     private void cycleLock() {
         if (locked()) { say(UNLOCK); return; }
-        place.edit().putString(BubbleLock.KEY, BubbleLock.next(lockChoiceNow())).apply();
+        BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));
         renderQuick(); // the row shows the new choice; no explaining sentence (Stanislaus, 20.12.2026)
     }
 
@@ -3965,6 +3966,7 @@ final class TodoButton {
     /** Nothing of the words' take (cancelled) stays: the bubble looks as before it, unless the person took the panel meanwhile. */
     private void wakeOver() {
         wakeEnded();
+        dropSend();
         say(null);
         if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
     }
@@ -3996,25 +3998,35 @@ final class TodoButton {
     }
 
     /** What a turn with "Hey Autark" leads to (task 2.1.99, Stanislaus 22.12.2026: "Hey Autark, call Thomas … Join Meeting so und so",
-     *  or a dictation up to the end word). `dark`: it began on the locked phone, so it may not be the owner until it ends (BubbleLock). */
+     *  or a dictation up to the end word). On the locked phone, or once it locked meanwhile (dark), it may not be the owner until it ends (BubbleLock). */
     private final class WakeHost implements WakeTalk.Host {
         private final UseLink link;
         private final Dictation take;
-        private final boolean dark;
         private WakeTalk hears;
         private boolean went; // a request of the locked phone was kept, to go out or to wait
 
-        WakeHost(UseLink link, Dictation take, boolean dark) { this.link = link; this.take = take; this.dark = dark; }
+        WakeHost(UseLink link, Dictation take) { this.link = link; this.take = take; }
+
+        private boolean dark() { return talk != null && talk.locked(); }
+
+        @Override public boolean locked() { return guarded() && BubbleLock.shows(lockChoiceNow(), true); } // in Off the lock ends the take (sync)
+
+        @Override public boolean lock() {
+            darkTake = take;
+            return BubbleLock.keeps(lockChoiceNow(), true);
+        }
 
         @Override public void shows(String line) { say(line); }
 
         @Override public void call(String chat, String name, String before) {
             if (dictation != take) return;
+            boolean dark = dark();
             hears = talk;
             talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
             stopWord = this;
             wakeEnded();
-            if (before != null) putWords(before);
+            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
+            else if (before != null) putWords(before);
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
             callByVoice(link, chat, name, dark);
         }
@@ -4033,7 +4045,7 @@ final class TodoButton {
 
         @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
-            if (dark) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
+            if (dark()) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
             take.cancel(); // PC and phone have the words: they go out without the end word
             WakeLine.done(service);
             wakeEnded();
@@ -4064,15 +4076,16 @@ final class TodoButton {
     private void sendAlone(SpokenTurn.Request request) {
         int epoch = draftEpoch;
         String company = company();
-        List<String> marks = Outbox.marks(lockChoiceNow(), false);
-        boolean people = request.to != null && request.to.people; // another person reads the words alone (submit)
-        FutureTask<TodoPost.Shot> picture = people ? null : captureAtSend();
+        boolean dark = locked();
+        List<String> marks = Outbox.marks(lockChoiceNow(), dark);
+        boolean people = request.to != null && request.to.people; // another person reads the words alone, and a lock screen is no page (submit)
+        FutureTask<TodoPost.Shot> picture = people || dark ? null : captureAtSend();
         say("Sending …");
         run(() -> {
             String[] problem = { null };
             try {
-                TodoPost.Shot page = people ? null : pictureIfAny(picture);
-                String body = people ? request.text : spokenBody(request.text, page);
+                TodoPost.Shot page = picture == null ? null : pictureIfAny(picture);
+                String body = picture == null ? request.text : spokenBody(request.text, page);
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
                     put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);
@@ -4130,7 +4143,11 @@ final class TodoButton {
      *  phone's sound would come between the words and the take. */
     private void dictate(MicSource said) {
         if (busy || asking || words() == null) return;
-        if (dictation != null) { finishDictation(); return; } // a second tap ends the take
+        if (dictation != null) { // a second tap ends the take, and its words stand in the line
+            if (talk != null) { talk.meant(); darkTake = null; }
+            finishDictation();
+            return;
+        }
         if (DotCall.PHONE.active()) { say("The call has the microphone."); return; } // the panel stays open during it
         stopAudio(true); // one microphone at a time: a running recording is attached first
         if (!Mic.allowed(service)) { withMic(() -> dictate(null)); return; }
@@ -4175,7 +4192,7 @@ final class TodoButton {
         if (mic != null) mic.setColorFilter(ORANGE); // Autark orange while it records
         if (talks) {
             darkTake = dark ? mine[0] : null;
-            talk = new WakeTalk(service, link, mine[0], language(), dark, dark && BubbleLock.keeps(lockChoiceNow(), true), new WakeHost(link, mine[0], dark));
+            talk = new WakeTalk(service, link, mine[0], language(), dark, dark && BubbleLock.keeps(lockChoiceNow(), true), new WakeHost(link, mine[0]));
             talk.begin();
         }
         showWaves(mine[0]);
@@ -4203,7 +4220,7 @@ final class TodoButton {
      *  room's talk, so however it ends – the microphone went, the link went, its limit – nothing of it is kept (SpokenTurn.keeps). */
     private boolean unmeant() { return talk != null && dictation != null && !talk.waits(); }
 
-    private Dictation darkTake; // the turn's take that began on the locked phone
+    private Dictation darkTake; // the turn's take that was on the locked phone, all of it or its end
 
     /** Heard words go at the visible or saved selection. */
     private void putWords(String text) {
@@ -4362,11 +4379,16 @@ final class TodoButton {
         dictation = null;
         transcribing = false;
         keepAwake();
+        dropSend();
+        if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
+    }
+
+    /** A Send that waited for the take's words: they do not come, and the line is free again. */
+    private void dropSend() {
         if (sendAfter != null) { sendAfter.cancel(); setBusy(false); dropSentPage(); }
         sendAfter = null;
         sendRow = null;
         sendPlace = null;
-        if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
     }
 
     // ------------------------------------------------------------------ send and call
@@ -4419,6 +4441,7 @@ final class TodoButton {
             sendRow = to;
             sendPlace = toPlace;
             sendAfter = picture;
+            if (talk != null) talk.meant();
             finishDictation();
         } else {
             submit(text, picture, to, toPlace, placed ? said.at : 0);
