@@ -94,6 +94,14 @@ public final class VoiceEarTest {
         check(last(ear, over(new short[0], 4, fan, 3_000)) < 0, "a fan is nobody");
         ear.clear();
         check(last(ear, new short[16_000 * 4]) < 0, "silence is nobody");
+        // the phone's own answer to "Hey Autark" (WakeLine.woke, gone) lands in the take: a motor's hum, loud as the case carries it
+        for (int hertz : new int[] { 130, 170, 230 }) for (int level : new int[] { 300, 1_500, 6_000 }) {
+            short[] take = new short[16_000 * 3];
+            for (int at : new int[] { 8_000, 11_200 }) for (int i = 0; i < 1_280; i++)
+                take[at + i] = (short) (level * Math.min(1, Math.min(i, 1_280 - i) / 160.0) * (Math.sin(2 * Math.PI * hertz * i / 16_000) + 0.3 * Math.sin(6 * Math.PI * hertz * i / 16_000)));
+            ear.clear();
+            check(last(ear, take) < 0, "the phone's vibration is nobody: " + hertz + " Hz at " + level);
+        }
         short[] twice = over(sound("vctk-3.wav"), 3, null, 0), again = Arrays.copyOf(twice, twice.length + 30_000);
         System.arraycopy(sound("vctk-3.wav"), 0, again, twice.length, Math.min(30_000, sound("vctk-3.wav").length));
         ear.clear();
