@@ -226,7 +226,7 @@ test('Windows, really run: a second exit code 2 is the end; the log names what s
   const { text, runs } = result;
   assert.equal(runs, 2, `never a third run\n${text}`);
   assert.equal(text.match(/it runs once more/g)?.length, 1, text);
-  assert.match(text, /Autark\.exe \(pid 301, started by pid \) still runs from the install folder: .*Autark\.exe, script C:\\work\\demo server\\supervisor\.mjs\r?\n/);
+  assert.match(text, /Autark\.exe \(pid 301, started by pid \) still runs from the install folder: Autark\.exe, script supervisor\.mjs\r?\n/);
   assert.match(text, /Autark\.cmd \(pid 302, started by pid \) still runs, its path is not readable/);
   assert.match(text, /files still open in some program: resources\\app\.asar\r?\n/);
   assert.doesNotMatch(text, /secret|pid 303/);
