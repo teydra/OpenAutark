@@ -41,6 +41,23 @@ export interface Limits {
   turnPerDay: number;
   /** Those logins for all devices together per UTC day: what bounds the relay's bill. */
   turnPerDayTotal: number;
+  /** New numbers of people (numbers.ts) one address may take per hour; here and below an IPv6 /56 is one address. */
+  numbersPerHour: number;
+  /** New numbers for everybody together per UTC day: a number is never freed, so this bounds how fast they can be used up. */
+  numbersPerDayTotal: number;
+  /** Number commands ("take", "have") one address may send per minute: each one has signatures to check. */
+  numberCommandsPerMinute: number;
+  /** Searches for a person's number that nobody answered: with this many within an hour an address rests for an hour. */
+  missesPerHour: number;
+  /** Devices named for a person's number, and how many of them behind one address. */
+  maxNamed: number;
+  maxNamedPerAddress: number;
+  /** Requests to join (asks.ts) one device holds through this server at a time, scanned ones not counted. */
+  asksPerDevice: number;
+  /** Requests to join one address may send per minute. */
+  asksPerMinute: number;
+  /** How long a request to join stays open. */
+  askMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -64,6 +81,15 @@ export const DEFAULT_LIMITS: Limits = {
   tunnelBytesPerDayTotal: 10 * 1024 * 1024 * 1024,
   turnPerDay: 30,
   turnPerDayTotal: 200,
+  numbersPerHour: 5,
+  numbersPerDayTotal: 2000,
+  numberCommandsPerMinute: 30,
+  missesPerHour: 30,
+  maxNamed: 8,
+  maxNamedPerAddress: 4,
+  asksPerDevice: 2,
+  asksPerMinute: 30,
+  askMs: 300_000,
 };
 
 const ENV: Record<keyof Limits, string> = {
@@ -87,6 +113,15 @@ const ENV: Record<keyof Limits, string> = {
   tunnelBytesPerDayTotal: 'RELAY_TUNNEL_BYTES_PER_DAY_TOTAL',
   turnPerDay: 'RELAY_TURN_PER_DAY',
   turnPerDayTotal: 'RELAY_TURN_PER_DAY_TOTAL',
+  numbersPerHour: 'RELAY_NUMBERS_PER_HOUR',
+  numbersPerDayTotal: 'RELAY_NUMBERS_PER_DAY_TOTAL',
+  numberCommandsPerMinute: 'RELAY_NUMBER_COMMANDS_PER_MINUTE',
+  missesPerHour: 'RELAY_MISSES_PER_HOUR',
+  maxNamed: 'RELAY_MAX_NAMED',
+  maxNamedPerAddress: 'RELAY_MAX_NAMED_PER_ADDRESS',
+  asksPerDevice: 'RELAY_ASKS_PER_DEVICE',
+  asksPerMinute: 'RELAY_ASKS_PER_MINUTE',
+  askMs: 'RELAY_ASK_MS',
 };
 
 /** Defaults with positive integer overrides from the environment (invalid values are ignored). */
@@ -111,6 +146,69 @@ export function sourceOf(address: string): string {
   const right = tail ? tail.split(':') : [];
   const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '') || '0').join(':')}::/64`;
+}
+
+/**
+ * The key the limits on people's numbers count under (numbers.ts): an IPv4 address as is, an IPv6 address as its /56,
+ * because a home line often gets all 256 blocks of /64 in one.
+ */
+export function wideOf(address: string): string {
+  const source = sourceOf(address);
+  if (!source.endsWith('::/64')) return source;
+  const groups = source.slice(0, -'::/64'.length).split(':');
+  return `${groups.slice(0, 3).join(':')}:${(groups[3] ?? '0').padStart(4, '0').slice(0, 2)}00::/56`;
+}
+
+/**
+ * What happened under a key within the last `spanMs`, to the moment. In memory only, and forgotten once it is older. A
+ * flood of keys pushes out the oldest one, never all of them: whoever has that many addresses gains nothing by it.
+ */
+export class Recent {
+  private readonly times = new Map<string, number[]>();
+  private readonly spanMs: number;
+  private readonly now: () => number;
+  private readonly maxKeys: number;
+
+  constructor(spanMs: number, now: () => number, maxKeys = 20_000) {
+    this.spanMs = spanMs;
+    this.now = now;
+    this.maxKeys = maxKeys;
+  }
+
+  private live(key: string): number[] {
+    const all = this.times.get(key);
+    if (!all) return [];
+    const live = all.filter((at) => at > this.now() - this.spanMs);
+    if (!live.length) this.times.delete(key); else if (live.length !== all.length) this.times.set(key, live);
+    return live;
+  }
+
+  /** How long until `key` is below `limit` again, in ms (0: it is). */
+  wait(key: string, limit: number): number {
+    const live = this.live(key);
+    return live.length < limit ? 0 : Math.max(1, live[live.length - limit] + this.spanMs - this.now());
+  }
+
+  /** Counts one more under `key`; the answer takes exactly this one back. */
+  add(key: string): () => void {
+    const at = this.now();
+    const live = [...this.live(key), at];
+    this.times.delete(key); // to the end: the first key of the map is the one that was quiet the longest
+    this.times.set(key, live);
+    if (this.times.size > this.maxKeys) this.times.delete(this.times.keys().next().value!);
+    return () => {
+      const list = this.times.get(key);
+      const index = list ? list.lastIndexOf(at) : -1;
+      if (index < 0) return;
+      list!.splice(index, 1);
+      if (!list!.length) this.times.delete(key);
+    };
+  }
+
+  /** Forgets what is over, so an address does not stay in memory only because nobody asked again. */
+  sweep(): void { for (const key of [...this.times.keys()]) this.live(key); }
+
+  get size(): number { return this.times.size; }
 }
 
 /** Tunnels on unless the environment says RELAY_TUNNELS=off (the emergency stop: meeting and direct links go on). */
