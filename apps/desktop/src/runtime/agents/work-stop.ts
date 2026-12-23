@@ -3,7 +3,10 @@
 //     while it holds (setHalted) and aborts every running turn at once as the person's Stop (haltAll: a task pauses –
 //     "Stopped by you"); a computer drag or typing in progress is cut by ending the helper process
 //     (computer/activity.ts cutInput); every background command the engines' sessions left running ends
-//     (Engine.stopBackground); calls running here for a linked PC get the abort of `signal` (hold()).
+//     (Engine.stopBackground), and so does each of shell.exec's (tools/builtin/background.ts follows `signal`) and every
+//     open cloud job (cloud/jobs.ts stopAll); calls running here for a linked PC get the abort of `signal` (hold()).
+//     The latch is kept before anything ends and counts as finished only once `stoppedRuns` is kept too: when Autark ends in
+//     between, the next start ends the rest (turn-wakes.ts recoverTurns, compose/cloud.ts) before any agent works again.
 //   resume(): the latch goes off and what waited runs; the paused tasks wait for the person (task Resume, or a message).
 //   `working` (not stored): agent turns run here or calls held for linked PCs run – announced with 'work.state' when it
 //   flips, so main offers the global shortcut only then.
@@ -13,12 +16,15 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/cloud.ts';
 import type { Engine } from '../engines/types.ts';
 import { computerActivityOf } from '../computer/activity.ts';
 import { KvRepo } from '../store/kv.ts';
 
 const KV = { ns: 'work', key: 'stop' };
 export const WORK_STOP_REASON = 'All agent work was stopped by the person.';
+/** Why a background command or a cloud job ended with that stop, as its agent reads it after the Resume. */
+export const ALL_STOPPED = 'the person had stopped all agent work';
 
 export interface WorkStopDeps {
   services: () => RuntimeServices;
@@ -110,14 +116,22 @@ export class WorkStop {
     dispatcher.setHalted(true);
     this.state = { stopped: true, at: services.clock.now(), ...(from ? { stoppedFrom: from } : {}) };
     try { if (computerActivityOf(services).cutInput()) services.log.info('agent work stop: running computer input cut'); } catch { /* no computer use here */ }
+    this.save();
     this.stopper.abort(new WorkforceError('cancelled', WORK_STOP_REASON)); // calls run here for linked PCs
     const halted = dispatcher.haltAll(WORK_STOP_REASON);
     this.stopBackground(services);
+    try { services.cloud?.jobs.stopAll(ALL_STOPPED); } catch (error) { services.log.warn('agent work stop: cloud jobs not ended', { error: String(error) }); }
+    halted.endWork?.(); // after the jobs: each has told its agent why by then, and the pause keeps that word (tasks/stop-notices.ts)
     services.log.warn('all agent work stopped by the person', { runs: halted.runIds.length, from: from ?? 'this PC' });
-    this.state = { ...this.state, stoppedRuns: halted.runIds.length };
-    this.save();
-    this.emit();
+    this.finish(halted.runIds.length);
     return this.current();
+  }
+
+  /** Everything this stop ends has ended, with `runs` turns. The parts stop on the event, so it is kept only after them. */
+  finish(runs: number): void {
+    this.state = { ...this.state, stoppedRuns: runs };
+    this.emit();
+    this.save();
   }
 
   /** Every engine ends the background commands its sessions left running (returns at once; a failure is logged). */
@@ -184,6 +198,17 @@ const latches = new WeakMap<object, WorkStop>();
 
 export function bindWorkStop(services: object, stop: WorkStop): void {
   latches.set(services, stop);
+}
+
+/** The abort of that stop, for work that outlives its turn; undefined in a runtime without a latch. */
+export function workStopSignal(services: object): AbortSignal | undefined {
+  return latches.get(services)?.signal;
+}
+
+/** The "Stop all" that Autark ended in the middle of: some of what ran then may still count as running. */
+export function unfinishedStop(services: object): WorkStop | undefined {
+  const stop = latches.get(services);
+  return stop?.stopped && stop.current().stoppedRuns === undefined ? stop : undefined;
 }
 
 export function workStopOf(services: object): WorkStop {

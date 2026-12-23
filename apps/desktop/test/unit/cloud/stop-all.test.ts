@@ -1,0 +1,212 @@
+// 2.1.204 (23.12.2026): the person's "Stop all" (agents/work-stop.ts) ends every cloud job as it ends every command: one that runs,
+// one that waits for its turn, one without a task, and one that is still being prepared. Who started it reads that once.
+// Owns: these checks with the real latch, jobs and wake queue (part-world.ts). Never: that a wake waits for the Resume – that is
+// files/shell-stop-all.test.ts – or for a paused task: tasks/stop-notices.test.ts.
+
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
+import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { CloudError } from '../../../src/runtime/cloud/channel.ts';
+import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
+import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
+import { app, jobWakes, rowsOf, statusOf, textOf, tick, times, type App } from './part-world.ts';
+
+const modes = (a: App) => a.machine.sent.flatMap((message) => message.modes);
+/** Only a job that still waited here is known to be stopped at that moment. */
+const told = (name: string, id: string, how = 'was told to stop') => `My cloud job "${name}" (${id}) ${how}: the person had stopped all agent work.`;
+/** The queue joins the notes of one chat into one wake: each note by itself. */
+const notes = (a: App) => jobWakes(a).flatMap((wake) => wake.split('\n\n')).sort();
+
+function stage(t: TestContext) {
+  const a = app(t);
+  Object.assign(a.w.lanes, { setHalted() {}, haltAll: () => ({ runIds: [] }) });
+  const stop = new WorkStop({ services: () => a.w.services });
+  bindWorkStop(a.w.services, stop);
+  return { a, stop };
+}
+
+test('"Stop all" ends the job that runs and the one behind it; each tells its agent once, also after a restart', async (t) => {
+  const { a, stop } = stage(t);
+  const runs = await a.start();
+  const waits = await a.start(undefined, { name: 'Build', behind: true });
+  stop.stop();
+  assert.equal(a.jobs().get(waits.id)!.state, 'stopped', 'at once');
+  await a.until('stopped', runs.id);
+  const both = [told('Tests', runs.id), told('Build', waits.id, 'was stopped')].sort();
+  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel'), notes(a)], [false, true, both]);
+  a.restart('jobs first');
+  await a.end();
+  assert.deepEqual(notes(a), both);
+});
+
+test('a job that was stopped before says nothing more, and a part is stopped with its job', async (t) => {
+  const { a, stop } = stage(t);
+  splitAndEnd(a.w, [part('A')]);
+  const [one] = a.w.lanes.started;
+  const own = await a.start(one);
+  const before = await a.start(undefined, { name: 'Build', taskId: 'task_one', behind: true });
+  await a.stop(before.id);
+  stop.stop();
+  await a.until('stopped', own.id);
+  assert.equal(statusOf(a, one), 'stopped');
+  assert.deepEqual([jobWakes(a), rowsOf(a)], [[], []]);
+});
+
+test('the job of a part that had ended: its line says it is told to stop, not that it runs, without a restart', async (t) => {
+  const { a, stop } = stage(t);
+  splitAndEnd(a.w, [part('A')]);
+  const [one] = a.w.lanes.started;
+  const job = await a.start(one);
+  a.w.lanes.end(one, 'done', { answer: 'Finished: the tests run in the cloud.' });
+  assert.equal(statusOf(a, one), 'done');
+  stop.stop();
+  await a.until('stopped', job.id);
+  stop.resume();
+  assert.deepEqual(rowsOf(a).map((row) => row.note), [told('Tests', job.id)]);
+  const read = a.w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.ok(read.includes(told('Tests', job.id)));
+  assert.doesNotMatch(read, /still runs/);
+});
+
+test('a job that is still being prepared at that moment is not given, and its agent reads so; after the Resume the next one runs', async (t) => {
+  const { a, stop } = stage(t);
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
+  stop.stop();
+  assert.equal(textOf(await given as never), 'The person stopped all agent work while its files were read. Nothing was sent.');
+  await tick();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [told('Job', job.id, 'was stopped')]], 'the turn that would read the answer ended with that stop');
+  stop.resume();
+  const { id } = await a.start();
+  assert.equal(a.jobs().get(id)!.state, 'running');
+  a.restart('jobs first');
+  await a.end();
+  assert.equal(notes(a).filter((note) => note.includes(job.id)).length, 1);
+});
+
+test('a Resume that comes while it is still being prepared does not give it either', async (t) => {
+  const { a, stop } = stage(t);
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
+  stop.stop();
+  stop.resume();
+  await given;
+  await tick();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [told('Job', job.id, 'was stopped')]]);
+});
+
+test('Autark ends right after the first word it kept of such a job: after the start it does not run, and its agent reads the stop once', async (t) => {
+  const { a, stop } = stage(t);
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
+  stop.stop();
+  stop.resume();
+  const set = KvRepo.prototype.set;
+  const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    set.apply(this, row);
+    if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+  });
+  await assert.rejects(given, /Autark ended here/);
+  crash.mock.restore();
+  a.restart('jobs first');
+  await a.end();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, job.script, modes(a), notes(a)], ['stopped', undefined, [], [told('Job', job.id, 'was stopped')]]);
+});
+
+test('the one a stopped part was preparing is told to nobody: that part is stopped, and its origin sees that', async (t) => {
+  const { a, stop } = stage(t);
+  splitAndEnd(a.w, [part('A')]);
+  const [one] = a.w.lanes.started;
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx(one));
+  stop.stop();
+  a.w.splits.stop({ splitId: one }, 'ag_ava');
+  await given;
+  await tick();
+  assert.deepEqual([a.jobs().list().map((job) => job.state), modes(a), jobWakes(a), rowsOf(a)], [['stopped'], [], [], []]);
+});
+
+/** The job of a main turn on a machine whose plan has been signed out for so long that its agent was told: "stands still … its end still comes". */
+async function standsStill(t: TestContext) {
+  const { a, stop } = stage(t);
+  const { id } = await a.start();
+  a.clock.held = () => true;
+  a.machine.faults.push(new CloudError('signed_out', 'signed out'));
+  for (const ms of [0, HELD_MS]) { a.clock.at += ms; a.jobs().poke('cm_one'); for (let i = 0; i < 20; i++) await tick(); }
+  assert.match(jobWakes(a).join(), /stands still/);
+  return { a, stop, id };
+}
+
+test('a job that stood still for a sign-in and is stopped: the word that its end still comes goes, read by a cut turn or not', async (t) => {
+  for (const taken of [false, true]) {
+    const { a, stop, id } = await standsStill(t);
+    if (taken) assert.equal(a.w.wakes.claim('ag_ava').length, 1);
+    stop.stop();
+    a.w.wakes.reconcile(); // a turn that took it was cut
+    assert.deepEqual(notes(a), [told('Tests', id)]);
+    a.restart('jobs first');
+    assert.deepEqual(notes(a), [told('Tests', id)]);
+  }
+  const { a, id } = await standsStill(t);
+  await a.stop(id);
+  assert.deepEqual(jobWakes(a), [], 'its agent stopped it: nothing is left to say');
+});
+
+test('Autark ends in the moment that job is stopped: the word goes with a stop that was kept, and stays while the job goes on', async (t) => {
+  for (const kept of [true, false]) {
+    const { a, id } = await standsStill(t);
+    const set = KvRepo.prototype.set;
+    const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+      if (row[0] !== 'cloud.jobs' || kept) set.apply(this, row);
+      if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+    });
+    assert.throws(() => a.jobs().stopAll('the person had stopped all agent work'), /Autark ended here/);
+    crash.mock.restore();
+    a.restart('jobs first');
+    const left = notes(a);
+    assert.equal(left.length, 1, left.join());
+    if (kept) assert.deepEqual(left, [told('Tests', id)]); else assert.match(left[0], /stands still/);
+  }
+});
+
+test('its end takes the place of that word, also for a turn that took it and is cut', async (t) => {
+  for (const taken of [false, true]) {
+    const { a } = await standsStill(t);
+    if (taken) assert.equal(a.w.wakes.claim('ag_ava').length, 1);
+    await a.w.services.cloud!.machines.check('cm_one');
+    await a.end();
+    a.w.wakes.reconcile();
+    const left = jobWakes(a).join('\n\n');
+    assert.equal(times(left), 1, left);
+    assert.doesNotMatch(left, /stands still/);
+  }
+});
+
+test('Autark ends in "Stop all" before it reached the parts: the next start stops them and their job, and the Resume starts none', async (t) => {
+  for (const order of ['parts first', 'jobs first'] as const) {
+    const { a, stop } = stage(t);
+    splitAndEnd(a.w, [part('A'), part('B')]);
+    const both = [...a.w.lanes.started];
+    const job = await a.start(both[0]);
+    Object.assign(a.w.lanes, { haltAll: () => { throw new Error('Autark ended here'); } });
+    assert.throws(() => stop.stop(), /Autark ended here/);
+    assert.deepEqual([both.map((id) => statusOf(a, id)), a.jobs().get(job.id)!.stopping], [['running', 'running'], undefined], 'nothing had been reached');
+
+    const start = t.mock.method(Object.getPrototypeOf(a.w.lanes), 'startSplit', () => 'busy'); // a halted dispatcher starts nothing
+    const next = new WorkStop({ services: () => a.w.services });
+    a.restart(order, () => bindWorkStop(a.w.services, next));
+    a.w.splits.watch();
+    recoverTurns(a.w.services);
+    await a.until('stopped', job.id);
+    assert.deepEqual(both.map((id) => statusOf(a, id)), ['stopped', 'stopped'], order);
+    assert.equal(next.current().stoppedRuns, 2, 'both parts');
+
+    start.mock.restore();
+    next.resume();
+    a.w.splits.pump();
+    await a.end();
+    assert.deepEqual([a.w.lanes.started, modes(a).filter((mode) => mode === 'run').length], [[], 1], order);
+  }
+});
