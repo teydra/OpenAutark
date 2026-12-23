@@ -255,6 +255,35 @@ test('the device leaving ends the session; long polls and the session leave no l
   assert.ok(call?.endedAt !== undefined, 'the device leaving ends its call');
 });
 
+test('Call, Hang up, Call again: the second start has the call, the hung-up one\'s late answer and late close end nothing', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  const keys: Array<(key: string) => void> = [];
+  withAccount(h.services, fake.url, true, () => new Promise<string>((resolve) => { keys.push(resolve); }));
+  const realtime = realtimeOf(h);
+  const first = assert.rejects(realtime.open(h.solo.id, PC, new AbortController().signal), /another device|taken|moved|opened/i);
+  await tick();
+  const second = realtime.open(h.solo.id, PC, new AbortController().signal); // the first still connects
+  await tick();
+  for (const give of keys) give('sk-test-key');
+  await first;
+  const opened = await second;
+  assert.equal(h.log.running().length, 1);
+
+  withAccount(h.services, fake.url);
+  const third = await realtime.open(h.solo.id, PC, new AbortController().signal); // the second opened, but its page had hung up
+  assert.notEqual(third.sessionId, opened.sessionId);
+  realtime.close(opened.sessionId, PC.key); // that page's close comes late
+  assert.equal(h.log.running().length, 1, 'the call goes on');
+  const waiting = realtime.pull(third.sessionId, PC.key, 0);
+  fake.send({ type: 'response.output_audio.delta', item_id: 'it', delta: Buffer.from([1, 0]).toString('base64') });
+  assert.equal((await waiting).closed, undefined);
+  await assert.rejects(realtime.open(h.solo.id, PC, new AbortController().signal), /already runs in this chat/, 'a session its page took up stays');
+  realtime.close(third.sessionId, PC.key);
+  assert.equal(h.log.running().length, 0);
+});
+
 test('a session the device leaves while it connects never opens the provider; one nobody pulls from ends', async (t) => {
   const fake = await fakeRealtime();
   t.after(() => fake.close());
