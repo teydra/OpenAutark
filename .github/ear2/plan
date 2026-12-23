@@ -1,1 +1,1 @@
-1 wavs textcheck-takes de,en,xx 6 150 as:textcheck-wavs2
+2 cuts textcheck-takes 1/1 test 0 app,-1500:0,-1250:150,-1000:0,-1500:150,-1500:300 as:textcheck-test-all
