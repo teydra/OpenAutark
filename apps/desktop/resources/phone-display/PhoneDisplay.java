@@ -908,7 +908,9 @@ public final class PhoneDisplay {
         KeyCharacterMap keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
         KeyEvent[] events = text.matches("[\\x20-\\x7e\\n]*") ? keys.getEvents(text.toCharArray()) : null;
         if (events != null) {
-            for (int i = 0; i < events.length; i++) send(events[i], i == 0 ? KEY_TRIES : 1);
+            // They all carry the time they were made at, and Android drops an input event older than ten seconds: a long text
+            // on a busy phone lost its end (Android 16, 23.12.2026). So each gets the time it is sent at.
+            for (int i = 0; i < events.length; i++) send(KeyEvent.changeTimeRepeat(events[i], SystemClock.uptimeMillis(), 0), i == 0 ? KEY_TRIES : 1);
             return new JSONObject().put("ok", true);
         }
         return windows((automation, windows) -> {

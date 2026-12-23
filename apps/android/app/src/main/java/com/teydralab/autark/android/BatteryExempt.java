@@ -1,7 +1,8 @@
-// Owns: the one question for Android's battery exemption (25.11.2026): with phone use on, Android and Samsung may put
-// the app to sleep behind a dark screen and the AI cannot reach the phone. Asked once, when the app is opened, as
-// Android's own dialog (one tap "Allow"). Only the website APK declares the permission; the Play builds never ask.
-// Never: asks without phone use, or a second time.
+// Owns: the one question for Android's battery exemption (25.11.2026): with phone use on, or with agents that run on this phone
+// (phonepc/PhonePc), Android and Samsung may put the app to sleep behind a dark screen, and the AI cannot reach the phone or work on it.
+// Asked once as Android's own dialog (one tap "Allow"): right after the person turned agents here on or started without a PC, what they
+// wanted already under way behind it, else when the app is opened. Only the website APK declares the permission; the Play builds never ask.
+// Never: asks without one of the two, or a second time – whichever of them asked first.
 package com.teydralab.autark.android;
 
 import android.Manifest;
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.PowerManager;
 import android.provider.Settings;
+import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseService;
 
@@ -21,9 +23,10 @@ final class BatteryExempt {
 
     private BatteryExempt() {}
 
-    @SuppressLint("BatteryLife") // phone use is the app reaching the phone on the person's own order
+    @SuppressLint("BatteryLife") // the app reaches the phone, or works on it, on the person's own order
     static void ask(Activity activity, SharedPreferences preferences) {
-        if (UseService.current() == null || !UseConsent.agreed(activity) || preferences.getBoolean(ASKED, false)) return;
+        boolean reached = UseService.current() != null && UseConsent.agreed(activity);
+        if (!(reached || PhonePc.lives(activity)) || preferences.getBoolean(ASKED, false)) return;
         if (activity.checkSelfPermission(Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) != PackageManager.PERMISSION_GRANTED) return;
         PowerManager power = activity.getSystemService(PowerManager.class);
         if (power == null || power.isIgnoringBatteryOptimizations(activity.getPackageName())) return;

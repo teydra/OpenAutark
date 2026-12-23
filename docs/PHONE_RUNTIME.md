@@ -11,11 +11,12 @@ source is named; what nobody has measured yet says so.
 | | Without a PC | How |
 | --- | --- | --- |
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
-| **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives in a cloud session and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
+| **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; not built yet). A prototype showed that API-key agents with a small shell and git do work inside an iPhone app while it is open; why that is not built into Autark stands under "iPhone, plainly". |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
 below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
-Claude Code and Codex run in both. Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
+Claude Code and Codex run in both, and both come back by themselves ("It keeps going").
+Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
 contains none of it.
 
 ## How it works on Android
@@ -92,11 +93,13 @@ PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cl
 - `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
   `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
   still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
-  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps.
+  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps. What it does with a start
+  that hangs and with a process that Android ended stands under "It keeps going".
 - The other end of the lines is `apps/desktop/src/runtime/remote/attended.ts`. The end of stdin means stop, so the runtime never
   outlives the app.
-- The processor is kept awake while the Linux is set up and while an agent works, not otherwise.
-- After a restart of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
+- The processor is kept awake while the Linux is set up and while an agent works, not otherwise. For work with a time, Android's alarm
+  wakes the phone (`DueAlarm`, "It keeps going").
+- After a restart of the phone, an update of the app, or when Android ended the app, it is back by itself ("It keeps going").
 
 **Why no second person and no typed code.** The code is what "Add a PC" makes: 30 minutes, once, answered only by the PC that made it,
 role `own` – the new device belongs to the person who asked. The page asks for it as the person, and in
@@ -127,8 +130,24 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
-so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
-Linux does not have; without a PC it is missing.
+so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
+
+**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) an agent on the
+phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
+How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
+phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
+
+- **adb comes when it is needed.** It is Alpine's own package, about 20 MB to load and 53 MB kept, and no part of the Linux the app sets up:
+  a changed image would make every phone build its Linux anew, also those that never switch Full access on. The first app an agent opens
+  with Full access on fetches it. That step waits a minute at most; then the app opens on the person's screen as before, the
+  answer says that adb is on its way, and a later `phone.open` gets the second screen. A Linux that was rebuilt fetches it again.
+- **No port.** Every app on a phone reaches 127.0.0.1, and neither adb's server nor the helper behind the door asks who is there: on
+  their usual ports any app could work with the rights of `shell`. Here both are files in `/tmp/.adb`, a folder only Autark's app may enter.
+  An agent's own `adb forward` listens on a file there too; one that names a port is refused (`files/shell-phone.ts`).
+- **One phone.** The server looks for no others, on USB, in the network or as emulators.
+
+adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
+keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
 
 ## A company that lives only on the phone
 
@@ -151,14 +170,118 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
   company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
-- **Off and on.** "Stop" in Android's notice ends it, and opening the app again starts it. There is no switch in Settings for it, because
-  those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
+- **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
+  There is no switch in Settings for it, because those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
 - **One company of this kind per phone.** While it is there, "Run agents on this phone" in another company says so and stays off.
 - **It exists once.** A lost phone, an uninstalled app or cleared app data is a lost company, until a PC is added as a further device and
   has its copy. There is no backup in this stage. So every Forget, Delete or Remove asks one question that names the company and says
   whether there is another copy. If the phone falls out of the app's list in any other way, the company stays, and the start screen
   offers "Open your company on this phone".
-- **After a restart** of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
+- **After a restart** of the phone, an update of the app, or when Android ended the app, it is back by itself, see the next section.
+
+## It keeps going
+
+For both ways, the switch and the company of its own. What the emulator showed and what
+nobody measured stands at the end of this section. `LinkReturn`, the app's receiver for a restart and an update, brings the link back and
+then calls `PhonePc.back`.
+
+**Back without opening the app.** `PhonePc.back` is what `LinkReturn` calls, after a restart of the phone (once it was unlocked the
+first time) and after an update of the app. When Android ended the app's process, Android itself starts the service again
+(`START_STICKY`), with an empty intent. Both ask the same rule, `BackRule`. It stays off:
+
+- after "Stop" in the notice and after the switch went off, over any number of restarts;
+- in a company of the person's PCs while "Agents may work on this phone" is off, or when this phone never finished joining;
+- while it is being removed from the phone;
+- when a company of its own was begun and nobody was ever in it: the start screen offers that one.
+
+**No loop.** A start that takes the app down each time would do so at every boot. So it starts by itself at most four times within an
+hour; then a notice says it stopped, and opening Autark starts it and the count anew. The same kind of notice appears when Android does not
+let the service start.
+
+**A start that hangs.** On a few custom kernels proot never answers. `PcRun` counts from the last sign of life, a new step or more bytes,
+and not from the beginning: 5 minutes without one, 15 while something is being fetched, unpacked or installed, and 12 while it joins a company,
+because the join itself looks for a device for up to 3 minutes and then waits up to 7 for its answer without a word (`headless-join.ts`). The
+slowest start measured was 53 s, so a slow phone has room, and a slow download that still moves is never cut off. The first time it ends the
+process and tries once more; the second time in a row it stays off and the person reads: "It started and then did nothing more. Restart the phone and try again. A phone
+with a changed Android may not be able to run it." A runtime that is on may be silent for as long as it likes.
+
+**Ended by Android's process limit.** Over 32 child processes of all apps together, Android ends the oldest first, and that is proot itself.
+`PcRun` sees exit 137 without a stop of its own, starts it again as after any end, and if that keeps happening the person reads what helps:
+closing other apps, because short memory ends it with the same 137, and "Disable child process restrictions" in Developer options (Android
+14 and newer; before that only adb changes it). Programs that outlived
+their proot are ended before a new one starts (`Leftovers`), so they neither count against the limit nor hold files.
+
+**Staying below that limit.** `system/phone-programs.ts` keeps Autark to 24 of the 32; the rest is for other apps. At most three turns with a
+program of their own (Claude Code, Codex, another CLI) run side by side, and a part that another turn waits for may be a fourth. The others
+wait in the same queue as for memory (`agents/dispatch-memory.ts`), the chat says "Waiting for its turn on this phone", and they start by
+themselves. Agents on an API key need no program and never wait for this. Idle Codex and other CLI programs end after two minutes instead of ten.
+The three come from this count: proot and the runtime are 2, and a turn gets 6. Claude Code and Codex side by side with small commands were 4 to 7
+processes with the runtime, so about three each; the other three are an estimate, room for a command that starts more, such as npm.
+
+**What the agent reads.** A program that ends by signal 9 without Autark having done it is told as probably ended by Android: look at what the
+command already did, run fewer at once, try again. A turn that lost its CLI this way is tried again once, if no step with an unknown effect ran.
+Stop, a time limit and the end of the runtime end everything below a program, also what went into a process group of its own. When Android ended
+three within an hour, the person reads about "Disable child process restrictions", at most once a day. Two limits: Claude Code's own Bash tool still
+shows a bare 137, and Autark cannot see how many programs other apps have.
+
+**That switch.** Settings → System → Developer options → "Disable child process restrictions"; a tap on "Build number" seven times brings Developer
+options, and turning those off resets it. Android 12L and 13 have no switch, there it takes a PC with adb:
+`adb shell settings put global settings_enable_monitor_phantom_procs false`.
+
+**The battery question.** Android's own dialog, once per installation, shared with phone use: right after the person turned agents on here or
+started without a PC, with the work already going on behind it. "Deny" changes nothing else and is not asked about again. Until Settings
+has a row for it, the later way is Android's: Settings → Apps → Autark → Battery → Unrestricted. With the exemption the app
+[keeps its network and its wake lock in Doze][doze]; it is also one of the reasons for which Android lets a service start from the background.
+
+**Work with a time, while the phone sleeps.** While no agent works the processor may sleep, and the runtime's timer stands still with it.
+On a Galaxy S23 with the screen off a timer of five minutes missed three beats that way (23 December 2026). So the runtime tells
+the app when its next work is due (`{"due":…}`, the time that also stands in `next-due.json`), and the app sets one alarm of Android's for it,
+`DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first (more while it pauses after failed starts), and the app says
+`{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. Each time the app writes into Android's
+log (`PhonePc`) how late the alarm went off and for how long the processor had stood still, so a real phone shows it too. If the runtime is gone, it
+comes back by the same rule as after a restart; when that rule or Android refuses, the phone may sleep again at once. The alarm goes away with
+the switch, with "Stop" in the notice, with the company and when the runtime stopped for good: due work does not bring that one back. After a restart
+of the phone Android has forgotten the alarm; the runtime comes back by itself then and names the time again.
+
+**What Android allows**, read at the source on 23 December 2026:
+
+| | |
+| --- | --- |
+| After a restart or an update | A receiver of `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED` [may start a foreground service][bg-start] from the background. |
+| Which types | From `BOOT_COMPLETED` not dataSync, camera, mediaPlayback, phoneCall, mediaProjection and microphone ([Android 14 and 15][fgs-changes]). Ours, specialUse, is not among them, and the pages on [Android 16][a16] and [17][a17] add none. |
+| The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent. In [Android's source][active-services] (12 and 16 read, `setFgsRestrictionLocked`) it is the same service record, and a permission it got at its first start is not asked for again, so the ban on background starts does not reach it. That does not hold for a process ended before its first `startForeground`. After repeated crashes Android gives up by itself. |
+| Force stop | [Nothing comes back][a15] until the person opens the app. "Stop" in Android's list of active apps ends the app too. Neither can or should be got round. |
+| An alarm in Doze | [`setExactAndAllowWhileIdle`][alarms] goes off there too. Android 13 and newer give the right to it at the installation (`USE_EXACT_ALARM`); on Android 12 the person can take it away (`SCHEDULE_EXACT_ALARM`), and then the alarm may come later. [Android's source][alarm-source] (16) allows 72 of them an hour in Doze. From an exact alarm the app [may start a foreground service][bg-start]. Without the exact right Android gives 7 an hour and no such start: a runtime that is there hears the alarm, one that is gone stays away, and the notice says that Android did not let it start. |
+| Before the first unlock | The app [does not run][direct-boot], and its files and its key cannot be read; `BOOT_COMPLETED` arrives after the unlock. A phone that restarts at night for an update therefore waits for its person. |
+
+The runtime's key stays readable without the app on screen: `KeyBox` asks Android's Keystore for no fingerprint and no unlocked screen, so
+after the first unlock a locked phone starts it as well. Opening the box never makes a new key.
+
+**Samsung and Xiaomi** have rules of their own on top. Known from their pages and from others, not measured by us:
+
+- Samsung puts an app to sleep after about 3 days without use and [into deep sleep after about 16][samsung]; there it does nothing until it
+  is opened. The person's way out: Settings → Device care → Battery → Background usage limits → Never sleeping apps. Samsung promises
+  that foreground services of apps for Android 14 work as intended from One UI 6.0 on; [reports about older ones][dkma-samsung] say otherwise.
+- Xiaomi has [a permission of its own for starting in the background][dkma-xiaomi], off by default and without an official way to ask for it:
+  Settings → Apps → Autark → App permissions → Background autostart. Without it the phone may restart without Autark. Under App Battery
+  Saver, "No restriction" helps against being ended.
+
+**What the emulator showed** for the switch (`join.mjs`, Android 11 and 16, before this was merged with 0.3.76-beta.7), each time without
+opening Autark: after the app's process was killed a new runtime ran within 3 and 10 s; after a restart of the phone it ran 2 and 8 s after
+Android told the app and was online after 5 and 15 s; an agent then did a whole turn. After "Stop" and a restart nothing of it ran, and
+opening Autark did not start it either.
+
+**What it showed for a company that lives only on the phone** (`own.mjs --minutes 15`, Android 16, two emulators, 23 December 2026): after the
+app's process was killed the company was open again after 4 and 8 s with nobody opening the app, and the Manager did a whole turn. Then a
+to-do due in 15 minutes, the phone dark, off its charger and in deep sleep to the end, no agent working: Android's alarm moved with the to-do's
+time and went off 0.0 s after it on both, the agent's turn began within a second of the time, and after "Delete this company…" no alarm was left.
+The emulator's processor never stood still in that sleep. So this shows that the alarm is set, goes off in Doze and reaches the runtime, and
+not that it wakes a processor that stands still.
+
+**What nobody measured:** the alarm on a real phone, whose processor does stand still; a restart of the phone with a company that lives only on
+it; both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
+Android 17 brings, and a night on battery. The update of the app is
+tried only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
 ## Claude Code and Codex on the phone
 
@@ -243,11 +366,21 @@ The switch, from the join proof (run 51071610563, 22 Dec 2026; in other runs tha
 | PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 3 s | 5 s |
 | Off, then on again: back under Devices | 1 s | 4 s |
 | App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
-| App ended by force, then opened | back after 4 s | back after 9 s |
+| App ended by force, then opened (before "It keeps going") | back after 4 s | back after 9 s |
 | Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 75 s; back 1 s after the network |
-| Phone restarted, Autark opened once | back after 4 s | back after 22 s |
+| Phone restarted, Autark opened once (before "It keeps going") | back after 4 s | back after 22 s |
 | Turns started in all of this, by 8 messages and 2 tasks of Autark's own | one each | one each |
 | Removed | no file of it left | no file of it left |
+
+A screen of their own, from its proof (one run, 51332270212, 23 Dec 2026, Android 16, no PC and no company before it):
+
+| | |
+| --- | --- |
+| Full access switched on by touch, with the finger, Wireless debugging and the pairing | 36 s; Wireless debugging is off again afterwards |
+| The first app an agent opens, adb fetched on the way | on its own screen after 13 s, 24 MB received; the person's screen still shows their home |
+| Reading, two taps and typing there, while the person writes in another app | 19 s; the person's app got no touch and kept focus, keyboard and text |
+| The same with the phone locked and dark | 14 s; the lock stayed shut and the screen dark |
+| Another app at the folder of adb's sockets | "Permission denied"; the app listens on no port it did not have before |
 
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
 runs):
@@ -278,6 +411,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 - **Number of processes.** Since Android 12 the system ends child processes of apps beyond 32 in total, and ones that use much processor
   time in the background ([how it works][phantom]). One agent turn needs the runtime plus its shell commands; several CLIs side by side,
   each with helpers, can reach it. API-key agents all live in the one runtime process, so they are the cheap way to work in parallel.
+  How Autark stays below it stands under "It keeps going".
 - **16 KB pages.** Google Play stops updates without support for them on 1 Feb 2027 ([page sizes][pages]). Our two programs are aligned
   for it, and the build fails if they are not.
 - **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
@@ -326,12 +460,12 @@ What follows for the stages below:
 - **Several agents on screens of their own, without a PC.** The piece missing under "The phone's screen" above exists in Buddy: its Linux
   pairs with the phone's own Wireless debugging, on the phone itself, and starts a helper that gives each agent a hidden screen, also
   while the phone is locked. It needs Developer options and Wi-Fi once for the set-up, a tap to connect again after a restart, and on
-  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. Autark's runtime already speaks Wireless debugging from a
-  PC (`runtime/phone/connect.ts`), so the phone's Linux needs adb and this pairing. Not tried yet; it belongs to stage 4.
+  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. In Autark the pairing is the app's part (Full access), and
+  the screens are built, see "A screen of their own" above.
 - **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
-  during the set-up.
-- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The switch needs a time limit and a
-  sentence for that case.
+  during the set-up. Autark asks once, see "It keeps going".
+- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The start has a time limit and a
+  sentence for that case, see "It keeps going"; nobody has tried it on such a kernel.
 - **Google Play (stage 7).** Buddy says Play turned it down because it carries out tasks through accessibility. Autark's phone use rests on
   accessibility too, so the Play version may fail on that and not only on the Linux.
 - **A model on the phone itself, later.** [LiteRT-LM][litert] from Google runs small models inside Android and iPhone apps, tool calls
@@ -342,29 +476,56 @@ What follows for the stages below:
 ## iPhone, plainly
 
 - An app may not "download, install, or execute code which introduces or changes features or functionality of the app"
-  ([App Review 2.5.2][apple]), and iOS gives an app no way to start another program. Claude Code, Codex, git and a shell are programs.
+  ([App Review 2.5.2][apple]), and iOS gives an app no way to start another program. Claude Code, Codex, git and a shell are
+  programs; what works there has to be built into the app.
 - A Linux inside an app exists: iSH emulates a processor. Its makers say it is typically "5-100x slower than native code", and Apple
   refused them the faster way (JIT), also in the EU ([iSH, Oct 2024][ish]). Node and Claude Code are not usable at that speed, and
   Apple threatened to remove iSH once already, in 2020 ([report][ish2020]).
-- In the background an iPhone app gets minutes, not hours, unless it plays sound, navigates or holds a call (2.5.4 forbids using those
-  for other things). Agents that work on while the phone is in a pocket cannot live there.
+- In the background an iPhone app gets seconds, or since iOS 26 one job the person started, unless it plays sound, navigates or holds a
+  call (2.5.4 forbids using those for other things). A company that works by itself while the phone is in a pocket cannot live there.
 
-**What is being tried** (`apps/ios/Inside`, a prototype for the simulator, in no app anyone gets): a small app that carries Autark's own runtime
-and starts it on a thread of its own process, on Node 24 from a fork of nodejs-mobile, without JIT. Agents with an API key work there. The
-shell is one written in JavaScript that comes with the app, with git beside it (clone, commit, push over HTTPS); each line runs in a thread
-that ends with it. Not there: any program that is not in the app, so no Claude Code, no Codex, no Python, no `npm`; output before a command
-has ended; git's diff, merges with conflicts and sign-in. git and the shell reach the agents' work folder and a temporary one, also through
-no link in a cloned repository. A command shares the app's memory, and iOS ends an app that takes too much.
+**What was tried** (`apps/ios/Inside`, a prototype for the simulator, in no app anyone gets): a small app that carries Autark's own runtime
+and starts it on a thread of its own process, on Node 24 from a [fork of nodejs-mobile][nodemobile], without JIT. Agents with an API key work
+there, several at once. The shell is one written in JavaScript that comes with the app ([just-bash][justbash]), with git beside it
+([isomorphic-git][isogit]: clone, commit, push over HTTPS); each line runs in a thread that ends with it. git and the shell reach the agents'
+work folder and a temporary one, also through no link in a cloned repository. The model was a stand-in that asks for real steps, as in the
+Android proof.
 
-**For work that goes on while the iPhone is in a pocket**, the company needs another home, and the iPhone app is its screen, as it is for a
-PC today: see the next section.
+Its numbers from the simulator are not in yet (run 51360404303).
+
+**The decision (23 Dec 2026): not built into Autark now.** It works, and it is not what was asked for:
+
+- An agent there cannot wake by itself. iOS stops an app a few seconds after the person leaves it. Since iOS 26 one job the person starts by a
+  tap may go on in the background, shown to them with its progress, for minutes or more, until it ends or iOS takes the room back ([Apple][continued]).
+  A task at nine in the evening, a line from a colleague or a watch on a page stays undone until somebody opens Autark. That is a tool, not a company.
+- It would need an API key. Claude Code does not run there. Codex can: a-Shell has carried it since Nov 2026, compiled into the app, from iOS 26.2 on,
+  one at a time ([its notes][ashell-codex]). That is a build of its own to keep up with each Codex release.
+- Rule 2.5.2 stays a question only a review answers. Everything that runs would be inside the app, and what a model writes is a line for that
+  shell. But a cloned repository can hold scripts, and the shell would run them. iSH and a-Shell are in the App Store with more than that; Apple
+  wanted both out in 2020 ([report][ish2020]).
+
+The owner's word of 22 Dec: an iPhone that cannot hold the whole work itself is left out, and Android does it.
+
+So the iPhone is the screen of a company that lives elsewhere: next section. What would reopen this: people ask for single
+jobs on the iPhone alone. Then this prototype, Codex the way a-Shell has it, and iOS 26's background job are the parts to start from.
+
+**What the prototype leaves open**, for whoever takes it up again:
+
+- Output comes only when a line has ended, not while it runs. A command shares the app's memory, and iOS ends an app that takes too much;
+  the guard that watches a command's memory (`runtime/system/shell-job.ts`) needs a process id and skips these.
+- Not there: Python, `npm`, `curl`, `git diff`, merges with conflicts, and the sign-in for private repositories.
+- The runtime's own git (`runtime/git/exec.ts`) starts a program and fails here, so split parts get no worktree of their own.
+- What an agent is told about its shell (`runtime/tools/builtin/files.ts`) speaks of a PC's. It should name the programs that are there.
+- Node for iOS is the fork's own build, a pre-release, checked by its hash only. Before anything ships we build it ourselves.
+- Memory, heat and speed were not measured on a real iPhone.
 
 ## iPhone: the company on a small server or an Android phone
 
 Not built yet. This is the plan and what it costs; prices and rules were read at their sources on 23 Dec 2026.
 
 **Which home.** It has to run day and night and keep its disk. A Claude Code cloud session does neither: it pauses a few minutes after a
-turn and may be taken back with its data ([Claude Code on the web][cloudcode]), so it can help a company but not hold the only copy of one. Two homes are left:
+turn, may be taken back with its data ([Claude Code on the web][cc-web]) and by default reaches only [listed hosts][cc-env]. So it can help a
+company with single jobs, not hold the only copy of one. Two homes are left:
 
 | Home | Cost per person and month, without the AI plan | What is there today |
 | --- | --- | --- |
@@ -409,10 +570,12 @@ website.
 The emulator is Android's real system with its real rules, but it runs on a server's processor. The phone's processor kind (arm64) is
 tested on an arm64 Linux machine with the same proot, not inside Android. Nobody has yet measured on a phone:
 
-- heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service although Android would not;
+- heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service, or keep it from starting after a restart,
+  although Android would not (what is known stands under "It keeps going");
 - arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
   64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
 - the limit on processes with several CLIs at once, screen off;
+- whether an agent's second screen goes on when the phone's own goes dark: it does on the emulator, and Buddy names a phone where it slept;
 - signing in to Claude Code and Codex through the phone's browser;
 - the Keystore of a real phone's own chip, after an update of Android too: the emulator's is made of software.
 
@@ -427,13 +590,16 @@ anywhere else in the Linux.
 2. **A company that lives only on the phone.** Built, see the section of that name. *No PC needed any more.*
 3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
    phone". *Your own plan works on the phone.*
-4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
-   Android's limit. *It is back by itself after a restart.*
+4. **It keeps going.** Back after a restart, an update and an ended process, the question about battery saving, a time limit for a start
+   that hangs, a cap on processes that respects Android's limit. Built, see the section of that name.
+   *It is back by itself after a restart.*
 5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
    from the phone's Files app. *Work on a repository from the train.*
 6. **iPhone without a PC.** The company lives on an Android phone or a small server, and the iPhone is its screen: see "iPhone: the company on
    a small server or an Android phone". *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
+8. **A screen of their own for agents, without a PC.** Built, see the paragraph of that name under "The switch". *Agents work in your
+   phone's apps while you use it, or while it lies locked on the table.*
 
 ## The proof, and how to run it
 
@@ -443,16 +609,30 @@ anywhere else in the Linux.
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
 - on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
-  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the app is
-  killed, the network goes, the phone restarts, and the PC is removed;
+  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the network
+  goes, Android's battery question comes once, and the PC is removed. In between the app's process is ended and the phone restarts, and
+  nobody opens the app: the runtime has to be back, and an agent writes, commits and reads back a file there each time. Once the person
+  taps "Stop" before the restart: then it stays off;
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
   end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
   the update, an agent asking for a phone nobody decided about and the "Don't ask" that ends it, the older PC, and that those versions
   have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
-  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's end, and with no network at
-  all. No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log;
+  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's process was ended and
+  nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
+  a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, and Android's alarm goes off in that sleep and reaches the runtime. How long the
+  emulator's processor stood still is only reported; that the alarm begins the work while the runtime's own timer stands behind shows
+  `own-company-cli.test.ts`. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
+  meeting server from this phone.) No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log.
+  At the end "Delete this company…" and Cancel change nothing; with the yes its Linux, its keys and its files are gone, also after the
+  app was opened again, and "Start without a PC" is offered anew;
+- on Android 16, a screen of its own for an agent of that company (`screen.mjs`): `adbd` runs without root as on a phone one buys, and
+  the person's part – a PIN, a finger, phone use, Full access with its pairing – is done by touch on the app's own pages. The first app the
+  agent opens brings adb. Then it reads, taps twice and types in a small test app (`probe/`) while the person writes in another, and once
+  more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
+  no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
+  sockets, and the app listens on no port it did not have before;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
@@ -463,14 +643,34 @@ it, read the result – and answers only with what the steps gave; each step is 
 so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-turns-api30`, `phonepc-logs-join-api30`, the same for 36).
 `git.mjs` lets an agent clone, push and pull a private repository with the Linux' own git. `github.mjs` stands in for github.com and demands the token;
 other hosts, `http`, a redirect and a refused question must get none, and the token is looked for in every process, file and log. It runs
-in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
+in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators. On the same two, Alpine's adb is installed as a phone
+fetches it, and its server has to start on a file and open no port.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
 `own.mjs --process` starts the runtime alone, the way the app starts it.
+
+The iPhone prototype has its own, `.github/workflows/iphone-inside.yml`. It runs by hand, or for a push to `ci/iphone-*` whose message says
+`[inside]`: a prototype costs no place in anybody's pull request. A Linux job packs the runtime and tests the shell in a Node without JIT and
+WebAssembly (`Inside/shell.test.mjs`). A Mac then builds the app for the simulator, and `Inside/drive.mjs` lets agents write, clone 301 files, commit,
+push and search in it, two at once; stops an endless command; ends the app, leaves it and installs it again; and prints what it measured.
 
 [MoveJob]: https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/refs/heads/main/src/com/android/documentsui/services/MoveJob.java
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
 [fgs-timeout]: https://developer.android.com/develop/background-work/services/fgs/timeout
+[bg-start]: https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
+[fgs-changes]: https://developer.android.com/about/versions/15/changes/foreground-service-types
+[sticky]: https://developer.android.com/reference/android/app/Service#START_STICKY
+[active-services]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/am/ActiveServices.java
+[direct-boot]: https://developer.android.com/privacy-and-security/direct-boot
+[doze]: https://developer.android.com/training/monitoring-device-state/doze-standby
+[alarms]: https://developer.android.com/develop/background-work/services/alarms
+[alarm-source]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+[a15]: https://developer.android.com/about/versions/15/behavior-changes-all
+[a16]: https://developer.android.com/about/versions/16/behavior-changes-all
+[a17]: https://developer.android.com/about/versions/17/behavior-changes-all
+[samsung]: https://developer.samsung.com/mobile/app-management.html
+[dkma-samsung]: https://dontkillmyapp.com/samsung
+[dkma-xiaomi]: https://dontkillmyapp.com/xiaomi
 [fgs-types]: https://developer.android.com/develop/background-work/services/fgs/service-types
 [phantom]: https://github.com/agnostic-apollo/Android-Docs/blob/master/en/docs/apps/processes/phantom-cached-and-empty-processes.md
 [pages]: https://developer.android.com/guide/practices/page-sizes
@@ -480,12 +680,18 @@ in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
 [avf]: https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/main/libs/framework-virtualization/README.md
 [terminal]: https://www.androidauthority.com/snapdragon-android-linux-terminal-3732212
 [apple]: https://developer.apple.com/app-store/review/guidelines/
-[cloudcode]: https://code.claude.com/docs/en/claude-code-on-the-web
 [ovh]: https://www.ovhcloud.com/en-ie/vps/
 [ovh-api]: https://eu.api.ovh.com/v1/vps.json
 [hetzner]: https://www.hetzner.com/cloud/cost-optimized
 [hetzner-create]: https://docs.hetzner.com/cloud/servers/getting-started/creating-a-server/
 [netcup]: https://www.netcup.com/en/server/vps
+[cc-web]: https://code.claude.com/docs/en/claude-code-on-the-web
+[cc-env]: https://code.claude.com/docs/en/cloud-environments
+[continued]: https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados
+[ashell-codex]: https://github.com/holzschu/a-shell/blob/master/codex/README.md
+[nodemobile]: https://github.com/fogtape/nodejs-mobile
+[justbash]: https://github.com/vercel-labs/just-bash
+[isogit]: https://github.com/isomorphic-git/isomorphic-git
 [ish]: https://ish.app/blog/ish-jit-and-eu
 [ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
 [ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android
