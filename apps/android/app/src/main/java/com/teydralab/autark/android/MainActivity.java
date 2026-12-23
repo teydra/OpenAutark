@@ -89,7 +89,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void linked() { on(shown -> shown.port.resume()); }
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
-        @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
+
         @Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }
         @Override public void carried(android.content.Context app, java.util.Map<String, Object> left, Runnable heard) { MAIN.post(() -> carriedHeard(app, left, heard)); }
     };
@@ -107,6 +107,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private SharedPreferences preferences;
     private Companies companies;
     private NativePort port;
+    private CompanyOffers offers;
     private String origin;
     private boolean setup;
     private boolean pageUp;
@@ -150,6 +151,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
+        offers = new CompanyOffers(this, companies, port, () -> link == null ? null : link.connection, this::sendCompanies);
         content = new FrameLayout(this);
         updates = new UpdateBar(this);
         LinearLayout root = new LinearLayout(this);
@@ -162,6 +164,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         PairScreens.feedback(() -> feedbackKeys(true));
+        PairScreens.again(() -> CompanyOffers.last(this));
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         pendingRoute = state == null ? null : PhoneRoutes.place(state.getString("route"));
@@ -169,10 +172,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // before any company opens (never an origin a paired company uses).
         ForgetJournal owed = journal(this);
         String left = forgetting == null ? owed.leftover() : null;
-        if (left != null) forgetNative(this, companies, left, owed.leftoverOrigin(), false, false);
-        // 2.1.118: a confirmed "All my devices" whose process ended before its Forget began goes now, before its company opens
+        if (left != null) forgetNative(this, companies, left, owed.leftoverOrigin(), CompanyLink.wishes(this).alone(left), false);
+        // 2.1.118: a confirmed delete whose process ended before its Forget began goes now, before its company opens
         for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())
-            if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told, !wish.told);
+            if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told || wish.alone, !wish.told && !wish.alone);
         List<String> live = new ArrayList<>();
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
@@ -439,20 +442,37 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         });
     }
 
-    /** "Forget this phone" (the profile menu: autark-app:forget or the port's 'forget') – the current company only. */
+    /** "Delete from this phone" from the app itself (autark-app:forget or the port's 'forget') – the current company only. */
     @Override public void confirmForget() {
+        String id = companies.currentId();
+        if (id == null) return;
         new AlertDialog.Builder(this)
-                .setMessage(FORGET_TEXT)
-                .setNegativeButton("Cancel", null).setPositiveButton("Forget", (dialog, which) -> forgetConfirmed()).show();
+                .setMessage("Delete " + companies.nameOf(id) + " from this phone? " + FORGET_TEXT)
+                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> deleteHere(id)).show();
     }
 
     /** task_7h78g0xj: the confirm says before what goes with the pairing – nothing unsent is deleted unsaid. */
-    static final String FORGET_TEXT = "Sign this phone out of this company and remove its pairing here? Messages not sent yet, drafts "
-            + "(the bubble's too) and everything this company's app kept on this phone are deleted too. A device of the company "
-            + "that is reachable now signs this phone out as well; otherwise remove it there under Settings › Devices.";
+    static final String FORGET_TEXT = "Messages not sent yet, drafts (the bubble's too) and everything this company's app kept on this phone "
+            + "are deleted too. Your other devices keep the company.";
+
+    /** "Delete from this phone" (CEO 23.12.2026): at once, whether or not a PC can be reached. The signed goodbye is on the disk
+     *  first; the PC the link is on hears it now (forgetConfirmed), else any PC later (LeaveJob). A company that is not on screen
+     *  goes behind the one that is. */
+    private void deleteHere(String id) {
+        if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
+        String name = companies.nameOf(id);
+        LeaveWishes wishes = CompanyLink.wishes(this);
+        if (!OfferRows.keep(companies, wishes, id, System.currentTimeMillis())) { told(leaveNotKept(name)); return; }
+        if (id.equals(companies.currentId())) { forgetConfirmed(); return; }
+        String gone = Entrance.originOf(companies.portOf(id));
+        ForgetJournal owed = journal(this);
+        boolean busy = owed.blocks(id);
+        if (busy || !owed.begin(id, gone, companies.deviceIdOf(id))) { wishes.drop(id); told(busy ? FORGET_BUSY : FORGET_NOT_STARTED); return; }
+        forgetBehind(getApplicationContext(), id, gone, name + " is deleted from this phone.");
+    }
 
     /** No device of the company confirmed phone.forget in time (or none was reached): what is left to do there. */
-    static final String FORGET_NOT_ON_PC = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
+    static final String FORGET_NOT_ON_PC = "Deleted from this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
 
     /** N5: the phone could not confirm it wrote "this Forget began", so it stopped – the PC was not asked, nothing deleted. A commit
      *  can say false after its write reached the disk (Konrad #371): then the next start finishes the Forget, so this never promises it stays paired. */
@@ -522,16 +542,18 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (busy || !owed.begin(company, gone, companies.deviceIdOf(company))) {
             forgetting = null;
             forgettingOrigin = null;
+            if (CompanyLink.wishes(this).alone(company)) CompanyLink.wishes(this).drop(company);
             new AlertDialog.Builder(this).setMessage(busy ? FORGET_BUSY : FORGET_NOT_STARTED).setPositiveButton("OK", null).show();
             return;
         }
         owed.alone(alone);
         android.content.Context app = getApplicationContext();
         if (!askPc) { pcAnswered(app, company, gone, true); return; }
-        CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
-        if (leaving == null) { pcAnswered(app, company, gone, false); return; }
-        Toast.makeText(this, "Signing this phone out…", Toast.LENGTH_SHORT).show();
-        leaving.forgetOnPc(FORGET_PC_MS, (revoked) -> MAIN.post(() -> pcAnswered(app, company, gone, revoked)));
+        boolean later = CompanyLink.wishes(this).alone(company); // the kept goodbye: a PC not reached now hears it by itself
+        CompanyLink leaving = link != null && company.equals(link.company) && link.pcName() != null ? link : null;
+        if (leaving == null) { pcAnswered(app, company, gone, later); return; }
+        Toast.makeText(this, "Deleting from this phone…", Toast.LENGTH_SHORT).show();
+        leaving.forgetOnPc(app, FORGET_PC_MS, (revoked) -> MAIN.post(() -> pcAnswered(app, company, gone, revoked || later)));
     }
 
     /** Main thread, after the PC's answer (or none): the activity on screen with this company wipes its page storage; with
@@ -540,6 +562,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         MainActivity shown = alive();
         if (shown != null && company.equals(shown.companies.currentId())) shown.forgetLocally(company, gone, revoked);
         else settle(app, company, gone, revoked, false);
+    }
+
+    /** Any thread: `step` runs on the main one with the offers of the screen that is open, else with none's (CompanyOffers.unseen). */
+    static void offers(android.content.Context app, Consumer<CompanyOffers> step) {
+        MAIN.post(() -> { MainActivity shown = alive(); step.accept(shown != null ? shown.offers : CompanyOffers.unseen(app)); });
     }
 
     /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
@@ -654,7 +681,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (note == null) return;
         String alone = (',' + note + ',').contains(',' + ForgetJournal.NOTE_ALONE + ',') ? owed.takeAlone() : null; // a running Forget's name stays
         String text = (alone != null ? leftAlone(alone)
-                : note.contains(ForgetJournal.NOTE_PC) ? FORGET_NOT_ON_PC : "The company's pairing is removed from this phone.")
+                : note.contains(ForgetJournal.NOTE_PC) ? FORGET_NOT_ON_PC : "The company is deleted from this phone.")
                 + (note.contains(ForgetJournal.NOTE_WIPE) ? "\n\n" + FORGET_NOT_PROVEN : "");
         new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
     }
@@ -701,11 +728,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     private void sendCompanies() {
         port.companies(companies.listJson(link == null ? null : link.pcName()));
-        askForMore();
+        offers.changed();
     }
-
-    /** The link asks its PCs for the account's companies this phone lacks, by the list as it is now. */
-    private void askForMore() { if (link != null) link.connection.have(link.company.equals(companies.currentId()) ? companies.known() : null); }
 
     private static void on(Consumer<MainActivity> step) {
         MainActivity shown = current;
@@ -772,18 +796,23 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void forget() { confirmForget(); }
 
+    @Override public void offers() { offers.send(); }
+
+    @Override public void offerAdd(String key) { offers.add(key); }
+
     /** Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page (NativePort 'leave' – the page's question was
-     *  the yes, so no second one here). The company comes to the front (a Forget is the current company's), then – once its link
-     *  reaches a PC, or after LEAVE_LINK_MS – only this phone: its Forget; all my devices: a PC of it takes the person out on all
-     *  their devices first (phone.leave), and its yes, or a PC's {t:'left'} meanwhile, starts the same Forget without phone.forget.
+     *  the yes, so no second one here). Not `all`: deleteHere. "Remove … from …", all my devices: the company comes to the front
+     *  (a Forget is the current company's), then – once its link reaches a PC, or after LEAVE_LINK_MS – a PC of it takes the person
+     *  out on all their devices first (phone.leave), and its yes, or a PC's {t:'left'} meanwhile, starts the Forget without phone.forget.
      *  Without either it goes here all the same (leaveAlone), and the wish – on the disk before anything else – waits for a PC. */
     @Override public void leave(String id, boolean all) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
+        if (!all) { deleteHere(id); return; }
         if (!id.equals(companies.currentId())) switchTo(id);
         if (!id.equals(companies.currentId())) return; // the switch did not happen
-        if (all && !CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }
+        if (!CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }
         deleting = id;
-        deletingAll = all;
+
         deletingAsked = false;
         deletingApp = getApplicationContext();
         MAIN.postDelayed(DELETE_NOW, LEAVE_LINK_MS);
@@ -794,8 +823,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The Delete… the page confirmed, from then until the Forget starts or nothing changes (process-wide like `forgetting`). */
     private static String deleting;
-    /** That Delete… is "All my devices"; and its PC was asked (phone.leave). */
-    private static boolean deletingAll, deletingAsked;
+    /** Its PC was asked (phone.leave). */
+    private static boolean deletingAsked;
     /** The app it was confirmed in: it still goes when its screen closed meanwhile (leaveUnseen). */
     private static android.content.Context deletingApp;
     /** How long a Delete… waits for its company's link to reach a PC. */
@@ -810,14 +839,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String id = deleting;
         deleting = null;
         if (id == null || deletingAsked || deletingApp == null) return;
-        leaveUnseen(deletingApp, null, id, false, deletingAll);
+        leaveUnseen(deletingApp, null, id, false, true);
     }
 
     /** A confirmed Delete… with no screen open: the Forget without one (forgetNative) – the journal on the disk first (N5),
      *  the page storage wiped at the next start, which also says how it ended. `list`: a starting screen's, else read from the
-     *  prefs; `revoked`: a PC kept the leave; `alone`: "All my devices" that no PC took yet. A process that ends before this
-     *  (within the 20 + 15 s) leaves "Only this phone" undone – the person sees the company and deletes it again –, while "All my
-     *  devices" goes at the next start (LeaveWishes.unfinished). */
+     *  prefs; `revoked`: a PC kept the leave, or a kept goodbye tells it; `alone`: "All my devices" that no PC took yet. */
     private static void leaveUnseen(android.content.Context app, Companies list, String id, boolean revoked, boolean alone) {
         if (forgetting != null) return; // a Forget runs: it is this one's (it says its end), or another's blocks the journal anyway
         Companies rows = list != null ? list : CompanyLink.companies(app, app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE));
@@ -846,10 +873,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String name = companies.nameOf(id);
         if (forgetting != null || !id.equals(companies.currentId()) || name == null) {
             deleting = null;
-            if (deletingAll && name != null && !id.equals(forgetting)) notLeft(id, name);
+            if (name != null && !id.equals(forgetting)) notLeft(id, name);
             return;
         }
-        if (!deletingAll) { deleting = null; forgetConfirmed(); return; }
+
         CompanyLink asked = link != null && id.equals(link.company) && link.pcName() != null ? link : null;
         if (asked == null) { deleting = null; leaveAlone(id, name); return; }
         deletingAsked = true;
@@ -1095,7 +1122,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(this::offerFullScreenCalls);
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
-        if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));

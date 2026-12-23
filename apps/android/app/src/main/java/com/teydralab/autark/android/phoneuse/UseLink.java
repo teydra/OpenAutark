@@ -188,14 +188,15 @@ public final class UseLink {
     }
 
     /** task_7h78g0xj: "Forget this phone" – the device the link is on ends this phone's own row (phone.forget over the
-     *  link, no params: a device names nobody else; it answers before that ends the link). True only when the device
+     *  link; a device names nobody else; it answers before that ends the link). `gone` (LeaveWishes.gone, may be null): the
+     *  signed goodbye the device hands on; one from before 23.12.2026 refuses it and is asked without. True only when the device
      *  answered {ok: true} within `ms`; no link, an error or no answer is false. A thread of the caller's own, never the main one. */
-    public boolean forgetHere(long ms) throws InterruptedException {
+    public boolean forgetHere(long ms, Map<String, Object> gone) throws InterruptedException {
         try {
-            Object answer = request(FORGET_METHOD, Json.map(), ms);
+            Object answer = request(FORGET_METHOD, gone == null ? Json.map() : Json.map("gone", gone), ms);
             return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("ok"));
         } catch (Refused refused) {
-            return false;
+            return gone != null && !refused.late && !"unavailable".equals(refused.code) && forgetHere(ms, null);
         }
     }
 
