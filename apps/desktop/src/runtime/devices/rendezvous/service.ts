@@ -73,7 +73,7 @@ export interface MeetingDeps {
   /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
   phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
   /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
-  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void };
+  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string }[] }; // pins: PCs removed from here lately (company/removed.ts)
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
@@ -146,7 +146,7 @@ export class Meeting {
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
     this.offs.push(
-      this.deps.company?.onChange(() => this.syncPeers()) ?? (() => undefined),
+      this.deps.company?.onChange(() => { this.syncPeers(); this.configure(); }) ?? (() => undefined), // configure: a removed PC is off the server
       bus.on('settings.updated', () => { this.syncPeers(); this.configure(); }),
       bus.on('device.upserted', () => this.syncPeers()),
       this.deps.phones?.onChange?.(() => this.changed()) ?? (() => undefined),
@@ -315,6 +315,7 @@ export class Meeting {
     if (!phonesOn) this.leaving.clear();
     for (const [fp, pub] of leaving) this.leaving.set(fp, pub);
     for (const [fp, pub] of this.leaving) if (!phones.has(fp)) peers.push({ fp, pub });
+    peers.push(...this.removedPins().filter((pin) => !peers.some(({ fp }) => fp === pin.fp))); // last: MAX_PEERS cuts them first
     if (leaving.length) {
       const done = () => { for (const [fp] of leaving) this.leaving.delete(fp); this.deps.phones?.prune?.(); this.syncPeers(); };
       if (this.deps.timers) this.deps.timers.set(done, PHONE_DRAIN_MS); else setTimeout(done, PHONE_DRAIN_MS).unref?.();
@@ -365,6 +366,10 @@ export class Meeting {
       const old = this.tries >= UNREAD_TRIES && [...this.unread].some((what) => (what === 'pinned' ? this.told.pinned.length > 0 : Boolean(this.told[what])));
       if (old) this.relay.renew();
     }, UNREAD_RETRY_MS);
+  }
+
+  private removedPins(): { fp: string; pub: string }[] {
+    try { return this.deps.company?.pins?.() ?? []; } catch { return []; } // a busy database: the next look has them
   }
 
   private configure(): void {

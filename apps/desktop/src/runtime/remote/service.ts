@@ -130,14 +130,14 @@ export class RemoteService {
     const numbers = this.deps.numbers();
     const mine = this.deps.company.self();
     const ceo = mine && numbers ? isCeo(numbers.user(mine.user)) : false;
-    const enter = this.deps.handed?.code();
+    const enter = this.deps.handed?.code(), removed = this.deps.removed?.();
     return {
       self: {
         deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, findable: this.findable(), ...this.deps.company.ids(),
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}), ...(removed ? { removed } : {}),
     };
   }
 

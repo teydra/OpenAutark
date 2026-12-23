@@ -33,6 +33,9 @@ const unsent = () => new WorkforceError('unavailable', 'The linked device is off
 /** A sent call whose link closed before its answer came (its effect there is unknown). */
 export const LINK_DROPPED = 'The link dropped while the call ran; on that PC it runs on to its end – its answer did not come back.';
 
+/** How long a link that ends waits until the other PC has its last message. */
+const LAST_WORD_MS = 5_000;
+
 export class RpcPeer {
   readonly channel: SecureChannel;
   /** This PC's calls waiting for the other's answer (shared/flow/pending.ts). */
@@ -42,6 +45,7 @@ export class RpcPeer {
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
   });
   private running = new Map<number, AbortController>();
+  private stopped = false;
   private handlers: (method: string) => PeerHandler | undefined;
 
   constructor(channel: SecureChannel, handlers: (method: string) => PeerHandler | undefined) {
@@ -52,10 +56,16 @@ export class RpcPeer {
     channel.onClose(() => this.calls.close(new WorkforceError('unavailable', LINK_DROPPED)));
   }
 
-  /** B-080: this PC ends the link on purpose: every handler running here for that PC is aborted, then the channel closes. */
-  stop(): void {
+  /**
+   * B-080: this PC ends the link on purpose: every handler running here for that PC is aborted, then the channel closes.
+   * `last`: what the other PC still hears. The close waits for its answer (at most LAST_WORD_MS), because a channel drops a
+   * message that is still being opened when the close arrives; meanwhile nothing of that PC is served here any more.
+   */
+  stop(last?: { method: string; params: unknown }): void {
+    this.stopped = true;
     for (const controller of this.running.values()) controller.abort();
-    this.channel.close();
+    if (!last || this.channel.closed) { this.channel.close(); return; }
+    void this.call(last.method, last.params, { timeoutMs: LAST_WORD_MS }).catch(() => undefined).finally(() => this.channel.close());
   }
 
   /** No call in flight either way (tests read it). */
@@ -83,7 +93,7 @@ export class RpcPeer {
       return;
     }
     if (typeof frame.method === 'string' && typeof frame.id === 'number') {
-      void this.serve(frame.id, frame.method, frame.params);
+      if (!this.stopped) void this.serve(frame.id, frame.method, frame.params);
       return;
     }
     if (typeof frame.id === 'number') {
@@ -105,7 +115,7 @@ export class RpcPeer {
     } finally {
       this.running.delete(id);
     }
-    if (!this.channel.closed) {
+    if (!this.channel.closed && !this.stopped) {
       try { this.channel.send(reply); } catch (error) {
         // B-087: the answer is too large for the link – the caller hears that instead (the effect here happened)
         const why = error instanceof Error ? error.message : String(error);

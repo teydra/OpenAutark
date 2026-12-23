@@ -4,7 +4,8 @@
 // a call that was sent and then lost its channel does not claim that. B-080: a closed link leaves the
 // handlers running here alone (only the caller's cancel frame stops one); stop() – this PC ends the link on purpose –
 // aborts them, then closes the channel. B-087: a message too large for the link (8 MB) never leaves – refused before its
-// counter is used – and an answer that large comes back as an error while the link stays. Owns: these assertions only.
+// counter is used – and an answer that large comes back as an error while the link stays. 5.1.19: stop(last) – a PC that is
+// removed is told so – closes only once that PC has it, and serves it nothing meanwhile. Owns: these assertions only.
 // Never: opens sockets (the B-087 cases run a real encrypted channel over an in-memory socket pair).
 
 import { test } from 'node:test';
@@ -97,6 +98,34 @@ test('B-080: stop() – this PC removes that PC or quits – aborts every handle
   await tick();
   assert.equal(peer.idle(), true, 'both handlers ended');
   assert.deepEqual(fake.sent, [], 'their answers are dropped with the link');
+});
+
+test('5.1.19: stop(last) sends the last word and closes when that PC answered; meanwhile nothing runs or answers for it', async () => {
+  const fake = fakeChannel();
+  const ran: string[] = [];
+  let finish: (value: unknown) => void = () => undefined;
+  const peer = new RpcPeer(fake.channel, (method) => () => { ran.push(method); return new Promise((resolve) => { finish = resolve; }); });
+  fake.deliver({ id: 1, method: 'tools.call', params: {} });
+  await tick();
+  peer.stop({ method: 'company.state', params: { removed: ['x'] } });
+  const word = fake.sent[0] as { id: number; method: string; params: unknown };
+  assert.deepEqual([word.method, word.params, fake.closes], ['company.state', { removed: ['x'] }, []], 'said, and the channel is still open');
+  finish('late');
+  fake.deliver({ id: 2, method: 'files.read', params: {} });
+  await tick();
+  assert.deepEqual([ran, fake.sent.length], [['tools.call'], 1], 'a new call does not run, and the old one\'s answer stays here');
+  fake.deliver({ id: word.id, result: {} });
+  await tick();
+  assert.deepEqual(fake.closes, [true]);
+});
+
+test('5.1.19: the last word reaches that PC over the real encrypted channel although the link ends right after it', async () => {
+  const { dialed, accepted } = await securePair();
+  const heard: unknown[] = [];
+  new RpcPeer(accepted, () => async (params) => { heard.push(params); return { ok: true }; });
+  new RpcPeer(dialed, () => undefined).stop({ method: 'company.state', params: { removed: ['x'] } });
+  for (let i = 0; i < 200 && !dialed.closed; i++) await tick();
+  assert.deepEqual([heard, dialed.closed], [[{ removed: ['x'] }], true]);
 });
 
 const signer = (deviceId: string) => {

@@ -210,16 +210,15 @@ export class DeviceMesh implements DeviceService {
     return this.view(next);
   }
 
-  /** Ends a PC here; `at`: when it was removed (a signed removal), else the time its row already says, else now. */
-  revoke(id: string, at?: number): void {
+  /** Ends a PC here; `at`: when it was removed (a signed removal), else the time its row already says, else now; `last`: what it still hears over its link. */
+  revoke(id: string, at?: number, last?: { method: string; params: unknown }): void {
     if (id === this.deps.identity.deviceId) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
     const next = this.repo.end(id, at, this.deps.clock.now());
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
     this.retries.cancel(id);
     const link = this.links.get(id);
-    this.links.delete(id);
-    this.unreachable.delete(id);
-    link?.peer.stop();
+    this.links.delete(id); this.unreachable.delete(id);
+    link?.peer.stop(last);
     this.deps.bus.emit('device.upserted', this.view(next));
   }
 
@@ -257,7 +256,8 @@ export class DeviceMesh implements DeviceService {
     this.retry(deviceId, 'closed');
   }
 
-  close(): void { this.closed = true; this.retries.clear(); for (const link of this.links.values()) link.peer.stop(); this.links.clear(); }
+  close(): void { this.closed = true; this.unlink(); }
+  unlink(): void { const ids = [...this.links.keys()], ended = [...this.links.values()]; this.retries.clear(); this.links.clear(); for (const link of ended) link.peer.stop(); if (!this.closed) for (const id of ids) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts)
 
   // ---------------------------------------------------------------- connections
 
@@ -266,7 +266,7 @@ export class DeviceMesh implements DeviceService {
     const channel = await acceptSecure(socket, this.signer(), async (peerPub, claimedId, rows) => {
       const known = () => { const record = this.repo.byFingerprint(fingerprintOf(peerPub)); return record && this.linkable(record) && record.publicKey === b64url(peerPub) && (!expect || record.fingerprint === expect) ? record.id : undefined; };
       return known() ?? (!expect && rows.length && await this.company?.admit(rows, b64url(peerPub), claimedId) ? known() : undefined); // P5: a PC unknown here, by its signed row
-    }); (socket as { trusted?: () => void }).trusted?.(); // a data channel (rtc-socket.ts) lifts its pre-handshake caps
+    }, undefined, (peerPub, version) => this.company?.refusal?.(b64url(peerPub), version.app)); (socket as { trusted?: () => void }).trusted?.(); // a data channel (rtc-socket.ts) lifts its pre-handshake caps
     const peer = this.peerOf(channel.peerId, channel);
     return this.attach(channel.peerId, peer, channel.peerId, via) === peer ? channel.peerId : undefined;
   }
@@ -334,7 +334,7 @@ export class DeviceMesh implements DeviceService {
       if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
       return peer;
     }
-    const { refused, error } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again') } : result;
+    const { refused, error, said } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: undefined } : result; if (said) this.company?.refused?.(said);
     const latest = this.repo.get(deviceId) ?? record;
     const message = `${latest.name} is not reachable (${seenText(latest.lastSeenAt, this.deps.clock.now())}).`;
     throw new WorkforceError('unavailable', message, { cause: error, details: { deviceId, reachable: false, ...(refused ? { refused } : {}) } }); // connect logs it
@@ -411,9 +411,9 @@ export class DeviceMesh implements DeviceService {
     void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: this.self().caps }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
-  /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6). */
+  /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
   private linkable(record: DeviceRecord): boolean {
-    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague';
+    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.();
   }
 
   private retry(deviceId: string, reason: RetryReason): string { // the one way a retry is armed (mesh-retry.ts has the rule); returns what comes next, for the log line

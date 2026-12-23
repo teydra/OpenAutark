@@ -4,6 +4,8 @@
 // during a removal, put together as compose/services.ts does, and when one of those reads fails for another reason – then
 // the old answer is a short bridge: read again without an event, never repeated on a new connection, over after a minute,
 // also when no row can be read while other devices are online.
+// 5.1.19: the PC that took another one out still shows itself to that one at the server, so that its next dial gets there and
+// hears why; the removed one leaves the server once it heard it.
 // Owns: these assertions. Never: the server itself (relay-flow.test.ts), or how often a removal is said (removed-everywhere.test.ts).
 
 import { test, type TestContext } from 'node:test';
@@ -12,9 +14,11 @@ import type { Logger, SettingsService } from '../../../src/runtime/contracts.ts'
 import { Meeting, UNREAD_RETRY_MS } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { RelayClient, type RelayCompany } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { realTimers } from '../../../src/runtime/flow/timers.ts';
+import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { sharePcSecurity } from '../../../src/runtime/security/pc-security.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import { company as companyOf, level, pair, phonesOf, type Pc } from '../company/pcs.ts';
+import { READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
+import { apart, company as companyOf, level, pair, phonesOf, type Pc } from '../company/pcs.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { startRelay, until } from './rig.ts';
@@ -22,8 +26,8 @@ import { startRelay, until } from './rig.ts';
 interface Told { findable: boolean; cert: boolean }
 interface Server {
   told: Told[]; warned: string[]; fails: { now: boolean }; settings: { findable: boolean }; relay: RelayClient;
-  /** The removed devices it named last. */
-  removed(): string[];
+  /** The removed devices it named last, and the ones it named as its own. */
+  removed(): string[]; pinned(): string[];
   /** Runs the tries that wait after a failed read; how many there were. */
   again(): number;
   sync(): void; stop(): void;
@@ -32,7 +36,7 @@ interface Server {
 /** The PC's connection to the meeting server (at `url`, else none), with what it tells the server; `fails` makes its reads throw. */
 function meetingOf(pc: Pc, url?: string): Server {
   const told: Told[] = [];
-  let last: RelayCompany | undefined;
+  let last: RelayCompany | undefined, pinned: string[] = [];
   const warned: string[] = [];
   const fails = { now: false };
   const settings = { findable: true };
@@ -44,21 +48,21 @@ function meetingOf(pc: Pc, url?: string): Server {
     log: { ...silentLog, warn: (text: string) => { warned.push(text); } } as Logger,
     mesh: { setMeeting: () => undefined, accept: async () => undefined, online: () => false, cameOnline: () => undefined } as never,
     remote: { handle: async () => ({}), wellKnown: () => ({ deviceId: dev.identity.deviceId, name: dev.name, fingerprint: dev.identity.fingerprint }), kinds: new Set() },
-    relayUrl: () => url, port: () => undefined,
+    relayUrl: () => (removedHere(dev.db) ? undefined : url), port: () => undefined,
     timers: {
       set: (fn, ms) => { if (ms !== UNREAD_RETRY_MS) return realTimers.set(fn, ms); const handle = {}; tries.set(handle, fn); return handle; },
       clear: (handle) => { if (!tries.delete(handle as object)) realTimers.clear(handle); },
     },
-    findable: () => read(() => settings.findable),
-    company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener) },
+    findable: () => read(() => settings.findable && !removedHere(dev.db)),
+    company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener), pins: () => (dev.company as typeof dev.company & { removed: Removed }).removed.pins() },
   });
   const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: Record<'list' | 'byFingerprint' | 'get', (query: never) => unknown> };
   for (const name of ['list', 'byFingerprint', 'get'] as const) { const real = repo[name].bind(repo); repo[name] = (query) => read(() => real(query)); }
   const tell = relay.setPeers.bind(relay);
-  relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; tell(peers, findable, port, company); };
+  relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; pinned = peers.map((peer) => peer.fp); tell(peers, findable, port, company); };
   meeting.start();
   return {
-    told, warned, fails, settings, relay, removed: () => last?.removed ?? [],
+    told, warned, fails, settings, relay, removed: () => last?.removed ?? [], pinned: () => pinned,
     again: () => { const due = [...tries.values()]; tries.clear(); for (const fn of due) fn(); return due.length; },
     sync: () => meeting.portChanged(), stop: () => meeting.stop(),
   };
@@ -199,4 +203,34 @@ test('what a PC cannot read for a minute the server is not told any longer', asy
   server.fails.now = false;
   server.again();
   assert.deepEqual(server.told.at(-1), { findable: true, cert: true });
+});
+
+test('5.1.19: a PC taken out while it was off sees the PC that did it at the server; once it heard it, it leaves the server', async (t) => {
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  const [fpA, fpB] = [a, b].map((pc) => pc.dev.identity.fingerprint) as [string, string];
+  Object.assign(b.s.dispatcher, { haltAll: () => ({ runIds: [], settled: Promise.resolve() }) });
+  b.dev.mesh.updateSelf({ caps: { version: READS_REFUSAL } });
+  await apart(a, b);
+  b.dev.off = true;
+  b.dev.clock.advance(1000);
+  a.dev.clock.advance(1000);
+  a.dev.company.remove(b.dev.company.selfKey);
+  await level(a);
+  const server = meetingOf(a, relay.url);
+  t.after(() => server.stop());
+  await connected(server);
+  assert.deepEqual([server.removed(), server.pinned().includes(fpB)], [[fpB], true], 'named as removed, and still as one it waits for');
+
+  const back = meetingOf(b, relay.url); // turned on again
+  t.after(() => back.stop());
+  await connected(back);
+  await until(() => back.relay.online(fpA), Boolean, 'the removed PC sees the one that took it out');
+  b.dev.off = false;
+  await b.dev.mesh.connect(a.dev.identity.deviceId).catch(() => undefined);
+  await until(() => removedHere(b.dev.db)?.by, (by) => by === a.dev.company.selfKey, 'the removed PC to hear it');
+  await until(() => back.relay.state().status, (status) => status === 'off', 'the removed PC to leave the server');
+  assert.equal(back.told.at(-1)!.findable, false);
+  await until(() => server.relay.online(fpB), (on) => !on, 'the server to show it to nobody');
 });

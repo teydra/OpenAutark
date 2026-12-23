@@ -16,6 +16,7 @@ import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/compan
 import type { Company } from '../company/index.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
+import { clearRemovedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
 import type { TermsRecord } from '../../shared/model/terms.ts';
@@ -67,6 +68,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   if (!devices.some((device) => device?.key === holder.pub)) throw fail('the device that accepted is not in its own list');
   if (!(await deps.company.keys.take(grant.company?.key, true)) && deps.company.keys.pub() !== companyPub) throw fail('the company key does not open');
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
+  clearRemovedHere(deps.db); // accepted with this key: an old mark is over
   numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
   settleRows(deps.db, numbers, valid.map((device) => ({
     key: device.key,

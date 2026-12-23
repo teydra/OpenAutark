@@ -28,7 +28,7 @@ import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { leaveOk, removalText, type Gone, type Leave } from '../../shared/company/index.ts';
+import { leaveOk, removalText, type Gone, type Leave, type Removal } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
 import { GONE_METHOD, Gones, MAX_GONE } from './gone.ts';
@@ -65,6 +65,8 @@ export interface CompanyDeps {
   people?(): PeopleService | undefined;
   /** A removal reached this device: the removed device's links end here, its tokens go (devices/connect.ts). */
   removeHere(key: string, at: number): void;
+  /** This very device was removed from the company (removed.ts). */
+  removedHere?(removal: Removal): void;
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -98,7 +100,7 @@ export class Company {
     this.keys = new CompanyKeys({ db: deps.db, host: deps.host, clock: deps.clock, log: deps.log });
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
-      removeHere: (key, at) => deps.removeHere(key, at), linkKind: (key) => linkKindOf(deps.db, key),
+      removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal) => deps.removedHere?.(removal), linkKind: (key) => linkKindOf(deps.db, key),
     });
     const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
     this.leaves = new Leaves(own);

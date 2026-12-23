@@ -30,7 +30,7 @@ import { createForProfile, profileEntries } from '../root/profiles.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
-import { keysHere, storedKey, type KeyRead } from './company-keys.ts';
+import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
 import { freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
@@ -136,7 +136,7 @@ const grantOf = (reply: unknown): PcGrant => {
  * company's list has for that PC and the mark this company knows it by (`isDevice`), never by a name it gives itself.
  */
 export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean } = {}): Promise<PcGrant> {
-  const { read = storedKey, runs = companyRuns, call = callCompany } = checks;
+  const { read = heldKey, runs = companyRuns, call = callCompany } = checks;
   const { company, device, mark } = (params ?? {}) as { company?: unknown; device?: unknown; mark?: unknown };
   const own = provenPc(here, record);
   const pc = parseJoiner(device);
