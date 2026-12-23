@@ -189,6 +189,7 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     await shoot('phone-2-open', field);
     await add.tap();
     await row('Northlight Studio').getByText('Adding it to this phone…').waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.shellMessages.some(({ t }) => t === 'offerAdd'), undefined, { timeout: 5000 }); // the shell hears it as a message of its own, a moment after the row
     assert.deepEqual(await taps(), [{ t: 'offerAdd', key: 'north' }]);
     assert.equal(await row('Old Mill').getByRole('button').isDisabled(), true, 'one at a time');
     await say({ t: 'offerAdded', key: 'north', ok: true, id: 'c-north' });
