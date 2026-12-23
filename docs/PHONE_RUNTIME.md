@@ -13,8 +13,10 @@ source is named; what nobody has measured yet says so.
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
 | **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives in a cloud session and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
 
-The first stage is built: the app from the website has a switch, off by default, that makes the phone one of the person's PCs ("The
-switch" below). Before it is touched the app fetches nothing and starts nothing. The Play version contains none of it.
+Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
+below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
+Claude Code and Codex run in both. Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
+contains none of it.
 
 ## How it works on Android
 
@@ -107,10 +109,13 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
 - **No open port.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and nobody
   can join the company through it.
-- **Where the keys lie.** In a file of the runtime (`home/.autark/runtime.key`), in the app's private folder that no other app can read,
-  outside Android's backup, encrypted by Android until the first unlock. proot is no wall: an agent's shell there runs as the same
-  Android user and could read it, as an agent's shell on a PC can. The app's own company keys lie at the same level today. Android's
-  Keystore comes with stage 2, when the phone is the only holder.
+- **Where the keys lie.** What the runtime stores encrypted (API keys, sign-ins, the company's private key) opens with one key of 32
+  bytes. It lies closed with Android's Keystore in `no_backup/phonepc-key/box`, beside the Linux and outside Android's backup
+  (`KeyBox`, `KeyLock`). At each start the app opens it and hands it to the runtime as the first line of its stdin (`--key-in`), so no
+  file, argument, environment variable or log holds it open. A phone from before this has it as a file, `home/.autark/runtime.key`:
+  the app closes it into the box, checks that it opens again, and only then the runtime deletes the file. A box that does not open any
+  more is said as it is and nothing is deleted. What this does not do: proot is no wall. An agent's shell there runs as the same Android
+  user as the runtime, which holds the key in its memory. The app's own company keys still lie in a file of its private folder.
 - **Phone lost:** remove the phone and its PC on another device of the CEO; both are refused from then on, for good. **App
   uninstalled:** Android deletes the folder with the keys and the agents' files; the entry stays in the list until someone removes it.
   **The phone leaves the company, or is removed from it:** its PC goes with it.
@@ -124,6 +129,36 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
 Linux does not have; without a PC it is missing.
+
+## A company that lives only on the phone
+
+**What the person sees.** A phone without a company offers a third way in beside "Enter ID" and "Scan QR code": **Start without a PC**.
+It names the size once (45 MB to fetch, 125 MB kept) and asks; one line shows each step, and Cancel takes everything away again. Then the
+ordinary page of a new company opens at its first card, "AI": an API key, or Claude Code or Codex after "Get". From there it is the
+company everybody knows, with its Manager, chats, tasks and settings.
+
+**Who does what.** The app shows its page itself, as it always did, and only needs a PC to talk to. Here that PC is the runtime inside it.
+
+```
+Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runtime-cli --attended --own --key-in --peer self
+                          │   the key first, then {"phone": this phone's id, name and public key}
+                          ◀── {"grant": …}: this phone is the owner's device     {"peer": port on 127.0.0.1}
+                          ▼
+                  the pairing a typed Company ID would have made; relay/OnThisPhone says where its PC is
+```
+
+- **Nobody else can get in this way.** The listener is on 127.0.0.1 only and names no address to anyone, and it talks only to devices of the
+  company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
+- **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
+  be reached. The page opens; what then still needs a network is the model.
+- **Off and on.** "Stop" in Android's notice ends it, and opening the app again starts it. There is no switch in Settings for it, because
+  those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
+- **One company of this kind per phone.** While it is there, "Run agents on this phone" in another company says so and stays off.
+- **It exists once.** A lost phone, an uninstalled app or cleared app data is a lost company, until a PC is added as a further device and
+  has its copy. There is no backup in this stage. So every Forget, Delete or Remove asks one question that names the company and says
+  whether there is another copy. If the phone falls out of the app's list in any other way, the company stays, and the start screen
+  offers "Open your company on this phone".
+- **After a restart** of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
 
 ## Claude Code and Codex on the phone
 
@@ -302,7 +337,8 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 - arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
   64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
 - the limit on processes with several CLIs at once, screen off;
-- signing in to Claude Code and Codex through the phone's browser.
+- signing in to Claude Code and Codex through the phone's browser;
+- the Keystore of a real phone's own chip, after an update of Android too: the emulator's is made of software.
 
 ## Next stages
 
@@ -312,10 +348,8 @@ anywhere else in the Linux.
 
 1. **This phone as one of your PCs.** Built, see "The switch". *The phone appears under Devices as a PC; agents that work on it go on
    while the PC is off.*
-2. **A company that lives only on the phone.** The app shows the page of the runtime on the phone instead of a PC's; the first screen
-   offers "Start without a PC", then an API key. Keys go behind Android's Keystore (the headless runtime keeps its key in a file
-   today). *No PC needed any more.*
-3. **Claude Code and Codex on the phone.** Built, before stage 2, because it is what the owner wants most: see "Claude Code and Codex on the
+2. **A company that lives only on the phone.** Built, see the section of that name. *No PC needed any more.*
+3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
    phone". *Your own plan works on the phone.*
 4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
    Android's limit. *It is back by itself after a restart.*

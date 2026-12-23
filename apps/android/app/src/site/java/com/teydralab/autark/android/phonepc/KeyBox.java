@@ -12,7 +12,7 @@ import java.util.Base64;
 
 /**
  * The key that opens what the runtime on this phone stores encrypted: API keys, sign-ins, the company's private key. It lies closed
- * with this phone's own lock (KeyLock, Android's Keystore) beside the Linux, where no program in there can reach it, and goes to the
+ * with this phone's own lock (KeyLock, Android's Keystore) beside the Linux, not in it, and goes to the
  * runtime over its stdin at each start (PcRun). Up to 0.1.8x the runtime kept it as a file among its data; that one is taken over, and
  * the runtime deletes the file itself once it was handed the same key (apps/desktop src/runtime/cli.ts, --key-in).
  * Owns: making, keeping and opening that one key. Never: makes a new one where data written with another is there, or deletes one that
