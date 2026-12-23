@@ -24,17 +24,19 @@ export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =
   [MACHINE_WHY[machine.why ?? 'other'], machine.why === 'no_session' || machine.why === 'other' ? said(machine.detail) : machine.why === 'setup' ? machine.detail ?? '' : ''].filter(Boolean).join(' ') || 'Claude Code gave no reason.';
 
 /** A machine's state in one line; `clock` writes a time of day the way its reader sees times. */
-export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
+export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'off' | 'jobs'>, clock: (at: number) => string): string {
+  const off = machine.off === undefined ? '' : planOffText();
   switch (machine.state) {
     case 'starting': return 'Starting…';
-    case 'ready': return 'Ready';
-    case 'asleep': return 'Asleep – wakes with the next job';
+    case 'ready': return off || 'Ready';
+    case 'asleep': return off || 'Asleep – wakes with the next job';
     case 'working': { // since the machine got it, not since it was given: it may have waited an hour in the line
       const job = machine.jobs.find(({ state }) => state !== 'queued') ?? machine.jobs[0];
-      return job ? `Working on "${job.name}"${job.sentAt === undefined ? '' : ` since ${clock(job.sentAt)}`}` : 'Working';
+      if (off && (!job || job.state === 'queued')) return off; // nothing runs there: its jobs only wait
+      return `${job ? `Working on "${job.name}"${job.sentAt === undefined ? '' : ` since ${clock(job.sentAt)}`}` : 'Working'}${off && `. ${off}`}`;
     }
     case 'signed_out': return 'Claude Code is signed out on this PC';
-    case 'limit': return `Plan limit reached – ${machine.freeAt ? 'goes on' : 'next try'} at ${clock(limitUntil(machine))}`;
+    case 'limit': return off || `Plan limit reached – ${machine.freeAt ? 'goes on' : 'next try'} at ${clock(limitUntil(machine))}`;
     case 'failed': return `Not reachable: ${whyText(machine)}`;
   }
 }
@@ -119,9 +121,13 @@ export const jobNote = (job: CloudJob): string => [
 export const jobStoppedNote = (job: CloudJob, why: string): string =>
   `My cloud job "${job.name}" (${job.id}) ${job.state === 'stopped' ? 'was stopped' : 'was told to stop'}: ${why}.`;
 
-/** What the job's agent, or the part that waits for it, is told when only a person's sign-in brings its end. */
-export const jobHeldNote = (job: Pick<CloudJob, 'name' | 'id'>): string =>
-  `My cloud job "${job.name}" (${job.id}) stands still: Claude Code is signed out on this PC, and only the person can sign it in again (Settings › Models). I do not wait for it: I go on without its result, or say what is missing and why. The job stays, and its end still comes by itself after the sign-in.`;
+/** What the job's agent, or the part that waits for it, is told when only a person brings its end: the plan of its machine is signed out or switched off. */
+export function jobHeldNote(job: Pick<CloudJob, 'name' | 'id'>, machine: Pick<CloudMachine, 'state'>): string {
+  const [why, then] = machine.state === 'signed_out'
+    ? ['Claude Code is signed out on this PC, and only the person can sign it in again (Settings › Models)', 'the sign-in']
+    : ['the Claude plan of its machine is switched off in Settings › Models, and no job goes there until the person switches it on again', 'that'];
+  return `My cloud job "${job.name}" (${job.id}) stands still: ${why}. I do not wait for it: I go on without its result, or say what is missing and why. The job stays, and its end still comes by itself after ${then}.`;
+}
 
 export const CLOUD_TEXT = {
   hint: "A Linux machine in Claude's cloud that agents give whole jobs to – builds, tests, long downloads. It runs on your Claude plan and sleeps when idle. When jobs would wait long, agents start further ones on the same plan; those go again after 30 minutes without a job. It gets no company data and no secrets.",

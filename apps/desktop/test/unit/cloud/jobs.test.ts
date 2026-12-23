@@ -18,7 +18,7 @@ function world(more: Partial<JobDeps> = {}) {
   const kv = new KvRepo(memoryDb()); const clock = new FakeClock(); const cloud = new FakeMachine(clock); const files = new FakeFiles(); const wakes: CloudJob[] = [];
   kv.set('cloud.machines', 'cm_one', machineRow(), T0);
   let jobs: CloudJobs;
-  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '/bundle', account: () => 'acc_one', changed: (id) => jobs.poke(id), clock, log: quiet });
+  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '/bundle', account: () => 'acc_one', off: () => false, changed: (id) => jobs.poke(id), clock, log: quiet });
   const make = () => new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (text) => text, clock, log: quiet, ...more });
   jobs = make();
   return { kv, clock, cloud, files, wakes, machines, jobs, again: () => { jobs = make(); return jobs; }, modes: () => cloud.sent.flatMap((one) => one.modes) };

@@ -128,7 +128,7 @@ async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string,
   if (earlier && (!machine || replaced(earlier, machine))) refuse(`The files of ${earlier.id} are out of reach: its machine is gone or was started anew. Nothing was sent; without after the job goes to any machine and sets itself up.`);
   if (!machine) return refuse(CLOUD_TEXT.none);
   const clock = clockOf(ctx);
-  if (['failed', 'signed_out', 'limit'].includes(shown(machine, 0, ctx.services.clock.now())) && !(more && !cloud.further.refusal(clock))) {
+  if ((machine.off !== undefined || ['failed', 'signed_out', 'limit'].includes(shown(machine, 0, ctx.services.clock.now()))) && !(more && !cloud.further.refusal(clock))) {
     refuse(`${machineText({ ...machine, jobs: [] }, clock)}. Nothing was sent; the person sees it in Settings › Devices.`);
   }
   return { machine, session: earlier && (earlier.session ?? machine.session) };

@@ -17,7 +17,7 @@
 // (`cloud`), with one difference: it lives on while Autark is off. So a restart leaves its row as running (recover), its end
 // comes from cloud/jobs.ts as always, and settle() compares the rows with the jobs once both are there, in whatever order
 // they came back. It is stopped by its id (cloud/jobs.ts stop), which works after a restart as before it.
-// A job on a machine whose plan is signed out has no end in sight: its part is told so once (`held`) and does not wait for it;
+// A job on a machine whose plan is signed out or switched off has no end in sight: its part is told so once (`held`) and does not wait for it;
 // its row stays, so the end still finds the part, or its origin.
 // Owns: those rows, who is told and the words. Never: runs a command (tools/builtin/background.ts), or starts a part (runner.ts).
 
@@ -169,7 +169,7 @@ export class PartCommands {
     return true;
   }
 
-  /** Only a person brings its end now (the plan its machine runs on is signed out): the part reads `note` and does not wait for
+  /** Only a person brings its end now (the plan its machine runs on is signed out or switched off): the part reads `note` and does not wait for
    *  it. False when no such part is known: then the agent hears it. A part that ended for good is not started for it. */
   held(splitId: string, id: string, note: string): boolean {
     const split = this.deps.repo.getSplit(splitId);
@@ -274,7 +274,7 @@ export class PartCommands {
     return this.rows(split.id).map((row) => {
       const what = row.cloud ? 'cloud job' : 'background command';
       const word = row.note ?? row.news;
-      if (word === undefined) return { line: `Its ${what} "${row.command}" (${row.id}) ${row.held === undefined ? 'still runs' : 'has no end in sight: its machine is signed out of Claude Code'}.`, tail: '' };
+      if (word === undefined) return { line: `Its ${what} "${row.command}" (${row.id}) ${row.held === undefined ? 'still runs' : 'has no end in sight: only the person can bring its machine back, in Settings › Models'}.`, tail: '' };
       const [line, tail] = inTwo(word);
       return { line: `Its ${what}: ${line}`, tail, ...(row.log ? { log: row.log } : {}) };
     });

@@ -32,9 +32,9 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const paths = { data: dir('data'), workspace: dir('data/workspace'), temp: dir('data/tmp'), accounts: dir('logins'), resources: dir('res') };
   const kv = new KvRepo(memoryDb()); const clock = new FakeClock(); const cloud = new FakeMachine(clock);
   if (machine) kv.set('cloud.machines', 'cm_one', machineRow(machine), T0);
-  const wakes: CloudJob[] = [];
+  const wakes: CloudJob[] = []; const off = { now: false };
   const files = new CloudFiles({ data: path.join(paths.data, 'cloud'), workspace: paths.workspace });
-  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', changed: () => {}, clock, log: quiet });
+  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', off: () => off.now, changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
   const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
   const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => planRow(), stopSignal: () => undefined, log: { info: () => {} } });
@@ -52,7 +52,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
     const copies = path.join(paths.data, 'cloud', 'jobs');
     assert.deepEqual(existsSync(copies) ? readdirSync(copies) : [], []);
   };
-  return { root, paths, kv, clock, cloud, machines, jobs, wakes, call, put, nothingLeft };
+  return { root, paths, kv, clock, cloud, machines, jobs, wakes, off, call, put, nothingLeft };
 }
 
 test('no secret goes along: a handle, a stored value and a key by its shape are refused, in the script and in a file', async (t) => {
@@ -163,7 +163,9 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.match((await limit.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – goes on at .*\. Nothing was sent/);
   const unnamed = world(t, { state: 'limit', since: T0 });
   assert.match((await unnamed.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – next try at .*\. Nothing was sent/);
-  for (const w of [none, out, limit, unnamed]) w.nothingLeft();
+  const off = world(t); off.off.now = true; off.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  assert.match((await off.call('cloud.run', { script: 'true' })).said, /^This Claude plan is switched off in Settings › Models\. Nothing was sent/);
+  for (const w of [none, out, limit, unnamed, off]) w.nothingLeft();
   // once that time is over the next job tries, without a click of the person
   for (const over of [{ freeAt: T0 - 1 }, { since: T0 - 31 * 60_000 }]) {
     const free = world(t, { state: 'limit', ...over });

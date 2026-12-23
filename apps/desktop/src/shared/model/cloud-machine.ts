@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession() and replaced(). Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession(), standsSince() and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -29,6 +29,8 @@ export interface CloudMachine {
   freeAt?: number;
   /** The last sign of life in the session's transcript. */
   activeAt?: number;
+  /** Since when its plan is switched off in Settings: it gets no new job until the plan is on again. The state stays, for a job that runs there is still looked after. */
+  off?: number;
 }
 
 /** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
@@ -73,7 +75,7 @@ export interface CloudJob {
   stopping?: boolean;
   /** Why somebody else stopped it, until whoever started it was told. */
   notice?: string;
-  /** Its agent or part was told that it waits for the plan's sign-in: the time of that sign-out (CloudMachine.since). */
+  /** Its agent or part was told that only a person lets it go on: since when the plan is signed out or switched off (standsSince). */
   held?: number;
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
@@ -83,6 +85,9 @@ export interface CloudJob {
 
 /** Whether there is a session a job could go to: one was made, and Claude has not said that it is gone. */
 export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): boolean => machine.session !== undefined && machine.why !== 'gone';
+
+/** Since when only a person brings the machine back for a new job: its plan is signed out or switched off. */
+export const standsSince = (machine: Pick<CloudMachine, 'state' | 'since' | 'off'>): number | undefined => (machine.state === 'signed_out' ? machine.since : machine.off);
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
 
@@ -125,6 +130,8 @@ export interface CloudMachineView {
   why?: MachineWhy;
   detail?: string;
   freeAt?: number;
+  /** Since when its plan is switched off. */
+  off?: number;
   /** The session on claude.ai. */
   url?: string;
   account: string;

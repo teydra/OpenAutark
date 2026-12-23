@@ -10,7 +10,7 @@
 // machine a job (cloud/line.ts), or deletes anything in the Claude account.
 
 import { CLOUD_FACTS, hasSession, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
-import { holdRefusal, type Account } from '../../shared/model/providers.ts';
+import { holdRefusal, switchedOff, type Account } from '../../shared/model/providers.ts';
 import { CLOUD_TEXT, machineText, planOffText, planPauseText } from '../../shared/text/cloud-text.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import type { Logger } from '../contracts.ts';
@@ -70,7 +70,7 @@ export class FurtherMachines {
   private planHolds(id: string, clock: (at: number) => string): string | undefined {
     const plan = this.deps.account(id); const now = this.deps.clock.now();
     if (!plan || plan.state === 'needs_login') return machineText({ state: 'signed_out', since: now, jobs: [] }, clock);
-    if (!plan.enabled || plan.state === 'disabled') return planOffText(plan.hold && holdRefusal(plan.hold).state);
+    if (switchedOff(plan)) return planOffText(plan.hold && holdRefusal(plan.hold).state);
     const hold = holdOf(plan, now, 'haiku');
     return hold && (hold.limited ? machineText({ state: 'limit', since: now, freeAt: hold.until, jobs: [] }, clock) : planPauseText(clock(hold.until)));
   }
