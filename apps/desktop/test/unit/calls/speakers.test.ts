@@ -7,7 +7,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanSpeakerName, isPlaceholder, nextPlaceholder, parseSpeakerAnswer, renamedLines, resolvedSpeaker, speakerAt, speakerTag } from '../../../src/shared/voice/speaker.ts';
-import { callParticipants, followParticipants, labelHeard, participantsText, renameSpeaker, resetSpeakers, speakersNote, speakersOf } from '../../../src/runtime/calls/live/speakers.ts';
+import { callNames, callParticipants, followParticipants, labelHeard, participantsText, renameSpeaker, resetSpeakers, speakersNote, speakersOf } from '../../../src/runtime/calls/live/speakers.ts';
 import { engineConfig, RENAME_SPEAKER_TOOL } from '../../../src/runtime/calls/voice/socket-voice.ts';
 import { OpenAiRealtime, SPEAKER_EVENT, speakerAsk } from '../../../src/runtime/calls/realtime/openai.ts';
 import type { VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
@@ -147,6 +147,9 @@ test('participants: who shows a video and which agent sees it; the voice hands e
   assert.match(text, /\nShow a video: Stanislaus \(screen, seen by Ava\), Mia \(camera\), Kim \(guest\) \(camera\)\. My voice sees none of it/);
   assert.match(text, /"Stop looking" is not the "Stop" that ends my talking/, 'or the voice says "Stopped." and the agent sees on (22.12.2026)');
   assert.doesNotMatch(callParticipants({ people, agents: [], shares: [] } as never, 'Stanislaus'), /Show a video/);
+  const names = callNames({ people, agents: [{ name: 'Ava', role: 'in' }], shares } as never, 'Stanislaus');
+  assert.match(names, /Agents: Ava\./);
+  assert.doesNotMatch(names, /Show a video|I hand over/, 'the model that tells the voices apart gets the names only');
 });
 
 test('followParticipants: a video that starts, ends or is seen reaches the voices too', () => {
