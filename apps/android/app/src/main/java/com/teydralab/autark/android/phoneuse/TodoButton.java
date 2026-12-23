@@ -1788,7 +1788,7 @@ final class TodoButton {
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
-                    entry = put(company, text, said, page, voice, choice, wasLocked, null);
+                    entry = put(company, text, said, page, voice, choice, wasLocked, null, 0);
                 }
                 if (ended != null) ended.taken();
                 main.post(() -> {
@@ -3963,15 +3963,16 @@ final class TodoButton {
             take.cancel();
         }
 
-        @Override public void send(String text, java.util.function.Consumer<Boolean> sent) {
+        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
-            if (dark) { sendLocked(text, sent); return; }
+            if (dark) { sendLocked(request, sent); return; }
             take.cancel(); // PC and phone have the words: they go out without the end word
             wakeEnded();
-            if (wakeFrom != Look.PANEL && !draftEmpty()) { sendAlone(text); return; }
-            putWords(text);
+            // an unfinished line in the closed panel stays as it was; so does an open one when the words say themselves where they go
+            if (!draftEmpty() && (wakeFrom != Look.PANEL || request.placed())) { sendAlone(request); return; }
+            putWords(request.text);
             handsFree = true;
-            submit();
+            submit(false, request);
             handsFree = false;
         }
 
@@ -3989,19 +3990,21 @@ final class TodoButton {
 
     /** Said while an unfinished line lay in the closed panel – begun on the phone, or in the PC's Tasks field, which is the same
      *  draft: only what was said goes, with the page's picture, and that line stays as it was. With the panel open he was writing
-     *  there, and the words go on with it. */
-    private void sendAlone(String text) {
+     *  there, and the words go on with it – unless they say themselves where they go ("tell Clara …", put). */
+    private void sendAlone(SpokenTurn.Request request) {
         int epoch = draftEpoch;
         String company = company(), choice = lockChoiceNow();
-        FutureTask<TodoPost.Shot> picture = captureAtSend();
+        boolean people = request.to != null && request.to.people; // another person reads the words alone (submit)
+        FutureTask<TodoPost.Shot> picture = people ? null : captureAtSend();
         say("Sending …");
         run(() -> {
             String[] problem = { null };
             try {
-                TodoPost.Shot page = pictureIfAny(picture);
+                TodoPost.Shot page = people ? null : pictureIfAny(picture);
+                String body = people ? request.text : spokenBody(request.text, page);
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
-                    put(company, spokenBody(text, page), new TodoPost(), page, new ArrayList<>(), choice, false, null);
+                    put(company, body, new TodoPost(), page, new ArrayList<>(), choice, false, request.to, request.at);
                 }
             } catch (Failed error) {
                 problem[0] = error.getMessage();
@@ -4013,7 +4016,7 @@ final class TodoButton {
                 if (closed || epoch != draftEpoch) return;
                 say(problem[0]);
                 if (problem[0] != null) { // what was said is not lost: it waits behind the line
-                    holdToPanel(text, problem[0]);
+                    holdToPanel(request.text, problem[0]);
                     return;
                 }
                 leftDraft = currentText();
@@ -4027,13 +4030,14 @@ final class TodoButton {
         });
     }
 
-    /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – and always with the note. */
-    private void sendLocked(String text, java.util.function.Consumer<Boolean> sent) {
+    /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – and always with the note;
+     *  where and when the person said (put). `sent` hears whether the phone keeps them for sending. */
+    private void sendLocked(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
         String company = company();
         run(() -> {
             boolean kept = false;
             try {
-                synchronized (outbox) { put(company, text, new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null); }
+                synchronized (outbox) { put(company, request.text, new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, request.to, request.at); }
                 kept = true;
             } catch (Failed | IOException | RuntimeException error) { android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName()); }
             boolean done = kept;
@@ -4182,7 +4186,7 @@ final class TodoButton {
             dropSentPage();
             return;
         }
-        submit(words, picture, to, toPlace);
+        submit(words, picture, to, toPlace, 0);
     }
 
     /**
@@ -4306,9 +4310,12 @@ final class TodoButton {
 
     private void submit() { submit(false); }
 
-    private void submit(boolean omitPage) {
+    private void submit(boolean omitPage) { submit(omitPage, null); }
+
+    /** `said`: a request spoken after "Hey Autark" that stands in the field now; where and when it says itself goes before the open row. */
+    private void submit(boolean omitPage, SpokenTurn.Request said) {
         if (busy || shooting || asking || words() == null) return;
-        if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage), 100); return; } // a large video is still on its way into the draft
+        if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage, said), 100); return; } // a large video is still on its way into the draft
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
         boolean wasRecording = recording != null;
@@ -4322,8 +4329,9 @@ final class TodoButton {
         if (!omitPage) offerWithoutScreenshot(false);
         setBusy(true);
         dropSentPage(); // an earlier Send's
-        BubbleNow.Row to = openRow; // where the head said it goes, also when the row closes before the words are there
-        String toPlace = openPlace;
+        boolean placed = said != null && said.placed();
+        BubbleNow.Row to = placed ? said.to : openRow; // where the head said it goes, also when the row closes before the words are there
+        String toPlace = placed ? company() : openPlace;
         // his word is a picture of the page with every Send; where another person reads, only what he attached himself
         TodoPost.Page picture = omitPage ? explicit : to != null && to.people ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend());
         if (dictation != null) {
@@ -4332,13 +4340,13 @@ final class TodoButton {
             sendAfter = picture;
             finishDictation();
         } else {
-            submit(text, picture, to, toPlace);
+            submit(text, picture, to, toPlace, placed ? said.at : 0);
         }
     }
 
     /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out:
-     *  as a task, or into the chat of the row `to` of the company at `toPlace`. */
-    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace) {
+     *  as a task (`at`: at that time, 0: none said), or into the chat of the row `to` of the company at `toPlace`. */
+    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, long at) {
         int epoch = draftEpoch;
         say("Sending …");
         boolean wasLocked = locked(); // as the person sent it
@@ -4351,7 +4359,7 @@ final class TodoButton {
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
-                    entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);
+                    entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to, at);
                 }
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
@@ -4360,7 +4368,7 @@ final class TodoButton {
             } catch (Failed error) {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace); return; }
+                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, at); return; }
                     setBusy(false);
                     dropSentPage();
                     say(error.getMessage());
@@ -4385,9 +4393,10 @@ final class TodoButton {
      * hears). Words too long for one line go whole as a file (BubbleChat.tooLong), files too many for one in entries behind it
      * (Outbox.putAll). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
-     * `to`: the opened row it was written into (BubbleNow), else null; where another person reads nothing is said about a picture.
+     * `to`: the opened row it was written into, or the chat or task it was said for (BubbleNow), else null; where another person
+     * reads nothing is said about a picture. `at`: when the task is due, as it was said (epoch ms), or 0.
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, String choice, boolean wasLocked, BubbleNow.Row to) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, String choice, boolean wasLocked, BubbleNow.Row to, long at) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed("Not sent. The bubble is off on the lock screen.");
         boolean whole = BubbleChat.tooLong(text);
         String body = BubbleLock.body(whole ? BubbleChat.beginning(text) : text, BubbleLock.noted(choice, wasLocked));
@@ -4409,11 +4418,12 @@ final class TodoButton {
             if (parts.size() >= BubbleChat.FILES_MAX) break;
             String name = BubbleChat.dictationName(one.sound.ms, ++number);
             parts.add(new Outbox.Part(name, one.sound.mime(), one.sound.file));
-            Map<String, Object> at = BubbleChat.spokenAt(body, one.words, name);
-            if (at != null) spoken.add(at);
+            Map<String, Object> where = BubbleChat.spokenAt(body, one.words, name);
+            if (where != null) spoken.add(where);
         }
         Map<String, Object> chat = to == null ? null : BubbleNow.to(to);
         if (!spoken.isEmpty()) { if (chat == null) chat = Json.map("spoken", spoken); else chat.put("spoken", spoken); }
+        if (to == null && at > 0) { if (chat == null) chat = Json.map("slotAt", at); else chat.put("slotAt", at); }
         return outbox.putAll(company, body, parts, System.currentTimeMillis(), chat).get(0);
     }
 
@@ -4513,7 +4523,7 @@ final class TodoButton {
             }
             if (!round.refused.get(i).written()) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) { awaiting = null; dropSentPage(); }
-            String note = ("chat".equals(round.refused.get(i).kind) ? "Not sent to “" + Json.str(round.refused.get(i).fields, "name") + "”. " : "Not sent. ") + round.why.get(i);
+            String note = ("chat".equals(round.refused.get(i).kind) && !locked() ? "Not sent to “" + Json.str(round.refused.get(i).fields, "name") + "”. " : "Not sent. ") + round.why.get(i);
             holdToPanel(round.refused.get(i).text, note);
             backNote = note;
             recoverTakes(); // its recordings are back on the disk (Outbox)
@@ -4538,12 +4548,14 @@ final class TodoButton {
         main.postDelayed(() -> { if (line != null && text.contentEquals(line.getText())) say(null); }, DONE_MS);
     }
 
-    /** A line into an opened row went out: the panel stays for the next one and shows it; a toast only when the person is elsewhere. */
+    /** A line into an opened row went out: the panel stays for the next one and shows it; a toast only when the person is elsewhere.
+     *  One that said itself where it goes ("tell Builder …") has no row open: the toast names the place, and the panel folds as after a task. */
     private void lineSent(Outbox.Entry entry) {
         boolean here = entry.id.equals(awaiting);
         if (here) awaiting = null;
-        if (!here || look != Look.PANEL) {
-            Toast.makeText(service, "✓ Sent to “" + Json.str(entry.fields, "name") + "”", Toast.LENGTH_SHORT).show();
+        if (!here || look != Look.PANEL || openRow == null) {
+            Toast.makeText(service, locked() ? "✓ Sent." : "✓ Sent to “" + Json.str(entry.fields, "name") + "”", Toast.LENGTH_SHORT).show();
+            if (here && look == Look.PANEL) sent();
             return;
         }
         brief("✓ Sent.");
