@@ -53,7 +53,7 @@ const leaveChoice = (person: string | undefined, company: string): DeleteQuestio
 /** The person's own other PCs of a company; another person's PC neither keeps it for them nor offers it to them. */
 const ownPcs = (entry: CompanyEntry): string[] => (entry.linkedPcs ?? []).filter((pc) => !pc.others).map((pc) => pc.name);
 
-/** Whether "Companies" in Settings › Devices can offer it again: a PC of the person that keeps it shares another company with this one. */
+/** Whether the profile menu (and "Companies" in Settings › Devices) can offer it again: a PC of the person that keeps it shares another company with this one. */
 function comesBack(entry: CompanyEntry, others: readonly CompanyEntry[]): boolean {
   const keep = new Set(ownPcs(entry));
   return others.some((other) => ownPcs(other).some((name) => keep.has(name)));
@@ -67,9 +67,14 @@ export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntr
   const here = !entry.linkedPcs ? 'Other devices that have it keep it.'
     : !entry.linkedPcs.length ? 'No other PC has its files, so use Export… first to keep a copy.'
     : !ownPcs(entry).length ? 'No other PC of yours has it, so use Export… first to keep a copy.'
-    : comesBack(entry, others) ? 'Your other devices keep it. If they run a current Autark, you can add it again in Settings › Devices.' : 'Your other devices keep it.';
+    : comesBack(entry, others) ? 'Your other devices keep it. If they run a current Autark, you can add it again in the profile menu.' : 'Your other devices keep it.';
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }
+
+/** Remove on this very device under "My devices" (shell/AccountView.tsx): the first choice of its "Delete…" alone, asked in the device's row. */
+export const removeHereQuestion = (company: string, { body, choices }: DeleteQuestion): { title: string; body: string; yes: string } => ({
+  title: `Remove this device from ${company}?`, body: `${choices[0]!.hint} ${body}`, yes: 'Remove',
+});
 
 /** What "Delete…" asks in the phone app's company list (the app does it). `pc`: this phone may be a PC of it; `again`: the app can offer it again. */
 export function phoneDeleteQuestion(name: string, person: string | undefined, { pc, again }: { pc: boolean; again: boolean }): DeleteQuestion {
