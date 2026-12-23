@@ -50,6 +50,9 @@ public interface WakeWord {
     int SOUND_COMMAND = 7;
     /** … inside a word, where the name runs into the next one ("Heotagbuch einen Tisch"). */
     int SOUND_GLUED = 3;
+    /** … and for a text that begins with "your": like "you" it already sounds like the name's own beginning, so little more makes it one.
+     *  "You …" itself is never the name by its sound: it began 33 texts of wrong wakes that got through, and one of a call (23.12.2026). */
+    int SOUND_YOUR = SOUND_GLUED;
     /** Up to here the first words may still be the name written down wrong, and the PC's model is asked (WakeCheck.holds): 206 of
      *  the 252 real calls that came back as a text without the words lie within it, and 53 of 186 wrong wakes (23.12.2026). */
     int SOUND_NEAR = 11;
@@ -169,7 +172,11 @@ public interface WakeWord {
     private static int soundEnd(String plain) {
         Matcher word = WORD.matcher(plain);
         StringBuilder said = new StringBuilder();
-        int best = SOUND_COMMAND + 1, end = -1, glued = SOUND_OFF + 1, inside = -1;
+        Matcher start = WORD.matcher(plain);
+        String begin = start.find() ? start.group() : "";
+        if (begin.equals("you")) return -1;
+        int most = begin.equals("your") ? SOUND_YOUR : SOUND_COMMAND;
+        int best = most + 1, end = -1, glued = Math.min(most, SOUND_OFF) + 1, inside = -1;
         for (int n = 0, from = 0; n <= NAME_WORDS && word.find(from); n++) {
             if (n > 1 && stopBetween(plain, from, word.start(), ".!?;:\n")) break; // a comma may stand in the name ("He, au, tag, …")
             for (int at = word.start() + 2; at <= word.end() - 3; at++) {

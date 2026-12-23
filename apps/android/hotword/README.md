@@ -124,19 +124,40 @@ How much this helps hangs on who writes the text down: the table is Parakeet's. 
 back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
 hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
 
-So the name's own second and a half is heard once more alone (`WakeCheck.alone`): from 1.5 s before the moment the net heard it
-(`MicSource.words`) to that moment, then to 0.3 s and to 0.15 s behind it, until one of the three holds the words. This begins
-0.3 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
-left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere (all 120 cuts of the
-40 calls have one), nor does any after the take was dropped. Only the person's own plan hears them, with a login the phone already
-holds and within two seconds (`PlanHearing.soon`); where that is not to be had, everything is as it was without them.
+So the name's own second and a half is heard once more alone (`WakeCheck.alone`), in up to three cuts around the moment the net
+heard it (`MicSource.words`): from 1.5 s before that moment to it, from 1.25 s before to 0.15 s behind it, and from 1 s before to
+it, until one of them holds the words. Where a television talks before the name, the later beginnings leave it out. This starts
+0.15 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
+left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere, nor does any after
+the take was dropped. The person's own plan hears them from the phone, with a login it already holds, else the PC with whatever
+hears there, both together within two seconds (`NameHearer`); the PC's small model, which nobody chose, does not count.
 
-One cut takes about a third of a second (measured from a PC). They brought back 28 of those 40. A cut only says that the words were
-there, not where the request begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378
-requests that began without a name ("Call Clara, no wait, Thomas"). The PC's model read each of the 28 three times: 67 of 84 readings
-were right, 10 asked back, 7 waited for more words, none did a wrong thing. Of 219 wrong wakes from the 15 hours of speech and music,
-each heard in all three cuts, none was written down as the words; that still allows about one in seventy, with 95 % certainty.
-German and English only there, and computer voices for the calls.
+Beside it one rule for texts: what begins with "you" is never the name by its sound, and "your" only very near it (`SOUND_YOUR`).
+"You talk" sounds almost like the name, and on the sound that chose the rule 33 texts of wrong reactions that got through began so,
+and one of a call.
+
+Cuts and rule were chosen on other voices and other sound (457 calls and 528 wrong reactions in German, English and more) and then
+heard once with the calls and hours of the first table above (net 0.66 lit, 0.56 locked):
+
+| | First four seconds only | First cuts (to 0, 0.3 s, 0.15 s) | These cuts and the rule |
+|---|---|---|---|
+| **Parakeet**, 360 calls: heard and kept, lit / locked | 60 % / 61 % | 76 % / 78 % | **80 % / 81 %** |
+| television 5 dB below, lit / locked | 28 % / 30 % | 54 % / 57 % | **70 % / 71 %** |
+| wrong reactions kept, locked | 0 of 50 | 0 of 50 | **1 of 50** |
+| **The plan**, 60 of these calls that the net heard: kept | 49 | 53 | **54** |
+| wrong reactions kept | 0 of 20 | 0 of 20 | 0 of 20 |
+| **The plan**, the 40 calls of the locked emulator that were lost: kept | 0 | 24 | **26** |
+| 219 wrong reactions from 15 hours of speech and music: kept | 0 | 0 | 0 |
+
+What the cuts bring back with Parakeet is measured on a random part, 458 of 668 takes, with the same model file in sherpa-onnx's
+Python package; the way over the PC (`NameHearer`) is tested with a made-up PC only. The wrong one is "Hell oder K?", heard in
+read German; the locked net has 77 wrong reactions in the 8.5 hours, so one in 50 is one or two in that time. Of 13 look-alikes 3
+are kept instead of 1. With the plan the new cuts gain little over the first ones: one call in 60 is no proof.
+
+One cut takes about a third of a second (measured from a PC). A cut only says that the words were there, not where the request
+begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378 requests that began without
+a name ("Call Clara, no wait, Thomas"). With the first cuts the PC's model read 28 such texts three times each: 67 of 84 readings
+were right, 10 asked back, 7 waited for more words, none did a wrong thing. All calls here are computer voices.
 
 ## Made from
 

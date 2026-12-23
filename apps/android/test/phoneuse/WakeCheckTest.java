@@ -86,7 +86,7 @@ public final class WakeCheckTest {
     /** The name heard alone: which sound goes out, when, how often, and what its yes changes. */
     private static void alone(short[] spoken) throws Exception {
         String lost = "Hey, would you fancy a quick chat with Thomas?";
-        int hit = SpokenAudio.samples(WakeCheck.HIT_MS), late = hit + SpokenAudio.samples(300);
+        int hit = SpokenAudio.samples(WakeCheck.HIT_MS), late = hit + SpokenAudio.samples(150);
         java.util.List<Integer> sizes = new java.util.ArrayList<>();
         java.util.List<byte[]> sent = new java.util.ArrayList<>();
         String[] says = { "Hey, I would.", "Hey Autark, fan", "never" };
@@ -98,9 +98,9 @@ public final class WakeCheckTest {
         check(early.heard(spoken, 1) == null && early.cuttable() && !early.cuttable(), "then once, long before the first seconds are complete");
         check(early.alone(true) && sizes.size() == 2, "cut after cut until one holds the words");
         int quiet = SpokenAudio.samples(WakeCheck.HUSH_MS), head = SpokenAudio.wav(new short[0], 0, 0).length;
-        check(sizes.get(0) == head + 2 * (SpokenAudio.samples(WakeCheck.ALONE_MS) + quiet) && sizes.get(1) == sizes.get(0) + 2 * SpokenAudio.samples(300), "only the name's own second and a half goes, and silence behind it");
-        short[] own = new short[SpokenAudio.samples(WakeCheck.ALONE_MS) + quiet];
-        System.arraycopy(spoken, hit - SpokenAudio.samples(WakeCheck.ALONE_MS), own, 0, SpokenAudio.samples(WakeCheck.ALONE_MS));
+        check(sizes.get(0) == head + 2 * (SpokenAudio.samples(1_500) + quiet) && sizes.get(1) == head + 2 * (SpokenAudio.samples(1_400) + quiet), "only the name's own second and a half goes, and silence behind it");
+        short[] own = new short[SpokenAudio.samples(1_500) + quiet];
+        System.arraycopy(spoken, hit - SpokenAudio.samples(1_500), own, 0, SpokenAudio.samples(1_500));
         check(java.util.Arrays.equals(sent.get(0), SpokenAudio.wav(own, 0, own.length)), "and it is the second and a half before the net heard the words");
         check(early.alone(true) && early.holds(lost) && sizes.size() == 2, "a yes stays one, and nothing is heard again");
         for (String text : new String[] { lost, "Hey, cancel the meeting with Anna", "Hey, ruf Thomas an und sag ihm ab", "Order Thomas, please, call him.", "Call Clara, no wait, Thomas", "Call Clara." }) {
@@ -136,23 +136,23 @@ public final class WakeCheckTest {
 
     /** Which sound of the take each cut is, and when none goes out. */
     private static void place(short[] spoken) throws Exception {
-        int[] behind = { 0, 300, 150 };
+        int[][] pieces = { { 1_500, 0 }, { 1_250, 150 }, { 1_000, 0 } };
         // -1: not known; the ear had listened for longer than the take keeps, for two seconds, and for one
         for (int before : new int[] { -1, 2_500, 2_000, 1_000 }) {
-            int hit = SpokenAudio.samples(before < 0 ? 2_500 : before), from = Math.max(0, hit - SpokenAudio.samples(1_500));
+            int hit = SpokenAudio.samples(before < 0 ? 2_500 : before);
             java.util.List<byte[]> sent = new java.util.ArrayList<>();
             WakeCheck check = new WakeCheck();
             check.words(before < 0 ? -1 : hit);
             check.again((wav, text) -> { sent.add(wav); return ""; });
-            int last = hit + SpokenAudio.samples(300);
+            int last = hit + SpokenAudio.samples(150);
             check(check.heard(spoken, last - 1) == null && !check.cuttable(), before + ": not before the longest cut is there");
             check.heard(java.util.Arrays.copyOfRange(spoken, last - 1, last), 1);
             check(check.cuttable() && !check.alone(true), before + ": then every cut");
-            check(sent.size() == behind.length, before + ": " + sent.size() + " cuts");
+            check(sent.size() == pieces.length, before + ": " + sent.size() + " cuts");
             for (int n = 0; n < sent.size(); n++) {
-                int length = hit + SpokenAudio.samples(behind[n]) - from;
+                int from = Math.max(0, hit - SpokenAudio.samples(pieces[n][0])), length = hit + SpokenAudio.samples(pieces[n][1]) - from;
                 short[] cut = java.util.Arrays.copyOf(java.util.Arrays.copyOfRange(spoken, from, from + length), length + SpokenAudio.samples(250));
-                check(java.util.Arrays.equals(sent.get(n), SpokenAudio.wav(cut, 0, cut.length)), before + ": cut " + n + " is the second and a half before the words and " + behind[n] + " ms behind them");
+                check(java.util.Arrays.equals(sent.get(n), SpokenAudio.wav(cut, 0, cut.length)), before + ": cut " + n + " begins " + pieces[n][0] + " ms before the words and ends " + pieces[n][1] + " ms behind them");
             }
         }
 

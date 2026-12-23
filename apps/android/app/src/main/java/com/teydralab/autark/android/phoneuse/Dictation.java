@@ -199,14 +199,11 @@ final class Dictation {
         };
     }
 
-    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, or nobody. The words after it
-     *  wait on the same worker, so there is no way over the PC and only a moment for it. */
+    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, else the PC, and only for a
+     *  moment (NameHearer): the words after it wait on the same worker. */
     private static HeldAudio.Hearer alone(UseLink link, String language) {
-        return (wav, before) -> {
-            if (link == null) throw new HeldAudio.Unheard("no link");
-            try { return link.hearing().soon(wav, language, WakeCheck.ALONE_WAIT_MS); }
-            catch (PlanHearing.Missed missed) { throw new HeldAudio.Unheard("the plan did not hear it now"); }
-        };
+        if (link == null) return (wav, before) -> { throw new HeldAudio.Unheard("no link"); };
+        return new NameHearer((wav, asked, ms) -> link.hearing().soon(wav, asked, ms), link::request, language, SystemClock::elapsedRealtime);
     }
 
     /** Starts recording (main thread); false when the microphone could not be opened. */

@@ -16,8 +16,9 @@
 // never waits for it. No PC, one from before the question, and no answer in NAME_MS are a no, as it was without it (23.12.2026).
 // And often the hearing makes ordinary words of the name or leaves it out, because the sentence behind it wins: "Hey Autark,
 // would you fancy …" comes back as "Hey, would you fancy …" (18 of 40 lost calls in the emulator were not even near). Heard
-// alone, the name's own second and a half often comes out right: 28 of those 40 came back, and none of 219 wrong wakes turned
-// into the name (23.12.2026). So that piece is heard up to CUTS.length times (alone), as soon as its sound is there; what the
+// alone, the name's own second and a half often comes out right: 26 of those 40 came back, and of 60 other calls the net had
+// heard 54 were kept instead of 49, with none of 20 wrong wakes (hotword/README.md, 23.12.2026). So that piece is heard up to
+// CUTS.length times (alone), as soon as its sound is there, each time from and to another moment; what the
 // first seconds have not answered by then comes behind them. It says that the words were there, not where the request begins.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
@@ -35,11 +36,10 @@ final class WakeCheck {
 
     /** The take begins so long before the moment the net heard the words (Hotword.BACK_MS), which is where the name ends … */
     static final int HIT_MS = 2_500;
-    /** … and the name alone is heard from so long before that moment … */
-    static final int ALONE_MS = 1_500;
-    /** … to so long after it, one cut after the other until one holds the words. The order in which they found most. */
-    static final int[] CUTS = { 0, 300, 150 };
-    /** So long the plan has for one of them: the take's own hearing waits behind it. */
+    /** … and the name alone is heard from so long before that moment to so long after it, one cut after the other until one
+     *  holds the words. Where a television talks before the name, a later start finds it. */
+    static final int[][] CUTS = { { 1_500, 0 }, { 1_250, 150 }, { 1_000, 0 } };
+    /** So long one of them may take, the plan and the PC together (NameHearer): the take's own hearing waits behind it. */
     static final int ALONE_WAIT_MS = 2_000;
     /** Silence behind such a cut: a sound that breaks off is written down worse. */
     static final int HUSH_MS = 250;
@@ -96,7 +96,7 @@ final class WakeCheck {
 
     private static int longest() {
         int most = 0;
-        for (int after : CUTS) most = Math.max(most, after);
+        for (int[] piece : CUTS) most = Math.max(most, piece[1]);
         return most;
     }
 
@@ -105,7 +105,8 @@ final class WakeCheck {
     boolean alone(boolean early) throws InterruptedException {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
-            byte[] name = name(CUTS[cut++]);
+            int[] piece = CUTS[cut++];
+            byte[] name = name(piece[0], piece[1]);
             if (name == null) continue;
             try { alone = WakeWord.heard(again.hear(name, "")); }
             catch (HeldAudio.Unheard nobody) { cut = CUTS.length; } // nor the next one: the take's own hearing waits
@@ -113,9 +114,10 @@ final class WakeCheck {
         return alone;
     }
 
-    /** The recording of the name alone, to `after` ms behind the moment the net heard it; null when nobody speaks in it. */
-    private byte[] name(int after) {
-        int from = Math.max(0, hit - SpokenAudio.samples(ALONE_MS)), length = hit + SpokenAudio.samples(after) - from;
+    /** The recording of the name alone, from `before` ms before the moment the net heard it to `after` ms behind it; null when
+     *  nobody speaks in it. */
+    private byte[] name(int before, int after) {
+        int from = Math.max(0, hit - SpokenAudio.samples(before)), length = hit + SpokenAudio.samples(after) - from;
         if (SpokenAudio.voicedSpan(first, from, from + length) == null) return null;
         short[] pcm = new short[length + SpokenAudio.samples(HUSH_MS)];
         System.arraycopy(first, from, pcm, 0, length);

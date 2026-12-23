@@ -160,6 +160,10 @@ public final class WakeWordTest {
                 "Hey, I will talk to him", "Hat er angerufen?", "Europa klar befördern", "Als ob sich die Erde bewegt, oder?", "Dann hat auch keiner gefragt" }) {
             check(!WakeWord.heard(other), "“" + other + "” does not sound like the words");
         }
+        // 23.12.2026: "you" sounds like the name's own beginning, so other speech that starts with it came through
+        for (String other : new String[] { "You talk", "You attack", "You took", "You do your dance?", "Your top five.", "You order it" }) check(!WakeWord.heard(other), "“" + other + "” is a sentence");
+        for (String words : new String[] { "Your talk,", "Your tark" }) check(WakeWord.heard(words + " ruf Thomas an."), "“" + words + "” is near enough to be the words");
+        check(WakeWord.heard("You, hey Autark, call Thomas"), "the name behind a “you” is the name");
         // two hearings of one sound: the first seconds' text held the words, the whole take's lost them
         String[][] twice = { { "Hier oben, ruft Thomas an.", "He, autark, ruft Thomas an.", "Ruft Thomas an." },
                 { "Hier oben, ruft Thomas an.", "Hey Autark, ruf Thomas", "Ruft Thomas an." },
