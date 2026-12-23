@@ -103,9 +103,10 @@ export function readParcels(dir: string, now: number): Parcel[] {
   return parcels;
 }
 
-/** The person joined the company with this key here again: this PC tells nobody any more that they left it. */
+/** The person is in the company with this key here again: this PC tells nobody any more that they left it. A goodbye of this
+ *  device alone stays: it ends the entry the device had before, by that entry's own key, never the one it has now (gone.ts). */
 export function dropParcelsOf(dir: string, companyKey: string): void {
-  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey) dropParcel(dir, parcel.leave);
+  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey && !isGone(parcel.leave)) dropParcel(dir, parcel.leave);
 }
 
 /** The leaves still to reach the phone with `key`, each with the public key of its company. A phone uses one device key for the

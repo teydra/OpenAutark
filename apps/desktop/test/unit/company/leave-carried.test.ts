@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { removedKeys } from '../../../src/runtime/remote/company-keys.ts';
 import { connectSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { PARCEL_MS, parcelsDir, parcelsFor, phoneHeard, type Parcel } from '../../../src/runtime/company/parcels.ts';
@@ -32,7 +31,6 @@ test('a PC that was off for weeks: nobody else of the company runs, and it delet
   await pa.leaving.leaveAll();
   assert.equal(pa.removed, 1, 'Alpha goes at once');
   assert.deepEqual(targets(pa), [b.company.selfKey]);
-  assert.ok(removedKeys(pa.app).includes(a.company.keys.pub()!), 'Beta, which still has it, never brings it back to Alpha (remote/profile-pc.ts)');
   const [parcel] = parcels(pa);
   assert.doesNotMatch(JSON.stringify(parcel), /Teydra/, 'the company\'s name is not in it');
   assert.notEqual(parcel.key.pub, a.company.selfKey, 'nor this PC\'s own key');

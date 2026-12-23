@@ -143,6 +143,10 @@ export async function leaveOk(value: unknown): Promise<Leave | undefined> {
  */
 export interface Gone { ref: string; key: string; at: number; sig: string }
 export const goneText = (g: Omit<Gone, 'sig'>): string => `wf-gone-v1|${g.ref}|${g.key}|${g.at}`;
+/** A phone's own yes to "Add to this device": the company and the new key it made for it, signed with the key it is linked with. */
+export const addText = (company: string, pub: string): string => `wf-add-v1|${company}|${pub}`;
+export const addOk = (key: string, company: string, pub: string, sig: unknown): Promise<boolean> =>
+  typeof sig === 'string' ? signedBy(key, addText(company, pub), sig) : Promise.resolve(false);
 
 /** The goodbye when it is well-formed and its own device signed it; else undefined. */
 export async function goneOk(value: unknown): Promise<Gone | undefined> {
@@ -150,6 +154,18 @@ export async function goneOk(value: unknown): Promise<Gone | undefined> {
   if (!g || typeof g !== 'object' || typeof g.ref !== 'string' || !DEVICE_REF.test(g.ref) || !isKey(g.key) || !isTime(g.at) || !isSig(g.sig)) return undefined;
   const gone: Gone = { ref: g.ref, key: g.key, at: g.at, sig: g.sig };
   return (await signedBy(gone.key, goneText(gone), gone.sig)) ? gone : undefined;
+}
+
+/**
+ * A phone that deleted its only company asks to come back: its own goodbye, and `sig` – the key it had there says yes to the
+ * new key `pub` of this pairing. So a goodbye somebody else saw brings nobody in.
+ */
+export interface Back { gone: Gone; sig: string }
+export const backText = (g: Pick<Gone, 'ref' | 'key' | 'at'>, pub: string): string => `wf-back-v1|${g.ref}|${g.key}|${g.at}|${pub}`;
+export async function backOk(value: unknown, pub: string): Promise<Gone | undefined> {
+  const { gone: said, sig } = (value ?? {}) as { gone?: unknown; sig?: unknown };
+  const gone = await goneOk(said);
+  return gone && typeof sig === 'string' && await signedBy(gone.key, backText(gone, pub), sig) ? gone : undefined;
 }
 
 // ------------------------------------------------------------------ the sealed grant

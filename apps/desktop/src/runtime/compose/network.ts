@@ -177,6 +177,7 @@ export function createNetwork(options: NetworkOptions): Network {
       return { models: status.models, fetchedAt: status.refreshedAt ?? s.clock.now() };
     },
     remote: devices.remote, // pairing devices to the company (Settings › Devices)
+    offers: devices.offers,
     company: { // identity-sync P5: removals everywhere, communication only
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),

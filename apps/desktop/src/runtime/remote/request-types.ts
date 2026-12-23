@@ -4,7 +4,7 @@
 // Owns: these types. Never: logic.
 
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
-import type { About, Cert } from '../../shared/company/index.ts';
+import type { About, Back, Cert } from '../../shared/company/index.ts';
 import type { Redeemed, Refusal } from './invites.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import type { Key } from '../../shared/link/index.ts';
@@ -16,10 +16,6 @@ export type Stage = 'committed' | 'proving' | 'shown' | 'accepted' | 'declined' 
 export type AccountLink = (info: JoinerInfo, wanted?: () => boolean, about?: About) => Promise<unknown[]>;
 export interface Naming {
   accountLink?: AccountLink;
-  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
-  except?: string[];
-  /** A phone of the account was accepted for this company only. */
-  alone?: boolean;
   /** A phone that pairs again: end its older rows (main 9b75c069). */
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
@@ -34,7 +30,7 @@ export interface Meaning { kind: JoinKind; user?: number }
  * request ended (cancelled, expired) – asked after every wait, right before something is stored. `about`: what a phone
  * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026.
  */
-export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
+export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
 
 /** One request in memory on the accepting side (requests.ts). */
 export interface PairRequest {
@@ -52,6 +48,8 @@ export interface PairRequest {
   account?: boolean;
   /** What the phone's wait said about itself (requests.ts onWait); empty when it did not open. */
   about?: About;
+  /** The phone says it brings a goodbye of its own (About.back): nobody is told of the request before that was looked at. */
+  back?: boolean;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;
@@ -85,6 +83,8 @@ export interface TargetDeps {
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
+  /** The user as whom this phone comes in with no Accept, because it deleted the company itself (service.ts back); else undefined. */
+  back(back: Back, info: JoinerInfo, mark?: string): Promise<number | undefined>;
   /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
   notLinked(note: { title: string; body: string }): void;
   /** A request is shown: tell the person once (a notification). */

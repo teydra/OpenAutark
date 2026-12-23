@@ -129,14 +129,12 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
-  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
-  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[], about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
+  /** A phone of this account, vouched for by a sibling company here; `later`: the person tapped it there, without an Accept. */
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
-  /** Would linkPc admit a new PC folder of this person now? Its user number, else undefined. */
-  mayLinkPc(person: string): number | undefined;
-  /** This company's key (its public part), once this device holds it. */
-  companyKey(): string | undefined;
+  /** How a device of this company's own person stands with it (remote/offers.ts); undefined: it is offered nothing. */
+  standing(person: string, device: import('../remote/offers.ts').Asking): import('../remote/offers.ts').Standing | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
@@ -169,5 +167,7 @@ export interface RpcExtras {
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
   company: CompanyApi;
   remote: RemoteApi;
+  /** The companies the person has on their other devices (remote/offers.ts). */
+  offers: Pick<import('../remote/offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
   relay: RelayApi;
 }

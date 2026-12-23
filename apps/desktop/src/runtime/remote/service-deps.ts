@@ -41,6 +41,8 @@ export interface RemoteDeps {
   endPhones?(ids: string[]): void;
   /** The device marks (devices/marks.ts): the accepted device with this key said its own. */
   mark?(key: string, mark: string | undefined): void;
+  /** Whether the device with this key said this mark (devices/marks.ts). */
+  isDevice?(key: string, mark: string): boolean;
   /** Whether this removed row went because another one took its place (marks.ts mergedAway), not because a person took the device out. */
   mergedAway?(key: string): boolean;
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
@@ -69,7 +71,7 @@ export interface RemoteDeps {
   notify?(view: RemoteIncoming): void;
   /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
   linked?(note: { title: string; body: string }): void;
-  /** This device joined the company of `key` by a code the person entered: removed from this PC before, it may follow again (company-keys.ts forgetRemoved). */
+  /** This device is in the company of `key` now: a leave of it still waiting on this PC may no longer go out (courier.ts withdrawOf). */
   rejoined?(key: string): void;
   /** Who accepted the terms (people/terms.ts): a person's record for the PC that joins as theirs, and the one my grant brought. */
   terms?: { of(ref: string): TermsRecord | undefined; take(ref: string, record: TermsRecord): void };

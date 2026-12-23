@@ -121,7 +121,7 @@ const SIG = '_'.repeat(86);
  * Before anything is written: the grant as it will be, with the longest value wherever only storing gives the real one (the
  * numbers, a new person's id) and blanks for the signatures. It may come out a little longer than the real one, never shorter.
  */
-function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, alone, except, room = GRANT_MAX }: Accepted): void {
+function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, room = GRANT_MAX }: Accepted): void {
   const known = user === undefined ? undefined : numbers.user(user);
   const owner: RowUser = known ? rowUserOf(known)
     : { n: BIG, kind: 'human', name: (newPerson?.name ?? '').slice(0, 80), role: 'member', ref: newId('per', LATE), manager: BIG, addedAt: LATE };
@@ -140,7 +140,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
       devices: [...devices.filter((row) => row.key !== info.pub), { ...device, ...(info.kind === 'pc' && info.addresses.length ? { addresses: info.addresses.slice(0, 8) } : {}) }],
       removed,
     }),
-    ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }), ...(alone ? { alone: true } : info.kind === 'pc' && except ? { account: true } : {}), // account: service.ts
+    ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }),
   });
   if (length <= room) return;
   const name = plainLabel(info.name) || 'this device';

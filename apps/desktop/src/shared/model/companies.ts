@@ -17,6 +17,8 @@
 // rule, the removal mark's name and the methods' contract. Never: behaviour
 // (runtime/root/companies.ts lists and calls, main/companies.ts opens and stops, main/company-remove.ts removes).
 
+import type { Offer } from './remote.ts';
+
 /** A company's folder name: lower-case letters, digits and dashes ("company-2"). */
 export const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -265,6 +267,13 @@ declare module '../api/methods.ts' {
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
+    /**
+     * 23.12.2026: the companies the person has on their other devices and not on this PC (Settings › Devices, "Companies").
+     * Nothing of a company but its name and picture is here before the tap (runtime/remote/offers.ts).
+     */
+    'companies.offers': { params: void; result: { offers: Offer[] } };
+    /** "Add to this device": the company is on this PC then, in the background; `ask`: it was taken out on another device, so it asks there with this code (remote.connect). */
+    'companies.addHere': { params: { key: string }; result: { ok: true; id: string } | { ask: true; code: string } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
      * sign-in goes, and its folder moves to the recycle bin (the first one's: its data, not the app's own profile; its

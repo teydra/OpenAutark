@@ -107,9 +107,9 @@ export class TargetRequests {
       this.deps.changed(); // the row as it is now
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
-    // a PC takes the account's companies itself once it is in (profile-pc.ts): only a phone's grant carries them
+    // only a phone's grant carries more companies; a PC adds them itself once it is in (offers.ts)
     if (naming.accountLink && (!personal || !request.account || request.info.kind !== 'phone' || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.account ? { alone: true } : {}), ...(naming.except && request.account && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
     this.end(request, 'accepted');
@@ -252,8 +252,8 @@ export class TargetRequests {
     Object.assign(request, { t, key, code, proposedName, newAccount: named && newAccount, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.deps.timers.clear(request.timer);
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
-    const view = this.view(request);
-    try { this.deps.shown(view); } catch { /* the request still shows on the Devices page */ }
+    request.back = body.back === true && request.info.kind === 'phone' && request.meaning.kind === 'company';
+    if (!request.back) this.tell(request);
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     this.deps.changed();
     return { ok: true, na: b64url(request.na), sig, ...(named ? { named: true } : {}) };
@@ -292,11 +292,29 @@ export class TargetRequests {
     return { ok: true, status: 'accepted' };
   }
 
+  private tell(request: Request): void {
+    try { this.deps.shown(this.view(request)); } catch { /* the request still shows on the Devices page */ }
+  }
+
+  /** A phone that deleted this company itself is in again as the person it was; everything else asks for an Accept as ever. */
+  private async letBack(request: Request): Promise<void> {
+    request.back = false;
+    const { back, mark } = request.about ?? {};
+    const user = back && await this.deps.back(back, request.info, mark).catch(() => undefined);
+    if (request.stage !== 'shown' || !this.live(request)) return;
+    if (user === undefined) return this.tell(request);
+    request.accepted = { user };
+    request.acceptedAt = this.deps.now();
+    this.hold(request);
+    this.end(request, 'accepted');
+  }
+
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
   private async onWait(body: Record<string, unknown>, way: Way, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
     if (body.about !== undefined && !request.about && request.info.kind === 'phone') request.about = await openAbout(request.key, request.t!, body.about) ?? {};
+    if (request.back) await this.letBack(request);
     if (request.stage === 'shown') {
       await new Promise<void>((resolve) => {
         const done = () => { request.waiters.delete(done); this.deps.timers.clear(timer); resolve(); };

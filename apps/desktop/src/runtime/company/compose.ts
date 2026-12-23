@@ -17,7 +17,6 @@ import { Leaving, type LeftHere } from './leaving.ts';
 import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { listCompanies } from '../root/companies.ts';
-import { forgetRemoved, rememberRemoved, removedKeys } from '../remote/company-keys.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
 
 export interface CompanyInput {
@@ -62,19 +61,13 @@ export function createCompany(input: CompanyInput): Company {
   return company;
 }
 
-/** This company (its key `key`) off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */
-export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>, key?: string): Promise<LeftHere> {
+/** This company off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */
+export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>): Promise<LeftHere> {
   const { host } = s;
   if (!host.removeCompany || !host.app.companies) return 'kept';
   const own = listCompanies(host.app).find((entry) => entry.current);
   if (!own) return 'kept';
-  // it stays off: a PC of the person that has not heard of the leave yet does not bring it back (remote/profile-pc.ts)
-  const fresh = key !== undefined && !removedKeys(host.app).includes(key);
-  if (fresh) rememberRemoved(host.app, key);
-  try { await host.removeCompany({ id: own.id, ...(own.label ? { name: own.label } : {}) }); } catch (error) {
-    if (fresh) forgetRemoved(host.app, key);
-    throw error;
-  }
+  await host.removeCompany({ id: own.id, ...(own.label ? { name: own.label } : {}) });
   return 'removed';
 }
 
@@ -116,7 +109,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     rows: () => repo.list().filter((record) => !record.self).map((record) => ({ id: record.id, kind: record.kind, ...(record.publicKey ? { key: record.publicKey } : {}) })),
     lists: input.lists,
     tellPhones: input.tellPhones,
-    removeHere: () => removeThisCompany(s, company.keys.pub()),
+    removeHere: () => removeThisCompany(s),
     inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),
     revoke: (ref) => {
       const person = s.people?.get(ref);
