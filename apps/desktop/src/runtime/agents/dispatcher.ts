@@ -122,11 +122,15 @@ export class DispatcherImpl implements Dispatcher {
     if (!halted) this.resumeQueue();
   }
 
-  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). */
-  haltAll(reason: string): { runIds: string[]; settled: Promise<void> } {
+  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). `endWork` ends the work of
+   *  their tasks – after the caller stopped every job itself: one that ends with its task tells its agent nothing. */
+  haltAll(reason: string): { runIds: string[]; settled: Promise<void>; endWork: () => void } {
     const entries = this.runs.entries();
-    for (const entry of entries) this.personStop(entry, reason);
-    return { runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS) };
+    for (const entry of entries) this.cut(entry, reason);
+    return {
+      runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS),
+      endWork: () => { for (const entry of entries) this.endWork(entry); },
+    };
   }
 
   private resumeQueue(): void {
@@ -156,9 +160,25 @@ export class DispatcherImpl implements Dispatcher {
     return true;
   }
 
-  /** The person's Stop of a running turn; its end is no idle moment for the quiet pickup. `taken`: its task was ended or given
-   *  away – that never covers a Stop, whichever came first (TurnControl.taken). */
+  /** The person's Stop of a running turn, and at once of its task's work: the turn may never come to its end – it waits for
+   *  memory, throws, or the app dies. `taken`: its task was ended or given away, which is no Stop. */
   private personStop(entry: RunEntry, reason: string, taken = false): void {
+    this.cut(entry, reason, taken);
+    if (!taken) this.endWork(entry);
+  }
+
+  /** What the Stop does to the task of a main-lane turn (tasks/ownership.ts stopped). */
+  private endWork(entry: RunEntry): void {
+    if (entry.split || !entry.taskId || entry.control.stopKind !== 'human') return;
+    const services = this.deps.services();
+    try { services.ownership.stopped({ agentId: entry.agentId, taskId: entry.taskId }); } catch (error) {
+      services.log.warn('the work of a stopped turn not ended', { taskId: entry.taskId, runId: entry.runId, error: String(error) });
+    }
+  }
+
+  /** Cuts a turn as the person's Stop; its end is no idle moment for the quiet pickup. `taken` never covers a Stop, whichever
+   *  came first (TurnControl.taken). */
+  private cut(entry: RunEntry, reason: string, taken = false): void {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
     if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');

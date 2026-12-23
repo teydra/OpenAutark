@@ -40,7 +40,7 @@ function world(t: TestContext) {
   clock.held = () => kv.list<CloudJob>('cloud.jobs').some(({ value }) => value.state === 'running' && !value.stopping);
   // like the dispatcher: the halted turn ends a moment after the stop, its task pauses then (agents/turn-finish.ts)
   let ends = () => {};
-  const haltAll = () => { ends = () => h.ownership.afterTurn({ taskId: task.id, agentId: 'ag_one', outcome: 'stopped' } as never); return { runIds: ['run_1'] }; };
+  const haltAll = () => { ends = () => h.ownership.stopped({ taskId: task.id, agentId: 'ag_one' }); return { runIds: ['run_1'] }; };
   Object.assign(h.services, { paths: { data, workspace: data, temp: data, accounts: data, resources: data }, secrets: { redact: (text: string) => text }, accounts: { get: () => undefined, list: () => [] } });
   Object.assign(h.services.dispatcher, { setHalted() {}, haltAll });
   const stop = new WorkStop({ services: () => h.services });
