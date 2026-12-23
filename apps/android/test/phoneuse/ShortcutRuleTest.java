@@ -45,6 +45,8 @@ public final class ShortcutRuleTest {
         check(ShortcutRule.page("android.app.action.SET_NEW_PASSWORD", SETTINGS, system(SETTINGS)), "a page of the settings app under another name");
         check(ShortcutRule.page("android.settings.MANAGE_DEFAULT_APPS_SETTINGS", SETTINGS, system("com.android.permissioncontroller")), "a setting another system app holds");
         check(ShortcutRule.page("com.samsung.accessibility.INSTALLED_SERVICE_SETTINGS", SETTINGS, system("com.samsung.accessibility")), "a maker's own setting");
+        check(ShortcutRule.page("android.telecom.action.MANAGE_BLOCKED_NUMBERS", SETTINGS, system("com.android.server.telecom")), "a settings page whose action does not say so");
+        check(!ShortcutRule.page("android.telecom.action.CHANGE_DEFAULT_DIALER", SETTINGS, system("com.android.server.telecom")), "a question about one app is no settings page");
         check(!ShortcutRule.page("android.intent.action.MAIN", SETTINGS, system("com.android.phone")), "a system app's other pages are no setting");
         check(!ShortcutRule.page("android.intent.action.DELETE", SETTINGS, system("com.android.packageinstaller")), "an action that does something is no setting");
         check(!ShortcutRule.page(WIFI, SETTINGS, new ShortcutRule.Target("com.example.wifi", false, true, true, null, false)), "another app answers the action: no system app");

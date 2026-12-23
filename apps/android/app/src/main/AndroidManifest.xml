@@ -69,6 +69,11 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <!-- The one settings page on many phones that neither the settings app nor a part of Android itself holds, but Google's
+             services: without this line Android hides it from the app (phone use's quick entries, phoneuse/Shortcuts). -->
+        <intent>
+            <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS" />
+        </intent>
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"

@@ -1,6 +1,6 @@
 // Owns: what phone use may list and start as a quick entry (owner 23.12.2026: the AI sees every app, settings page and app
 // shortcut of the phone and goes there in one step): a settings page only by an action whose activity is a system app's,
-// exported and free to start – and only one of the phone's own settings app or one named a setting –, whether that page is
+// exported and free to start – and only one of the phone's own settings app, one named a setting or one of PAGES –, whether that page is
 // about one app and how it is told which, an app's shortcut only when its target is exported and it places no call (the
 // person's tap on Call stays the one confirmation, as with a tel: link), and when a started entry has arrived. The phone
 // asks these itself for every open: the PC names an entry of the list, never an intent, an extra or a component of its own.
@@ -38,6 +38,13 @@ final class ShortcutRule {
             "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS", "android.provider.extra.APP_PACKAGE",
             "android.settings.action.APP_USAGE_SETTINGS", "android.intent.extra.PACKAGE_NAME");
 
+    /** Settings pages of other system apps whose action does not say so: calls, voicemail and storage. */
+    private static final Set<String> PAGES = Set.of(
+            "android.telecom.action.CHANGE_PHONE_ACCOUNTS",
+            "android.telecom.action.MANAGE_BLOCKED_NUMBERS",
+            "android.telephony.action.CONFIGURE_VOICEMAIL",
+            "android.os.storage.action.MANAGE_STORAGE");
+
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
     private static final Pattern CALLS = Pattern.compile("(^|.*[._])CALL(_PRIVILEGED|_EMERGENCY)?");
 
@@ -71,7 +78,7 @@ final class ShortcutRule {
     /** May this activity open as the settings page of `action`? `settingsApp` is the one that answers android.settings.SETTINGS. */
     static boolean page(String action, String settingsApp, Target target) {
         if (!name(action) || !target.system || !target.exported || !target.enabled || !(target.free() || target.held)) return false;
-        return target.pkg.equals(settingsApp) || action.toLowerCase(Locale.ROOT).contains("setting");
+        return target.pkg.equals(settingsApp) || PAGES.contains(action) || action.toLowerCase(Locale.ROOT).contains("setting");
     }
 
     /** Is a page about one app? `alone` / `about`: Android finds it without / with the address of an app. */
