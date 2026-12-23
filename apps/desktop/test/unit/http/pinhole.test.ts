@@ -1,7 +1,8 @@
 // Gap b7 G1: the router's IPv6 pinhole for the peer listener (http/pinhole.ts) – PCP MAP's messages, PCP from the
 // PC's own global address with the nonce kept for renewals, UPnP IGDv2 AddPinhole / UpdatePinhole / DeletePinhole when
 // PCP has no gateway, nothing without a global IPv6 address, the default IPv6 gateway with its scope from each
-// routing table (http/gateway.ts), and no address in the log. Fake UDP and fetch; no router is touched.
+// routing table (http/gateway.ts), and no address in the log. What the router still holds is removed after a missed or
+// partial renewal too, and an id counts only for its own port. Fake UDP and fetch; no router is touched.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -10,6 +11,7 @@ import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
 import { parseGateways6 } from '../../../src/runtime/http/gateway.ts';
 import { ip6Bytes, pcpAnswer, pcpRequest, Pinhole } from '../../../src/runtime/http/pinhole.ts';
+import { PortKeeper } from '../../../src/runtime/http/portmap.ts';
 import { silentLog } from '../devices/fakes.ts';
 
 const ADDRESS = '2a02:8071:1:2::5';
@@ -107,4 +109,80 @@ test('without a global IPv6 address nothing is asked; a PCP refusal and no UPnP 
   assert.equal(sent.length, 0);
   const refused = new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], routes: async () => [], interfaces, udp: sockets(sent, 2) });
   assert.equal(await refused.map(47812), undefined);
+});
+
+/** An IGDv2 router without PCP that remembers what is open; `found` false: it does not answer the search. */
+function igd2(interfacesNow: () => Record<string, never[]> = interfaces) {
+  const router = { open: new Map<string, string>(), actions: [] as string[], found: true, refuses: '' };
+  const description = '<root><service><serviceType>urn:schemas-upnp-org:service:WANIPv6FirewallControl:1</serviceType><controlURL>/ctl</controlURL></service></root>';
+  let next = 7;
+  const fetch = (async (_url: string, init?: { body?: string; headers?: Record<string, string> }) => {
+    if (!init?.body) return new Response(description);
+    const action = /#(\w+)"/.exec(init.headers?.SOAPAction ?? '')?.[1] ?? '';
+    const of = (name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(init.body ?? '')?.[1] ?? '';
+    const id = of('UniqueID');
+    const target = `${of('InternalClient')} ${of('InternalPort')}`;
+    router.actions.push(`${action} ${id || target.split(' ')[1]}`);
+    if (action === 'AddPinhole') {
+      if (router.refuses && target.startsWith(router.refuses)) return new Response('', { status: 500 });
+      router.open.set(String(next), target);
+      return new Response(`<UniqueID>${next++}</UniqueID>`);
+    }
+    if (!router.open.has(id) || (router.refuses && router.open.get(id)?.startsWith(router.refuses))) return new Response('', { status: 500 });
+    if (action === 'DeletePinhole') router.open.delete(id);
+    return new Response('<ok/>');
+  }) as typeof globalThis.fetch;
+  const hole = new Pinhole({ log: () => silentLog, routes6: async () => [], routes: async () => (router.found ? ['192.168.1.1'] : []), interfaces: interfacesNow, udp: sockets([]), fetch });
+  return { router, hole };
+}
+
+test('a router that misses one renewal: another port gets its own pinhole and the old one is closed, never kept open under the new port', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const { router, hole } = igd2();
+  const keeper = new PortKeeper(hole, () => undefined);
+  await keeper.start(47812);
+  router.found = false;
+  t.mock.timers.tick(1_800_000); await settle();
+  assert.equal(keeper.url(), undefined);
+  router.found = true;
+  await keeper.start(47900);
+  assert.deepEqual(router.actions, ['AddPinhole 47812', 'DeletePinhole 7', 'AddPinhole 47900']);
+  assert.deepEqual([...router.open.values()], [`${ADDRESS} 47900`]);
+  router.found = false;
+  t.mock.timers.tick(1_800_000); await settle();
+  await keeper.stop();
+  assert.equal(router.open.size, 0, 'and a close after a missed renewal leaves nothing open');
+});
+
+test('an id counts for its own port only, and a renewal that reaches one of two addresses still removes both', async () => {
+  const second = '2a02:8071:1:2::6';
+  const two = () => ({ eth: [ADDRESS, second].map((address) => ({ address, netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', internal: false, scopeid: 0 }) as never) });
+  const { router, hole } = igd2(two);
+  const a = await hole.map(47812);
+  const b = await hole.map(47900);
+  assert.deepEqual(router.actions.splice(0), ['AddPinhole 47812', 'AddPinhole 47812', 'AddPinhole 47900', 'AddPinhole 47900'], 'no UpdatePinhole with the other port\'s id');
+  await b?.remove();
+  assert.deepEqual([...router.open.values()], [`${ADDRESS} 47812`, `${second} 47812`], 'only its own port');
+  router.refuses = second;
+  const partial = await hole.map(47812);
+  assert.ok(partial && a);
+  router.refuses = '';
+  await partial.remove();
+  assert.equal(router.open.size, 0);
+});
+
+test('PCP: the address is gone when the opening is removed – nothing is sent and nobody waits for ever', async () => {
+  const sent: Array<{ family: string; bound?: string; host: string; message: Buffer }> = [];
+  let gone = false;
+  const udp = (family: 'udp4' | 'udp6') => {
+    const socket = sockets(sent)(family) as unknown as EventEmitter & { bind: unknown };
+    if (gone) socket.bind = () => { setImmediate(() => socket.emit('error', new Error('bind EADDRNOTAVAIL'))); };
+    return socket as unknown as Socket;
+  };
+  const mapped = await new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], interfaces, udp }).map(47812);
+  assert.equal(sent.length, 1);
+  gone = true;
+  await mapped?.remove();
+  assert.equal(sent.length, 1);
 });
