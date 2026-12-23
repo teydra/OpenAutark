@@ -177,6 +177,14 @@ public final class ShellWiringTest {
         int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
         check(awake > 0 && awake < pairing.indexOf("ShellReturn.pairing(context);") && pairing.indexOf("rest.run();") > pairing.indexOf("ShellReturn.connect(context);"), "a search stays open from the first tap until the helper runs, so Android 13 keeps adbd's announcement");
         check(back.indexOf("undoing = true;") < back.indexOf("WORK.execute(() -> { try { clear(app); }") && back.contains("boolean here = ShellDoor.await(COMES_MS);") && door.contains("!ShellState.any(context) && !ShellReturn.undoing()"), "switched off while the helper is away: it is let in once more, so the key and the right go");
+        // Where only the person may switch wireless debugging on (the beta after Android 17): the page says so before and after a restart, and Connect waits for them
+        int hand = setup.indexOf("} else if (why == ShellWhy.HAND || ShellState.byHand(this)) {"), other = setup.indexOf("} else {", hand);
+        check(hand > 0 && setup.substring(hand, other).contains("this::open") && setup.substring(hand, other).contains("this::connect"), "both ways stand there: Android's page, and Connect for when they are back");
+        String open = setup.substring(setup.indexOf("private void open() {"), setup.indexOf("private void go("));
+        check(open.contains("ShellReturn.pairing(app)") && !open.contains("ShellPairing.begin"), "Android's page is opened without a new pairing, which would take Connect away; how wireless debugging was is noted");
+        check(setup.contains(": ShellState.byHand(this) ? \"After a restart this version of Android needs you once"), "nothing promises a return by itself there");
+        check(back.contains("== PackageManager.PERMISSION_GRANTED) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");
+        check(shell("FullAccess.java").contains("case HAND: return"), "the agent hears what the person has to do");
     }
 
     private static String source(String name) throws Exception {

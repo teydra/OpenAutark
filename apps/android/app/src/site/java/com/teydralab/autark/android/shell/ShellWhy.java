@@ -13,10 +13,13 @@ enum ShellWhy {
     /** Android forgot the key. */
     PAIR,
     /** Android or the person keeps debugging off. */
-    SETUP;
+    SETUP,
+    /** Android lets no app switch wireless debugging on: the person does, then taps Connect. */
+    HAND;
 
-    static ShellWhy of(AdbFailure.Kind failed) {
-        return failed == AdbFailure.Kind.NOT_PAIRED ? PAIR : failed == AdbFailure.Kind.NOT_THERE ? SETUP : NOTHING;
+    static ShellWhy of(AdbFailure failed) {
+        if (failed.kind == AdbFailure.Kind.NOT_THERE) return failed.getCause() instanceof SecurityException ? HAND : SETUP;
+        return failed.kind == AdbFailure.Kind.NOT_PAIRED ? PAIR : NOTHING;
     }
 
     /** A forgotten key stays forgotten when a later try does not even reach Android: only a new pairing, or the helper itself, ends PAIR. */

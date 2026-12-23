@@ -2,7 +2,8 @@ package com.teydralab.autark.android.shell;
 
 // What the app remembers about full access, in its private storage (no backup: allowBackup is false).
 // Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
-// whether it was Autark that switched USB debugging on, and how the person had wireless debugging before the pairing.
+// whether it was Autark that switched USB debugging on, how the person had wireless debugging before the pairing, and whether
+// only the person can switch that on here.
 // Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
 
 import android.content.Context;
@@ -14,7 +15,7 @@ import java.util.Set;
 
 final class ShellState {
     private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
-        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", PAIRED = "paired", USED = "used", USER = "used_by";
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by";
 
     private ShellState() { }
 
@@ -86,6 +87,11 @@ final class ShellState {
         SharedPreferences.Editor edit = prefs(context).edit();
         (on == null ? edit.remove(WIRELESS) : edit.putBoolean(WIRELESS, on)).commit();
     }
+
+    /** Android refused the app wireless debugging although it has the right to settings (a 17 beta, December 2026): after each restart the person switches it on. */
+    static boolean byHand(Context context) { return prefs(context).getBoolean(HAND, false); }
+
+    static void byHand(Context context, boolean now) { if (byHand(context) != now) prefs(context).edit().putBoolean(HAND, now).commit(); }
 
     /** Android forgets a paired key a week after the pairing, however often it was used since. */
     static long paired(Context context) { return prefs(context).getLong(PAIRED, 0); }

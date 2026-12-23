@@ -64,7 +64,7 @@ public final class ShellSetup extends Activity {
     static String words(Throwable broken) {
         if (broken instanceof AdbFailure) switch (((AdbFailure) broken).kind) {
             case TOO_OLD: return "This needs Android 12 or newer.";
-            case NOT_THERE: return broken.getCause() instanceof SecurityException ? "Android lets only you switch it. Open Wireless debugging, switch it on, come back and tap Connect." : "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
+            case NOT_THERE: return broken.getCause() instanceof SecurityException ? "Wireless debugging is still off." : "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
             case NOT_PAIRED: return "Android does not know Autark any more. Please pair it again.";
             case KEY: return "The phone's key store did not answer. Restart the phone and try again.";
             default: break;
@@ -106,7 +106,7 @@ public final class ShellSetup extends Activity {
     private void watch() {
         main.removeCallbacks(watch);
         String now = !ShellState.granted(this, device) ? "off" : phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
-            + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer();
+            + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer() + " " + ShellState.byHand(this);
         if (!now.equals(shown)) { shown = now; render(); }
         main.postDelayed(watch, 1_000);
     }
@@ -147,6 +147,7 @@ public final class ShellSetup extends Activity {
         } else if (ShellDoor.here()) {
             text("It is on.", 18);
             text(Build.VERSION.SDK_INT < 33 ? "After a restart Android asks you once: come back here on Wi-Fi and tap Connect."
+                : ShellState.byHand(this) ? "After a restart this version of Android needs you once: on Wi-Fi, switch on Wireless debugging, come back here and tap Connect."
                 : "After a restart it comes back by itself, as soon as the phone is on this Wi-Fi.");
             long used = ShellState.usedBy(this).equals(device) ? ShellState.used(this) : 0;
             if (used != 0) text("Last used " + DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
@@ -158,6 +159,12 @@ public final class ShellSetup extends Activity {
             if (why == ShellWhy.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
             if (wrong != null) text(wrong);
             steps();
+        } else if (why == ShellWhy.HAND || ShellState.byHand(this)) {
+            text("It is not running.", 18);
+            if (wrong != null) text(wrong);
+            text("Android lets only you switch on Wireless debugging. On Wi-Fi: open it, switch it on, come back here and tap Connect.");
+            button("Open Wireless debugging", this::open);
+            button("Connect", this::connect);
         } else {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
@@ -166,7 +173,7 @@ public final class ShellSetup extends Activity {
                 : "It ended with the restart. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.");
             if (SAMSUNG) text("If it keeps ending when a cable goes in or out: Developer options, Default USB configuration, No data transfer.");
             button("Connect", this::connect);
-            if (wrong != null) button("Open Wireless debugging", this::pair); // where Autark may not switch it itself
+            if (wrong != null) button("Open Wireless debugging", this::pair); // a new pairing also helps where the old key does not answer
         }
     }
 
@@ -207,6 +214,14 @@ public final class ShellSetup extends Activity {
     private void pair() {
         failed = null;
         ShellPairing.begin(this, device);
+        go(debuggingPage());
+    }
+
+    /** Paired already, only the switch is the person's: no pairing begins, so Connect stands here when they are back. */
+    private void open() {
+        failed = null;
+        Context app = getApplicationContext();
+        new Thread(() -> ShellReturn.pairing(app), "full-access-before").start();
         go(debuggingPage());
     }
 

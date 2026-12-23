@@ -111,7 +111,11 @@ final class ShellReturn {
         start(of);
         try {
             WORK.submit(() -> {
-                try { through(true); } catch (AdbFailure failed) { if (failed.kind == AdbFailure.Kind.NOT_PAIRED) why = ShellWhy.PAIR; throw failed; }
+                try { through(true); } catch (AdbFailure failed) {
+                    ShellWhy now = ShellWhy.of(failed);
+                    if (now == ShellWhy.PAIR || now == ShellWhy.HAND) why = why.then(now);
+                    throw failed;
+                }
                 return null;
             }).get();
         }
@@ -161,33 +165,33 @@ final class ShellReturn {
             if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them
             if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
             if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
-            if (!ShellState.known(context, wifi)) { why = why.then(ShellWhy.WIFI); return; }
+            if (!ShellState.known(context, wifi)) { why = why.then(ShellState.byHand(context) ? ShellWhy.HAND : ShellWhy.WIFI); return; }
             if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart
             if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {
                     Log.w(TAG, "not back yet: " + failed.getMessage());
                     if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != ShellWhy.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
-                    why = why.then(ShellWhy.of(failed.kind));
+                    why = why.then(ShellWhy.of(failed));
                     if (why != ShellWhy.NOTHING || --left == 0) return;
                 } finally { tried = SystemClock.elapsedRealtime(); }
             }
         } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }
     }
 
-    /** Wireless debugging is on. From Android 17 on an app always reads 0, there counts what answers. Takes up to a second. */
-    private static boolean wireless(Context of) {
-        return Settings.Global.getInt(of.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(of, AdbPort.CONNECT, 1_000) != 0;
+    /** Wireless debugging is on. From Android 17 on an app always reads 0, there counts what answers within the time. */
+    private static boolean wireless(Context of, long ms) {
+        return Settings.Global.getInt(of.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(of, AdbPort.CONNECT, ms) != 0;
     }
 
     /** The person goes to Android's page for the pairing and switches wireless debugging on there: how it was before (not on the main thread). */
-    static void pairing(Context of) { if (ShellState.wirelessBefore(of) == null) ShellState.wirelessBefore(of, wireless(of)); }
+    static void pairing(Context of) { if (ShellState.wirelessBefore(of) == null) ShellState.wirelessBefore(of, wireless(of, 1_000)); }
 
     /** Wireless debugging on, the helper started, wireless debugging as the person had it. */
     private static void through(boolean person) throws IOException {
         AdbKey key = AdbKey.of();
         Boolean before = ShellState.wirelessBefore(context);
-        boolean was = wireless(context), stays = was && (before == null || before);
+        boolean was = wireless(context, person && ShellState.byHand(context) ? 5_000 : 1_000), stays = was && (before == null || before);
         if (!was) wireless(true);
         try {
             AdbClient adb = reach(key, person);
@@ -218,10 +222,12 @@ final class ShellReturn {
         return AdbClient.connect(port, key);
     }
 
-    /** A phone whose Android refuses the app this switch (reported of a 17 beta, December 2026) still lets the helper have it. */
+    /** A phone whose Android refuses the app this switch (a 17 beta, December 2026) still lets the helper have it. Refused with the
+     *  right to settings, it is remembered: the page then says beforehand that a restart needs the person. */
     private static void wireless(boolean on) throws IOException {
-        try { Settings.Global.putInt(context.getContentResolver(), WIRELESS, on ? 1 : 0); }
+        try { Settings.Global.putInt(context.getContentResolver(), WIRELESS, on ? 1 : 0); ShellState.byHand(context, false); }
         catch (SecurityException refused) {
+            if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) ShellState.byHand(context, true);
             if (ShellDoor.here()) ShellDoor.run("settings put global " + WIRELESS + (on ? " 1" : " 0"));
             else if (on) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "Android does not let the app switch wireless debugging", refused);
         }
@@ -263,7 +269,7 @@ final class ShellReturn {
         String name = status.group(1), point = status.group(2);
         if (!person && !ShellState.allowedName(context, name)) return;
         if (person || !ShellState.told(context, point)) {
-            boolean on = stays != null ? stays : wireless(context);
+            boolean on = stays != null ? stays : wireless(context, 1_000);
             ShellDoor.trust(point, name);
             SystemClock.sleep(2_000);
             if (!on) wireless(false); // up to 16 the word of trust also switches it on
