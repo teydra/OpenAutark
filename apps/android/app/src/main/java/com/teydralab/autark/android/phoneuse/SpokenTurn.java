@@ -30,10 +30,12 @@
 // Clara"): once AGAIN_MS of talk have followed it the words are read again, all of them, and only the same order then acts. Until
 // 23.12.2026 such an answer was dropped: with a television on, the PC had the call 1 to 5 seconds after it was said, and the phone rang
 // only when the television stopped. A breath is too soon for that: after the single word "No" the order still stood there, and it would have rung.
-// Neither holds in doubt, after a question back or after "I did not understand that.": there the words are few and have rules of their own.
+// Where no pause comes at all (a loud television, somebody who does not stop) nothing was read until the end: after RUN_MS of talk the words
+// are read in the middle of it. The end word at such a cut may be the middle of a sentence and sends nothing ("absenden müssen wir morgen").
 // The live ear (hint; 23.12.2026) hears the word of a call or a meeting while somebody still speaks, or a television does: then the words
 // so far are looked at at the next breath, or HINT_MS after that word, and not only at a pause. It is a hint: the PC reads the real
 // words, what it does not read as an order changes nothing, and what it does read has to be read again like any order in running talk.
+// None of this holds in doubt, after a question back or after "I did not understand that.": there the words are few and have rules of their own.
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
@@ -129,6 +131,8 @@ final class SpokenTurn {
     /** Between two looks a hint asked for. A television says such a word up to twice a minute, and the PC hears a person 120 times in ten
      *  minutes (rpc-voice.ts): half of that at most is the ear's, the pauses need the rest. A hint in between waits, it is not lost. */
     static final long HINT_GAP_MS = 10_000;
+    /** After so much talk without a pause the words so far are read all the same. */
+    static final long RUN_MS = 10_000;
     /** Questions back in one turn; then it ends without a call. */
     static final int ASKS = 2;
 
@@ -163,7 +167,7 @@ final class SpokenTurn {
     private String order; // the order the PC read while somebody still spoke: it acts when it is read again
     private long went; // when talk first went on after the last look (0: not yet)
     private boolean again; // the look that is out reads such an order again
-    private boolean amid; // … or was asked for by a hint, and falls into the middle of talk: the words are cut off there
+    private int cut; // the newest look that fell into the middle of talk: the words are cut off there
     private long hinted, hintLooked = -HINT_GAP_MS; // when the live ear last heard an order's word that no look has read yet (0: none), and the last look for one
     private boolean hint; // the look that is out was asked for by it
     private String unnamed; // what the last line is on a locked phone, when it has a name in it
@@ -280,10 +284,10 @@ final class SpokenTurn {
             if (now - looked >= JUDGE_MS) answer(looks, null, now, spokeAt); // it does not come back
             return;
         }
-        if (order != null && !looking && went > 0 && now - went >= AGAIN_MS) { look(now, spokeAt, false); return; }
+        if (!looking && went > 0 && (order != null ? now - went >= AGAIN_MS : open() && now - went >= RUN_MS)) { look(now, spokeAt, false); return; }
         if (!looking && spokeAt <= looked) hinted = 0; // nobody near spoke since the last look: it read that word, or the word was the room's
         if (hinted > 0 && !looking && now - hintLooked >= HINT_GAP_MS && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, spokeAt, false); return; }
-        boolean more = spokeAt > looked || amid && !looking; // words cut off in running talk are read whole once it stops
+        boolean more = spokeAt > looked || amid() && !looking; // words cut off in running talk are read whole once it stops
         long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
         if (more && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, spokeAt, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, spokeAt, false);
@@ -296,9 +300,9 @@ final class SpokenTurn {
         hint = hinted > 0;
         if (hint) hintLooked = now;
         hinted = 0;
-        amid = (again || hint) && !end && now - spokeAt < EARLY_MS;
         went = 0;
         looks++;
+        if (!end && now - spokeAt < EARLY_MS) cut = looks;
         early = false;
         soon = null;
         looking = true;
@@ -312,7 +316,7 @@ final class SpokenTurn {
     int looks() { return looks; }
 
     /** Whether that look falls into running talk, so the PC must not take the words for a sentence that is still to end (calls.said `amid`). */
-    boolean amid() { return amid; }
+    boolean amid() { return cut == looks; }
 
     /** The PC's reading of the words so far (calls.said's answer; null: none came). When the person went on speaking meanwhile, or
      *  a newer look replaced this one, only the end word still counts: it was said, whatever came after it. A stop does not:
@@ -328,7 +332,7 @@ final class SpokenTurn {
             phone.sure();
         }
         // after "Anna Meyer or Anna Maier?" a send is the one picked, and the person may just have taken that back
-        boolean end = kind.equals("send") && !"tell".equals(action);
+        boolean end = kind.equals("send") && !"tell".equals(action) && look != cut;
         if (look != looks) {
             if (phase != Phase.LISTENING || !end) return;
         } else if (phase == Phase.LISTENING && talked && !last && spokeAt <= looked && now - Math.max(spokeAt, since) < PAUSE_MS) {
