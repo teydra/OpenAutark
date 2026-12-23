@@ -31,7 +31,7 @@ function app(join: AttendedDeps['join'] = async () => 'joined', more: Partial<At
     }
   }
   const run = attend({
-    lines: lines(), say: (message) => { said.push(message); }, join, leave: async () => { did.push('leave'); }, reconnect: () => { did.push('reconnect'); }, log: (text) => { logs.push(text); }, ...more,
+    lines: lines(), say: (message) => { said.push(message); }, join, leave: async () => { did.push('leave'); }, reconnect: () => { did.push('reconnect'); }, due: () => { did.push('due'); }, log: (text) => { logs.push(text); }, ...more,
   });
   const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
   return {
@@ -85,6 +85,16 @@ test('while a join waits: a second code is not used, a changed network is heard,
   phone.end();
   await phone.run; // Stop does not wait for the join
   answer('joined');
+});
+
+test('the app\'s alarm for the next work is heard, also while a join waits, and gets no answer', async () => {
+  const phone = app(() => new Promise(() => {}));
+  await phone.send({ join: CODE });
+  await phone.send({ due: true });
+  await phone.send({ due: 1_800_000_000_000 }); // that is the runtime's own line, not the app's
+  assert.deepEqual([phone.did, phone.said], [['due'], []]);
+  phone.end();
+  await phone.run;
 });
 
 test('after a join that failed the next code is tried', async () => {

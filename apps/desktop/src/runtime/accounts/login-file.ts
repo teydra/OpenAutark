@@ -113,10 +113,10 @@ export function loginIn(provider: ProviderId, home: string, name: string): { jso
 /**
  * Copies the login files `names` (the deciding one first) of `from` (a CLI's default home, only read) into `home` when
  * its login is one the CLI can refresh, newer than the one there and not known to be another's (sameOwner); `proven`: only
- * when both prove to be one person's same login. True when it copied. The files are written whole (a temp file beside
+ * when both prove to be one person's same login; `ready` runs just before the copy, which its throw keeps off. True when it copied. The files are written whole (a temp file beside
  * them, mode 0600).
  */
-export function takeLogin(provider: ProviderId, names: readonly string[], from: string, home: string, proven = false): boolean {
+export function takeLogin(provider: ProviderId, names: readonly string[], from: string, home: string, proven = false, ready?: () => void): boolean {
   if (!names.length || path.resolve(from) === path.resolve(home)) return false;
   const theirs = loginIn(provider, from, names[0]);
   if (!theirs?.at) return false;
@@ -125,6 +125,7 @@ export function takeLogin(provider: ProviderId, names: readonly string[], from: 
   // the root logins:<plan>'s rule (devices/files/hooks.ts): newer by its own time, never another's
   if ((proven && !same) || newerToken(mine?.at, theirs.at, same) !== 'take') return false;
   mkdirSync(home, { recursive: true });
+  ready?.();
   for (const [index, name] of names.entries()) {
     const bytes = index === 0 ? theirs.bytes : readSmall(path.join(from, name))?.bytes;
     if (bytes) writeWholeSync(path.join(home, name), bytes, { mode: 0o600 });

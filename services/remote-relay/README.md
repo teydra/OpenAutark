@@ -98,7 +98,7 @@ relay) and `src/limits.ts` in its
 | Variable | Default | Meaning |
 |---|---|---|
 | `RELAY_MAX_CONNECTIONS` | 1000 | connections in total |
-| `RELAY_MAX_PER_IP` | 10 | connections per client address (IPv6: per /64) |
+| `RELAY_MAX_PER_IP` | 40 | connections per client address (IPv6: per /64); every company on every device holds one, and a home or an office shares one address |
 | `RELAY_REGISTRATIONS_PER_MINUTE` | 30 | new registrations per client address |
 | `RELAY_HELLO_TIMEOUT_MS` | 10000 | time to register after connecting |
 | `RELAY_MAX_TUNNELS` | 32 | open tunnels per device |

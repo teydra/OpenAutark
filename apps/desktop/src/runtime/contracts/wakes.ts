@@ -81,4 +81,8 @@ export interface WakeQueue {
   moveKey?(agentId: string, coalesceKey: string, to: string): void;
   /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
   hasKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: the rows that no longer start by themselves (agents/held-turns.ts). */
+  held?(): Wake[];
+  /** Optional as cancelKey: makes the held rows of the same chat, task or event due now (`agentId` absent: of every agent); how many. */
+  takeUp?(agentId: string | undefined, of: { conversationId?: string; taskId?: string; source?: string }): number;
 }

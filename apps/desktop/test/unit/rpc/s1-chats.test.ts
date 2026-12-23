@@ -181,6 +181,19 @@ test('ui.saveDraft + ui.state return drafts of all chats', async (t) => {
   assert.equal(state.lastConversationId, b.id);
 });
 
+test('ui.saveDraft: what the owner types holds an update back, an emptied draft or a call by an agent does not (2.1.190)', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  let typed = 0;
+  f.extras.system.personTyped = () => { typed += 1; };
+  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  await f.owner.call('ui.saveDraft', { conversationId: chat.id, text: 'half a thought' });
+  assert.equal(typed, 1);
+  await f.owner.call('ui.saveDraft', { conversationId: chat.id, text: '' });
+  await new TestClient(f.server, { kind: 'owner', agentId: 'ag_ava' }).request('ui.saveDraft', { conversationId: chat.id, text: 'written by an agent' });
+  assert.equal(typed, 1);
+});
+
 // task_cxs4s3pt (26.11.2026): the phone's bubble sends its line into ui.state's lastConversationId, so only the person
 // moves it – an agent's own wf or a plain launch token reading another chat leaves it where the person was.
 test('lastConversationId: the person opening a chat sets it, an agent or a shell reading another chat does not', async (t) => {

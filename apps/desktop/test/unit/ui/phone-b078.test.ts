@@ -6,7 +6,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
-import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
+import { addBackLayer, backLayerOpen, closeFloating } from '../../../src/ui/lib/back-layers.ts';
 import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -48,7 +48,19 @@ test('an open popover or menu is a layer of Back: one Back closes it, and gone i
   removeOther();
   assert.equal(backLayerOpen(), false);
   const popover = readFileSync(new URL('../../../src/ui/lib/popover.tsx', import.meta.url), 'utf8');
-  assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\), floating: true \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open; one with a popover over it waits (profile-sheet.test.ts)');
+  assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\), back: \(\) => \(back\.current \?\? close\.current\)\(\), floating: true \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open; one with a popover over it waits (profile-sheet.test.ts)');
+});
+
+// Stanislaus 23.12.2026: the profile menu shows the account settings in the place of its companies.
+test('a layer with a step back inside it: Back takes the step and leaves it open; what closes everything floating closes it', () => {
+  const got: string[] = [];
+  let open = true;
+  const remove = addBackLayer({ open: () => open, close: () => { got.push('close'); open = false; }, back: () => got.push('back'), floating: true });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual([got, open], [['back'], true]);
+  closeFloating();
+  assert.deepEqual([got, open], [['back', 'close'], false]);
+  remove();
 });
 
 // task_saz6j2ds (S9, 0.3.25 – before the fix above shipped): on the Chats tab with the profile sheet open, one Back closed

@@ -31,8 +31,10 @@ const BARGE_PRE_ROLL_BYTES = bytesOf(PRE_ROLL_MS + BARGE_IN.holdMs);
 
 /** Where captured speech goes: the page's conversation loop. */
 export interface CaptureSink {
-  /** One uploaded utterance. */
-  utterance(micId: string, fileId: string): Promise<void>;
+  /** One uploaded utterance, said to the conversation that listened when it was cut (`listening`). */
+  utterance(micId: string, fileId: string, session?: string): Promise<void>;
+  /** The conversation that listens now: an upload can take longer than it does (7.1.6). */
+  listening?(): string | undefined;
   /** A take's speech ended at `at` (its upload starts now). */
   spoke?(micId: string, at: number): void;
   /** Self barge-in: the person talks over this device's own reading; true when the reading stopped for it. */
@@ -190,12 +192,13 @@ export class ConversationCapture {
     const micId = this.micId;
     if (this.closed || !micId || !blob.size) return;
     this.sink.spoke?.(micId, this.deps.now());
+    const session = this.sink.listening?.();
     const upload = this.deps.upload(blob, 'Utterance.wav');
     upload.catch(() => undefined); // its failure is reported in its turn below
     this.handing = this.handing.then(async () => {
       try {
         const ref = await upload;
-        if (!this.closed) await this.sink.utterance(micId, ref.id);
+        if (!this.closed) await this.sink.utterance(micId, ref.id, session);
       } catch (error) {
         if (!this.closed) this.onFailure(error);
       }

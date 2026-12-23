@@ -91,7 +91,7 @@ test('a prompt that still shows afterwards is told plainly: a wrong pattern, or 
   const out = await f.run('phone.act', { action: 'type', value: secret });
   assert.equal(out.isError, true);
   assert.equal(f.gestures.length, 1, 'one try');
-  assert.match(text(out), /Android's own prompt still shows\. Either the input was wrong, or this Android keeps apps out of the prompt \(Android 17 does\); then the person enters it on the phone\./);
+  assert.match(text(out), /Android's own prompt still shows, so the input was probably wrong, or this Android keeps apps out of the prompt \(17 does\): then it takes the phone's ADB link, or the person enters it\./);
   assert.match(text(out), /No pattern field could be read on the screen/);
 });
 
@@ -109,6 +109,19 @@ for (const [version, view] of [['up to Android 16', LOCK_VIEW], ['of Android 17'
   assert.deepEqual(f.calls, ['key:wake', 'swipe', 'gesture']);
   assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
   assert.match(text(out), /The phone is unlocked now\. This time the phone was locked; it was recorded in /, 'what was and what is do not contradict each other');
+  assert.doesNotMatch(text(out), /cover/);
+});
+
+test('a pattern that opened the phone under the cover says that the person sees black, and how they get it (3.1.58)', async () => {
+  const f = setup({
+    covers: true, record: () => patternRecording(),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...LOCK_VIEW, pkg: 'com.android.systemui', bounds: [140, 1200, 940, 2000] }]; },
+  });
+  const { secret } = await recorded(f);
+  Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.equal(out.isError ?? false, false, text(out));
+  assert.match(text(out), /The phone is unlocked now\..*The phone is open under a black cover, so to the person it looks black\. When they are at the phone and want it, show gives it to them; with nobody there I press lock when done\./);
 });
 
 test('a phone busy waking up drops the swipe: Autark swipes once more, and the pattern waits for its field', async () => {

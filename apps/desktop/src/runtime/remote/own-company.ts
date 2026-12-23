@@ -125,7 +125,7 @@ export async function linkOwnPhone(remote: Pick<RemoteService, 'linkPhone'>, val
   const phone = parseOwnPhone(value);
   if (!phone) return { grant: null, why: 'The app named no valid phone.' };
   try {
-    const grant: object | undefined = await remote.linkPhone(phone.info, undefined, undefined, { here: true, ...(phone.mark ? { mark: phone.mark } : {}) });
+    const grant: object | undefined = await remote.linkPhone(phone.info, undefined, { here: true, ...(phone.mark ? { mark: phone.mark } : {}) });
     return grant ? { grant } : { grant: null, why: NO_LINK };
   } catch (error) {
     // Only a refusal's own sentence goes out. Any other error may quote what it was working on, and that is the grant.

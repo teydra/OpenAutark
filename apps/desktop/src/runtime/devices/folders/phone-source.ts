@@ -81,7 +81,7 @@ export function phoneSource(root: string, step: PhoneStep, way: Way): Source {
     async list() {
       const { state } = await ask('state', {}, LONG_MS); // first, so what changes meanwhile shows at the next look
       if (last && last.state === state) return last.listing;
-      if (last && !way.room(last.bytes)) return undefined;
+      if (!way.room(last?.bytes ?? 0)) return undefined; // the first one after a start costs an unknown amount: it goes as long as anything is left
       const before = listed;
       const out: Listing = { files: new Map(), unread: [], problems: new Map() };
       const queue = [{ rel: '', dir: '' }];

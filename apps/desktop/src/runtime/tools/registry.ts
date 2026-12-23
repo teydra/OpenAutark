@@ -46,7 +46,7 @@ import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfac
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
-import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
+import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate, waitingStep } from './journal.ts';
 import type { OfferEngine } from './core-sets.ts';
 import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
@@ -233,17 +233,13 @@ export class Registry implements ToolRegistry {
       // A connector may have enabled projection while the call ran.
       return running.call.then(output => running.tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : output);
     }
-    let entries;
-    try { entries = journaled(services, idemKey); } catch { return failure(WITHHELD_RESULT); }
-    if (!entries.length) return undefined;
-    const result = entries.find(row => row.idem_key === `${idemKey}:result`);
-    if (!result) return failure(CUT_OFF);
-    const original = result.name && (elsewhere && result.name === tool.name ? tool : this.get(result.name));
-    if (!original || original !== tool || original.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
-    const call = entries.find(row => row.idem_key === idemKey);
-    if (result.kind !== 'tool_result' || result.run_id !== runId
-      || (call && (call.kind !== 'tool_call' || call.run_id !== runId || call.name !== result.name))) return failure(WITHHELD_RESULT);
-    return cachedResult(services, result) ?? failure(WITHHELD_RESULT);
+    const cached = cachedResult(services, runId, idemKey, name => {
+      const original = elsewhere && name === tool.name ? tool : this.get(name);
+      return original === tool && !original.suppressResultReplay?.();
+    });
+    if (cached === 'empty') return undefined;
+    if (cached === 'cut-off') return failure(CUT_OFF);
+    return cached ?? failure(WITHHELD_RESULT);
   }
 
   /** The one call path (see the file header): a call of this runtime's agent, or a guest's (`guest`: never placed elsewhere). */
@@ -351,7 +347,7 @@ export class Registry implements ToolRegistry {
     const shown = safeRedact(services.secrets, name); // the name asked for is as free as the reason: "Unknown tool" quotes it
     try {
       // Journal.item returns an existing row including its data. Never collide with a result-only record.
-      if (this.running.has(idemKey) || journaled(services, idemKey).length) return output;
+      if (this.running.has(idemKey) || journaled(services.db, idemKey).length) return output;
       safeItem(services, base.runId, { kind: 'tool_call', name: shown, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: shown, refused: true }, effectStatus: 'none', idemKey });
       journalResult(services, base.runId, shown, callId, idemKey, output, []);
     } catch { /* the journal is best effort: the refusal is answered all the same */ }
@@ -387,7 +383,7 @@ export class Registry implements ToolRegistry {
     let output: ToolOutput;
     let thrown: unknown;
     try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx, action);
+      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, callItem ? { ...ctx, waiting: waitingStep(services, callItem) } : ctx, action);
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.

@@ -53,3 +53,11 @@ test('found rows name the account and source separately, also after Not here', (
     label: 'Claude Code · lena@example.com', hint: 'Studio · Not used here',
   });
 });
+
+test('a plan of the person\'s other PC names that PC, and says what to do while it is off', () => {
+  const found: FoundLogin = { key: 'device:laptop:claude:acc_lena', provider: 'claude', where: 'other-device', device: 'Laptop', company: 'Studio', email: 'lena@example.com' };
+  assert.deepEqual(foundText(found), { label: 'Claude Code · lena@example.com', hint: 'Studio on Laptop' });
+  assert.equal(foundText({ ...found, company: undefined }).hint, 'Autark on Laptop', 'no company there runs it now');
+  assert.equal(foundText({ ...found, company: undefined, cli: true }).hint, 'CLI on Laptop');
+  assert.equal(foundText({ ...found, off: true }).hint, 'Studio on Laptop · Off: turn Laptop on to use it');
+});

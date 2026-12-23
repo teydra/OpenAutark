@@ -76,6 +76,21 @@ test('72 → 36 while a turn runs, without focus, hover or restart; startup igno
   h.monitor.stop(); assert.equal(h.timer(), undefined);
 });
 
+test('the first checks after a start wait for what the person\'s other PCs renewed meanwhile; a stop does not', async () => {
+  const h = harness([plan('a', 'codex')]);
+  let ready = () => {};
+  h.monitor.start(new Promise<void>((resolve) => { ready = resolve; }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.reads, [], 'a check may renew the login: not before the newer one had its chance to come');
+  ready(); await h.monitor.idle();
+  assert.deepEqual(h.reads, ['a']);
+  h.monitor.stop();
+  const off = harness([plan('a', 'codex')]);
+  off.monitor.start(new Promise<void>(() => {}));
+  off.monitor.stop(); await off.monitor.idle();
+  assert.deepEqual(off.reads, [], 'closing the app waits for nothing');
+});
+
 test('sign-out and removal publish the new quota rail immediately, even with cached limits', async (t) => {
   const h = harness([plan('a', 'codex'), plan('b', 'claude')]);
   h.monitor.start();

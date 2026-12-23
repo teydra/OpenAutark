@@ -22,7 +22,7 @@ function fixture(...rows: Task[]) {
   const s: any = { now: BASE, clock: { now: () => s.now }, settings: { get: () => ({ profile: { timezone: ZONE } }) }, org: { get: (id: string) => ({ id, name: id }) },
     db: { tx: (fn: () => unknown) => fn(), get: () => undefined, all: () => [] }, wakes: { wake: (w: unknown) => wakes.push(w), cancel: () => {} } };
   const repo = { get: (id: string) => map.get(id), save: (t: Task) => { map.set(t.id, t); return true; }, children: () => [],
-    dueTimes: (now: number) => [...map.values()].filter((t) => t.at !== undefined && t.at <= now), nextTimeAfter: () => undefined };
+    dueTimes: (now: number) => [...map.values()].filter((t) => t.at !== undefined && t.at <= now), nextTimesAfter: () => [] };
   s.tasks = { repo, emit: (t: Task) => t, mutate: (id: string, fn: (draft: Task) => void) => { const draft = structuredClone(map.get(id)!); fn(draft); map.set(id, draft); return draft; },
     life: { changed: () => {}, finished: () => {} } };
   return { s, wakes, get: (id: string) => map.get(id)! };

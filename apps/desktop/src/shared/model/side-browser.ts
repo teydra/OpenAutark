@@ -39,6 +39,8 @@ export interface SideActStep {
   x?: number;
   y?: number;
   value?: string;
+  /** `value` is a stored secret's (`secret://`): wherever the page shows it, also one digit per field, it is hidden. */
+  secret?: boolean;
   values?: string[];
   key?: string;
   dx?: number;

@@ -221,6 +221,7 @@ test('relief: idle engine processes and hidden browser pages, each on its own, i
   assert.deepEqual(logged, [{ processes: 2, tabs: 3 }]);
   const none = { ...s, engines: { all: () => [] }, host: {} } as unknown as Parameters<typeof relieveMemory>[0];
   assert.equal(await relieveMemory(none), undefined);
+  assert.equal(logged.length, 1, 'a pass that freed nothing writes no line');
 });
 
 test('readings: Windows commit from main\'s reading (cached, refreshed in the background), PSI and macOS levels', async () => {

@@ -35,7 +35,7 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * app ignores the argument); 'bubble_tap' `{x, y}` is a tap the to-do button takes (an older app: "Unknown step bubble_tap.").
  * Maintenance over the link (quest 3.1.31 step 2, 10.12.2026, read-only, no new Android permission, nothing on the screen): 'status'
  * (args `{}`) answers what Android's plain APIs give – `{model, androidVersion, appVersion?, batteryPercent?, charging?, display?:
- * 'on'|'off'|'doze', interactive?, locked?, network?: 'wifi'|'mobile'|'ethernet'|'other'|'none', freeStorageMb?}`, a field it cannot read
+ * 'on'|'off'|'doze', interactive?, locked?, covered? (true: the black cover is up), network?: 'wifi'|'mobile'|'ethernet'|'other'|'none', freeStorageMb?}`, a field it cannot read
  * left out; 'logcat' (args `{count?, tag?, priority?, sinceMs?}`) answers `{lines, truncated}` – Autark's own log only (its own pid), at
  * most 500 lines and 64 KB, redacted on the phone. An older app answers "Unknown step status." / "Unknown step logcat.".
  * Messages (3.1.216, no new Android permission): while phone use is on, the same AccessibilityService also hears the phone's
@@ -51,8 +51,17 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * the phone locks. A run's real end is 'done' with `{over: true}` (its idle one stays `{}`; an older app takes both alike). The keys
  * 'wake' and 'lock' answer `{key, dark?, already?, noCode?, open?}`, a touch or picture that turned the display on `woke: true`, an
  * 'open' behind the lock screen `behind: true` (what each means: phone/driver.ts).
+ * ADB through the app (2.1.145): 'shell' carries the byte stream of a helper on the phone that speaks the phone's side of the ADB protocol
+ * (args `{do, …}`). 'state' answers `{state: 'on'|'waiting'|'off'|'none', why?}`: it runs; the person switched it on but it waits, after a
+ * restart, for a known Wi-Fi; not switched on; this build cannot. 'open' `{stream}` (an id the PC makes) answers `{maxData}`, the most raw
+ * bytes of one call, or 'off' / 'unavailable'. 'write' `{stream, seq, data}` (base64, seq from 0) answers `{}` once the helper has taken
+ * it. 'read' `{stream, seq, waitMs}` answers `{data}` as soon as there is some, `{data: ''}` after waitMs, `{end: true}` when the stream is
+ * over; several wait at once and are filled strictly in the order of their seq, whichever arrives first. 'close' `{stream}` answers `{}`.
+ * A call that fails ends the stream; nothing is sent twice. An older app answers "Unknown step shell.".
+ * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
+ * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
@@ -131,10 +140,13 @@ declare module '../api/methods.ts' {
     'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true } };
     /** A diagnostic event from the paired phone. */
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
-    /** The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company. */
-    'phone.forget': { params: void; result: { ok: true } };
     /**
-     * 21.12.2026: the paired phone itself, "All my devices": its person leaves this company on every device of theirs
+     * The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the
+     * company. `gone` (23.12.2026): its signed goodbye (shared/company/proofs.ts Gone); an older PC refuses the field, and the phone asks without it.
+     */
+    'phone.forget': { params: { gone?: object } | void; result: { ok: true } };
+    /**
+     * 21.12.2026: the paired phone itself: its person leaves this company on every device of theirs
      * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
      * then the phone forgets the company. `at` (22.12.2026): when they asked, for a wish the phone kept while no PC
      * answered it – devices added since then stay.

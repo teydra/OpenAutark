@@ -86,7 +86,9 @@ stubs = {
         public void createNotificationChannel(NotificationChannel channel) {}
         public void deleteNotificationChannel(String id) {}
         public void notify(int id, Notification notice) { Service.notice = notice; }
+        public android.service.notification.StatusBarNotification[] getActiveNotifications() { return new android.service.notification.StatusBarNotification[0]; }
     """,
+    "android.service.notification.StatusBarNotification": "public int getId() { return 0; }",
     "android.app.PendingIntent": """
         public static final int FLAG_UPDATE_CURRENT = 1, FLAG_IMMUTABLE = 2;
         public static PendingIntent getActivity(Object context, int code, Object intent, int flags) { return new PendingIntent(); }
@@ -119,6 +121,7 @@ stubs = {
         public Context getApplicationContext() { return this; }
         public String getPackageName() { return "synthetic"; }
         public Object startService(Intent intent) { return null; }
+        public Object startForegroundService(Intent intent) { return null; }
         public boolean stopService(Intent intent) { return true; }
         public int checkSelfPermission(String name) { return 0; }
         public Object getSystemService(String name) { return getSystemService(android.hardware.display.DisplayManager.class); }
@@ -317,7 +320,7 @@ stubs = {
     package + ".AppNotices": "static android.app.Notification.Builder branded(android.app.Notification.Builder builder) { return builder; }",
     package + ".CallAudioRoute": "static void begin(Object on) {} static void reset(Object on) {} static void unwatch(Object on, Object watch) {}",
     package + ".CallSession": "static void end(Object context) {}",
-    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void unlisten(Object to) {}",
+    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void connected() {} static void unlisten(Object to) {}",
     package + ".CallVoiceNote": 'static final String TEXT = "";',
     package + ".MainActivity": """
         static int voiceStops;
@@ -330,10 +333,16 @@ stubs = {
         private PeerChannel used;
         private final PageLink link = new PageLink(() -> used, Runnable::run);
         public PageLink pageLink() { return link; }
+        public void held(String chat) {}
         public void up() { used = channel; link.linked(channel, "pc", false); }
         public void down() { used = null; link.unlinked(); }
     """,
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
+    # The listener's side: what it finds each time it is told that a voice began or ended.
+    package + ".phoneuse.UseService": """
+        public static final java.util.List<Boolean> voices = new java.util.ArrayList<>();
+        public static void voiceChanged() { voices.add(com.teydralab.autark.android.KeepAlive.voiceLive()); }
+    """,
     package + ".phoneuse.PhoneAudio": release,
     # The question itself is Android's; the person's answer goes through the production code.
     package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """
@@ -360,7 +369,7 @@ stubs = {
         static final class Quiet { void stop() {} void cancel() {} }
         private final Activity activity = new Activity();
         private final Supplier<PhoneConnection> connection;
-        private final Listener listener = (on, kind, connected) -> KeepAlive.voice(new Activity(), on, kind);
+        private final Listener listener = (on, kind, connected) -> KeepAlive.voice(new Activity(), on, kind, connected);
         private PageLink attached;
         private PageLink.Page sink;
         private final Handler main = new Handler(Looper.getMainLooper());
@@ -382,7 +391,7 @@ stubs = {
         }
         /** A new document of the page. */
         void newPage() { close(); port = new WebMessagePort(); attachLink(port); Handler.pass(0); }
-        void live(boolean on) { voice(on, "call", true); }
+        void live(boolean on) { voice(on, "call", true, on ? "ch_1" : null); }
         ScreenShare screen() { return screen; }
 """ + methods,
 }

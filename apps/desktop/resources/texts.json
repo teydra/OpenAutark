@@ -334,8 +334,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 5,
-   "sha256": "3c7a9c52414f698b4884394d74bc3853937a626335f14142a1d62d812f807e49",
+   "v": 6,
+   "sha256": "42474cb66f83432fae0fb98ae8e06bd974423ca8ea9f9b50ce79ba88e6d52060",
    "minApp": "0.3.76",
    "uses": [
     "accounts.update",
@@ -467,8 +467,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 3,
-   "sha256": "0d5742e127914073e2fdb70d0e6ee080db2d44d941627f8cc29273b69c85a175",
+   "v": 4,
+   "sha256": "a1ae3715282b09d9eebb70b671d9d1de369ce445ef9dfee6860db89d5c990dd0",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -482,8 +482,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 4,
-   "sha256": "a9c039b9406fca76b2042b577ff8f790383bc979764b9ec0add4ebdabb75c335",
+   "v": 6,
+   "sha256": "4526cea50bac1ab58f6a74caa60950c94d32d4cdfd1df505ac80268c1e1c7125",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -522,13 +522,12 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 4,
-   "sha256": "d921b3749652322416df085c22232d07b680532f51c22c8513a835b8a3cea035",
+   "v": 9,
+   "sha256": "825a65eef5f83b0d51b95ed1b911de63ab394800372d508a1ed069ce5c3c8018",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
     "phone.record_input",
-    "phone.ui_tree",
     "secrets.save"
    ]
   },
@@ -544,13 +543,14 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 3,
-   "sha256": "18b398123d05505b6acb80e8ccc7775fff90d31f809eec6c003c89fedddbd563",
+   "v": 4,
+   "sha256": "e6041c103dd067177eb9813c9b485837e4d0067341599dfd85197f4f4f25f7b2",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.requests",
-    "knowledge.open"
+    "knowledge.open",
+    "phone.status"
    ]
   },
   "skills/devices/phone-calls.md": {
@@ -564,8 +564,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 6,
-   "sha256": "cc1e35df299b814cb9be4c4937d30f4749c9aa4f7e144f460573bcb630ee5aa2",
+   "v": 13,
+   "sha256": "a43f02fc46e9f17ae4fef3c70414a4f0de44e85a7ec2c3311fd87fad13861587",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -584,8 +584,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 4,
-   "sha256": "12a8647f40f976b899fc45f85296e2a9153124b37032ab2627cc186e780d2c75",
+   "v": 6,
+   "sha256": "fd27671bb034d0364eaf2321bea01471595cd57f4a2433d8a347f034e4861ff4",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -662,8 +662,8 @@
    "minApp": "0.3.27"
   },
   "skills/learning-a-field/SKILL.md": {
-   "v": 3,
-   "sha256": "8670a4456c57125e36425f1bdd7082317163d77e464e96d1a9707cc07093c573",
+   "v": 4,
+   "sha256": "add8242ba6b093511e9695a35f3ce333fd3d686597a3b5a320bbaa7dd8bdbc65",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -764,8 +764,8 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 3,
-   "sha256": "a4110943dd242516f6f37d523dd242a6053713cacf9aa89aa1f535d4f2d6a04a",
+   "v": 4,
+   "sha256": "35829dc5382ce089c7d14a16208426becbbf62ce36cfea8aead40db8338adb78",
    "minApp": "0.3.76",
    "uses": [
     "agents.split",
@@ -777,8 +777,8 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 5,
-   "sha256": "14577d195d04aec1f13002ea318dc545f922d62842eecca461fd74233d09ce07",
+   "v": 8,
+   "sha256": "d1842b9a890e868e79736d9e04cfbbdc12dc4eef89f7b8563831792077048bab",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find",

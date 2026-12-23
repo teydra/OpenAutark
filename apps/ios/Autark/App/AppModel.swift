@@ -8,10 +8,10 @@
 // decisions are Android's MainActivity/CompanyLink ones; the screens are SwiftUI. identity-sync P8: the page's RPC and the app's own
 // calls share the one link (PageLink; UseLink with negative ids, like Android's): the AI's questions on the Live Activity
 // (PhoneUseResponder → LiveController), the PCs phoneUse.attach lists (pinned and stored), the device's notices (Notifier), the quick
-// ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (phone.forget, then the phone forgets the company). One shared
+// ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (AppLeave). One shared
 // model (AppModel.shared) so an intent that launched the app in the background finds the same connection. The AI data question
 // (AiConsent, ConsentScreen) stands over any level: once at the first start, again from Settings › Devices and at a send without consent.
-// Leaving a company, here or on all the person's devices, is AppLeave.swift.
+// Leaving a company, here or on all the person's devices, is AppLeave.swift; the companies added with one tap are AppOffers.swift.
 // Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
@@ -72,23 +72,28 @@ final class AppModel: ObservableObject {
         ? AppModel()
         : AppModel(notices: SystemNoticeCenter(), pushPlatform: SystemPushPlatform())
 
-    /// How long Forget waits for a device of the company to remove this phone's row (Android's FORGET_PC_MS).
+    /// How long a phone without a certificate waits for a device of the company to remove its row (Android's FORGET_PC_MS).
     static let forgetOnPcMs = 3_000
     static let forgetNotOnPc = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company)."
 
     let bridge = PageBridge()
     /// A plan's sign-in in this phone's browser, for the page.
     private lazy var signIn = PhoneSignIn(origin: { [weak self] in self?.bridge.origin }, send: { [weak self] in self?.bridge.send($0) })
-    private let store: StringStore
+    let store: StringStore
     let companies: Companies
     /// The companies the person is leaving, and what tells their PCs (AppLeave); `leavingId`: a leave waits for its PC's answer.
     let leaving: Leaving
     let teller: LeaveTeller
     let look: LeaveLook
     var leavingId: String?
-    private let connector: WebSocketConnector
+    /// The companies to add with one tap (AppOffers): what the link's device offers, those deleted here, and the one add under way –
+    /// `run`: its request to a device of that company.
+    var offers: CompanyOffers?
+    let deleted: DeletedCompanies
+    var adding: (key: String, name: String, run: Pairing?)?
+    let connector: WebSocketConnector
     private var connection: PhoneConnection?
-    private var running: Pairing?
+    var running: Pairing?
     private var leftFrom: Screen = .start
     private var monitor: NWPathMonitor?
     private var lastPathSatisfied: Bool?
@@ -124,6 +129,7 @@ final class AppModel: ObservableObject {
         self.leaving = Leaving(store: store)
         self.teller = LeaveTeller(leaving: leaving, connector: connector)
         self.look = LeaveLook(connector: connector)
+        self.deleted = DeletedCompanies(store: store)
         let secret = store.get("gate").flatMap { $0.isEmpty ? nil : $0 } ?? Crypto.b64url(Crypto.random(24))
         store.put("gate", secret)
         self.gate = secret
@@ -223,7 +229,7 @@ final class AppModel: ObservableObject {
         if let paired = companies.currentPaired { open(paired) } else { screen = .start }
     }
 
-    private func open(_ paired: Paired) {
+    func open(_ paired: Paired) {
         closeConnection()
         look.stop(paired)
         let companyId = companies.currentId
@@ -239,6 +245,7 @@ final class AppModel: ObservableObject {
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
         link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
         hearLeft(link, paired, company: companyId)
+        openOffers(link, paired)
         retryGeneration += 1
         do {
             // the interface is the app's own: the entrance answers it from `ui`; the page's data travels as frames over the link
@@ -254,6 +261,7 @@ final class AppModel: ObservableObject {
             screen = .page
             cancelable = false
             pushCompanies()
+            pushOffers()
         } catch {
             let reason = (error as? AutarkError)?.message ?? error.localizedDescription
             if companies.port > 0 {
@@ -294,6 +302,7 @@ final class AppModel: ObservableObject {
         if useLink != nil { storeDraftReview.contextChanged() }
 #endif
         retryGeneration += 1
+        closeOffers()
         let gone = connection, use = useLink
         connection = nil
         useLink = nil
@@ -481,16 +490,27 @@ final class AppModel: ObservableObject {
         catch { message = (error as? AutarkError)?.message ?? "Enter the 9-digit Company ID or My ID." }
     }
 
-    private func connect(_ code: String) {
+    var deviceName: String { UIDevice.current.name }
+
+    /// `row`: the company was deleted from this phone and comes back under its own name.
+    func connect(_ code: String, again row: DeletedCompanies.Row? = nil) {
         leftFrom = screen == .waiting ? leftFrom : screen
         screen = .waiting
         message = ""
-        let name = UIDevice.current.name
-        running = PairRun.start(code: code, name: name, connector: connector, relay: relayOverride ?? ConnectionAddress.defaultRelay,
-                                have: companies.keys, mark: AboutPhone.mark(store: store), status: { [weak self] wait in
-            onMain { self?.waiting = wait }
+        running = PairRun.start(code: code, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
+                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, status: { [weak self] wait in
+            var wait = wait
+            if let row = row, wait.code != nil { wait.line = "Press Accept on one of your devices in \(row.name)." }
+            let shown = wait
+            onMain { self?.waiting = shown }
         }, done: { [weak self] paired, reason in
-            onMain { self?.pairingDone(paired, reason) }
+            onMain {
+                guard let row = row else { self?.pairingDone(paired, reason); return }
+                switch AppModel.asked(row.company, name: row.name, paired, reason) {
+                case .success(let paired): self?.pairingDone(paired, nil)
+                case .failure(let error): self?.pairingDone(nil, error.message)
+                }
+            }
         })
     }
 
@@ -529,6 +549,8 @@ final class AppModel: ObservableObject {
         case "haptic": UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case "card": companies.setCard(name: Json.str(message, "name"), avatar: Json.str(message, "avatar"), person: Json.str(message, "person"), logo: Json.str(message, "logo")); pushCompanies()
         case "leave": if let id = Json.str(message, "id") { leave(id, all: message["all"] as? Bool == true) }
+        case "offers": pushOffers(); offers?.ask()
+        case "offerAdd": if let key = Json.str(message, "key") { addOffer(key) }
         case "switch": if let id = Json.str(message, "id") { switchCompany(id) }
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
@@ -572,8 +594,9 @@ final class AppModel: ObservableObject {
         // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
         // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); leave: it may send {t:'leave'} (shell/ProfileMenu.tsx); signIn: a plan's
-        // sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true]
+        // sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here; offers: it may send
+        // {t:'offers'} and {t:'offerAdd'} (AppOffers)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
@@ -593,18 +616,10 @@ final class AppModel: ObservableObject {
         open(paired)
     }
 
-    /// "Forget this phone" (task_7h78g0xj, as Android): first the device the link is on removes this phone's row (phone.forget over the
-    /// link, at most forgetOnPcMs, off the main thread); then the phone forgets the company whatever the device said – its keys, web
-    /// storage and entrance go, then the next company or the connect level; when no device confirmed it, the person hears what is left.
-    func forgetCurrent() {
-        let id = companies.currentId
-        let use = useLink
-        spawn("autark-forget") { [weak self] in
-            let revoked = use?.forgetHere(timeoutMs: AppModel.forgetOnPcMs) ?? false
-            onMain { self?.forgetLocally(id, note: revoked ? nil : AppModel.forgetNotOnPc) }
-        }
-    }
+    /// "Forget this phone": the company in front is deleted from this phone (AppLeave).
+    func forgetCurrent() { if let id = companies.currentId { leave(id, all: false) } }
 
+    /// The company in front goes: its keys, web storage and entrance, then the next company or the connect level.
     func forgetLocally(_ id: String?, note: String?) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
         let key = companies.currentPaired.map { Leaving.key($0) }, port = companies.port
@@ -637,6 +652,8 @@ final class AppModel: ObservableObject {
             signIn.front()
             teller.tryNow()
             lookBehind()
+            offers?.ask()
+            adding?.run?.resumed()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)

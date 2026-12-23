@@ -19,7 +19,7 @@ final class MicRun implements MicSource {
 
     MicRun(LiveMic.Opener first, LiveMic.Opener again, LiveMic.Clock clock) { this(first, again, clock, false); }
 
-    /** `listener`: "Hey Autark"'s, which loses a microphone that stays silent (LiveMic). */
+    /** `listener`: "Hey Autark"'s, read seldom until quick() (LiveMic). */
     MicRun(LiveMic.Opener first, LiveMic.Opener again, LiveMic.Clock clock, boolean listener) {
         this.first = first;
         this.again = again;
@@ -44,6 +44,11 @@ final class MicRun implements MicSource {
         reader.setDaemon(true);
         reader.start();
         return true;
+    }
+
+    @Override public void quick() {
+        LiveMic mine = last;
+        if (mine != null) mine.quick();
     }
 
     /** Returns once the last block was handed on and the recorder is released. */

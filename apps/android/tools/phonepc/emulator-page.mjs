@@ -7,8 +7,13 @@ import { clip, sleep } from './stand-in.mjs';
 
 export const APP = 'com.teydralab.autark.android.phonepc';
 
-export const run = (args, ms = 120_000) => new Promise((resolve, reject) => {
-  execFile('adb', args, { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
+/** The proofs look and act as root, and adbd is root itself until one gives that up (EmulatorPhone.unroot): from then on a line goes
+ *  through `su`, which the google_apis images have. `asShell` leaves the line to whoever adbd is then: the user shell. */
+export const root = { su: false };
+export const asRoot = (args) => (root.su && ['shell', 'exec-out'].includes(args[0]) ? [args[0], `su 0 sh -c ${quoted(args.slice(1).join(' '))}`] : args);
+
+export const run = (args, ms = 120_000, { asShell = false } = {}) => new Promise((resolve, reject) => {
+  execFile('adb', asShell ? args : asRoot(args), { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
     // never the whole line: a code can stand in it
     if (error) reject(new Error(`adb ${args.slice(0, 2).join(' ').slice(0, 60)}: ${clip(String(stderr) || String(stdout) || (error.killed ? `no end within ${ms / 1000} s` : `exit ${error.code}`), 400)}`)); else resolve(stdout);
   });
@@ -78,13 +83,36 @@ export class Page {
       const seen = el.getBoundingClientRect();
       if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
       const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      window.aimedAt = el;
       return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
     })()`);
   }
+  /** Down and up go out together: each is let through by the page's next frame, so one after the other the finger rested 752 ms on Send
+   *  on a slow emulator and opened its long-press menu (23.12.2026). */
   async tap(x, y) {
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await sleep(60);
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Promise.all([
+      this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }),
+      this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    ]);
+  }
+  /** Taps what `spot` found last. Gives how many pixels it had moved away when the tap missed it (the keyboard slides in, the page
+   *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. A tap that gave
+   *  no click anywhere never came: at least 1, also when the keyboard slid out again and the button stands where it stood. */
+  async tapAimed({ x, y }) {
+    await this.eval(`void (() => { const came = window.tapCame = { on: null }; addEventListener('click', (event) => { came.on = event.composedPath().includes(window.aimedAt); }, { capture: true, once: true }); })()`);
+    await this.tap(x, y);
+    for (let look = 0; look < 15; look += 1) {
+      const on = await this.eval('window.tapCame ? window.tapCame.on : true'); // no tapCame: the tap led to another page
+      if (on === true) return 0;
+      if (on === false) break;
+      await sleep(200);
+    }
+    return this.eval(`(() => {
+      const el = window.aimedAt;
+      if (!el?.isConnected || !el.getClientRects().length) return 0;
+      const box = el.getBoundingClientRect(), far = Math.hypot(box.left + box.width / 2 - ${x}, box.top + box.height / 2 - ${y});
+      return far > 2 ? Math.round(far) : window.tapCame?.on === null ? 1 : 0;
+    })()`);
   }
   /** Into the field that has the focus, in place of what stands there, as a keyboard's word comes; gives what the field holds then. */
   async type(text) {

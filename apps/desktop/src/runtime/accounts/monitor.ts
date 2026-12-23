@@ -17,6 +17,9 @@
 // (a CLI too old for it, a plan without a share).
 // A used-up window is read again right after its reset, also while quiet (22.12.2026, 2.1.112): agents whose model it is go
 // back to it with that reading, which is what proves that quota is left (paid-lock.ts).
+// 22.12.2026 (2.1.164): a check may renew a login, so after the start the first ones wait (`start(ready)`) until the person's
+// other PCs said what they have: a PC that was off holds a login another one has renewed since, and trying the spent one
+// can sign the person out on both.
 // Account changes publish the new quota list immediately: signed-out and removed plans must not keep a badge while idle.
 // B-044: these background reads ask Codex for its banked resets' count only (excludeResetCreditDetails);
 // the credit details come with the reads the person asks for – checkNow (a sign-in, a used reset) and
@@ -121,6 +124,9 @@ export class AccountMonitor {
   private published = '';
   private off: (() => void) | undefined;
   private stopped = false;
+  /** What the first checks after the start wait for, and its early end. */
+  private held: Promise<unknown> | undefined;
+  private release: (() => void) | undefined;
   private cancelTimer: (() => void) | undefined;
   /** Agent turns queued or running now, and when the last one ended. */
   private readonly turns = new Set<string>();
@@ -141,10 +147,11 @@ export class AccountMonitor {
     return this.current?.id === id || this.queue.some((check) => check.id === id);
   }
 
-  /** Refreshes persisted readings immediately; follows runs and account membership changes. */
-  start(): void {
+  /** Refreshes persisted readings at once, or when `ready` is there; follows runs and account membership changes. */
+  start(ready?: Promise<unknown>): void {
     if (this.off) return;
     this.stopped = false;
+    this.held = ready && Promise.race([ready.catch(() => undefined), new Promise<void>((resolve) => { this.release = resolve; })]);
     const runOff = this.deps.bus.on('run.upserted', (run) => {
       if (run.status === 'queued' || run.status === 'running') {
         if (!this.working()) this.workingSince = this.now();
@@ -170,6 +177,7 @@ export class AccountMonitor {
     this.off?.();
     this.off = undefined;
     this.stopped = true;
+    this.release?.();
     this.cancelTimer?.(); this.cancelTimer = undefined;
     for (const check of this.queue.splice(0)) for (const done of check.done) done();
   }
@@ -324,6 +332,7 @@ export class AccountMonitor {
   private async drain(): Promise<void> {
     try {
       while (this.queue.length) {
+        if (this.held) { await this.held; this.held = undefined; continue; }
         const check = (this.current = this.queue.shift()!);
         const account = this.deps.accounts.get(check.id);
         if (!account || !account.enabled) { this.current = undefined; for (const done of check.done) done(); continue; }

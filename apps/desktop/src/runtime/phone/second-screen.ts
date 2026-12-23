@@ -3,7 +3,8 @@
 // phone.* tools need to know little: phone.open puts an app on the agent's own screen where the phone can do that, and every later step of
 // the same agent in the same chat goes where that app is. Where the phone cannot, the app opens in front of the person as before, with the
 // reason in the answer.
-// What it takes: the phone's ADB link (the helper runs as adb's user, second-screen-helper.ts) and Android 14. The lock screen is not
+// What it takes: ADB to the phone, through its Autark app or this PC's own link (drivers.ts adbLink; the helper runs as adb's user,
+// second-screen-helper.ts), and Android 14. The lock screen is not
 // touched: it stays with the person's screen, and nothing here can unlock it. Locked and with its display off the phone runs the second
 // screen all the same, and its own display stays off (measured on Android 14, 16 and 17).
 // The rules, because a step that lands on the wrong screen types into the person's work:
@@ -16,9 +17,6 @@
 //    could answer its own request.
 // Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
 
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -30,7 +28,7 @@ import { keycode } from './adb-args.ts';
 import type { PhoneApp, PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
 import type { PhoneAdbLink } from './drivers.ts';
 import { phoneLink } from './link.ts';
-import { PhoneDisplay } from './second-screen-helper.ts';
+import { helperFile, PhoneDisplay } from './second-screen-helper.ts';
 import { parseDump, renderDump, screenOf } from './uiautomator.ts';
 
 /** Android 14: the first that can leave the person's screen on top and in focus (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the same
@@ -39,7 +37,11 @@ const MIN_SDK = 34;
 const IDLE_MS = 10 * 60_000;
 /** A phone whose second screen did not start is not asked again at every open. */
 const REST_MS = 5 * 60_000;
+/** Text arrives key by key: on an emulator a letter took 55 ms at rest and half a second while it drew the person's screen (23.12.2026). */
+const LETTER_MS = 600;
 const SHOT_EDGE = 1600;
+/** Through the meeting server, whose day is limited: about half the bytes, and text still reads. */
+const SHOT_EDGE_FAR = 1120;
 /** Ended screens whose reason nobody has read yet. */
 const KEPT = 100;
 /** Android's names of the app's two builds (tools.ts OWN_APP). */
@@ -55,12 +57,12 @@ const KEY_CODES: Record<string, number> = {
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
 /** Keys for the phone itself: its light and its lock. */
-const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock']);
+const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock']);
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
-const NO_ADB = 'This phone has no certain ADB link to this PC (USB or wireless debugging), which a second screen needs.';
+const NO_ADB = 'A second screen needs ADB to this phone. The person switches on Full access in the settings of the Autark app on the phone, once; then it works from anywhere. This PC has no certain ADB link of its own to it either (USB or wireless debugging).';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
 
-type Phones = PhoneDriver & { adbLink?(serial?: string): Promise<PhoneAdbLink> };
+type Phones = PhoneDriver & { adbLink?(serial?: string, open?: boolean): Promise<PhoneAdbLink> };
 type Over = { reason: string; dismissed: boolean; job?: string };
 
 /** One agent's place on one phone. It is kept while its screen is open, or until somebody has read why it ended. */
@@ -68,6 +70,8 @@ interface Seat {
   owner: string;
   adb: string;
   shown?: string;
+  /** Its bytes go through the meeting server. */
+  relay?: boolean;
   display?: PhoneDisplay;
   opening?: Promise<PhoneDisplay>;
   /** The last open went to the person's screen: the steps follow it there; the second screen waits. */
@@ -93,15 +97,12 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
   const timers = deps.timers ?? realTimers;
   const now = deps.now ?? Date.now;
   let seats: Seat[] = [];
-  /** Phones that open no second screen, by ADB serial, with the words for the answer. */
+  /** What opens no second screen, with the words for the answer: a phone whose Android is too old, by its name; else the ADB serial it failed on. */
   const refused = new Map<string, { why: string; until: number }>();
   let stopped = false;
-  let helper: Promise<{ file: string; name: string; bytes: number }> | undefined;
   const labels = new Map<string, PhoneApp>();
 
-  const jar = () => helper ??= readFile(deps.jar).then((data) => ({
-    file: path.resolve(deps.jar), name: `autark-display-${createHash('sha256').update(data).digest('hex').slice(0, 16)}.jar`, bytes: data.length,
-  })).catch((error) => { helper = undefined; throw error; });
+  const jar = helperFile(deps.jar);
 
   const nameOf = (seat: Seat): string => seat.shown ?? seat.adb;
   const drop = (seat: Seat): void => { seat.idle.clear(); seats = seats.filter((item) => item !== seat); };
@@ -134,7 +135,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     return seat;
   }
 
-  const linkOf = async (serial: string | undefined): Promise<PhoneAdbLink> => await phones.adbLink?.(serial) ?? {};
+  const linkOf = async (serial: string | undefined, open = false): Promise<PhoneAdbLink> => await phones.adbLink?.(serial, open) ?? {};
 
   /** This agent's place on the phone a step names; without a name the only one it has. */
   async function find(serial: string | undefined, step: PhoneStepOptions | undefined): Promise<Seat | undefined> {
@@ -156,7 +157,11 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     if (!seat) return { serial };
     if (seat.opening) await seat.opening.catch(() => undefined); // called beside its phone.open: this step belongs on the screen that is coming
     // The person's switches, asked again now. This throws where any step on that phone would be refused.
-    if (!seat.over && !seat.main) seat.shown = (await linkOf(nameOf(seat))).shown ?? seat.shown;
+    if (!seat.over && !seat.main) {
+      const link = await linkOf(nameOf(seat));
+      seat.shown = link.shown ?? seat.shown;
+      seat.relay = link.relay && link.adb === seat.adb;
+    }
     if (seat.over) {
       if (byPerson(seat, step)) throw new WorkforceError('forbidden', DISMISSED);
       if (kind === 'act') throw new WorkforceError('conflict', `${seat.over.reason} Nothing was sent. ${AGAIN}`);
@@ -197,7 +202,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       ended: (why) => {
         if (!display || seat.display !== display) return;
         if (why === 'dismissed') ended(seat, 'The person ended the second screen from its notification.', true);
-        else ended(seat, 'The second screen has ended: the phone or its cable is gone, or Android closed it.');
+        else ended(seat, 'The second screen has ended: the phone\'s link is gone, or Android closed it.');
       },
     }, {
       // The phone shows the person who works there and lets them end it, as the bubble does on their own screen (Android's texts are English).
@@ -235,9 +240,12 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     if (asked === 'main') return onMain();
     // The phone has one microphone and one speaker: a call is never made behind the person's back.
     if (what.url !== undefined && /^\s*tel:/i.test(what.url)) return onMain('A call belongs on the screen the person holds.');
-    const link = await linkOf(to);
+    // A phone whose Android is too old is known by its name: no ADB is opened for it.
+    const old = refused.get((await linkOf(to)).shown ?? '');
+    if (old) return onMain(old.why);
+    const link = await linkOf(to, !known?.display);
     const adb = link.adb ?? (known?.display ? known.adb : undefined);
-    if (adb === undefined) return onMain(NO_ADB);
+    if (adb === undefined) return onMain(link.why ?? NO_ADB);
     const no = refused.get(adb);
     if (no && now() < no.until) return onMain(no.why);
 
@@ -259,6 +267,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
 
     const seat = known ?? place(step.screen, { adb, ...(link.shown === undefined ? {} : { shown: link.shown }) });
     seat.job = step.job ?? seat.job;
+    if (!seat.display && !seat.opening) seat.adb = adb; // the phone linked again: ADB may have another name for it
     const fresh = !seat.display && !seat.opening; // of two opens side by side the one that made it
     if (!seat.display) {
       try {
@@ -269,7 +278,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
         const { unsupported, sdk } = (error instanceof WorkforceError && error.details as { unsupported?: boolean; sdk?: number } | undefined) || {};
         const why = unsupported ? (error as Error).message : `The second screen did not start (${error instanceof Error ? error.message : 'no reason given'}).`;
         // Its Android stays too old; everything else may be different in a while.
-        refused.set(adb, { why, until: sdk ? Infinity : now() + REST_MS });
+        refused.set(sdk ? link.shown ?? adb : adb, { why, until: sdk ? Infinity : now() + REST_MS });
         return onMain(why);
       }
     }
@@ -322,7 +331,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     async screenshot(serial, step): Promise<PhoneShot> {
       const { seat, serial: to } = await turn(serial, step, 'read');
       if (!seat) return phones.screenshot(to, step);
-      const shot = await use(seat, 'read', (display) => display.call<{ jpeg?: string; width: number; height: number; protected?: boolean }>('shot', { edge: SHOT_EDGE }, { signal: step?.signal }));
+      const shot = await use(seat, 'read', (display) => display.call<{ jpeg?: string; width: number; height: number; protected?: boolean }>('shot', { edge: seat.relay ? SHOT_EDGE_FAR : SHOT_EDGE }, { signal: step?.signal }));
       if (shot.protected) throw new WorkforceError('unavailable', PROTECTED);
       if (!shot.jpeg) throw new WorkforceError('unavailable', 'The second screen shows no picture yet. Wait a moment and try again.');
       const screen = sizeOf(seat, shot);
@@ -369,7 +378,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     async type(serial, value, step) {
       const { seat, serial: to } = await turn(serial, step, 'act');
       if (!seat) return phones.type(to, value, step);
-      await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal }));
+      await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal, extraMs: value.length * LETTER_MS }));
     },
     async key(serial, name, step) {
       // The light and the lock are the phone's own, whatever runs on the second screen.

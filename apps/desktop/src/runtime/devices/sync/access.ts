@@ -7,9 +7,9 @@
 // home project and browser sign-ins only its homes; who accepted the terms that person's PCs and the CEOs' (`beside`, one
 // rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
-// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender changes its own name or its
-// switch "Agents may work on this device" (removals, and what kinds/assigned.ts carries – whose a device is, roles, rights,
-// managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new (a device: company/rules.ts mayPlace, asked
+// for a CEO's device too) or the sender changes its own name or its switch "Agents may work on this device" (removals, and
+// what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
 // a CEO's word after its first, kept against its own later rows on a CEO's device).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
@@ -19,15 +19,17 @@
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { parseStamp } from '../../../shared/stamp.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { saysRemoved } from '../../company/rules.ts';
+import { heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
-import { ASSIGNED, isRights } from './kinds/assigned.ts';
+import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
+import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
@@ -52,6 +54,8 @@ const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
 /** A phone or a browser. */
 export const windowed = (device: DeviceEntry): boolean => device.kind !== 'pc';
+/** Two PCs of the company, of one CEO or of two. */
+export const companyPcs = (a: Side, b: Side): boolean => ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
 /** A unit as employee.ts reads it (a row as it travels). */
 interface RowUnit { t: string; id: string; row?: State; gone?: true }
 const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wire.k, id: wire.id, row: wire.s } : { t: wire.k, id: wire.id, gone: true });
@@ -65,16 +69,65 @@ const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wir
 function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Peer): boolean | undefined {
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
-  if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
+  if (CEO_PCS.has(wire.k)) return companyPcs(a, b);
   if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'terms') return [a, b].every((side) => !windowed(side.device) && (ceo(side.user) || side.user.ref === wire.id));
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
   return undefined;
 }
 
-/** Before access and dependencies: withdraw a formerly shared plan, or wrap private work for relay. */
-export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
-  return wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user) ? { ...wire, s: null } : areaOut(s, wire, self, to);
+/**
+ * Before access and dependencies: withdraw a formerly shared plan or a to-do its person took back, or wrap private work for
+ * relay. A deleted to-do that rested with the company as private work before it was shared goes there twice, once as each.
+ */
+export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire[] {
+  if (wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user)) return [{ ...wire, s: null }];
+  if (!ceo(self.user) && ceo(to.user) && tookBack(wire) && wentThere(s, wire, self, companyPeer(s, wire, to))) {
+    const rested = wire.s ? wire : areaOut(s, wire, self, to);
+    return [{ ...wire, s: null }, ...(rested.k === 'area' ? [rested] : [])];
+  }
+  return [areaOut(s, wire, self, to)];
+}
+
+/** On a member's device: a to-do that is deleted or private now. */
+const tookBack = (wire: Pick<Wire, 'k' | 's'>): boolean => wire.k === 'tasks' && (!wire.s || Boolean(wire.s.private));
+
+/**
+ * Whether a task was made on a PC of `user`'s: its id says so (a stamp names the PC that made it), and no later change
+ * moves an id. An id from before stamps (`task_…`) says nothing, so it is nobody's here.
+ */
+function madeOnPcOf(s: RuntimeServices, id: string, user: UserEntry): boolean {
+  const made = parseStamp(id);
+  const device = made && s.numbers?.device(made.device);
+  return device?.kind === 'pc' && device.user === user.n;
+}
+
+/** Whether a task's id names a device of someone other than `user`. An id from before stamps names nobody. */
+export function madeByOther(s: RuntimeServices, id: string, user: UserEntry): boolean {
+  const made = parseStamp(id);
+  const device = made && s.numbers?.device(made.device);
+  return device !== undefined && device.user !== user.n;
+}
+
+/**
+ * On a member's device: whether a task is a to-do of the person's own that went to their company (`company`: its PC, see
+ * companyPeer) – from this PC, or from another one of theirs and came here from the company.
+ */
+function wentThere(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, self: Self, company: string): boolean {
+  const kv = new KvRepo(s.db);
+  const key = `tasks/${wire.id}`;
+  return kv.get<string>('sync.own', key) === company || (kv.get<string>('sync.origin', key) === company && madeOnPcOf(s, wire.id, self.user));
+}
+
+/**
+ * On a CEO's device: the member who may take this task off it – it was made on a PC of theirs, they are its maker here and it
+ * is theirs to do. All three are what this device holds, never what the sender says: the company's own tasks stay, also
+ * those an agent of the company made for them on that PC.
+ */
+function ownerOf(s: RuntimeServices, id: string, user: UserEntry | undefined): boolean {
+  if (!user || ceo(user)) return false;
+  const here = s.db.get<{ by: string; kind: string; to: string | null }>('SELECT created_by AS by, assignee_kind AS kind, assignee_id AS "to" FROM tasks WHERE id = ?', [id]);
+  return here?.by === user.ref && here.kind === 'human' && here.to === user.ref && madeOnPcOf(s, id, user);
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
@@ -86,9 +139,9 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> &
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
-  if (!ceo(self.user) && !windowed(to.device) && fromBefore(s.db, wire)) return false; // it never was the company's
+  if (!ceo(self.user) && !windowed(to.device) && fromBefore(s.db, wire, true)) return false; // it never was the company's
   if (same(self, to)) return true; // a person's own devices hold the same
-  if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
+  if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && (wire.k === 'tasks' && !wire.s ? wentThere(s, wire, self, companyPeer(s, wire, to)) : goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now()))); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
   return wire.s === null || table.employee(wire.s, to.user.ref, s.db);
 }
@@ -96,21 +149,26 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> &
 /**
  * On a member's device: the company device a unit came from (employee.ts origin marks) stands for every device of a CEO
  * user – one company per device's data now – so their own part goes to whichever company device is linked, not only to
- * the one that delivered the chat.
+ * the one that delivered the chat. The same for a to-do of their own that went there (kv 'sync.own').
  */
 function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to: Peer): string {
   const key = wire.k === 'messages' && typeof wire.s?.conversation_id === 'string' ? `conversations/${wire.s.conversation_id}` : `${wire.k}/${wire.id}`;
-  const origin = new KvRepo(s.db).get<string>('sync.origin', key);
+  const kv = new KvRepo(s.db);
+  const origin = kv.get<string>('sync.origin', key) ?? kv.get<string>('sync.own', key);
   if (!origin || origin === to.id) return to.id;
   const publicKey = new DevicesRepo(s.db).get(origin)?.publicKey;
   const device = publicKey ? s.numbers?.deviceByKey(publicKey) : undefined;
   return device && s.numbers?.user(device.user)?.role === 'ceo' ? origin : to.id;
 }
 
-/** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
+/**
+ * The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device, and
+ * to another PC of the company with the private to-do it waits for (hangs.ts).
+ */
 export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): Wire {
   const wire = same(self, to) && !ceo(self.user) ? withRoom(s.db, line) : line;
   if (!wire.s || !TABLE.has(wire.k)) return wire;
+  if (companyPcs(self, to)) return stillWaits(s, wire);
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
     return { ...wire, s: shaped.row ?? wire.s };
@@ -122,8 +180,13 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
   return wire;
 }
 
-/** What arrives from `from`, as this device takes it: the unit in this device's terms, or undefined (not taken). */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string }
+/**
+ * What arrives from `from`, as this device takes it: the unit in this device's terms, or undefined (not taken). `back` on a
+ * CEO's device, for a to-do a member brought (apply.ts): 'gone' – they took it back, and that counts over a later change
+ * made here; 'theirs' – their own change, which may be the one that shares it again; 'stays' – a change from another PC of
+ * the company that did not know yet, so the removal goes back to it.
+ */
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
@@ -132,7 +195,7 @@ export type HeldBy = () => string | undefined;
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -144,32 +207,67 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   if (same(self, from)) {
     if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
-    return { wire, moves, scoped: false };
+    if (!ceo(self.user)) return { wire, moves, scoped: false };
   }
-  if (ceo(self.user) && ceo(from.user)) return { wire, moves, scoped: false };
+  const maker = wire.k === 'tasks' ? userOf(s, wire.by) : undefined;
+  if (ceo(self.user) && ceo(from.user)) { // two PCs of the company, of one CEO or of two
+    if (wire.k !== 'tasks') return { wire, moves, scoped: false };
+    const back = !wire.s ? ownerOf(s, wire.id, maker) && 'gone' : tookBackHere(s, wire, userOf(s, heldBy()), maker) && 'stays';
+    return { wire, moves, scoped: false, ...(back ? { back } : {}) };
+  }
   if (ceo(from.user)) { // this is a member's device: the company's part, marked as the company's
     if (!table.employee || aboutOwnRoom(s.db, wire)) return undefined;
+    // What they took back stays as they have it: no change made there meanwhile brings it back or opens it, and its removal,
+    // back from there, takes a private one from none of their PCs (those tell each other).
+    if (wire.k === 'tasks' && ((!wire.s && maker?.n === self.user.n) || (heldBack(s, wire.id) && wentThere(s, wire, self, companyPeer(s, wire, from))))) return undefined;
     markOrigin(s.db, unit(wire), from.id, s.clock.now());
-    return { wire, moves, scoped: true };
+    return { wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
   }
   if (!ceo(self.user)) return undefined; // two members' devices share nothing directly
   const person = from.user.ref;
+  if (wire.k === 'tasks' && !wire.s) return maker?.n === from.user.n && ownerOf(s, wire.id, maker) ? { wire, moves, scoped: false, person, back: 'gone' } : undefined;
   const back = asPerson(unit(wire), person, false);
   if (!takenFrom(back, person, s.db, from.id)) return undefined;
   const held = heldStatus(s.db, theirMaker(s.db, back, person), moves, from.id);
-  return { wire: { ...wire, s: held.row ?? null }, moves, scoped: false, person };
+  return { wire: { ...wire, s: held.row ?? null }, moves, scoped: false, person, ...(wire.k === 'tasks' && madeOnPcOf(s, wire.id, from.user) && userOf(s, heldBy())?.n === from.user.n ? { back: 'theirs' as const } : {}) };
 }
 
 /**
- * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
- * roles come from a CEO user), or the sender's own name and agents switch.
+ * On a CEO's device: whether `last`, a member, took the task back from here, while another PC of the company still has it as
+ * theirs. Only their own removal of their own to-do is noted here as made on a PC of theirs (ownerOf).
+ */
+const tookBackHere = (s: RuntimeServices, wire: Wire, last: UserEntry | undefined, maker: UserEntry | undefined): boolean =>
+  last !== undefined && !ceo(last) && maker?.n !== last.n && wire.s?.assignee_id === last.ref && !s.db.get('SELECT 1 FROM tasks WHERE id = ?', [wire.id]);
+
+/** On a member's device: whether a task is not here any more, or private. */
+const heldBack = (s: RuntimeServices, id: string): boolean => {
+  const here = s.db.get<{ private: number }>('SELECT private FROM tasks WHERE id = ?', [id]);
+  return here ? Boolean(here.private) : Boolean(s.db.get("SELECT 1 FROM feed WHERE kind = 'tasks' AND id = ? AND gone = 1", [id]));
+};
+
+/**
+ * §3.2 Authority for a user or device entry. A device not held here (its key says which it is): only from who may bring it,
+ * and over the row of another device only from who may bring that one too. From a member's device: a new entry (Accept – a
+ * new user only as a member, roles come from a CEO user), one held here that only changed its number, a phone of theirs paired again, or the sender's own
+ * name and agents switch.
  */
 function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
-  if (ceo(from.user)) return true;
   const numbers = s.numbers;
+  if (!numbers) return ceo(from.user);
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const key = text(wire.s?.key);
+  const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
+  if (wire.k === 'devices' && wire.s && !known) {
+    if (!Number.isSafeInteger(wire.s.user)) return false;
+    const owner = numbers.user(wire.s.user as number);
+    if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
+    const row = numbers.deviceByRef(text(wire.s.ref));
+    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
+  }
+  if (ceo(from.user)) return true;
   const n = Number(wire.id);
-  const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
+  const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s!, n, from)));
   if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
@@ -189,22 +287,45 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
 }
 
 /**
+ * Whether an assigned line is about a device not held here whose entry `from` may not bring either: left out like that entry,
+ * as both come from a device of that person. One `from` may bring, or of a person not known here, can only be early: it comes again.
+ */
+function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
+  const person = s.numbers?.userOf(String(wire.s?.user ?? ''));
+  return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
+}
+
+/** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */
+function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
+  const rest = ({ n: _n, securityAt: _at, ...entry }: State) => JSON.stringify(Object.entries(entry).sort());
+  return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
+}
+
+/** 2.1.163: a member's phone paired again at one of that member's devices: its key under a new, higher number, still theirs. */
+const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): boolean =>
+  held.kind === 'phone' && came.kind === 'phone' && held.user === from.user.n && came.user === from.user.n && n > held.n;
+
+/**
  * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
- * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came.
+ * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
+ * under its key has another row id on each PC (2.1.163): the key says which phone it is.
  */
 function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
   if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
-  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ...row }: State) => JSON.stringify(Object.entries(row).sort());
+  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ref, ...row }: State) => JSON.stringify([row.key ? '' : ref, ...Object.entries(row).sort()]);
   return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }
 
-/** Whether the device `id` (as a sync line names who made it) is a CEO user's. */
-function madeByCeo(s: RuntimeServices, id: string | undefined): boolean {
-  if (!id || !s.numbers) return false;
+/** Whose the device `id` is (as a sync line names who made it). */
+export function userOf(s: RuntimeServices, id: string | undefined): UserEntry | undefined {
+  if (!id || !s.numbers) return undefined;
   const publicKey = new DevicesRepo(s.db).get(id)?.publicKey;
   const device = s.numbers.deviceByRef(id) ?? (publicKey ? s.numbers.deviceByKey(publicKey) : undefined);
-  return device !== undefined && s.numbers.user(device.user)?.role === 'ceo';
+  return device && s.numbers.user(device.user);
 }
+
+/** Whether the device `id` is a CEO user's. */
+const madeByCeo = (s: RuntimeServices, id: string | undefined): boolean => userOf(s, id)?.role === 'ceo';
 
 /** After a batch reached `to`: the task statuses a member's device has now (employee.ts heldStatus compares with them). */
 export function reached(s: RuntimeServices, wires: readonly Wire[], self: Self, to: Peer): void {

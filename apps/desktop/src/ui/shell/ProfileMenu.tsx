@@ -1,12 +1,15 @@
-// Profile bubble (bottom of the rail) and its menu: name/company, the companies on this PC (B-072, desktop window only:
-// one picked opens its window beside this one – 07.12.2026: side by side – and every company's agents keep working) and Settings. B-078: a "+" beside
-// the company name offers a new company, the place to enter another company's code, or an import.
-// Each company shows the person’s role – "CEO" in their own, how the firm names them in another ("Designer · Kim"). In the phone layout, where
-// the rail with its quota badges is hidden, the menu shows the same badges (QuotaRail). B-084 (decision 7): inside the
-// Android app or the native iPhone app (02.12.2026; once its port is here) the menu is the phone sheet – the photo, the name and one status line
-// "<company> · 2 of 3 PCs online" (only words: every online PC is linked, there is no picker), the companies this phone is paired with (their pictures, the
-// current one ticked; a pick lets the app switch), "Add a company" (the app's scanner screens) and Settings. "Forget
-// this phone" lives in Settings › Devices now. 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
+// Profile bubble (bottom of the rail, top right on the phone) and its menu. Stanislaus 23.12.2026: one menu for the PC and
+// the phone. On top the user bar: my picture and my name (a press opens my page) and the gear, which shows the account
+// settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
+// plus: another company. Then the companies, on the phone the plan badges (QuotaRail – the rail that has them is hidden
+// there), and Settings.
+// Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
+// one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, the place to enter
+// another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
+// this phone is paired with (their pictures, the current one ticked; a pick lets the app switch); the plus opens the app's
+// scanner. A browser or a test profile has no list and no plus. Under each company stands the person's name there, on one line,
+// the same on both (Stanislaus 23.12.2026); on the PC the row's title says the @name too.
+// 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
 // opens that company's menu in the same place, like the "+": the open one's account pages, Export… and (CEO 17.12.2026)
 // one "Delete…" (settings/company-actions.ts). Stanislaus 21.12.2026: it asks one question – only this device
@@ -14,20 +17,21 @@
 // (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
 // has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
-// CEO 19.12.2026: the own picture stands in the head on the PC too, with a pencil for the own name and picture (OwnProfilePanel).
 // Owns: the bubble and menu. Never: saves the profile itself (settings/ProfilePage.tsx does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
 import { Badge, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
+import { AccountView, OwnName, OwnPicture } from './AccountView.tsx';
+import type { ComponentChildren, RefObject } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
 import { IconButton, Menu } from '../lib/ui.tsx';
-import { CompanyLogo } from '../lib/avatar.tsx';
+import { deviceList } from '../lib/devices.ts';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { isMobile, settings } from '../lib/store.ts';
-import { canEditOwnerSettings } from '../lib/session.ts';
+import { can } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
@@ -36,19 +40,20 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { choose } from '../lib/dialog.tsx';
 import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
-import { OwnProfilePanel } from '../settings/ProfilePage.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
 import { inNativeApp } from '../pwa/native.ts';
-import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } from '../pwa/phone-companies.ts';
+import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { QuotaRail } from './QuotaRail.tsx';
 
-const items = (): MenuItem[] => [ // read when shown: isMobile is set after this module loads
-  { label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() },
-];
+/** Under the companies; on the phone, where the rail is hidden, the plan badges stand right above it. */
+const settingsSection = (): MenuSection => ({ // read when shown: isMobile is set after this module loads
+  above: isMobile.value && <div class="profile-quota"><QuotaRail /></div>,
+  items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }],
+});
 
 /** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
 const companies = companyList.items;
@@ -59,7 +64,7 @@ function openCompany(params: { id: string | null }): void {
 }
 
 const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
-  { label: 'New company', icon: 'plus', description: 'Start a new one on this PC', onSelect: () => form('new') },
+  { label: 'New company', icon: 'plus', description: 'Start a new one on this device', onSelect: () => form('new') },
   { label: 'Connect to an existing company', icon: 'plugs', description: 'Enter its Company ID or your My ID', onSelect: () => form('join') },
   { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
@@ -69,10 +74,11 @@ function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => 
   if (!list.length) return [];
   return [{ items: list.map((company) => {
     const account = company.profile;
-    const line = account?.name ? profileLine(account) : companyDetail(company);
+    const line = account?.name || companyDetail(company);
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
+      ...(account?.name ? { title: profileLine(account) } : {}),
       lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
@@ -101,9 +107,9 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
-/** Delete…: one question (deleteQuestion) – only here (companies.remove) or on all my devices (companies.leave). */
+/** Delete…: one question (deleteQuestion) – from this device (companies.remove), or the person leaves it everywhere (companies.leave). */
 async function deleteCompany(entry: CompanyEntry): Promise<void> {
-  const where = await choose({ ...deleteQuestion(entry, companies.value.length < 2), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...deleteQuestion(entry, companies.value.filter((other) => other.id !== entry.id)), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where === 'all') {
     if (!await act(() => rpc.call('companies.leave', { id: entry.id }), 'Could not delete the company')) return;
     pushToast({ title: `${entry.label} is being removed`, body: 'From your other devices too – one that is off now when it next connects.' });
@@ -114,10 +120,10 @@ async function deleteCompany(entry: CompanyEntry): Promise<void> {
   loadCompanies();
 }
 
-/** The phone list's Delete…: the same question; the app does it – its Forget here, or the leave, which it keeps until a PC of the company has it (phone.leave). */
+/** The phone list's Delete…: the same question; the app does it – this phone's goodbye, or the leave, which it keeps until a PC of the company has it (phone.leave). */
 async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
   if (phonePcOwns(company.id)) { sendNative({ t: 'leave', id: company.id, all: false }); return; } // it lives on this phone: "your PCs keep it" would be wrong, the app asks
-  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), phonePcMayGo(company.current)), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), company.person, { pc: phonePcMayGo(company.current), again: nativeCan('offers') }), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
 }
 
@@ -130,13 +136,11 @@ function companyAction(entry: CompanyEntry, action: CompanyAction): void {
   else void deleteCompany(entry);
 }
 
-const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', description: 'Scan or type another company\'s code', onSelect: () => { addCompany(); } };
-
-/** The phone sheet's sections: the paired companies (each with its ⋯ once the app can leave – its 'status' says leave:true)
- *  with "Add a company" under them, then Settings. */
+/** The companies this phone is paired with, each with its ⋯ once the app can leave (its 'status' says leave:true). */
 function phoneSections(list: PhoneCompany[], more: (company: PhoneCompany) => void): MenuSection[] {
+  if (!list.length) return [];
   const canLeave = nativeCan('leave');
-  const rows: MenuItem[] = list.map((company) => {
+  return [{ items: list.map((company) => {
     const label = companyMenuName(company.name);
     return {
       label,
@@ -146,8 +150,31 @@ function phoneSections(list: PhoneCompany[], more: (company: PhoneCompany) => vo
       onSelect: () => { if (!company.current) switchCompany(company.id); },
       ...(canLeave ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
     };
-  });
-  return [{ items: [...rows, ADD_COMPANY] }, { items: items() }];
+  }) }];
+}
+
+/** The line under the user bar. With `onAdd` it dips in a soft curve around a small plus and runs out to the side
+ *  (Stanislaus's drawing, 23.12.2026); the first row below ends before it. One stroke, so the curve has no seam. */
+function BarLine(props: { onAdd?: () => void }) {
+  return (
+    <div class={`profile-line${props.onAdd ? ' dips' : ''}`}>
+      <svg width="64" height="50" aria-hidden="true"><path d={props.onAdd ? 'M-2000 .5H0a12 12 0 0 1 12 12v19a18 18 0 0 0 18 18H64' : 'M-2000 .5H64'} /></svg>
+      {props.onAdd && <IconButton icon="plus" label="Add a company" size="small" iconSize={14} onClick={props.onAdd} />}
+    </div>
+  );
+}
+
+/** The user bar, the same on the PC and the phone and in both views: picture, name, gear (My ID will stand there too: its number
+ *  under the name, its QR code before the gear – shell.css keeps the room). In the account view the picture and the name are there to change. */
+function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void }) {
+  return (
+    <div class="profile-head-row">
+      {props.account
+        ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} /></span></div>
+        : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span></span></button>}
+      <span ref={props.gear} class="profile-gear"><IconButton icon="gear-six" label="Your account" pressed={props.account} onClick={props.onGear} /></span>
+    </div>
+  );
 }
 
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
@@ -155,76 +182,54 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [open, setOpen] = useState(false);
   const [form, showForm] = useState<'new' | 'join'>();
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [account, setAccount] = useState(false); // the account view in the place of the companies
+  const gear = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
-  const canAdd = companies.value.length > 0;
   if (phoneActing) usePhonePc(); // the app answers before Delete… asks
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
   // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right
   // after a switch – no stand-in while this page loads the picture itself.
   const face = (size: number) => phone && current?.avatar ? <Badge name={current.person || name} photo={current.avatar} size={size} /> : <OwnFace size={size} />;
-  // 03.12.2026: the head names the company as the list does (this one's entry – "Unnamed company" while it has no name), not the raw saved text
-  const desktopCompany = companies.value.find((company) => company.current);
-  const headCompany = desktopCompany ? companyMenuName(desktopCompany.label, desktopCompany.folder) : companyMenuName(profile?.company);
   companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
-  const openOwnProfile = () => { setOpen(false); go.person(HUMAN_ID); };
-  const pencil = canEditOwnerSettings() && <IconButton icon="pencil-simple" label="Edit your name and picture" class="profile-add" onClick={() => { setOpen(false); setEditing(true); }} />;
-  const head = phone ? (
-    <div class="profile-head-row">
-      <button type="button" class="profile-own" onClick={openOwnProfile}>
-        {face(40)}
-        <div class="profile-head-text">
-          <span class="profile-name">{name}</span>
-          <span class="profile-status">{statusLine(companyMenuName(current?.name ?? profile?.company), phoneStatus.value)}</span>
-        </div>
-      </button>
-      {pencil}
-    </div>
-  ) : (
-    <div class="profile-head-row">
-      <button type="button" class="profile-own" onClick={openOwnProfile}>
-        <OwnFace size={40} />
-        <div class="profile-head-text">
-          <span class="profile-name">{name}</span>
-          {headCompany && <span class="profile-company"><CompanyLogo size={16} /> {headCompany}</span>}
-        </div>
-      </button>
-      {pencil}
-      {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
-    </div>
-  );
+  deviceList.use(open && can('devices.list')); // with the menu, so the account view has its rows as it opens
+  // Leaving the account view, however it goes, takes the focus out of the name field first: a name typed there is saved.
+  const leaveAccount = () => { if (account) (document.activeElement as HTMLElement | null)?.blur?.(); setAccount(false); };
+  const close = () => { leaveAccount(); setOpen(false); };
+  const back = () => { leaveAccount(); gear.current?.querySelector('button')?.focus({ preventScroll: true }); };
+  // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
+  const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
+  const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
     <>
-      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
+      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); setOpen(true); }}>
         {face(props.size ?? 36)}
       </button>
       <Menu
         anchor={ref.current}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
+        onBack={account ? back : undefined}
         placement={props.placement ?? 'right-end'}
         width={320}
         class="profile-menu"
-        label="Profile"
-        header={
-          <>
-            {head}
-            {isMobile.value && <div class="profile-quota"><QuotaRail /></div>}
-          </>
-        }
-        sections={phone ? phoneSections(phoneCompanies.value, setPhoneActing) : [...companySections(companies.value, setActing), { items: items() }]}
+        label={account ? 'Your account' : 'Profile'}
+        header={<>
+          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => (account ? back() : setAccount(true))} />
+          <BarLine onAdd={account ? undefined : add} />
+        </>}
+        view={account && <AccountView onBack={back} />}
+        sections={[...(phone ? phoneSections(phoneCompanies.value, setPhoneActing) : companySections(companies.value, setActing)), settingsSection()]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
-        sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
+        sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
-      <OwnProfilePanel open={editing} onClose={() => setEditing(false)} />
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />
     </>

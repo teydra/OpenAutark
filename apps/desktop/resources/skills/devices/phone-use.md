@@ -13,23 +13,30 @@ minApp: 0.3.77
   slightly jittered curve like a finger. `phone.open` with `app` opens an app by the name under its icon, without its
   package. `phone.act` `type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
-  same link while Phone use is on; the other maintenance tools still need ADB (knowledge.open devices/adb).
-- Where the phone also has an ADB link and Android 14, `phone.open` uses a second screen the person does not see, also
-  while the phone is locked; the answer says so (knowledge.open devices/second-screen). The rest of this page is about
-  the screen they hold.
+  same link while Phone use is on.
+- Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
+  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). On Android 14
+  or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
+  so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions
   (`phone.notifications`, `phone.notification_action`) or a link into the app (`phone.open`); the screen comes after that.
   There `phone.ui_tree` reads the lock screen, also with the display off, and taps and swipes reach it. `phone.act` `press`
-  `wake` turns the display on under a black cover, so whoever stands beside the phone sees nothing; `wakeup` turns it on
-  for the person; `lock` locks it and turns it off. A phone I found locked never stays open behind me: it locks again when
-  my task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover.
-  Over ADB alone there is no cover, and a display I turn on is seen.
+  `wake` turns the display on under a black cover; `wakeup` turns it on for the person; `lock` locks it and turns it off.
+  The cover also lies over a phone I unlocked, for as long as I work on it: the phone may be lying somewhere in public, and
+  often nobody is there, but someone could be watching. They neither see what I do nor get at the open phone. The person
+  sees a black display too (`phone.status` with this phone as `device` says `covered: true`, the list of phones does not).
+  So when they are at the phone and want it, I press `show`: the cover goes and the phone stays open for them, until its
+  display goes off. From then on I work in the open: whoever is beside the phone sees my steps. When nobody is there, I
+  press `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my
+  task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover.
+  Over ADB alone there is no cover, and a display I turn on is seen; `show` only turns it on there, so it gives nobody
+  the phone: one I unlocked still locks when my task ends.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
   person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
   `phone.ui_tree` and act with `phone.act` taps and typing. With the Autark app `wake` and a screenshot work there too,
-  under the black cover. `wakeup`, the power key and, over ADB alone, everything else that lights it are refused, and I
-  leave them out rather than retry: a lit broken screen ghost-taps and drains the battery. Where a step needs the screen
-  on, I name that one step to the person.
+  under the black cover. `wakeup`, `show`, the power key and, over ADB alone, everything else that lights it are refused,
+  and I leave them out rather than retry: a lit broken screen ghost-taps and drains the battery. Where a step needs the
+  screen on, I name that one step to the person.
 - Messages (Android app 0.3.53+): `phone.notifications` lists the newest notifications the phone got while Phone use was on
   (up to 50, in the phone's memory only; `since` = a number from the last answer, for only newer ones) with their `key`
   and actions (`label`, `takesText`). `phone.notification_action` with `key` and `action` fires one of the notification's

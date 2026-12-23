@@ -40,7 +40,7 @@ function setup() {
   const services = {
     db,
     paths: { data: data.dir },
-    host: { app: { companies: { first: data.dir, dir: data.dir } } },
+    host: { app: { dataDir: data.dir, companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
@@ -128,6 +128,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.loginReturn', 'accounts.pendingLogin', // 2.1.110: the page's own answer from the phone app (same test)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
+    'accounts.planPc', // 2.1.164: the person's word whether a PC is theirs (accounts/plan-offers.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'models.runnable', // 3.4.60: what the router could run now, for the "too small" card (routing/runnable-now.test.ts)
     'accounts.useReset', 'accounts.test', // B-044 (owner)

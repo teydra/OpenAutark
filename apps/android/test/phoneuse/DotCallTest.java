@@ -161,11 +161,11 @@ public final class DotCallTest {
         String base = "app/src/main/java/com/teydralab/autark/android/";
         String button = source(base + "phoneuse/TodoButton.java");
         // 22.12.2026: the page behind the panel is asked first; neither the panel closes nor the app opens for it
-        String tapped = method(button, "private void call()");
-        int behind = tapped.indexOf("MainActivity.callBehind(route)"), quiet = tapped.indexOf("DotCall.PHONE.askQuiet("), other = tapped.indexOf("else callInApp();");
+        String tapped = method(button, "private void call()"), begun = method(button, "private void startCall(");
+        int behind = begun.indexOf("behind && MainActivity.callBehind(route)"), quiet = begun.indexOf("DotCall.PHONE.askQuiet("), other = begun.indexOf("else callInApp();");
         check(behind > 0 && quiet > behind && other > quiet, "the living page takes the call, else the app");
-        check(!tapped.contains("collapse()") && !tapped.contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
-        check(tapped.contains("!locked() && MainActivity.callBehind(route)"), "a locked phone keeps the way through its lock");
+        check(!(tapped + begun).contains("collapse()") && !(tapped + begun).contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
+        check(tapped.contains("startCall(link, headId, headTitle, route, look == Look.PANEL && !locked());"), "a tap on a locked phone keeps the way through its lock");
         check(method(button, "private void checkCall()").contains("DotCall.Over.APP") && method(button, "private void checkCall()").contains("callInApp();"), "a page that did not take it: the app comes up");
         String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");
@@ -174,8 +174,9 @@ public final class DotCallTest {
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
-        check(end.contains("aiTap()") && end.contains("DotCall.PHONE.end()") && end.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
-        check(end.indexOf("KeepAlive.end(service)") < end.indexOf("MainActivity.callHome()"), "End goes to the page first, then the app steps back");
+        String hangUp = method(button, "private void hangUp()");
+        check(end.contains("aiTap()") && end.contains("hangUp();") && hangUp.contains("DotCall.PHONE.end()") && hangUp.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
+        check(hangUp.indexOf("KeepAlive.end(service)") < hangUp.indexOf("MainActivity.callHome()"), "End goes to the page first, then the app steps back");
         String look = method(button, "private void renderCall()");
         check(look.contains("DotCall.PHONE.dot()") && look.contains("ORANGE") && look.contains("callInitial"), "the dot shows the agent's letter in a live ring");
         check(method(button, "private boolean engaged()").contains("DotCall.PHONE.active()"), "the dot does not step aside during a call");
@@ -185,7 +186,9 @@ public final class DotCallTest {
         check(main.contains("DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime())"), "the page's report is the one source");
         check(main.contains("step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {\n            moveTaskToBack(true);"), "back only with the microphone held for the background");
         String taken = method(main, "public static boolean callBehind(String route)");
-        check(taken.contains("!here.paused") && taken.contains("!here.pageUp") && taken.contains("here.setup") && taken.contains("!Mic.allowed(here)"), "only a living page behind another app, with the microphone allowed");
+        String can = method(main, "public static boolean callsBehind()");
+        check(taken.contains("if (!callsBehind()) return false;") && can.contains("&& here.paused &&") && can.contains("&& here.pageUp &&") && can.contains("&& !here.setup &&") && can.contains("&& !here.parked") && can.contains("&& here.pairing == null && Mic.allowed(here)"),
+                "only a living page behind another app, with the microphone allowed");
         check(!taken.contains("startActivity") && !taken.contains("moveTask"), "nothing comes up for it");
         int seen = taken.indexOf("dispatchWindowVisibilityChanged(View.VISIBLE)");
         check(seen >= 0 && seen < taken.indexOf("evaluateJavascript("), "a page asleep since minutes counts as seen before it is asked, else it never answers");
@@ -195,7 +198,7 @@ public final class DotCallTest {
         check(main.contains("step == DotCall.Step.STOP) { voiceStop(); callHome(); }") && method(main, "public static void callHome()").contains("!here.paused && DotCall.PHONE.goesHome()"), "a call hung up on the dot takes the app that came up for it along, never an app that is behind already");
         check(main.contains("if (web != null) { if (!voiceLive) web.onPause();"), "a live voice keeps the page running behind other apps");
         String port = source(base + "NativePort.java");
-        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"))"), "the page says when the call is connected");
+        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), "), "the page says when the call is connected");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("public static void end(Context context)") && keep.contains("public static boolean holdsMicrophone()"), "the service's stop and what it holds");
         System.out.println("DotCallTest: " + assertions + " assertions passed");

@@ -1,4 +1,4 @@
-// shell.exec `background: true` (CEO 16.12.2026, tools/builtin/command.ts runInBackground): the call returns at once, the
+// shell.exec `background: true` (CEO 16.12.2026, tools/builtin/background.ts runInBackground): the call returns at once, the
 // command outlives the turn, and when it ends its agent is woken on the task it came from with the exit code and last lines.
 // Owns: these assertions only. Never: starts a real shell.
 
@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
-import { backgroundRunning } from '../../../src/runtime/tools/builtin/command.ts';
+import { backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { WakeRequest } from '../../../src/runtime/contracts/wakes.ts';
 import { agent, harness } from '../chat/harness.ts';

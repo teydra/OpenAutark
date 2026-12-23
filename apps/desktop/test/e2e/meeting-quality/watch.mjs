@@ -2,22 +2,28 @@
 // knows nothing of the product: it looks at every <video> and every RTCPeerConnection (window.testPeers, kept by
 // watchPeers in ../lib/guest-rig.mjs). camera.py draws the bar code that is read here.
 
-/** For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. */
+/**
+ * For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. `shown` has one row for every
+ * time the browser announced a new picture; FIELDS_OF_SHOWN in score.py names them. The announcement and the picture that can be
+ * read at that moment are not always the same one (a newer one may be there already), so both carry their own time stamp.
+ * `tiles` has one row for every change of a <video>'s size on the page, 0 where nobody sees it: in `shown` alone, a picture that
+ * froze and one that left the page look the same.
+ */
 export const watch = (person) => {
   if (window.meeting) return;
   const self = person.charCodeAt(0) - 97;
   const FIELDS = 24;
   const WIDE = 10; // pixels a field takes in the small copy that is read
   const SNAP_MS = 2_000;
-  const meeting = window.meeting = { on: false, shown: [], stats: [], errors: [], videos: 0 };
+  const meeting = window.meeting = { on: false, shown: [], tiles: [], stats: [], errors: [], videos: 0 };
   const small = document.createElement('canvas');
   small.width = FIELDS * WIDE;
   small.height = 6;
   const ink = small.getContext('2d', { willReadFrequently: true });
 
   /** Whose camera and which picture, or null. */
-  const read = (video) => {
-    ink.drawImage(video, 0, video.videoHeight * 6 / 720, video.videoWidth, video.videoHeight * 28 / 720, 0, 0, small.width, small.height);
+  const read = (picture) => {
+    ink.drawImage(picture, 0, picture.displayHeight * 6 / 720, picture.displayWidth, picture.displayHeight * 28 / 720, 0, 0, small.width, small.height);
     const { data } = ink.getImageData(0, 0, small.width, small.height);
     const light = Array.from({ length: FIELDS }, (_, field) => {
       let sum = 0;
@@ -43,33 +49,50 @@ export const watch = (person) => {
   });
   const follow = (video, index) => {
     let snapped = 0;
-    let before = -1;
     const look = (now, meta) => {
       video.requestVideoFrameCallback(look);
-      if (!meeting.on || !video.videoWidth) return;
+      if (!meeting.on || !video.videoWidth || !video.checkVisibility()) return; // a hidden one cannot be read
+      let picture;
       try {
-        const seen = read(video);
-        const at = performance.timeOrigin + meta.expectedDisplayTime;
-        if (seen && seen.number === before) return;
-        if (seen) before = seen.number;
-        meeting.shown.push([index, seen ? seen.who : -1, seen ? seen.number : -1, Math.round(at * 10) / 10, video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight]);
+        picture = new VideoFrame(video);
+        const seen = read(picture);
+        // presentationTime is when the picture was handed to the screen; expectedDisplayTime is only a forecast, up to 70 ms off
+        const at = performance.timeOrigin + meta.presentationTime;
+        meeting.shown.push([index, seen ? seen.who : -1, seen ? seen.number : -1, Math.round(at * 10) / 10, video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight,
+          Math.round(meta.mediaTime * 1e6), picture.timestamp, meta.presentedFrames]);
         if (!seen || seen.who === self || now - snapped < SNAP_MS) return;
         snapped = now;
-        const whole = new OffscreenCanvas(video.videoWidth, video.videoHeight);
-        whole.getContext('2d').drawImage(video, 0, 0);
+        const whole = new OffscreenCanvas(picture.displayWidth, picture.displayHeight);
+        whole.getContext('2d').drawImage(picture, 0, 0);
         void whole.convertToBlob({ type: 'image/png' }).then(base64).then((png) => window.keepPicture({ who: seen.who, number: seen.number, png })).catch((error) => meeting.errors.push(String(error)));
       } catch (error) {
         if (meeting.errors.length < 20) meeting.errors.push(String(error));
+      } finally {
+        picture?.close();
       }
     };
     video.requestVideoFrameCallback(look);
   };
   const known = new WeakSet();
+  const tiles = [];
   setInterval(() => {
-    for (const video of document.querySelectorAll('video')) if (!known.has(video)) { known.add(video); follow(video, meeting.videos++); }
-  }, 250);
+    for (const video of document.getElementsByTagName('video')) {
+      if (known.has(video)) continue;
+      known.add(video);
+      tiles.push({ video: new WeakRef(video), wide: 0, high: 0 }); // weak: what the page throws away has to go as it would without us
+      follow(video, meeting.videos++);
+    }
+    for (const [index, tile] of tiles.entries()) {
+      const video = tile.video.deref();
+      const seen = video?.isConnected && video.srcObject && video.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      const [wide, high] = seen ? [video.clientWidth, video.clientHeight] : [0, 0];
+      if (wide === tile.wide && high === tile.high) continue;
+      Object.assign(tile, { wide, high });
+      meeting.tiles.push([index, Date.now(), wide, high]);
+    }
+  }, 100);
 
-  const FIELDS_KEPT = ['kind', 'mid', 'codecId', 'packetsSent', 'packetsReceived', 'packetsLost', 'bytesSent', 'bytesReceived', 'retransmittedPacketsSent', 'frameWidth', 'frameHeight',
+  const FIELDS_KEPT = ['kind', 'mid', 'ssrc', 'rid', 'codecId', 'packetsSent', 'packetsReceived', 'packetsLost', 'bytesSent', 'bytesReceived', 'retransmittedPacketsSent', 'frameWidth', 'frameHeight',
     'framesPerSecond', 'framesEncoded', 'framesDecoded', 'framesDropped', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason', 'qualityLimitationDurations', 'targetBitrate',
     'totalEncodeTime', 'totalDecodeTime', 'encoderImplementation', 'decoderImplementation', 'qpSum', 'keyFramesEncoded', 'nackCount', 'pliCount', 'fecPacketsReceived', 'fecPacketsDiscarded',
     'jitter', 'jitterBufferDelay', 'jitterBufferTargetDelay', 'jitterBufferEmittedCount', 'totalSamplesReceived', 'concealedSamples', 'silentConcealedSamples', 'concealmentEvents',
@@ -77,6 +100,7 @@ export const watch = (person) => {
   setInterval(async () => {
     if (!meeting.on) return;
     const at = Date.now();
+    meeting.stats.push({ at, type: 'tick' }); // also while nothing is connected
     for (const [index, peer] of (window.testPeers ?? []).entries()) {
       if (peer.connectionState !== 'connected') continue;
       try {

@@ -29,6 +29,8 @@ import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; 
 import { realTimers } from '../flow/timers.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
+import { isShow } from './adb-args.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
 import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
@@ -37,7 +39,7 @@ export { recordingOf } from './recording-of.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
-import { phoneGone, phoneLate } from './late.ts';
+import { phoneAway, phoneGone, phoneLate } from './late.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -76,15 +78,6 @@ interface Step { deviceId: string; job?: string; drops: number; acts: boolean; f
 /** Steps that only read the phone: repeating one changes nothing on it. */
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications']);
 
-const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
-const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';
-
-/** For a step's catch: an app that does not know `op` yet gives `message`; every other error stays as it is. */
-const tooOldFor = (op: PhoneUseOp, message: string) => (error: unknown): never => {
-  if (error instanceof WorkforceError && new RegExp(`^Unknown step ${op}\\b`, 'i').test(error.message)) throw new WorkforceError('unavailable', message);
-  throw error;
-};
-
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
 
@@ -101,20 +94,19 @@ export class AppPhones implements PhoneDriver {
   private readonly disconnected = new Map<string, string | undefined>();
   /** A dropped socket does not make its phone unmanaged for screenshots. */
   get attachmentRevision(): number { return this.revision; }
+  /** The paired phones whose app is not attached now. */
+  private away(): Device[] {
+    return this.deps.devices().filter(({ id, kind, self, status, revokedAt }) => kind === 'phone' && !self && status !== 'revoked' && revokedAt == null && !this.attached.has(id));
+  }
+  /** This paired phone (none named: one of them) is offline, the word phone.status has for it (list.ts), or its link just ended: ADB has no answer for it (drivers.ts). */
+  offline(serial?: string): boolean { return this.away().some(({ id, status }) => (!serial || id === serial) && (status === 'offline' || this.disconnected.has(id))); }
   *disconnectedModels(): Iterable<string | undefined> {
     yield* this.disconnected.values();
     // After restart a paired phone has only an editable name, so its hardware model is unknown.
-    for (const { id, kind, self, status, revokedAt } of this.deps.devices()) {
-      if (kind !== 'phone' || self || status === 'revoked' || revokedAt != null) continue;
-      if (!this.attached.has(id) && !this.disconnected.has(id)) yield undefined;
-    }
+    for (const { id } of this.away()) if (!this.disconnected.has(id)) yield undefined;
   }
   /** Paired phones with agents off whose app is not attached, by their last hardware model (unknown: undefined): ADB on their cable is refused too (drivers.ts appsFor). */
-  *offModels(): Iterable<string | undefined> {
-    for (const { id, kind, self, status, revokedAt, commOnly } of this.deps.devices()) {
-      if (kind === 'phone' && commOnly && !self && status !== 'revoked' && revokedAt == null && !this.attached.has(id)) yield this.disconnected.get(id);
-    }
-  }
+  *offModels(): Iterable<string | undefined> { for (const { id, commOnly } of this.away()) if (commOnly) yield this.disconnected.get(id); }
 
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */
@@ -243,7 +235,8 @@ export class AppPhones implements PhoneDriver {
   }
 
   async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed> {
-    const result = await this.ask(this.pick(serial), 'key', { key: name }, step) as Record<string, unknown> | undefined;
+    const asked = this.ask(this.pick(serial), 'key', { key: name }, step);
+    const result = await (isShow(name) ? asked.catch(tooOldForShow) : asked) as Record<string, unknown> | undefined;
     const key = typeof result?.key === 'string' ? result.key : name;
     const told = (['dark', 'already', 'noCode', 'open'] as const).filter((word) => result?.[word] === true);
     return told.length ? { key, ...Object.fromEntries(told.map((word) => [word, true])) } : key;
@@ -290,14 +283,15 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** One replay of strokes: the phone checks `expect` first and touches nothing when it does not hold. */
-  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void> {
+  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<{ dark?: boolean }> {
     const device = this.pick(serial);
     const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
     if (!strokes.length || strokes.length > MAX_STROKES || end > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${REPLAY_MAX_MS / 1000} s. Nothing was touched.`);
     const args = { strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
       expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) }, durationMs: end };
-    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000))
-      .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`));
+    const result = await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000))
+      .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`)) as { dark?: unknown } | undefined;
+    return result?.dark === true ? { dark: true } : {};
   }
 
   fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
@@ -306,9 +300,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, limitMs ?? (cleanup ? 3_000 : begin ? 90_000 : undefined));
   }
 
-  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
-  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
-    return this.ask(this.pick(serial), op, args, { signal: step?.signal, job: step?.job });
+  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; let_through (prompt-over-adb.ts) names its agent, like the touches it is for; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
+  maintainStep(serial: string | undefined, op: 'status' | 'logcat' | 'let_through', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    return this.ask(this.pick(serial), op, args, { ...(op === 'let_through' ? { by: step?.by } : {}), signal: step?.signal, job: step?.job });
   }
 
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
@@ -318,12 +312,12 @@ export class AppPhones implements PhoneDriver {
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
-    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
+    if (serial && !this.attached.has(serial)) throw phoneAway(serial);
     if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass one as device.`);
-    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now. ${NOT_SENT}`);
+    throw phoneAway();
   }
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */

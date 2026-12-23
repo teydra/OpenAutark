@@ -1,6 +1,9 @@
 // Real Windows NSIS upgrade through the shipped desktop, preload, updater and renderer.
 // Owns: an isolated product ID, install/profile/cache and two upgrade steps. Never: the real installation or accounts.
 // Run after building: node test/installer/update-restart.mjs (Windows only; creates/removes its own shortcuts).
+// WORKFORCE_INSTALLER_BUSY=1 (2.1.190): nobody clicks and an agent never stops working. 0.0.3 is ready, 0.0.4 comes out while
+// it waits: the app restarts by itself once the agents' time is up (restart-gate.ts WORK_WAIT_MS), once, into 0.0.4, and the
+// turn it cut off goes on there to its end.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,7 +20,8 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 assert.equal(process.platform, 'win32', 'this test runs Windows installers');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const resume = process.env.WORKFORCE_INSTALLER_RESUME;
-const fixedOnly = process.env.WORKFORCE_INSTALLER_FIXED_ONLY === '1';
+const busy = process.env.WORKFORCE_INSTALLER_BUSY === '1';
+const fixedOnly = busy || process.env.WORKFORCE_INSTALLER_FIXED_ONLY === '1';
 if (resume) assert.ok(path.resolve(resume).startsWith(path.join(root, 'test-results') + path.sep) && /^installer-[a-f0-9]{8}$/.test(path.basename(resume)), 'resume only this test\'s generated fixtures');
 const id = resume ? path.basename(resume).slice('installer-'.length) : randomBytes(4).toString('hex');
 const product = `Workforce update test ${id}`;
@@ -79,12 +83,19 @@ async function shortcut(target, args = '') {
   await run(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command], 'shortcut.log');
 }
 
+/** What the app and its update helper wrote about updates and starts. */
+async function updateLog() {
+  const read = name => readFile(path.join(profile, 'logs', name), 'utf8').catch(() => '');
+  const main = (await read('main.log')).split(/\r?\n/).filter(line => /update|drained|starting 0/i.test(line));
+  return [...main, '--- update-helper.log', await read('update-helper.log')].join('\n');
+}
+
 let feedVersion = '0.0.2';
 const built = new Map();
 const server = http.createServer(async (req, res) => {
   try {
     const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.slice(1));
-    if (name !== 'latest.yml' && !/^0\.0\.[123]-installer\.exe(?:\.blockmap)?$/.test(name)) throw new Error('unknown asset');
+    if (name !== 'latest.yml' && !/^0\.0\.[1234]-installer\.exe(?:\.blockmap)?$/.test(name)) throw new Error('unknown asset');
     const source = path.join(built.get(name === 'latest.yml' ? feedVersion : name.slice(0, 5)), name);
     const { stat } = await import('node:fs/promises');
     const size = (await stat(source)).size;
@@ -140,7 +151,7 @@ assert.match(hook, /\$\{IfNot\} \$\{Silent\}\s+\$\{AndIf\} \$installMode == "all
 
 let app, appProcess, rpc, reopenedPid, runtimeToken;
 try {
-  for (const version of fixedOnly ? ['0.0.2', '0.0.3'] : ['0.0.1', '0.0.2', '0.0.3']) {
+  for (const version of busy ? ['0.0.2', '0.0.3', '0.0.4'] : fixedOnly ? ['0.0.2', '0.0.3'] : ['0.0.1', '0.0.2', '0.0.3']) {
     const dist = path.join(out, version);
     built.set(version, dist);
     if (resume) continue;
@@ -157,7 +168,7 @@ try {
     };
     await writeFile(path.join(project, 'package.json'), JSON.stringify(config, null, 2));
     // Only the tested relaunch hook is copied. The real uninstall hook must never touch the real login entry.
-    await writeFile(path.join(project, 'assets/installer.nsh'), `${version === '0.0.3' ? `${brokerPowerShell}\n${hook.replace(/!macroend$/, `FileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend`)}\n` : `!macro customInstall\nFileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend\n`}`);
+    await writeFile(path.join(project, 'assets/installer.nsh'), `${version >= '0.0.3' ? `${brokerPowerShell}\n${hook.replace(/!macroend$/, `FileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend`)}\n` : `!macro customInstall\nFileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend\n`}`);
     say('Building isolated NSIS ' + version);
     await run(process.execPath, [builder, '--win', '--x64', '--publish', 'never'], 'build-' + version + '.log', 300_000);
   }
@@ -175,17 +186,19 @@ try {
   }
   const desktopHash = createHash('sha256').update(await readFile(desktop)).digest('hex');
 
-  const open = async () => {
+  const open = async (update = true) => {
     app = await electron.launch({ executablePath: exe, env, cwd: install, timeout: 120_000 });
     appProcess = app.process(); // retain the handle before Playwright disposes the app channel on quit
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(1280, 820); w.restore(); w.show(); w.focus(); });
     const page = await app.firstWindow({ timeout: 120_000 });
     await page.locator('.shell').waitFor({ timeout: 120_000 });
-    const info = JSON.parse(await readFile(path.join(profile, 'runtime.json'), 'utf8'));
+    // The window can show before the runtime wrote its file (03.12.2026: ENOENT here); a start after the first replaces the old one.
+    const info = JSON.parse(await fileWhere(path.join(profile, 'runtime.json'), text => { const { token } = JSON.parse(text); return !!token && token !== runtimeToken; }));
     runtimeToken = info.token;
     rpc = await connect(info.port, info.token);
     assert.ok((await stat(path.join(profile, 'workspace'))).isDirectory());
     await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' } });
+    if (!update) return page;
     await page.locator('.update-button.status-downloaded:visible').first().waitFor({ timeout: 180_000 });
     await page.evaluate(() => window.workforce.updates.defer());
     return page;
@@ -198,6 +211,8 @@ try {
       if (!page.isClosed()) throw error; // the intended quit can disconnect Playwright before click returns
     });
   };
+  if (busy) await updateWhileBusy();
+  else {
   let page, task;
   if (!resumeBaseline && !fixedOnly) {
   page = await open();
@@ -250,8 +265,54 @@ try {
   assert.equal(createHash('sha256').update(await readFile(desktop)).digest('hex'), desktopHash, 'the existing desktop shortcut was retained');
   await writeFile(path.join(out, 'verification.json'), JSON.stringify({ baseline: fixedOnly ? 'not run in this probe' : 'updated without reopening through stale link', fixed: 'automatically reopened 0.0.3 with missing shortcut target', taskPreserved: true, updateState: 'no repeat offer or check failure observed in 10 seconds', updateStateEvidence: 'new process main log; no positive current-state assertion', installerRelaunchPath: 'not determined by this probe', desktopShortcutRetained: true, isolatedRuntimeWorkspace: true, product, appId: configId(id), realInstallationTouched: false }, null, 2));
   say('PASS: automatic new-version restart, retained data/shortcut, no repeated update offer');
+  }
+
+  /** 2.1.190: an agent works without a break and nobody touches the app. */
+  async function updateWhileBusy() {
+    const page = await open(false); // the feed still names the installed version
+    const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
+    const chat = await rpc.call('chats.create', { title: 'Report', agentIds: [manager.id] });
+    await rpc.call('events.subscribe', { topics: ['chats', `chat:${chat.id}`, `runs:${manager.id}`] });
+    const work = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Export the monthly report', to: manager.id });
+    await rpc.waitFor('run.upserted', run => run.agentId === manager.id && run.taskId === work.id && run.endedAt !== undefined, 120_000);
+    await rpc.call('messages.send', { conversationId: chat.id, body: `Export it now [[hang:bash {"command":"export-report --month 10"}]] [[tool:tasks.update {"id":"${work.id}","status":"done","result":"Report exported once","evidence":[{"kind":"check","label":"Export log shows one run"}]}]]` });
+    await rpc.waitFor('run.item', item => item.kind === 'tool_call' && item.name === 'bash', 120_000);
+    say('An agent works and will not stop by itself');
+    feedVersion = '0.0.3';
+    await page.evaluate(() => window.workforce.updates.check());
+    await page.locator('.update-button.status-downloaded:visible').first().waitFor({ timeout: 180_000 });
+    const readyAt = Date.now();
+    feedVersion = '0.0.4';
+    say('0.0.3 is ready; 0.0.4 is out now. Nobody clicks');
+    const relaunched = fileWhere(launches, text => /"version":"0\.0\.[34]"/.test(text), 25 * 60_000);
+    relaunched.catch(() => {});
+    rpc.close(); rpc = undefined;
+    const lines = (await relaunched).trim().split('\n').map(line => JSON.parse(line));
+    const minutes = (Date.now() - readyAt) / 60_000;
+    // `launches` has one line per window, and a start opens more than one: the floating bar follows the main page. A start is a process.
+    const starts = lines.filter((line, at) => lines.findIndex(other => other.pid === line.pid && other.version === line.version) === at);
+    say(`Restarted by itself after ${minutes.toFixed(1)} min: ${starts.map(line => line.version).join(' -> ')} (windows: ${lines.map(line => `${line.version} pid ${line.pid}`).join(', ')})`);
+    app = undefined;
+    reopenedPid = lines.at(-1).pid;
+    assert.deepEqual(starts.map(line => line.version), ['0.0.2', '0.0.4'], 'one restart, into the newest version');
+    assert.ok(minutes >= 14.5 && minutes <= 20, `the agents kept their time, and no more (${minutes.toFixed(1)} min)`);
+    const info = JSON.parse(await fileWhere(path.join(profile, 'runtime.json'), text => JSON.parse(text).token !== runtimeToken));
+    rpc = await connect(info.port, info.token);
+    let done;
+    for (let tries = 0; tries < 120 && done?.status !== 'done'; tries += 1) { done = await rpc.call('tasks.get', { id: work.id }); if (done.status !== 'done') await pause(1000); }
+    const said = (await rpc.call('messages.list', { conversationId: chat.id })).filter(message => message.authorId === manager.id).map(message => message.body);
+    if (done.status !== 'done') console.log(JSON.stringify({ task: done.status, said, runs: (await rpc.call('agents.runs', { id: manager.id })).map(({ id, status, trigger, error }) => ({ id, status, trigger, error })) }, null, 1));
+    assert.equal(done.status, 'done', 'the turn the restart cut off went on to its end');
+    assert.ok(said.some(body => /not started again/.test(body)), 'the command it was in was not repeated blindly');
+    const { version, notice } = await rpc.call('system.info');
+    assert.equal(version, '0.0.4');
+    console.log(await updateLog());
+    await writeFile(path.join(out, 'verification.json'), JSON.stringify({ mode: 'busy agent, nobody clicks', minutesFromReadyToRestart: Number(minutes.toFixed(1)), versions: starts.map(line => line.version), workAfterRestart: done.status, notice: notice?.text }, null, 2));
+    say('PASS: a busy PC updated itself once, into the newest version, and its work went on');
+  }
 } catch (error) {
   console.error(error); // retain the actual failure even if cleanup also fails
+  if (busy) console.log(await updateLog()); // the runner keeps no files: without these lines a failure after 15 minutes says too little
   if (app) {
     console.log(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => ({ visible: w.isVisible(), minimized: w.isMinimized(), bounds: w.getBounds() }))).catch(() => 'window closed'));
     await app.windows()[0]?.screenshot({ path: path.join(out, 'failure.png'), timeout: 10_000 }).catch(() => {});

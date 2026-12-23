@@ -7,6 +7,7 @@
 // ownership.recover() like runtime/main.ts.
 // Owns: nothing in production. Never imported by src/; no real timers, sleeps or network.
 
+import { settleHeld } from '../../../src/runtime/agents/held-turns.ts';
 import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -20,6 +21,7 @@ import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
+import type { TurnDeps } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
 import { outputText } from '../../../src/runtime/engines/shared.ts';
@@ -55,7 +57,7 @@ export type Brain = (turn: TurnContext) => Promise<{ text?: string; hang?: boole
 const TOOLS = new Map<string, ToolDef>(taskTools.map((tool) => [tool.name, tool]));
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
-export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; brain: Brain }) {
+export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; brain: Brain; memoryGate?: TurnDeps['memoryGate'] }) {
   const db = options.db ?? new Db(':memory:');
   if (!options.db) migrate(db);
   const clock = options.clock ?? new ManualClock(Date.UTC(2026, 9, 20, 9, 0, 0));
@@ -136,7 +138,7 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
       },
     },
   });
-  const dispatcher = new DispatcherImpl({ services: () => services, executor: new TurnExecutor(() => services) });
+  const dispatcher = new DispatcherImpl({ services: () => services, executor: new TurnExecutor(() => services), ...(options.memoryGate ? { memoryGate: options.memoryGate } : {}) });
   services.dispatcher = dispatcher;
 
   /** Lets turns, microtasks and immediates run until nothing is running or due (bounded). */
@@ -159,8 +161,9 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
   /** Startup like runtime/main.ts: reconcile, recover, then the event-driven parts. */
   const start = () => {
     services.chats.reconcileStreaming();
-    const { runs, wakes } = recoverTurns(services);
-    const continued = services.ownership.recover({ interruptedRuns: runs.runIds });
+    const { runs, wakes, stuck } = recoverTurns(services);
+    const continued = services.ownership.recover({ interruptedRuns: runs.runIds, stuck });
+    settleHeld(services);
     services.scheduler.start();
     dispatcher.start();
     return { runs, wakes, continued };
