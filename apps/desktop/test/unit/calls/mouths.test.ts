@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { stopGate, wireGate } from '../../../src/runtime/calls/live/gate-wiring.ts';
 import { floorOf } from '../../../src/runtime/calls/live/live-wiring.ts';
 import { SEVERAL_VOICES_RULE } from '../../../src/runtime/calls/live/voice-context.ts';
-import { CUT_MAX_MS } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { CUT_MAX_MS } from '../../../src/shared/model/call-voice-keys.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { CallParts } from '../../../src/runtime/calls/wiring.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
