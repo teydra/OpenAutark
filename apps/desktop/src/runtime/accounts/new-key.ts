@@ -42,7 +42,7 @@ export function keySwapped(accounts: readonly Account[], id: string): Account[] 
 /**
  * What stays of this PC's own row `here` when a linked PC's newer row `there` for the same key arrives: the mark and the yes of the
  * one that saw more swaps and words about the key (migration 156); at a draw only what both say. Undefined: `there` is right as it
- * is – also on another key, whose approvals it brings itself, and from a PC before 0.3.76-beta.5, which counts nothing.
+ * is – also on another key, whose approvals it brings itself, and from a PC before 0.3.76-beta.6, which counts nothing.
  */
 export function keyWord(here: Row, there: Row): Row | undefined {
   if (typeof there.key_no !== 'number' || there.secret_id !== here.secret_id || there.auth !== here.auth) return undefined;
