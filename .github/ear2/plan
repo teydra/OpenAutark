@@ -1,3 +1,2 @@
-# Two sets of calls for the final test that failed in run 51198598503. Neither is needed for the choice.
-side old
-side others chatterbox en 90 9000
+# The first numbers of one net, today's net beside it.
+4 measure choose both 100 8 wide=wide1 - others-supertonic-de others-supertonic-en try:others-supertonic-xx as:choice-wide1
