@@ -41,6 +41,8 @@ export const RETRIES = 5;
 interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
 const MEDIA_CHANNEL = 'autark-media-state-v1';
 const SIDE_CHANNEL = 'autark-guests-v1';
+/** Said once on the media channel: this window takes a camera in 720p. An older app leaves the word alone and says none. */
+const LARGE = 'takes:720';
 type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
 type MediaState = `${'0' | '1'}:${VideoState}`;
 
@@ -85,6 +87,8 @@ export interface PeopleAudioDeps {
   media?(peerId: string, media: PeerMedia | null): void;
   /** A stream of one track (the browser's MediaStream, or a test's). */
   stream?(track: MediaStreamTrack): MediaStream;
+  /** This window takes a camera in 720p and tells every peer so (not a phone, nor a window that shows nobody). */
+  large?: boolean;
   /** The video codecs offered (none given: the browser's own list). */
   videoCodecs?(): unknown[];
   /** A text line of its own to each peer whose app knows it too: `send` once it is open, null when it is gone. */
@@ -93,7 +97,7 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; farLarge?: true; saidSeen: string; farSeen: string[]; side?: MediaChannel }
 
 const SEEN = 'seen:';
 /** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
@@ -139,6 +143,7 @@ export class PeopleAudio {
   private readonly stands = new Map<string, { state: LinkState }>();
   private stream?: Promise<MediaStream | undefined>;
   private muted = false;
+  private alone = false;
   private sending: Outgoing = { voice: null, video: null };
   private seen: (peerId: string) => readonly string[] = () => [];
   private closed = false;
@@ -193,6 +198,12 @@ export class PeopleAudio {
   /** This window's camera or screen, for every peer (null: none). The track stays its maker's. */
   setVideo(video: Outgoing['video']): void {
     if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind) this.change({ ...this.sending, video });
+  }
+
+  /** Whether this window's camera goes to one device alone, whoever else it is connected to counted: that one gets it large, if it takes it. */
+  setAlone(on: boolean): void {
+    this.alone = on;
+    for (const link of this.links.values()) link.slots.enlarge(on && !!link.farLarge);
   }
 
   /** Which agents see a peer's video here now, by name: each peer hears it of its own. */
@@ -273,10 +284,16 @@ export class PeopleAudio {
       if (channel.label === SIDE_CHANNEL && this.deps.side && !link.side && this.links.get(id) === link) { this.bindSide(id, link, channel); return; }
       if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
       link.channel = channel;
-      channel.onopen = () => { if (this.links.get(id) === link) { this.publish(link); this.publishSeen(id, link); } };
+      channel.onopen = () => {
+        if (this.links.get(id) !== link) return;
+        this.publish(link);
+        this.publishSeen(id, link);
+        if (this.deps.large) try { channel.send(LARGE); } catch { /* closing */ }
+      };
       channel.onmessage = (event) => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
         if (event.data === 'mute:1' || event.data === 'mute:0') { link.farMuted = event.data === 'mute:1'; this.report(id, link); return; }
+        if (event.data === LARGE) { link.farLarge = true; link.slots.enlarge(this.alone); return; }
         const seen = seenNames(event.data);
         if (seen) { link.farSeen = seen; this.report(id, link); return; }
         const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen)$/.exec(event.data) : null;
