@@ -13,7 +13,7 @@ import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind,
 export interface AskAbout {
   /** 'show': an agent's picture in a call (call.show); 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed); 'paid': paid use is switched on (settingsNeed there). */
   verb?: 'delete' | 'search' | 'show' | 'join' | 'share' | 'link' | 'paid';
-  /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there. */
+  /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there, the sign-in used. */
   text?: string;
   /** Further files of the same step. */
   more?: number;
@@ -84,7 +84,7 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
     : s.verb === 'link' ? `I want to give a chat the link of ${text ? `a ${text} meeting` : 'a meeting outside Autark'}, so every call in that chat joins that meeting.`
     : name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
   publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
-  accounts: () => 'I want to use one of your sign-ins or passwords.',
+  accounts: (_s, _name, text) => text ? `I want to use your ${text}.` : 'I want to use one of your sign-ins or passwords.',
   setup: (s) => s.verb === 'paid' ? 'I want to switch on paid use, so agents may also work where it costs money beyond your plans.' : 'I want to change a setting of Autark.',
   team: () => 'I want to add or change an agent in your team.',
   money: (_s, name) => name ? `I want to pay for something on ${name}.` : 'I want to pay for something.',

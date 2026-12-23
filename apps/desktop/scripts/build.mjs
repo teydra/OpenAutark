@@ -80,8 +80,8 @@ const targets = {
       banner: { js: `${esmBanner.js}\n${readFileSync(path.join(root, 'scripts/runtime-node22-shim.mjs'), 'utf8')}` } });
     await addLicences(built.metafile, 'app/runtime-cli.mjs', root);
   },
-  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
-  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node24' }),
+  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only). node22: it runs beside the headless runtime too.
+  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node22' }),
   // The meeting server (services/remote-relay) in one file, so a PC with a public address runs it from the app
   // (`node app/meet.mjs` or the app's Node); its `ws` comes from this package when the service has no install.
   meet: () => build({

@@ -9,6 +9,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
+import { heldAs } from '../../company/rules.ts';
+import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
@@ -45,10 +47,17 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
+  const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
+  const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
-      const took = taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
+      if (wire.k === 'devices' && wire.s && otherPerson(sync, people, wire.s as unknown as DeviceEntry)) {
+        sync.greeted.delete(from.id); // the lists once more before it is asked for again: their one rule numbers both alike, whichever line is newer
+        throw new Error('that number is another person here: asked for again until both PCs number them alike');
+      }
+      const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
+      if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
@@ -94,6 +103,12 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   return failed;
 }
 
+/** Whether a device not held here yet is of a person whose number is another one's here (two PCs gave it at the same time). */
+function otherPerson(sync: DeviceSync, people: ReadonlyMap<number, unknown>, device: DeviceEntry): boolean {
+  const [here, there] = [sync.numbers.user(device.user), people.get(device.user)];
+  return here !== undefined && there !== undefined && here.ref !== there && !(device.key && heldAs(sync.numbers, device));
+}
+
 function valid(sync: DeviceSync, raw: unknown): raw is Wire {
   const wire = raw as Wire;
   return Boolean(wire) && typeof wire.k === 'string' && sync.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= 1100
@@ -120,7 +135,7 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
     // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
     if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
-    else keep(here ?? state);
+    else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };
   if (kind.async) {

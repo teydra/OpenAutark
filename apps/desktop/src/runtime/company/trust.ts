@@ -1,8 +1,9 @@
 // Link trust for a device I have not heard of yet (identity-sync §3.2, P5 30.11.2026): trust is the devices list – a
 // handshake succeeds when the other key is in my list and not removed. A device that is not in it yet (accepted by another
 // device while I was off, before the sync brought its row) shows its own list row in the hello, signed by the device that
-// accepted it; I take it when that signer is in my list and not removed – the same row would arrive by sync anyway. So
-// devices pair to the company, any device can admit, and a removed device can neither link nor sign a row anyone takes.
+// accepted it; I take it when that signer is in my list, not removed, and may bring a device of that person (rules.ts
+// mayPlace) – the same row would arrive by sync anyway. So devices pair to the company, any device can admit, and a removed
+// device can neither link nor sign a row anyone takes. A new user in a row a member's device signed is a member.
 // Owns: that one decision and taking the row. Never: takes a row for a key I know already (a removed one stays removed),
 // a row its own device signed, or a row for another key or device id than the hello's.
 
@@ -12,7 +13,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { rowOk } from '../../shared/company/index.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from './rows.ts';
-import { liveDevice } from './rules.ts';
+import { isCeo, liveDevice, placeable } from './rules.ts';
 import { MAX_ROWS } from './state.ts';
 
 /**
@@ -25,9 +26,13 @@ export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger }
   for (const value of (Array.isArray(rows) ? rows : []).slice(0, MAX_ROWS)) {
     const row = await rowOk(value);
     if (!row || row.device.key !== key || row.device.ref !== claimedId || row.by === key || row.device.kind !== kind) continue;
-    if (!liveDevice(numbers, row.by)) continue;
+    const signer = liveDevice(numbers, row.by);
+    if (!signer) continue;
+    const role = row.user && isCeo(numbers.user(signer.user)) ? row.user.role : 'member';
+    const theirs = { users: row.user ? [{ ...userEntryOf(row.user), role }] : [], devices: [deviceEntryOf(row.device)] };
+    if (!placeable(numbers, signer.user, theirs).length) continue;
     try {
-      numbers.take({ users: row.user ? [userEntryOf(row.user)] : [], devices: [deviceEntryOf(row.device)] });
+      numbers.take(theirs);
     } catch (error) {
       deps.log.warn('a device row from a hello was not taken', { error: String((error as Error)?.message ?? error) });
       return false;

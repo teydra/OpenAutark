@@ -31,11 +31,15 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
   server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
   Settings › Devices does; Remove (on a CEO's device) ends it on every device.
+- The link comes back by itself after a restart (once the phone was unlocked the first time), after an app update, and with
+  phone use on also when Android ended the app. After Android's **Force stop**, or if the phone stays away, the person opens
+  the app once. An offline phone needs no ADB: `phone.status` names it and says since when.
 - The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. Every plan
   signs in from the phone as well (its tile under Settings › Models): the provider's page opens in the phone's own
   browser, the person confirms there, and Autark is in front again, signed in. Where a page shows a code or asks for
   one (Gemini CLI, a phone without the app), the sheet in Autark has the field for it or shows it large.
-- "Forget this phone" is in the profile menu inside the app.
+- To take a company off the phone: the ⋯ behind it in the app's profile menu, **Delete…**, then **Delete from this phone** (their
+  other devices keep it), or **Remove <their name> from <the company>** (they leave it on all their PCs and phones).
 
 ## iPhone: the app from TestFlight, joined with a code
 The iPhone app is in TestFlight, not in the App Store yet, and iOS gives no third-party app a way to operate the phone – phone use exists only on
@@ -48,7 +52,7 @@ same code as Android, through the meeting server, in any network:
    can accept with `devices.decide` once they tell me the code). From then on the
    iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
 4. Notifications: they turn them on when iOS asks.
-"Forget this phone" in the app's profile menu removes it on every device too.
+To take a company off the iPhone: the ⋯ behind it in the app's profile menu, **Delete…**, as in the Android app.
 
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
 join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Entering the code on the phone is

@@ -141,9 +141,14 @@ stubs = {
         void stop() {}
         void request(Object params, Object reply) { throw new AssertionError(); }
     """,
+    package + ".shell.FullAccess": """
+        public static void request(Object context, String device, Object params, Object reply) { throw new AssertionError(); }
+        public static void end(String device) {}
+        public static void stopped() {}
+    """,
     package + ".phoneuse.EnablePrompt": "static void show(Object context) {}",
     package + ".phoneuse.RecordSession": 'static boolean busy() { return false; } static String ALREADY_OPEN = "";',
-    package + ".phoneuse.KeptLogins": "static Object of(Object context) { throw new AssertionError(); }",
+    package + ".phoneuse.KeptLogins": "static Object of(Object context) { return null; }",
     package + ".phoneuse.PlanHearing": """
         static final long LOGIN_MS = 1, FRESH_MS = 1;
         static class Missed extends Exception { Missed(String message) { super(message); } }
@@ -151,7 +156,8 @@ stubs = {
             java.util.Map<String,Object> login(String language, boolean fresh) throws Missed, InterruptedException;
             String place();
         }
-        static PlanHearing of(Pc pc, Object kept) { throw new AssertionError(); }
+        static PlanHearing of(Pc pc, Object kept) { return new PlanHearing(); }
+        void upToDate() throws InterruptedException {} // each attach asks for it; PlanHearingTest holds what it does
         static java.util.Map<String,Object> loginParams(Object... args) { throw new AssertionError(); }
     """,
 }

@@ -3,9 +3,10 @@
 // (numbers.take – one merge rule on both sides: of two entries with one number the earlier keeps it, the other moves to
 // the next free number). So two devices that both started as number 1 never meet two different things under one id; ids
 // that moved keep their lines in the change list. One company: every link exchanges them – a member's device too; what a
-// member's device says of users it may not decide is taken as a member (roles come from a CEO user). An employee's PC
-// from before is placed in the company's lists here instead (switch.ts): the answer carries its numbers, and it joins
-// them (numbers.join). With the lists goes what was decided about their entries – whose a device is, a person's role
+// member's device says of users it may not decide is taken as a member (roles come from a CEO user), and a device not held
+// here only from who may bring it (company/rules.ts placeable) – sorted out before the merge, so that no number moves for
+// an entry that is not taken. An employee's PC from before is placed in the company's lists here instead (switch.ts): the
+// answer carries its numbers, and it joins them (numbers.join). With the lists goes what was decided about their entries – whose a device is, a person's role
 // (kinds/assigned.ts) –, so both sides see the same before any row flows (pull.ts). After every exchange nobody is left without
 // a device by decisions made apart (keep-one.ts), each device row's relation follows the lists (core.onLists), and the
 // other side's call makes this device ask it for what is new.
@@ -14,6 +15,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
+import { placeable } from '../../company/rules.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { mayHave, shapeOut } from './access.ts';
 import { keepOne } from './keep-one.ts';
@@ -34,16 +36,21 @@ function listsIn(value: unknown, member = false): Lists {
   return { users, devices };
 }
 
-/** Send my lists, take the other's answer – or the join it placed this device with. */
-export async function takeLists(core: DeviceSync, id: string): Promise<void> {
+/** Send my lists, take the other's answer – or the join it placed this device with. True: its word on whose a device is counts – it told what was
+ *  decided, and by its own list it is a CEO user's (mine may be from before that changed). */
+export async function takeLists(core: DeviceSync, id: string): Promise<boolean> {
   const answer = await core.s.devices.call(id, LISTS_METHOD, await listsFor(core, id));
   // It takes this device for a PC from before: placed when it may place it, never merged. A PC on 0.3.67 also answers so when
   // only an owner differs in lists of one company (switch.ts sameCompany): those are taken like any others.
   if (isJoin(answer) && !sameCompany(answer, listsOf(core))) {
-    if (joined(core, id, answer)) return;
+    if (joined(core, id, answer)) return false;
     throw new WorkforceError('forbidden', 'That device placed this one in the company, but it may not place this device.');
   }
-  await taken(core, answer, listsIn(answer, core.peer(id)?.user.role !== 'ceo'), id);
+  const peer = core.peer(id);
+  await taken(core, answer, listsIn(answer, peer?.user.role !== 'ceo'), id);
+  const { users, devices } = listsIn(answer);
+  const owner = devices.find((device) => device.key === peer?.device.key)?.user;
+  return Array.isArray((answer as { assigned?: unknown } | undefined)?.assigned) && users.some((user) => user.n === owner && user.role === 'ceo');
 }
 
 /** My lists for `id`, with what was decided about their entries: whose a device is, who is a CEO (kinds/assigned.ts). */
@@ -60,9 +67,11 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { assigne
 
 /** The other device's lists and decisions, taken here; from then on both see the same owners and roles – or say that they do not (pull.ts). */
 async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): Promise<void> {
-  renumber(core, core.numbers.take(lists));
+  const sender = core.peer(id);
+  if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
+  renumber(core, core.numbers.take({ users: lists.users, devices: placeable(core.numbers, sender.user.n, lists) }));
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
-  const peer = core.peer(id);
+  const peer = core.peer(id); // asked again: the merge can move its number
   if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);
   keepOne(core);
   core.onLists?.();

@@ -1,0 +1,399 @@
+// What the words after "Hey Autark" ask for (Stanislaus, 22.12.2026; runtime/calls/spoken-command.ts): call, join, send, stop,
+// a question back, or listen on – German and English, as a recognizer writes them, with names that sound alike.
+// Owns: these assertions only. Never: a real model (the reading is a fake; test/live/spoken-reading-eval.ts measures a real one), a call or a phone.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
+import type { ReadingAsk, SpokenReading, Want } from '../../../src/runtime/calls/spoken-reading.ts';
+import { ended, nearlyEnded, soundOf } from '../../../src/runtime/calls/spoken-words.ts';
+import { END_WORD } from '../../../src/shared/model/call-spoken.ts';
+
+const chat = (id: string, title: string, agents: string[], extra: Partial<ConversationSummary> = {}) => ({
+  id, title, displayTitle: title, unread: 0, openTasks: 0,
+  members: [{ memberId: 'human', kind: 'human' }, ...agents.map((memberId) => ({ memberId, kind: 'agent' }))],
+  ...extra,
+}) as unknown as ConversationSummary;
+const room = (id: string, title: string) => chat(id, title, [], { settings: { room: true } } as Partial<ConversationSummary>);
+
+const chats = [
+  chat('c-thomas', 'Thomas', ['thomas']),
+  chat('c-meyer', 'Anna Meyer', ['anna-1']),
+  chat('c-maier', 'Anna Maier', ['anna-2']),
+  chat('c-hanna', 'Hanna', ['hanna']),
+  chat('c-dev', 'Programmers', ['otto', 'mia', 'lena']),
+  room('c-blue', 'Blue room'),
+  room('c-daily', 'Daily standup'),
+  room('c-monday', 'Montagsrunde'),
+];
+
+const NOW = Date.parse('2026-12-22T20:40:00Z');
+const tasks = [{ id: 't-phone', title: 'Phone: the second screen goes black', assigneeId: 'otto', updatedAt: 2 }, { id: 't-own', title: 'Fetch the parcel', assigneeId: 'per_12345678', updatedAt: 1 }];
+const s = {
+  chats: { send: () => { throw new Error('nothing is posted'); } },
+  tasks: { list: () => tasks.slice(0, 1), todos: () => tasks.slice(1) },
+  clock: { now: () => NOW },
+  log: { warn: (_line: string, data: { error: string }) => { throw new Error(data.error); } },
+} as never;
+
+type Model = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
+/** A model that must not be asked. */
+const nobody: Model = async (ask) => { throw new Error(`no model needed: ${ask.words}`); };
+/** No model answers now. */
+const none: Model = async () => undefined;
+/** The model reads this wish, for the place of this name. */
+const says = (want: Want, name?: string, extra: { sure?: number; second?: string; at?: number } = {}): Model => async (ask) => {
+  const placeOf = (which?: string) => { const place = ask.places.find((one) => one.name === which); if (which && !place) throw new Error(`not in the list: ${which}`); return place; };
+  const place = placeOf(name), second = placeOf(extra.second);
+  return { want, sure: extra.sure ?? 0.95, ...(place ? { place } : {}), ...(second ? { second } : {}), ...(extra.at ? { at: extra.at } : {}) };
+};
+const read = (input: SpokenInput | string, model: Model = nobody, running: string[] = [], among = chats) =>
+  spokenCommand(s, typeof input === 'string' ? { words: input } : input, among, new Set(running), model);
+const MEYER = { conversationId: 'c-meyer', name: 'Anna Meyer' }, MAIER = { conversationId: 'c-maier', name: 'Anna Maier' };
+
+test('a name said with nothing else around it is called at the first pause, without a model – German and English', async () => {
+  for (const words of ['Call Thomas.', 'call Tomas', 'Please call Thomas now', 'Ruf Thomas an', 'Ruft Thomas an.', 'Ruf bitte mal Thomas an.', 'Ich möchte Thomas anrufen', 'Kannst du Thomas anrufen?', 'I want to talk to Thomas', 'Ich will mit Thomas sprechen.']) {
+    assert.deepEqual(await read(words), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, words);
+  }
+});
+
+test('a meeting is joined by its name, or by "the meeting" when one runs', async () => {
+  for (const words of ['Join meeting Blue Room', 'Join the blue room', 'Tritt dem Meeting Blue Room bei']) {
+    assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' }, words);
+  }
+  assert.deepEqual(await read('Join the Daily Standup.'), { kind: 'join', conversationId: 'c-daily', name: 'Daily standup' });
+  assert.deepEqual(await read('Join the meeting', undefined, ['c-dev']), { kind: 'join', conversationId: 'c-dev', name: 'Programmers' });
+  assert.deepEqual(await read('Join the meeting'), { kind: 'more' }, 'the name may still come');
+});
+
+test('names that sound alike are asked back, never guessed; one that only looks close is not', async () => {
+  assert.equal(soundOf('Maier'), soundOf('Meyer'));
+  assert.equal(soundOf('Thomas'), soundOf('Tomas'));
+  assert.notEqual(soundOf('Anna'), soundOf('Hanna'));
+  for (const words of ['Call Anna Meier', 'Ruf Anna an']) {
+    assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, words);
+  }
+  for (const words of ['Ruf die Anna Maier an.', 'Die Anna Maier, ruf sie jetzt an.']) { // the model is sure of the one it reads; which was said, nobody can hear
+    const got = await read(words, says('call', 'Anna Maier', { sure: 0.99 }));
+    assert.ok(got.kind === 'ask' && got.action === 'call', words);
+    assert.deepEqual(got.among.map((one) => one.conversationId).sort(), ['c-maier', 'c-meyer'], words);
+  }
+  for (const sure of [0.55, 0.99]) { // only the first name was said, and the model picks one of the two
+    assert.deepEqual(await read('Can you ruf mal Anna an, I need to talk to her.', says('call', 'Anna Meyer', { sure })), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, String(sure));
+  }
+  assert.deepEqual(await read('Call Hanna'), { kind: 'call', conversationId: 'c-hanna', name: 'Hanna' });
+  const more = [...chats, chat('c-project', 'Projekt Thomas', ['otto', 'mia']), chat('c-berger', 'Paul Berger', ['paul'])];
+  assert.deepEqual(await read('Ruf Thomas an', nobody, [], more), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, 'the end of another name does not get in the way');
+  assert.deepEqual(await read('Ruf Berger an', nobody, [], more), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-berger', name: 'Paul Berger' }] }, 'only its end: asked, not called');
+});
+
+test('the answer to a question back: one of the names, which one, yes, no', async () => {
+  const asked = { action: 'call' as const, among: ['c-meyer', 'c-maier'] };
+  assert.deepEqual(await read({ words: 'The second one', asked }), { kind: 'call', conversationId: 'c-maier', name: 'Anna Maier' });
+  assert.deepEqual(await read({ words: 'Die erste', asked }), { kind: 'call', conversationId: 'c-meyer', name: 'Anna Meyer' });
+  assert.deepEqual(await read({ words: 'Nein, Thomas', asked }), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' });
+  assert.deepEqual(await read({ words: 'Ja', asked: { action: 'join', among: ['c-blue'] } }), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' });
+  assert.deepEqual(await read({ words: 'Nein.', asked }), { kind: 'stop' });
+  assert.deepEqual(await read({ words: 'Anna', asked }, none), { kind: 'more' }, 'still both');
+  const both = { kind: 'ask', action: 'call', among: [MEYER, MAIER] };
+  assert.deepEqual(await read({ words: 'Anna Meyer.', asked: { action: 'call', among: [] }, final: true }), both, '"Call whom?" – a name two of them have');
+  for (const words of ['Anna Meyer, the second one', 'Nein, die zweite', 'I mean the second one, please']) assert.deepEqual(await read({ words, asked }), { kind: 'call', conversationId: 'c-maier', name: 'Anna Maier' }, words);
+});
+
+test('an answer that says more than a name, a number or yes is read by the model, and rings nobody by itself', async () => {
+  const both = { action: 'call' as const, among: ['c-meyer', 'c-maier'] }, one = { action: 'call' as const, among: ['c-thomas'] };
+  const answers = [
+    ...['nicht die erste', 'Not the first one', 'die zweite, aber erst morgen'].map((words) => ({ words, asked: both })),
+    ...['Ja, aber nicht jetzt', 'Yes, but later', 'Nein, nicht Thomas', 'Not Thomas', 'No, Thomas', 'Bloß nicht Thomas anrufen'].map((words) => ({ words, asked: one })),
+    ...['Nein, nicht Thomas', "Don't call Thomas", 'Thomas ist krank'].map((words) => ({ words, asked: both })),
+  ];
+  for (const { words, asked } of answers) {
+    assert.deepEqual(await read({ words, asked }, none), { kind: 'more' }, `${words}: nothing is guessed without a model`);
+    assert.deepEqual(await read({ words, asked }, says('stop')), { kind: 'stop' }, words);
+  }
+  assert.deepEqual(await read({ words: 'Not the first one', asked: both }, says('call', 'Anna Maier')), { kind: 'call', conversationId: 'c-maier', name: 'Anna Maier' }, 'the model hears which one that leaves');
+});
+
+test('names that sound alike stay a question in the answer too, however sure the model is', async () => {
+  const asked = { action: 'call' as const, among: ['c-meyer', 'c-maier'] };
+  assert.deepEqual(await read({ words: 'Anna Meyer', asked }, says('call', 'Anna Maier')), { kind: 'more' }, 'it still names both');
+  assert.deepEqual(await read({ words: 'the one who does the taxes', asked }, says('call', 'Anna Maier')), { kind: 'call', conversationId: 'c-maier', name: 'Anna Maier' }, 'a description names one');
+  assert.deepEqual(await read({ words: 'La segunda', asked }, says('call', 'Anna Maier')), { kind: 'call', conversationId: 'c-maier', name: 'Anna Maier' });
+  assert.deepEqual(await read({ words: 'Quisiera hablar con Anna Meyer', asked: { action: 'call', among: [] } }, says('call', 'Anna Maier')), { kind: 'ask', action: 'call', among: [MAIER, MEYER] }, 'whom? – one of two again');
+});
+
+test('an answer that is a wish of its own is read as one: who is to be told is not rung', async () => {
+  const whom = { action: 'call' as const, among: [] }, words = 'Tell Hanna I am late';
+  const questions: (string | undefined)[] = [];
+  const tells: Model = async (ask) => { questions.push(ask.question?.text); return says('tell', 'Hanna')(ask); };
+  assert.deepEqual(await read({ words, final: true, places: true, asked: whom }, tells), { kind: 'note', text: words, to: { kind: 'chat', id: 'c-hanna', name: 'Hanna' } });
+  assert.deepEqual(questions, ['Call whom?', undefined], 'read once as the answer, once by itself');
+  const at = Date.parse('2026-12-23T08:00:00Z');
+  assert.deepEqual(await read({ words: 'Remind me tomorrow at nine to call Hanna', final: true, places: true, asked: whom }, says('task', undefined, { at })), { kind: 'note', text: 'Remind me tomorrow at nine to call Hanna', at });
+  assert.deepEqual(await read({ words, final: true, places: true, asked: { ...whom, text: 'The offer is ready.' } }, says('tell', 'Hanna')), { kind: 'request', text: `The offer is ready. ${words}` }, 'with a dictation before the question nothing of either goes');
+  for (const want of ['tell', 'add', 'talk', 'unfinished'] as const) {
+    const said = await read({ words: 'Hanna, dinner is ready', final: true, asked: { action: 'call', among: ['c-thomas'] } }, says(want, want === 'tell' ? 'Hanna' : undefined));
+    assert.notEqual(said.kind, 'call', want);
+  }
+});
+
+test('an answer that wants somebody else is a call to them, or a meeting when it is a room', async () => {
+  const thomas = { conversationId: 'c-thomas', name: 'Thomas' };
+  assert.deepEqual(await read({ words: 'No, call Thomas instead', final: true, asked: { action: 'join', among: ['c-blue', 'c-daily'] } }, says('call', 'Thomas')), { kind: 'call', ...thomas });
+  assert.deepEqual(await read({ words: 'Nein, Blue Room', asked: { action: 'call', among: ['c-thomas'] } }), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' });
+  const tell = { action: 'tell' as const, among: ['c-meyer', 'c-maier'], text: 'Tell Anna the train is late' };
+  assert.deepEqual(await read({ words: 'No, call Thomas instead', final: true, asked: tell }, says('call', 'Thomas')), { kind: 'call', ...thomas, text: tell.text }, 'the phone keeps the message as a draft');
+  assert.deepEqual(await read({ words: 'the one who does the taxes', final: true, asked: tell }, says('tell', 'Anna Meyer')), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' } });
+});
+
+test('"Send it to Thomas or Hanna?" – "call him" posts nothing, and a name two of them have rings nobody', async () => {
+  const text = 'Tell him the train is late', tell = { action: 'tell' as const, among: ['c-thomas', 'c-hanna'], text };
+  const thomas = { kind: 'call', conversationId: 'c-thomas', name: 'Thomas', text };
+  for (const words of ['No, call Thomas instead', 'Ruf Thomas an', 'No, call the first one']) {
+    assert.deepEqual(await read({ words, final: true, asked: tell }, says('call', 'Thomas')), thomas, words);
+    assert.deepEqual(await read({ words, asked: tell }, none), { kind: 'more' }, `${words}: nothing is posted without a model either`);
+  }
+  assert.deepEqual(await read({ words: 'Join the blue room', final: true, asked: tell }, says('join', 'Blue room')), { kind: 'join', conversationId: 'c-blue', name: 'Blue room', text });
+  for (const picked of ['Anna Meyer', 'Anna Maier']) for (const among of [tell.among, ['c-meyer', 'c-maier']]) {
+    const said = await read({ words: 'No, call Anna Meyer instead', final: true, asked: { ...tell, among } }, says('call', picked));
+    assert.deepEqual(said, { kind: 'ask', action: 'call', among: picked === 'Anna Meyer' ? [MEYER, MAIER] : [MAIER, MEYER], text }, `${picked} of ${among.join()}`);
+  }
+  const phone = chat('c-phone', 'Phone Builder', ['builder']);
+  for (const words of ['Thomas', 'the first one, please']) assert.deepEqual(await read({ words, asked: tell }), { kind: 'send', text, to: { kind: 'chat', id: 'c-thomas', name: 'Thomas' } }, words);
+  assert.deepEqual(await read({ words: 'Phone Builder', asked: { ...tell, among: ['c-phone', 'c-hanna'] } }, nobody, [], [...chats, phone]), { kind: 'send', text, to: { kind: 'chat', id: 'c-phone', name: 'Phone Builder' } }, 'in a name it is no verb');
+});
+
+test('one request has one limit: a second reading gets what the first one left, and without it the words go all the same', async () => {
+  const limits: (number | undefined)[] = [];
+  const near = `Build the page. ${NEAR}.`;
+  const slow: Model = async (ask) => { limits.push(ask.by); return limits.length === 1 ? { want: 'end', sure: 0.95 } : undefined; };
+  assert.deepEqual(await read(near, slow), { kind: 'send', text: 'Build the page' });
+  assert.equal(limits.length, 2);
+  assert.ok(limits[0]! > NOW && limits[0]! < NOW + 10_000, 'before the phone gives up (WakeTalk.READ_MS)');
+  assert.equal(limits[1], limits[0]);
+});
+
+test('a task whose room somebody else reads is marked, also when it is an agent\'s', async () => {
+  const add = 'Schick das an die Aufgabe mit dem Handy: der Ton fehlt auch', name = 'Phone: the second screen goes black';
+  const own = { id: 't-phone', title: name, assigneeKind: 'agent', assigneeId: 'otto', createdBy: 'human' };
+  const at = (get: () => unknown, members: object[] = []) => ({ ...(s as object), chats: { members: () => members }, tasks: { ...(s as { tasks: object }).tasks, get }, db: { get: () => undefined, all: () => [] }, log: { warn: () => {} } }) as never;
+  const placed = async (deps: never) => { const said = await spokenCommand(deps, { words: add, places: true }, chats, new Set(), says('add', name)); return said.kind === 'note' ? said.to : said; };
+  const to = { kind: 'task', id: 't-phone', name };
+  assert.deepEqual(await placed(at(() => own, [{ memberId: 'human', kind: 'human' }, { memberId: 'otto', kind: 'agent' }])), to);
+  assert.deepEqual(await placed(at(() => own, [{ memberId: 'per_12345678', kind: 'human' }])), { ...to, people: true });
+  assert.deepEqual(await placed(at(() => { throw new Error('closed'); })), { ...to, people: true }, 'not known counts as read by others');
+});
+
+/** The end word as recognizers bent it when it was said (the runs in apps/android/hotword/README.md), and something that only sounds like it. */
+const BENT = ['Mission compete', 'Mischen komplett', 'Mischen Kompit', 'Mischenkomplit', 'mischen complite', 'Mission, komplett', 'Mission completed'];
+const NEAR = 'Nischen kommen';
+/** The end word as a recognizer starts a sentence with it. */
+const End = `${END_WORD[0].toUpperCase()}${END_WORD.slice(1)}`;
+
+test('the end word as the last one finishes a dictation, in German and English; the old send words are only words', async () => {
+  for (const [words, text] of [
+    [`I want this to be built, the button should be blue. ${End}.`, 'I want this to be built, the button should be blue'],
+    [`Bau mir bitte eine Seite für den Laden ${END_WORD}`, 'Bau mir bitte eine Seite für den Laden'],
+    [`Bau mir eine Seite, ${END_WORD}!`, 'Bau mir eine Seite'],
+    [`-k, ich brauche eine Übersicht über alle offenen Rechnungen. ${End}`, 'ich brauche eine Übersicht über alle offenen Rechnungen'],
+  ]) {
+    for (const final of [false, true]) assert.deepEqual(await read({ words, final }, none), { kind: 'send', text }, words);
+    assert.deepEqual(await read(words, says('task')), { kind: 'send', text }, words);
+  }
+  for (const words of ['I want this to be built. Send to Autark.', 'Bau mir eine Seite. Schick das an Autark!', 'Bau mir eine Seite, send to task', 'Bau mir eine Seite. Als Aufgabe senden']) {
+    assert.deepEqual(await read(words, says('unfinished')), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, none), { kind: 'request', text: words }, 'every word of it stays');
+  }
+  assert.deepEqual(await read(`${End}, the word that ends it, should be green`, says('unfinished')), { kind: 'more' }, 'inside a sentence it is a word');
+  assert.deepEqual(await read(End), { kind: 'more' }, 'nothing said yet');
+  assert.deepEqual(await read({ words: End, final: true }), { kind: 'request', text: '' }, 'and it is no request itself');
+});
+
+test('a pause to think is no end: a request goes on until the end word or a long silence', async () => {
+  assert.deepEqual(await read('Ich möchte, dass das gebaut wird, und zwar', says('unfinished')), { kind: 'more' });
+  const long = 'I want you to call Thomas back tomorrow and ask him about the offer and then write down what he says about it';
+  assert.deepEqual(await read(long, says('task', undefined, { sure: 0.7 })), { kind: 'more' });
+  assert.deepEqual(await read({ words: long, final: true }, says('task', undefined, { sure: 0.7 })), { kind: 'request', text: long }, 'a long text with a call in it is no call');
+});
+
+test('one word stops it', async () => {
+  for (const words of ['Stopp', 'Stop.', 'Abbrechen', 'Ruf Thomas an. Nein, abbrechen!', 'Cancel, please', 'Stopp Stopp', 'Ruf Thomas an. Stop stop stop!']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  assert.notDeepEqual(await read('Stop the server at night and', says('unfinished')), { kind: 'stop' });
+  const long = 'Bau mir eine Seite für den Laden mit allen offenen Rechnungen und schick sie mir';
+  assert.deepEqual(await read(`${long}. Stopp.`), { kind: 'stop' }, 'a sentence of its own');
+  for (const words of [`${long}, und wenn das nicht geht, stopp`, 'Build a page for the shop with all the open invoices, send it to me, and if it fails, stop.']) {
+    assert.deepEqual(await read(words, says('task')), { kind: 'note', text: words }, words);
+    assert.deepEqual(await read(words, none), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, none), { kind: 'request', text: words }, 'nothing dictated is dropped');
+  }
+});
+
+test('what the rules do not settle the model reads, with the people, rooms and open tasks in front of it', async () => {
+  const asked: ReadingAsk[] = [];
+  assert.deepEqual(await read('Ruf die Entwickler an', async (ask) => { asked.push(ask); return says('call', 'Programmers')(ask); }), { kind: 'call', conversationId: 'c-dev', name: 'Programmers' });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].now, NOW);
+  for (const name of ['Thomas', 'Blue room', 'Phone: the second screen goes black', 'Fetch the parcel']) assert.ok(asked[0].places.some((place) => place.name === name), name);
+  for (const words of ['Ich will mit den Entwicklern reden', 'llama a los programadores', 'Programcıları ara', 'Zadzwoń do programistów']) {
+    assert.deepEqual(await read(words, says('call', 'Programmers')), { kind: 'call', conversationId: 'c-dev', name: 'Programmers' }, words);
+  }
+  assert.deepEqual(await read('Únete a la reunión azul', says('join', 'Blue room')), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' });
+  assert.deepEqual(await read('Ich will zu den Entwicklern', says('call', 'Programmers'), ['c-dev']), { kind: 'join', conversationId: 'c-dev', name: 'Programmers' }, 'they already talk: into that call');
+});
+
+test('"call Thomas back tomorrow" is the model\'s to judge: a short thing to do is kept, one it is not sure of goes on', async () => {
+  const words = 'Call Thomas back tomorrow at nine';
+  assert.deepEqual(await read(words, says('task')), { kind: 'note', text: words });
+  assert.deepEqual(await read(words, says('task', undefined, { sure: 0.6 })), { kind: 'more' });
+  assert.deepEqual(await read({ words, final: true }, says('task', undefined, { sure: 0.6 })), { kind: 'request', text: words });
+  assert.deepEqual(await read('Call the people from', says('unfinished')), { kind: 'more' });
+  const long = `${'I want the page to be blue and to load faster and '.repeat(4)}then show it to me`;
+  assert.deepEqual(await read(long, says('task')), { kind: 'more' }, 'a longer request waits for its end word');
+});
+
+test('a model that is not sure calls nobody: it is asked back at once', async () => {
+  const unsure = says('call', 'Hanna', { sure: 0.4, second: 'Anna Meyer' });
+  const both = { kind: 'ask', action: 'call', among: [{ conversationId: 'c-hanna', name: 'Hanna' }, MEYER] };
+  assert.deepEqual(await read('Call Jana', unsure), both);
+  assert.deepEqual(await read({ words: 'Call Jana', final: true }, unsure), both);
+  assert.deepEqual(await read('Call Xaver', says('call')), { kind: 'ask', action: 'call', among: [] }, 'at the first pause, not after twenty seconds');
+  assert.deepEqual(await read('Call and a mayor.', says('call', 'Anna Maier')), { kind: 'ask', action: 'call', among: [MAIER, MEYER] }, 'however sure the model is, nobody hears which Anna');
+  assert.deepEqual(await read('Ich hätte gern die Anna am Telefon', says('call', 'Anna Maier')), { kind: 'ask', action: 'call', among: [MAIER, MEYER] });
+});
+
+test('a message goes to the agent or group it names, words for a task into that task – where the phone can send there', async () => {
+  const tell = 'Dile a los programadores que el botón no funciona';
+  assert.deepEqual(await read({ words: tell, places: true }, says('tell', 'Programmers')), { kind: 'note', text: tell, to: { kind: 'chat', id: 'c-dev', name: 'Programmers' } });
+  assert.deepEqual(await read({ words: `${tell}. ${End}.`, places: true }, says('tell', 'Programmers')), { kind: 'send', text: tell, to: { kind: 'chat', id: 'c-dev', name: 'Programmers' } }, 'with the end word at once');
+  const add = 'Schick das an die Aufgabe mit dem Handy: der Ton fehlt auch';
+  assert.deepEqual(await read({ words: add, places: true }, says('add', 'Phone: the second screen goes black')), { kind: 'note', text: add, to: { kind: 'task', id: 't-phone', name: 'Phone: the second screen goes black' } });
+  assert.deepEqual(await read({ words: add, places: true }, says('add', 'Fetch the parcel')), { kind: 'note', text: add, to: { kind: 'task', id: 't-own', name: 'Fetch the parcel', people: true } }, 'a person reads it there too');
+  for (const words of [tell, add]) assert.deepEqual(await read(words, says(words === tell ? 'tell' : 'add')), { kind: 'note', text: words }, 'an older phone sends it without a place');
+  assert.deepEqual(await read({ words: add, places: true }, says('add', 'Phone: the second screen goes black', { sure: 0.4 })), { kind: 'note', text: add }, 'not sure which task: no title is said aloud, the router finds it');
+});
+
+test('a message for one of two that sound alike is asked back, and its words come back with the answer', async () => {
+  const words = 'Sag Anna Meier, dass ich später komme';
+  assert.deepEqual(await read({ words, places: true }, says('tell', 'Anna Meyer')), { kind: 'ask', action: 'tell', among: [MEYER, MAIER], text: words });
+  assert.deepEqual(await read({ words: 'Die zweite', places: true, asked: { action: 'tell', among: ['c-meyer', 'c-maier'], text: words } }), { kind: 'send', text: words, to: { kind: 'chat', id: 'c-maier', name: 'Anna Maier' } });
+  assert.deepEqual(await read({ words: 'hm, weiß nicht', final: true, places: true, asked: { action: 'tell', among: ['c-meyer', 'c-maier'], text: words } }, none), { kind: 'request', text: `${words} hm, weiß nicht` }, 'no answer drops nothing');
+  const long = `Tell Anna Meier ${'that the first page needs a blue button and a larger text, '.repeat(3)}please`;
+  assert.deepEqual(await read({ words: long, places: true }, says('tell', 'Anna Meyer')), { kind: 'note', text: long }, 'a longer dictation is not interrupted');
+});
+
+test('a reminder carries its time, a message does not', async () => {
+  const at = NOW + 3_600_000, words = 'Rappelle-moi dans une heure de sortir le gâteau';
+  assert.deepEqual(await read({ words, places: true }, says('task', undefined, { at })), { kind: 'note', text: words, at });
+  assert.deepEqual(await read(words, says('task', undefined, { at })), { kind: 'note', text: words }, 'an older phone keeps the words, the time stands in them');
+  assert.deepEqual(await read({ words: 'Tell the programmers I come in an hour', places: true }, says('tell', 'Programmers', { at })), { kind: 'note', text: 'Tell the programmers I come in an hour', to: { kind: 'chat', id: 'c-dev', name: 'Programmers' } });
+});
+
+test('talk near the phone sends nothing and rings nobody', async () => {
+  for (const words of ['Und dann hat Thomas gesagt, wir müssen das Dach reparieren', 'The weather tomorrow: rain in the north']) assert.deepEqual(await read(words, says('talk')), { kind: 'more' }, words);
+});
+
+test('stop in any wording, but only when the model is very sure: it drops what was said', async () => {
+  assert.deepEqual(await read('Laisse tomber', says('stop')), { kind: 'stop' });
+  assert.deepEqual(await read('Laisse tomber', says('stop', undefined, { sure: 0.7 })), { kind: 'more' });
+});
+
+test('without a helper model an exact name still works and nothing is guessed', async () => {
+  assert.equal((await read('Call Thomas', none)).kind, 'call');
+  assert.equal((await spokenCommand(s, { words: 'Call Thomas' }, chats, new Set())).kind, 'call');
+  assert.deepEqual(await read({ words: 'Ruf die Entwickler an', final: true }, none), { kind: 'ask', action: 'call', among: [] });
+  assert.deepEqual(await read({ words: 'Mach das Licht aus', final: true }, none), { kind: 'request', text: 'Mach das Licht aus' });
+});
+
+test('command words bent by a metre of air still count right after "Hey Autark" (as the emulator\'s runs wrote them down)', async () => {
+  for (const words of ['-cruft Thomas an.', 'Grüfft Thomas an.', 'Kruft Thomas an.', 'Cole Thomas.', 'Cold Thomas']) {
+    assert.deepEqual(await read(words), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, words);
+  }
+  for (const words of ['Dritte Montagsrunde bei.', '3. Montagsrunde bei.', 'Joined the Montagsrunde']) {
+    assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-monday', name: 'Montagsrunde' }, words);
+  }
+  for (const words of ['Abwischen.', 'Cunts.', 'Stoff', 'Stoch.', 'Stab!', 'Stach.']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  for (const words of ['Stoff für die Vorhänge', 'Stock', 'Stadt', 'Dach']) assert.deepEqual(await read({ words, final: true }, none), { kind: 'request', text: words }, words);
+  for (const words of ['Rufe Annammeier an.', 'Ruf eine Meier an.', 'Rufe an der Meier an.']) { // the name in one word, or only its end
+    assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, words);
+  }
+  const staff = [...chats, chat('c-staff', 'Staff', ['otto', 'mia'])];
+  assert.deepEqual(await read({ words: 'Staff.', asked: { action: 'call', among: [] } }, nobody, [], staff), { kind: 'call', conversationId: 'c-staff', name: 'Staff' }, 'a chat of that name is no stop');
+  assert.deepEqual(await read('Stoff.', nobody, [], staff), { kind: 'stop' }, 'one that only sounds like the chat still is');
+  assert.deepEqual(await read({ words: 'It is cold, Thomas is ill', final: true }, none), { kind: 'request', text: 'It is cold, Thomas is ill' }, 'a bent word in a sentence is only a word');
+});
+
+test('the end word bent as recognizers wrote it counts, running on and alone, and never when a chat is called that', () => {
+  for (const heard of BENT) {
+    for (const words of [`Write it down. ${heard}.`, `Write it down ${heard}`]) assert.equal(ended(words), 'Write it down', words);
+    assert.equal(ended(`Write it down. ${heard}.`, [heard]), undefined, `${heard}, a name`);
+  }
+  assert.equal(ended(`Write it down. ${End}.`, [End]), 'Write it down', 'said as it is, it is the end word');
+});
+
+test('what only sounds like the end word ends nothing by itself: the model is asked where it is near, nobody where it is not', () => {
+  for (const words of ['When the user is in, show session complete', 'Tell them that the mission is complete', 'It has to be complete', `Write it down. ${NEAR}`]) {
+    assert.equal(ended(words), undefined, words);
+    assert.ok(nearlyEnded(words), words);
+  }
+  for (const words of ['Ruf mich an, wenn du eine Stunde später kommen willst', 'Das bleibt zwischen uns', 'Mach die Liste bis Freitag fertig', 'The commission meets on Monday']) {
+    assert.equal(ended(words) ?? nearlyEnded(words), undefined, words);
+  }
+});
+
+test('a sentence that ends in "complete" or "komplett" is no end word: it goes on, whole', async () => {
+  for (const words of ['Mark the meeting complete.', 'Mark the message complete.', 'Mark the migration complete.', 'Is the machine complete?', 'Is the new version complete?', 'Das ändert meine Meinung komplett.', 'Ich habe die Maschine komplett', 'Nimm die Messung komplett', 'Wir zahlen die Mieten komplett.', 'Sag das Meeting komplett']) {
+    assert.equal(ended(words), undefined, words);
+    assert.deepEqual(await read(words, says('unfinished')), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, none), { kind: 'request', text: words }, words);
+  }
+  assert.equal(ended('Sag es Mischa komplett', ['Mischa']), undefined, 'a name before it');
+});
+
+test('the end word said again because it was misheard: the tries before it are not sent along', async () => {
+  for (const words of [`The invoice is paid. Vision komplette. ${End}.`, `The invoice is paid. ${End}. ${End}.`, `The invoice is paid. Vision komplette. ${NEAR}. ${End}`]) {
+    assert.deepEqual(await read(words, none), { kind: 'send', text: 'The invoice is paid' }, words);
+  }
+  assert.deepEqual(await read(`Tell them that the mission is complete. ${End}.`, none), { kind: 'send', text: 'Tell them that the mission is complete' }, 'a sentence with more in it stays');
+  assert.deepEqual(await read(`Vision komplette. ${End}.`), { kind: 'more' }, 'nothing said yet');
+});
+
+test('a command word at the end of a longer dictation: the model alone decides whether it is meant as one', async () => {
+  const before = 'I want the button on the first page to be blue and the text under it a little larger than now.';
+  const call = `${before} Call Thomas.`;
+  assert.deepEqual(await read(call, says('call', 'Thomas')), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas', text: before }, 'the dictation goes along');
+  for (const sure of [0.4, 0.7]) assert.deepEqual(await read(call, says('call', 'Thomas', { sure })), { kind: 'more' }, 'out of a longer dictation it rings only when the model is very sure');
+  assert.equal((await read('Get me Thomas on the line', says('call', 'Thomas', { sure: 0.7 }))).kind, 'call', 'a short wish is one with less');
+  assert.deepEqual(await read(call, says('task')), { kind: 'note', text: call }, 'or as a part of what is to be done');
+  const anna = `${before} Call Anna.`;
+  assert.deepEqual(await read({ words: anna, places: true }, says('call', 'Anna Meyer')), { kind: 'ask', action: 'call', among: [MEYER, MAIER], text: before });
+  assert.deepEqual(await read(anna, says('call', 'Anna Meyer')), { kind: 'more' }, 'an older phone would lose the dictation over the question');
+  const near = `${before} ${NEAR}.`;
+  assert.deepEqual(await read(near, says('end')), { kind: 'send', text: before.slice(0, -1) }, 'what only sounds like the end word: the model says whether it is');
+  assert.deepEqual(await read(near, says('task')), { kind: 'note', text: near }, 'no end word after all: every word of it stays');
+  const stop = 'Schreib dem Team, dass ich morgen später komme. Abwischen.';
+  assert.deepEqual(await read(stop, says('stop')), { kind: 'stop' }, 'a short one is taken back');
+  assert.deepEqual(await read(stop, says('stop', undefined, { sure: 0.6 })), { kind: 'more' });
+  const long = `${before} Laisse tomber.`;
+  assert.deepEqual(await read({ words: long, places: true }, says('stop')), { kind: 'stop', text: long }, 'a longer one goes back with it: the phone keeps it as a draft');
+  assert.deepEqual(await read(long, says('stop')), { kind: 'more' }, 'an older phone would throw it away');
+  assert.deepEqual(await read({ words: `${before} Stop.`, places: true }), { kind: 'stop' }, 'the stop word itself drops it, without a model');
+  assert.deepEqual(await read('Mach den Server jeden Abend um zehn aus und wenn etwas nicht geht, dann ist stop', says('stop')), { kind: 'more' }, 'part of the request: nothing is dropped');
+});
+
+test('without a helper model a command word in a longer dictation stays part of it, and nothing said is dropped', async () => {
+  const words = 'I want the button on the first page to be blue and the text under it a little larger. Call Thomas.';
+  assert.deepEqual(await read(words, none), { kind: 'more' });
+  for (const said of [words, 'It is cold, Thomas is ill', 'Schreib dem Team, dass ich später komme. Abwischen.']) assert.deepEqual(await read({ words: said, final: true }, none), { kind: 'request', text: said });
+});
+
+test('a thought to note is one without the end word, and calls nobody – German and English', async () => {
+  for (const words of ['Notiere dir, dass die Tür im Keller klemmt.', 'Notiert ihr, dass die Tür klemmt', 'Notiere: Milch kaufen', 'Bitte notier dir mal Milch', 'Kannst du dir notieren, dass morgen Regen kommt?', 'Schreib dir auf, dass ich Thomas anrufen muss.',
+    'Schreib mir Milch und Brot auf', 'Merk dir den blauen Raum', 'Mach dir eine Notiz: Angebot an Berger', 'Erinnere mich daran, Thomas anzurufen', 'Note that the cellar door is stuck.', 'Take a note: call Thomas tomorrow', 'Write down milk and bread', 'Please remember that Hanna is away', 'Remind me to call Thomas']) {
+    for (const model of [none, says('note'), says('task')]) for (const final of [false, true]) assert.deepEqual(await read({ words, final }, model), { kind: 'note', text: words }, words);
+    assert.deepEqual(await read(`${words} ${End}.`, none), { kind: 'send', text: words.replace(/[.?]$/, '') }, 'with the end word at once');
+  }
+  for (const words of ['Notiere dir', 'Notiere dir, dass', 'Take a note', 'Schreib dir auf', 'Die Notizen sind fertig', 'Schreib dem Berger eine Mail', 'Ich merke mir das', 'The note is in the kitchen']) {
+    assert.deepEqual(await read(words, none), { kind: 'more' }, words);
+  }
+});

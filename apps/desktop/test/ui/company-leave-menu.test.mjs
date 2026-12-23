@@ -1,4 +1,4 @@
-// Stanislaus 21.12.2026 – a company's ⋯ › Delete… asks one question: only this device or all my devices. The real profile menu
+// Stanislaus 21.12.2026 – a company's ⋯ › Delete… asks one question: delete it from this device, or remove the person from it. The real profile menu
 // and confirm dialog in a real renderer, with a stand-in RPC (no runtime: a full window shows only its own one company, so the
 // ⋯ of another one cannot be reached there) and a stand-in Android shell over the port (no phone). Checks what each answer
 // sends – companies.leave, companies.remove, the app's {t:'leave', id, all} – and that Cancel sends nothing; an older app
@@ -13,7 +13,7 @@ import { chromium } from 'playwright';
 const root = path.resolve(import.meta.dirname, '../..');
 const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
 
-test('Delete… asks only this device or all my devices, on the PC and in the phone app', { timeout: 120_000 }, async (t) => {
+test('Delete… asks: from this device, or the person from the company – on the PC and in the phone app', { timeout: 120_000 }, async (t) => {
   const bundle = (options) => build({
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
@@ -64,13 +64,13 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
   const pick = (dialog, label) => dialog.locator('label.dialog-choice', { hasText: label }).click();
   const shoot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 
-  await t.test('the PC: ⋯ › Delete… › All my devices is companies.leave, Only this device companies.remove, Cancel nothing', async () => {
+  await t.test('the PC: ⋯ › Delete… › "Remove <person> from <company>" is companies.leave, "Delete from this device" companies.remove, Cancel nothing', async () => {
     const { page, errors } = await open({ viewport: { width: 1000, height: 760 } }, () => {
       // The desktop bridge's shape only (platform.ts reads connect); no Electron, no real company.
       window.workforce = { connect() {}, platform: 'win32', files: {} };
       window.fixtureCompanies = [
         { id: null, label: 'Teydra Lab', folder: 'workspace', current: true, role: 'owner', linkedPcs: [{ name: 'Laptop', online: true }] },
-        { id: 'c-north', label: 'Northlight Studio', folder: 'company-2', current: false, running: true, role: 'employee', linkedPcs: [{ name: 'Studio PC', online: true }] },
+        { id: 'c-north', label: 'Northlight Studio', folder: 'company-2', current: false, running: true, role: 'employee', linkedPcs: [{ name: 'Studio PC', online: true }], profile: { id: 'p1', name: 'Kim Berger' } },
       ];
     });
     const dialog = page.getByRole('dialog', { name: 'Delete Northlight Studio?' });
@@ -87,15 +87,14 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
     const sent = () => page.evaluate(() => window.rpcCalls.filter(({ method }) => method === 'companies.leave' || method === 'companies.remove'));
 
     await ask();
-    const here = dialog.getByRole('radio', { name: /Only this device/ });
-    const all = dialog.getByRole('radio', { name: /All my devices/ });
-    assert.equal(await here.isChecked(), true, 'only this device is picked first');
+    const here = dialog.getByRole('radio', { name: /Delete from this device/ });
+    const all = dialog.getByRole('radio', { name: /Remove Kim Berger from Northlight Studio/ });
+    assert.equal(await here.isChecked(), true, 'this device is picked first');
     assert.equal(await all.isChecked(), false);
     const text = (await dialog.textContent()) ?? '';
     assert.match(text, /Your other devices keep it/);
     assert.match(text, /one that is off now deletes it when it next connects/);
-    assert.match(text, /You leave the company: it takes you off its people/, 'an employee is told they leave');
-    await pick(dialog, 'All my devices');
+    await pick(dialog, 'Remove Kim Berger');
     assert.equal(await all.isChecked(), true);
     await shoot(page, 'pc-delete-question');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -103,7 +102,7 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
     assert.deepEqual(await sent(), [], 'Cancel sends nothing');
 
     await ask();
-    await pick(dialog, 'All my devices');
+    await pick(dialog, 'Remove Kim Berger');
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'companies.leave'), undefined, { timeout: 5000 });
     assert.deepEqual(await sent(), [{ method: 'companies.leave', params: { id: 'c-north' } }]);
@@ -145,16 +144,16 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
     const leaves = () => page.evaluate(() => window.shellMessages.filter(({ t }) => t === 'leave' || t === 'forget' || t === 'switch'));
 
     await ask();
-    assert.equal(await dialog.getByRole('radio', { name: /Only this phone/ }).isChecked(), true, 'only this phone is picked first');
+    assert.equal(await dialog.getByRole('radio', { name: /Delete from this phone/ }).isChecked(), true, 'this phone is picked first');
     assert.match((await dialog.textContent()) ?? '', /one that is off now deletes it when it next connects/);
-    await pick(dialog, 'All my devices');
+    await pick(dialog, 'Remove Kim from Northlight Studio');
     await shoot(page, 'phone-delete-question');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await leaves(), [], 'Cancel sends nothing, and the ⋯ switches nothing');
 
     await ask();
-    await pick(dialog, 'All my devices');
+    await pick(dialog, 'Remove Kim from Northlight Studio');
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForFunction(() => window.shellMessages.some(({ t }) => t === 'leave'), undefined, { timeout: 5000 });
     assert.deepEqual(await leaves(), [{ t: 'leave', id: 'north', all: true }]);
@@ -163,6 +162,22 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForFunction(() => window.shellMessages.filter(({ t }) => t === 'leave').length === 2, undefined, { timeout: 5000 });
     assert.deepEqual(await leaves(), [{ t: 'leave', id: 'north', all: true }, { t: 'leave', id: 'north', all: false }]);
+
+    // The longest names stay readable: the choices wrap, nothing runs out of the dialog.
+    const [company, person] = ['Weingut Sonnenhang & Söhne Familienbetrieb Gesellschaft mbH', 'Maximiliana Hohenberger-Winterfeld'];
+    await page.evaluate((rows) => { document.documentElement.dataset.theme = 'system'; window.toPage({ t: 'status', connected: true, leave: true, offers: true }); window.toPage({ t: 'companies', list: rows }); }, [list[0], { id: 'north', name: company, person }]);
+    await menuButton.click();
+    await page.getByRole('button', { name: `More for ${company}` }).click({ timeout: 5000 });
+    await page.getByRole('menuitem', { name: /Delete…/ }).click();
+    const long = page.getByRole('dialog');
+    await long.getByRole('radio', { name: `Remove ${person} from ${company}` }).waitFor({ state: 'attached', timeout: 5000 });
+    assert.match((await long.textContent()) ?? '', /add it to this phone again/);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role=dialog] *')].some((el) => el.getBoundingClientRect().right > innerWidth)), false);
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(250);
+      await shoot(page, `phone-delete-long-names-${colorScheme}`);
+    }
     assert.deepEqual(errors, [], 'no page errors');
   });
 });

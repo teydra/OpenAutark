@@ -146,8 +146,9 @@ routing.image  routing.video  routing.music  routing.sound
   key. I prepare it: I look in the provider's Console whether there is no payment method and no auto-reload and what credit is
   left, and give them that finding with the key's name. A new key behind the account starts without the mark.
 - When a chosen model cannot run (its plan signed out, removed or used up for hours), another connected one takes the turn at
-  once: the strongest for whoever leads, a clever one of good value for the others. The chat says once which and why, the choice
-  stays, and the agent is back on it as soon as it can run.
+  once, for every agent by the same rule: one about as strong by the benchmarks, of those the cheaper. A clearly weaker one only
+  answers while nothing near can run, and then it is the strongest of them. The chat says once which and why, the choice stays,
+  and the agent is back on it as soon as it can run. A part that names a cheap model runs on that model.
 - What a company must never use for its agents: `wf call models.setPolicy '{"policy":{"avoid":["codex","openai","gpt"]}}'`. A word is
   a connection (`codex`, `openai`), a maker (`gpt`, wherever it is hosted) or one model's id; nothing chosen, named or standing in
   gets past it. The call replaces the company's list and its default `effort`; `{"policy":{}}` empties both. My tool `models.list`

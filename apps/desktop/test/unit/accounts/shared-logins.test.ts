@@ -156,6 +156,14 @@ test('signing out in one company signs the one login out for both: no linked PC\
   assert.equal(signedOut.has(first.db, first.service.get('acc_lena')!), false, 'a working login ends the mark for both');
 });
 
+/** A company folder's own database, with a plan in each of these homes. */
+function book(dir: string, homes: string[]): void {
+  const db = new Db(path.join(dir, 'workforce.db'));
+  migrate(db);
+  for (const at of homes) new AccountRepo(db).save(row(path.basename(at), { provider: 'claude', auth: 'cli', home: at }));
+  db.close();
+}
+
 test('persons told apart on one PC: a sign-in in the old shared folder is offered to the person whose company uses it, not to the other one', async (t) => {
   const { root, logins, home } = pc(t);
   const first = path.join(root, 'first');
@@ -170,13 +178,8 @@ test('persons told apart on one PC: a sign-in in the old shared folder is offere
   const theirs = home('acc_stan', credentials('r1'), 'stan@example.com');
   const both = home('acc_both', credentials('r2'), 'both@example.com');
   home('acc_loose', credentials('r3'), 'loose@example.com'); // no company's account names it
-  const book = (dir: string, homes: string[]) => {
-    const db = new Db(path.join(dir, 'workforce.db'));
-    migrate(db);
-    for (const at of homes) new AccountRepo(db).save(row(path.basename(at), { provider: 'claude', auth: 'cli', home: at }));
-    db.close();
-  };
   book(folder.stan, [theirs, both]);
+  book(folder.stan2, []);
   book(folder.isa, [both]);
   const found = async (dataDir: string) => {
     const app = { dataDir, companies };
@@ -218,20 +221,24 @@ test('older company homes: only other companies of this local profile, read-only
   mkdirSync(unnoted);
   writeFileSync(path.join(unnoted, '.credentials.json'), credentials('old'));
   writeFileSync(path.join(unnoted, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'older@example.com' } }));
-  make(dataDir, 'acc_here');
+  // A home no company's plan names: nobody can say who signed in there.
+  make(first, 'acc_loose');
+  book(first, [dir, unnoted]);
+  book(dataDir, [make(dataDir, 'acc_here')]);
   const separate = path.join(root, 'company-3');
   make(separate, 'acc_separate');
   writeFileSync(path.join(separate, LOCAL_PROFILE_FILE), JSON.stringify({ id: '00000000-0000-0000-0000-000000000003' }));
   const gone = path.join(root, 'company-4');
-  make(gone, 'acc_gone');
+  book(gone, [make(gone, 'acc_gone')]);
   writeFileSync(path.join(gone, REMOVED_FILE), '');
   const other = path.join(root, 'company-5');
-  make(other, 'acc_other');
+  book(other, [make(other, 'acc_other')]);
   make(other, 'default'); // reserved for the CLI's actual default home
   const linked = path.join(root, 'company-6');
   mkdirSync(linked);
   writeFileSync(path.join(linked, 'settings.json'), JSON.stringify({ profile: { name: 'Lena' } }));
   symlinkSync(path.join(separate, 'accounts'), path.join(linked, 'accounts'), 'junction');
+  book(linked, []);
   assert.equal(profileLogins(app), logins);
   const h = harness({ app, accounts: logins, homeDir: path.join(root, 'user') });
   h.login.codex = false;

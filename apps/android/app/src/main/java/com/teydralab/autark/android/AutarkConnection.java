@@ -3,13 +3,15 @@
 // tells it what the person did elsewhere: an answer from a headset button or a watch (onAnswer → the same Accept as the notice's:
 // the app opens on the call), a reject (onReject → calls.decline), a hang-up from the system's own call controls (onDisconnect →
 // the page ends its voice, CallSession ends). The connection turns active when CallSession says the Accept reached the app, and
-// ends (setDisconnected, destroy) with the ring or the call; audio is the page's (the WebView), Telecom only knows the call is on
-// – setAudioModeIsVoip(true). Main thread only.
-// Never: answers or rejects by itself, or touches the page's audio.
+// ends (setDisconnected, destroy) with the ring or the call. The sound itself is the page's (the WebView, setAudioModeIsVoip(true)),
+// but while the call is active Telecom owns the phone's sound mode, the audio focus and the route (2.1.195): route() asks it for one,
+// and what it answers goes to CallAudioRoute.telecom. Main thread only.
+// Never: answers or rejects by itself, or decides about the route (CallAudioRoute).
 package com.teydralab.autark.android;
 
 import android.content.Context;
 import android.net.Uri;
+import android.telecom.CallAudioState;
 import android.telecom.Connection;
 import android.telecom.DisconnectCause;
 import android.telecom.TelecomManager;
@@ -36,6 +38,18 @@ final class AutarkConnection extends Connection {
     void active() {
         accepted = true;
         setActive();
+    }
+
+    /** CallAudioRoute: the call's sound goes to `route` (CallAudioRouteRule's word); Telecom does it a moment later and says so below. */
+    @SuppressWarnings("deprecation")
+    void route(String route) {
+        CallAudioState state = getCallAudioState();
+        setAudioRoute(CallAudioRouteRule.toTelecom(route, state == null ? 0 : state.getSupportedRouteMask()));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onCallAudioStateChanged(CallAudioState state) {
+        if (accepted && state != null) CallAudioRoute.telecom(app, state.getRoute());
     }
 
     void finish(int cause) {

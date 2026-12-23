@@ -151,11 +151,18 @@ public final class LeaveTest {
 
         String leave = between(main, "@Override public void leave(String id, boolean all)", "/** The Delete… the page confirmed");
         check(leave.contains("forgetting != null || deleting != null || companies.portOf(id) < 0) return;"), "a second Delete…, a running Forget or an unknown company change nothing");
-        check(leave.contains("if (all && !CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }") && leave.indexOf(".keep(id,") > leave.indexOf("switchTo(id)") && leave.indexOf(".keep(id,") < leave.indexOf("deleting = id;"), "all my devices: the wish is on the disk before a PC is asked or anything goes; only this phone keeps none");
+        check(leave.contains("if (!all && !PhonePc.isOwn(this, id)) { deleteHere(id); return; }") && leave.indexOf("deleteHere(id)") < leave.indexOf("switchTo(id)"), "only this phone: no switch, no wait for a PC");
+        check(leave.contains("if (PhonePc.isOwn(this, id)) { confirmForget(); return; }") && leave.indexOf("confirmForget()") > leave.indexOf("switchTo(id)") && leave.indexOf("confirmForget()") < leave.indexOf(".keep(id,"), "a company that lives on this phone: the app asks first, and no wish is kept before its yes");
+        String only = between(main, "private void deleteHere(String id)", " is deleted from this phone.\");");
+        check(only.contains("if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;"), "it runs beside nothing else");
+        check(only.contains("if (!OfferRows.keep(companies, wishes, id, System.currentTimeMillis())) { told(leaveNotKept(name)); return; }") && only.indexOf("OfferRows.keep(") < only.indexOf("forgetConfirmed()") && only.indexOf("OfferRows.keep(") < only.indexOf("owed.begin("), "its signed goodbye is on the disk before anything goes");
+        check(only.contains("if (id.equals(companies.currentId())) { forgetConfirmed(); return; }"), "the company on screen goes with the Forget as it was");
+        check(only.contains("wishes.drop(id);") && only.indexOf("owed.begin(") < only.indexOf("wishes.drop(id);") && only.indexOf("wishes.drop(id);") < only.indexOf("forgetBehind("), "a delete that could not start keeps no goodbye");
+        check(leave.contains("if (!CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }") && leave.indexOf(".keep(id,") > leave.indexOf("switchTo(id)") && leave.indexOf(".keep(id,") < leave.indexOf("deleting = id;"), "all my devices: the wish is on the disk before a PC is asked or anything goes");
         check(leave.indexOf("switchTo(id)") < leave.indexOf("deleting = id;") && leave.contains("if (!id.equals(companies.currentId())) return;"), "another company comes to the front first; a refused switch changes nothing");
         check(main.contains("static final long LEAVE_PC_MS = 15_000;") && main.contains("static final long LEAVE_LINK_MS = 20_000;"), "bounded waits");
         String now = between(main, "private void deleteNow()", "/** Main thread, after the PC's answer to phone.leave");
-        check(now.contains("if (!deletingAll) { deleting = null; forgetConfirmed(); return; }"), "only this phone: the Forget as it was");
+        check(!main.contains("deletingAll") && !now.contains("forgetConfirmed("), "only a leave on all devices waits here");
         check(now.contains("if (asked == null) { deleting = null; leaveAlone(id, name); return; }") && now.indexOf("leaveAlone(id, name); return; }") < now.indexOf("leaveOnPc("), "no PC reached: the phone leaves alone");
         check(now.contains("asked.leaveOnPc(LEAVE_PC_MS, (kept) -> MAIN.post(() -> leaveAnswered(id, name, kept)));") && !now.contains("forgetConfirmed(false") && !now.contains("forgetLeft("), "all my devices with a linked PC forgets nothing before its answer");
         String answered = between(main, "private static void leaveAnswered(", "/** Stanislaus 21.12.2026 (\"wenn es keine");
@@ -165,7 +172,7 @@ public final class LeaveTest {
         check(alone.indexOf("if (companies.portOf(id) < 0) return;") >= 0 && alone.indexOf("if (companies.portOf(id) < 0) return;") < alone.indexOf("notLeft(id, name);"), "a company already gone (a PC's {t:'left'} meanwhile) is never said to be still here");
         check(alone.contains("if (forgetting != null || !id.equals(companies.currentId())) {") && alone.contains("if (!id.equals(forgetting)) notLeft(id, name);") && main.contains("private void notLeft(String id, String name) { CompanyLink.wishes(this).drop(id); told(leaveNotKept(name)); }"), "leaving alone only for the company in front; else nothing changed, said so, and no wish stays");
         // A confirmed Delete is never dropped: with no screen open it goes without one.
-        check(main.contains("if (shown != null) shown.deleteNow(); else deleteUnseen(); };") && main.contains("leaveUnseen(deletingApp, null, id, false, deletingAll);"), "the wait ends with no screen: it still goes");
+        check(main.contains("if (shown != null) shown.deleteNow(); else deleteUnseen(); };") && main.contains("leaveUnseen(deletingApp, null, id, false, true);"), "the wait ends with no screen: it still goes");
         check(answered.contains("if (shown == null) { leaveUnseen(deletingApp, null, id, kept, !kept); return; }"), "the PC's answer with no screen: a yes as a leave, a no as alone");
         check(leave.contains("deletingApp = getApplicationContext();"), "the app is kept for it");
         String unseen = between(main, "private static void leaveUnseen(", "/** A waiting Delete… goes once");
@@ -196,7 +203,7 @@ public final class LeaveTest {
 
         // 2.1.118: when the kept wish is told, and what a process that ended in between still does.
         String unfinished = between(main, "for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())", "List<String> live = new ArrayList<>();");
-        check(unfinished.contains("if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told, !wish.told);"), "a start deletes what a process that ended left standing, before its company opens");
+        check(unfinished.contains("if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told || wish.alone, !wish.told && !wish.alone);"), "a start deletes what a process that ended left standing, before its company opens");
         check(count(main, "LeaveJob.tell(") == 3 && between(main, "private void forgetCurrent(", "private void reopen()").contains("LeaveJob.tell(this);") && between(main, "private static void forgetNative(", "private void forgetNote()").contains("LeaveJob.tell(app);"), "told as soon as the company is off this phone");
         check(between(main, "String added = companies.add(paired);", "if (parked && companies.setCurrent(shown))").contains("LeaveJob.tell(this)"), "a pairing that withdraws a wish leaves no job behind");
         check(count(main, "LeaveJob.front(this, true)") == 1 && count(main, "LeaveJob.front(this, false)") == 1, "and whenever the app comes to the front");

@@ -12,6 +12,7 @@ on:
       - apps/desktop/scripts/install-runtime.sh
       - apps/desktop/scripts/build.mjs
       - apps/desktop/src/runtime/cli.ts
+      - apps/desktop/src/runtime/wf-cli/wf.ts
       - .github/release-ci/runtime-tarball-check.sh
       - .github/workflows/runtime-tarball.yml
   workflow_dispatch:
@@ -45,7 +46,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --no-fund --no-audit
       - name: Build the headless runtime and pack the tarball
-        run: node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs
+        run: node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs
       - name: Check the tarball as a cloud PC gets it
         run: bash ../../.github/release-ci/runtime-tarball-check.sh
       - uses: actions/upload-artifact@v4

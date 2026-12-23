@@ -1,7 +1,7 @@
 // Owns: host checks of WordEar with the app's own net (res/raw/hey_autark.bin) on sound files (test/phoneuse/hotword): "Hey
-// Autark" said in German and English by voices the net was never trained on is heard once, within half a second of its end,
-// though it begins right after the ear was started (each clip is only 1.3 s long up to there);
-// other sentences – look-alikes among them – are not; the numbers are front.py's; blocks of any size give the same.
+// Autark" said in German and English (clips.txt says by whom) is heard once, within half a second of its end, though it begins
+// right after the ear was started (each clip is only 1.3 s long up to there); other sentences – look-alikes among them – are
+// not, or the text check refuses them; the numbers are front.py's; blocks of any size give the same.
 // Never: the measurement (hotword/README.md has it: hits and false alarms over hours) or a real person on a real phone.
 package com.teydralab.autark.android.phoneuse;
 
@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 public final class WordEarTest {
     private static int assertions;
@@ -52,6 +53,9 @@ public final class WordEarTest {
         return out;
     }
 
+    /** One call. The net may cross its limit twice around the end of it; the app asks it no more after the first time (WakeEar). */
+    private static boolean once(List<Integer> at) { return !at.isEmpty() && at.get(at.size() - 1) - at.get(0) <= SpokenAudio.RATE / 2; }
+
     public static void main(String[] args) throws Exception {
         byte[] net = Files.readAllBytes(ROOT.resolve("app/src/main/res/raw/hey_autark.bin"));
         WordEar ear = new WordEar(net);
@@ -59,25 +63,41 @@ public final class WordEarTest {
         String first = null;
         for (String line : new String(Files.readAllBytes(CLIPS.resolve("clips.txt")), StandardCharsets.UTF_8).split("\r?\n")) {
             if (line.isEmpty() || line.startsWith("#")) continue;
-            String[] parts = line.split("\t"); // file, the sample where the words end or -, what is said
+            String[] parts = line.split("\t"); // file, the sample where the words end or - or ~, what is said
             if (first == null) first = parts[0];
             short[] sound = sound(parts[0]);
             ear.clear();
             List<Integer> at = heard(ear, sound, 320);
-            if (parts[1].equals("-")) {
+            if (parts[1].equals("~")) { // so close that the ear takes it: then the text check has to know better
+                no++;
+                check(!at.isEmpty(), parts[0] + " is not taken any more: write - for it in clips.txt");
+                check(!WakeWord.heard(parts[2]), parts[0] + " (“" + parts[2] + "”) is not the words for the text check");
+            } else if (parts[1].equals("-")) {
                 no++;
                 check(at.isEmpty(), parts[0] + " (“" + parts[2] + "”) is not the words, heard at " + at);
             } else {
                 yes++;
                 int end = Integer.parseInt(parts[1]);
-                check(at.size() == 1, parts[0] + " (“" + parts[2] + "”) is heard once, not " + at);
+                check(once(at), parts[0] + " (“" + parts[2] + "”) is heard once, not " + at);
                 check(at.get(0) > end - 3_200 && at.get(0) < end + 8_000, parts[0] + " is heard as the words end (" + end + "), not at " + at);
                 ear.clear();
                 List<Integer> small = heard(ear, sound, 7);
-                check(small.size() == 1 && Math.abs(small.get(0) - at.get(0)) <= 320, "blocks of 7 samples hear the same: " + small + " " + at);
+                check(once(small) && Math.abs(small.get(0) - at.get(0)) <= 320, "blocks of 7 samples hear the same: " + small + " " + at);
             }
         }
         check(yes >= 4 && no >= 4, "clips of both kinds: " + yes + " " + no);
+
+        // a room's hiss over the words, as loud as named here, and the net is only fairly sure (0.63, 0.62): too little for a phone
+        // whose panel would open, enough for the locked one (WordEar.LOCKED). Another net or limit needs another loudness.
+        for (String one : new String[] { "kerstin-room-3.wav 370", "vctk-room-7.wav 2100" }) {
+            String name = one.split(" ")[0];
+            int loud = Integer.parseInt(one.split(" ")[1]);
+            short[] hiss = sound(name);
+            Random random = new Random(1);
+            for (int i = 0; i < hiss.length; i++) hiss[i] = (short) Math.max(-32768, Math.min(32767, hiss[i] + Math.round(loud * random.nextGaussian())));
+            check(heard(new WordEar(net), hiss, 320).isEmpty(), name + " with a hiss is below the file's limit");
+            check(once(heard(new WordEar(net, WordEar.LOCKED), hiss, 320)), name + " with a hiss is heard on the locked phone");
+        }
 
         // rows.u8: front.py's bytes for the first clip. A byte may differ by one where the two round a half differently.
         byte[] rows = Files.readAllBytes(CLIPS.resolve("rows.u8"));

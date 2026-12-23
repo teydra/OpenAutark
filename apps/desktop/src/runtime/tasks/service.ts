@@ -39,6 +39,7 @@ import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
+import { agentsWord, newResult, type NewResult } from './result-again.ts';
 import type { Spent } from '../../shared/model/tasks.ts';
 
 
@@ -261,12 +262,10 @@ export class TaskServiceImpl implements TaskService {
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
-    const checks = (input.evidence ?? []).filter((item) => item.passed !== undefined);
-    const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref?.trim()) && checks.every((item) => item.passed);
     const task = this.mutate(id, draft => {
       draft.status = input.status;
       draft.result = {
-        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : verified ? 'verified' : 'claimed_by_agent',
+        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : agentsWord(input.status, input.evidence ?? []),
         ...(input.alsoHandled?.length ? { alsoHandled: input.alsoHandled } : {}), ...(input.followUps?.length ? { followUps: input.followUps } : {}),
         ...(input.answer !== undefined ? { answer: input.answer } : {}), ...(input.quiet ? { quiet: true as const } : {}),
       };
@@ -278,6 +277,9 @@ export class TaskServiceImpl implements TaskService {
     this.life.finished(task, by, before);
     return task.kind === 'quest' ? this.views([this.require(id)])[0] : view; // its to-dos ended after `view`
   }
+
+  /** Another result for a task that ended, by the one who ended it (tasks/result-again.ts). */
+  newResult(id: string, input: NewResult, by: string): TaskView { return newResult(this, id, input, by); }
 
   /**
    * "Done" on a repeating task ends this round, not the task: a person's to-do moves to its next time (an agent's task

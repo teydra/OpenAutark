@@ -57,6 +57,26 @@ test('a phone installed again is one entry on every PC, with a new number, once 
   assert.equal(signed(a), 1, 'signed by the CEO\'s device: the old key stays out for good');
 });
 
+test('"Add to this device" on a phone the company still lists: its fresh key is one entry with the old one, once it links', async () => {
+  const { a, b } = await company();
+  const mark = await phone('one');
+  const old = await pair(a, { about: { mark } });
+  await link(a, old, mark);
+  await level(a, b);
+  later(HOUR, a, b);
+  await unlink(a, old);
+  const pub = phoneKeys().publicKey.export({ format: 'jwk' }).x!;
+  const info = { id: 'dev_freshfresh01', pub, kind: 'phone' as const, addresses: [], name: a.dev.numbers.device(old)!.name };
+  const grant = await a.dev.remote.linkPhone(info, { person: a.dev.numbers.user(1)!.name }, { mark });
+  assert.ok(grant, 'one tap');
+  await level(a, b);
+  const fresh = a.dev.numbers.deviceByKey(pub)!.n;
+  assert.deepEqual(phonesOf(a), [old, fresh], 'the old way in stays until the new one is in use');
+  later(1000, a, b);
+  await link(a, fresh, mark);
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [fresh], `${pc.dev.name}: one entry`);
+});
 test('the phone keeps the id it uses now when two entries become one, also when that is the older entry', async () => {
   const { a, b } = await company();
   const mark = await phone('one');

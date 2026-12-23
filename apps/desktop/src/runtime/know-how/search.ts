@@ -18,13 +18,13 @@
 // read instead), or reaches a host outside the open web (public-host.ts).
 
 import type { ToolContext } from '../tools/types.ts';
-import { pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
+import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
 import { searchWeb, type SearchFetch, type SearchResult } from '../tools/builtin/web-search.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import { starsText } from '../library/entry.ts';
 import { findRepos } from './github.ts';
 import { placed, placesOf } from './places.ts';
-import { publicHost, publicName, type AddressesOf } from './public-host.ts';
+import { openWebAgent, publicHost, publicName, type AddressesOf } from './public-host.ts';
 import { readFound, type AskPage, type FoundPage } from './read.ts';
 
 /** A page of the list waits this long for its site; the search itself has its own limit (web-search.ts). */
@@ -59,12 +59,20 @@ export function keptPage(url: string, now: number): FoundPage | undefined {
 /** The way out: the request, and what a name stands for (public-host.ts). */
 export interface Outside { fetch: FetchFn; addresses: AddressesOf }
 
+/** One request whose connection goes only to addresses judged at that moment (public-host.ts openWebAgent). */
+const openWebFetch = (out: Outside): FetchFn => async (url, init) => {
+  try { return await out.fetch(url, { ...init, dispatcher: openWebAgent(out.addresses) } as Parameters<FetchFn>[1]); } catch (error) {
+    const cause = (error as { cause?: unknown } | null)?.cause; // fetch wraps what the lookup said
+    throw cause instanceof NotPublic ? cause : error;
+  }
+};
+
 /**
  * Asks one address on the agent's gated path. A stranger's address, or where it redirects to, never reaches this PC or its
  * network. `open`: the gate let this very site through for the call.
  */
 export function asker(ctx: Pick<ToolContext, 'services' | 'agent'>, out: Outside, signal: AbortSignal, open = false): AskPage {
-  return (url): Promise<PageAnswer> => pageFor(ctx.services.security, ctx.agent.id, url, { signal, fetch: out.fetch, asked: open, onlyHosts: (host) => publicHost(host, out.addresses, signal) });
+  return (url): Promise<PageAnswer> => pageFor(ctx.services.security, ctx.agent.id, url, { signal, fetch: openWebFetch(out), asked: open, onlyHosts: (host) => publicHost(host, out.addresses, signal) });
 }
 
 /** `known`: a listed place. It is said on the address line, where no stranger's words stand. */

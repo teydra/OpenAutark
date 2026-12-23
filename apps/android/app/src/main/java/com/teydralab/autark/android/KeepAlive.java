@@ -8,7 +8,8 @@
 // own "running in the background" notice instead). The connection's state shows in the app's own status line, never here. It
 // holds no socket of its own – it only keeps the app's process alive with the screen off, so the connection
 // (relay/PhoneConnection) and the background socket with its notifications (phoneuse/UseLink, AppNotices) go on.
-// MainActivity starts it once paired (a plain start while on screen, which then goes foreground); while it runs, start()
+// MainActivity starts it once paired (a plain start, which then goes foreground), with its screen or, after a restart of the
+// phone, an update or an ended process, without one (linkBehind); while it runs, start()
 // does nothing, so a notice the person swiped away (Android 13+) stays away. "Forget this phone" stops it.
 // Owner 19.11.2026 ("der Call soll weitergehen", the same for dictation): while the page's voice is live (NativePort
 // 'voice.live', MainActivity → voice()) the service is also of type microphone – the page starts its voice while on
@@ -33,8 +34,10 @@
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
 // 16.12.2026 (task 2.1.29, "Hey Autark"): while this phone's switch is on (phoneuse/Hotword) the service is also of type microphone
-// – set while the app is in front – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off; no wake lock (the
-// listener runs only with the screen on). holdsMicrophone stays the page's voice alone.
+// – from the app in front, or by itself behind the accessibility service, which hands Android's right to the microphone on (after a
+// restart or an update) – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off, or why it does not listen
+// just now (hears, 22.12.2026). The wake lock for the locked phone's listener (Hotword.LOCKED) is TodoButton's, which knows when it
+// is dark. holdsMicrophone stays the page's voice alone.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -52,6 +55,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import java.util.Locale;
 import java.util.Objects;
@@ -75,6 +79,8 @@ public final class KeepAlive extends Service {
      *  no service exists yet; the service follows it in apply(). */
     private static boolean pageVoice;
     private static String pageKind;
+    /** The page's voice is up, not only starting: its call's sound can be told from another app's (CallSound.connected). */
+    private static boolean pageConnected;
     /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
     /** The End of the latest shared screen (shares): while it is phoneEnd, the notice says that the screen is shared. */
@@ -83,6 +89,8 @@ public final class KeepAlive extends Service {
     private static boolean nativeCall;
     /** "Hey Autark" listens (phoneuse/Hotword): the microphone type, and its own notice while no voice is live. */
     private static boolean hotword;
+    /** That notice's title: that it listens, or what keeps it from listening (WakeWhen). */
+    private static String hears = "Listening for \u201cHey Autark\u201d";
     private boolean listening;
     private boolean live;
     private String kind;
@@ -100,14 +108,19 @@ public final class KeepAlive extends Service {
     private long since;
     private PowerManager.WakeLock awake;
 
-    /** Starts the service (from the app on screen); nothing while it runs already. */
+    /** Starts the service (from the app on screen, or from MainActivity.linkBehind); nothing while it runs already. */
     public static void start(Context context) {
         if (running) return;
         Context app = context.getApplicationContext();
-        // A plain start from the app on screen: a refused startForeground below then only ends the service. After
+        // A plain start: from the app on screen, from a bound accessibility service, and since Android 12 for the seconds in which a
+        // receiver of BOOT_COMPLETED or MY_PACKAGE_REPLACED may start services. A refused startForeground below then only ends the service. After
         // startForegroundService the same refusal would be a crash nothing can catch ("did not then call startForeground").
         try { app.startService(new Intent(app, KeepAlive.class)); }
-        catch (RuntimeException refused) { /* started from the background: the next time the app is open starts it */ }
+        catch (RuntimeException refused) {
+            // Android 8 to 11 refuse a receiver the plain start and allow every app the other one, and nothing there refuses the
+            // startForeground that must follow. Later versions: the next time the app is open starts it.
+            if (Build.VERSION.SDK_INT < 31) app.startForegroundService(new Intent(app, KeepAlive.class));
+        }
     }
 
     /** "Forget this phone": no connection is left to keep. */
@@ -126,20 +139,37 @@ public final class KeepAlive extends Service {
     /** The running foreground holds the microphone: the page's voice goes on behind other apps (main thread). */
     public static boolean holdsMicrophone() { return service != null && service.micHeld && service.live; }
 
+    /** A voice of the app is live or about to be, whether or not Android gave the microphone type: "Hey Autark" waits for its end. */
+    public static boolean voiceLive() { return pageVoice || nativeCall || phoneEnd != null; }
+
+    /** What "Hey Autark" does now, as its notice says it (main thread; TodoButton). One the person swiped away stays away. */
+    public static void hears(String title) {
+        if (title.equals(hears)) return;
+        hears = title;
+        if (service == null || !service.listening || !running) return;
+        NotificationManager manager = service.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (shown.getId() == ID) { manager.notify(ID, service.voiceNotice()); return; }
+        }
+    }
+
     /** The running foreground has the microphone type at all (for the page's voice or "Hey Autark"): the log of a deaf listener. */
     public static boolean micTypeHeld() { return service != null && service.micHeld; }
 
-    /** "Hey Autark" is on and may listen, or not (main thread; on: from the app in front). */
+    /** "Hey Autark" is on and may listen, or not (main thread). */
     public static void hotword(Context context, boolean on) {
         hotword = on;
         follow(context);
     }
 
-    /** The page's voice went live or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
-    static void voice(Context context, boolean on, String kind) {
+    /** The page's voice went live, got `connected` or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
+    static void voice(Context context, boolean on, String kind, boolean connected) {
         pageVoice = on;
         pageKind = on ? kind : null;
+        pageConnected = on && connected;
         follow(context);
+        if (pageConnected) CallSound.connected(); // a call that already runs; one that begins with it says so in hold()
     }
 
     /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
@@ -192,7 +222,7 @@ public final class KeepAlive extends Service {
             Runnable phone = phoneEnd;
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
-            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; } // no page to ask: the notice goes by itself
+            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; pageConnected = false; } // no page to ask: the notice goes by itself
             if (nativeCall) { if (shown != null && !pageVoice) shown.voiceStop(); CallSession.end(this); } // an accepted ring's call ends with the page's voice and Telecom's connection
             apply();
             if (!running) stopSelf();
@@ -307,6 +337,7 @@ public final class KeepAlive extends Service {
         if ("call".equals(kind)) {
             CallSound.start(this); // the audio focus, and a look at the sound for as long as the call lasts
             CallAudioRoute.begin(this); // call mode and a call volume that can be heard; the speaker toggle then applies
+            if (pageConnected) CallSound.connected();
         }
     }
 
@@ -353,7 +384,7 @@ public final class KeepAlive extends Service {
         Intent app = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent open = PendingIntent.getActivity(this, ID + 1, app, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent end = PendingIntent.getService(this, ID + 2, new Intent(this, KeepAlive.class).setAction(live ? END : HOTWORD_OFF), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        if (!live) return AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle("Listening for \u201cHey Autark\u201d")
+        if (!live) return AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle(hears)
                 .setContentIntent(open).setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_SERVICE)
                 .setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Off", end).build()).build();
         String title = sharing ? "Sharing your screen" : call ? ("Call running") : ("Recording");
