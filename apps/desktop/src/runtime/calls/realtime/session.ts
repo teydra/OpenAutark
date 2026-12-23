@@ -16,7 +16,7 @@
 import { HUMAN_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
-import { REALTIME_MAX_CHUNK, TAKEN_OVER, callHolder, callRecord, callState } from '../../../shared/model/call.ts';
+import { CALL_ENDED, REALTIME_MAX_CHUNK, TAKEN_OVER, callHolder, callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallDevice, RealtimeOut, RealtimePull } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
@@ -252,7 +252,7 @@ export class RealtimeCalls {
       delegated: (request: string) => { if (!session.handle?.hub) this.handOver(session, request); }, // with the hub the Bridge hands it to the agent
       error: (message: string) => this.push(session, { type: 'error', message }),
       // Without a reason the call itself ended: whoever ended it (the device left, another device took over) names why first.
-      closed: (reason?: string) => { if (reason) this.end(session, reason); else queueMicrotask(() => this.end(session, 'Realtime voice ended.')); },
+      closed: (reason?: string) => { if (reason) this.end(session, reason); else queueMicrotask(() => this.end(session, CALL_ENDED)); },
     };
   }
 

@@ -29,7 +29,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type CallLiveState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -46,10 +46,10 @@ import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type En
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, nameSpeaker, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
-import { REPEAT_SCAN, repeatsRecent, voiceFailed } from './voice-failures.ts';
+import { noteOnce, voiceFailed } from './voice-failures.ts';
 import { quiet } from '../call-row.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
-import { voiceLeaves } from './voice-leaves.ts';
+import { hungUpBy, justTheTwo, voiceLeaves } from './voice-leaves.ts';
 import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
 export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
@@ -66,7 +66,6 @@ export class VoiceCalls {
   private readonly timers: Timers;
   /** How a voice goes once its call ended: its last words, its silent last turn, its close. */
   readonly parting: Parting;
-  /** When a voice hangs up by itself. */
   private readonly hangUps: HangUps;
 
   constructor(deps: VoiceCallsDeps) {
@@ -173,10 +172,10 @@ export class VoiceCalls {
     return { session: raw, hub: held.viaHub === true, close: () => { if (this.voice(callId) === held) this.end(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason, true) };
   }
 
-  /** The last agent left a call between one person and it (tool call.leave): the voice may say its note (`note`), then the call ends. */
-  agentsLeft(callId: string, note: boolean): void {
-    const held = this.voice(callId);
-    if (held?.session && !held.leaving) this.hangUps.leaves(held, note); else this.endCall(callId);
+  /** Every agent left the call, `agentId` as the last (tool call.leave): its voice may still say the `note`, then it goes as if it had hung up itself (voice-leaves.ts). */
+  agentsLeft(call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, note: boolean): void {
+    const held = this.voice(call.callId);
+    if (held?.session) { if (!held.leaving) this.hangUps.leaves(held, note); } else if (justTheTwo(this.s, call)) { hungUpBy(this.s, call, agentId); this.endCall(call.callId); }
   }
 
   /** Another listener of a call's voice events (the Audio Port's transcripts); returns its removal. */
@@ -445,13 +444,6 @@ export class VoiceCalls {
 
   /** The one writer of a call's voice line (a fallback; calls.voiceMiss – 3.1.100): from the voice's agent, else the chat's. */
   note(held: Pick<Held, 'callId' | 'conversationId'> & { agentId?: string }, text: string): void {
-    const agentId = held.agentId ?? (() => { try { return voiceAgentOf(this.s, held.conversationId); } catch { return undefined; } })(); // a group: the chat's line
-    // 5A13 (company-6 1.1.2 #125–#131: "ChatGPT Live didn't connect" seven times in a row): the same line stands once per
-    // chat while it is recent – a new call that fails the same way adds nothing the person does not already read.
-    if (repeatsRecent(quiet(() => this.s.chats.messages(held.conversationId, { limit: REPEAT_SCAN }), []), text, this.s.clock.now())) {
-      quiet(() => this.s.log.info('call voice line not repeated', { callId: held.callId, conversationId: held.conversationId }), undefined);
-      return;
-    }
-    try { this.s.chats.status(held.conversationId, { type: 'note', text, details: { callId: held.callId } }, agentId ? { authorId: agentId } : {}); } catch { /* the chat is gone */ }
+    noteOnce(this.s, held, text, held.agentId ?? quiet(() => voiceAgentOf(this.s, held.conversationId), undefined)); // a group: the chat's line
   }
 }
