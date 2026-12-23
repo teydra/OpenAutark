@@ -189,7 +189,7 @@ const status = tool('phone.status', { device: /dev_\w+/.exec(firstLook)?.[0] ?? 
 /** Phone steps in `opened` before its tail. */
 const HEAD = 7;
 const covered = (said) => /"?covered"?\s*[:=]\s*true/.test(said);
-/** Android 16 on 23.12. (step 'restart'), one wake of 27: Android's lock screen stood there after the wake, and its window took no touch at all until the
+/** Android 16 on 23.12., one wake in each of two runs ('restart', 'finger-input'): Android's lock screen stood there after the wake, and its window took no touch at all until the
  *  display went off and on. The agent's touches passed the cover and met no window, so nothing opened and nothing leaked. Only when
  *  every touch of the opening ended so, it is opened once more, and the proof says so; anything else stays a failure. */
 let deaf = 0;
@@ -500,6 +500,6 @@ say('MEASURED', 'steps of a stopped run that came again and were dropped, by run
 say('AutarkRelock, all:', relockLines().length, 'lines');
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
 writeFileSync(path.join(out, 'relock.log'), relockLines().join('\n')); writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
-say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
+say(failures ? `RESULT ${failures} failed` : 'RESULT all passed', `· KNOWN lines: ${deaf}`);
 writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
 process.exit(failures ? 1 : 0);
