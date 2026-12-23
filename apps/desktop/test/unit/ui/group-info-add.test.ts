@@ -12,7 +12,7 @@ import { Node, tinyDocument } from '../../helpers/dom-node.ts';
 import { test, transformSync } from '../../helpers/esbuild-gate.ts';
 import * as leave from '../../../src/ui/chat/leave.ts';
 
-function details(t: TestContext, permissions: string[], direct = false) {
+function details(t: TestContext, permissions: string[], { direct = false, meeting = false } = {}) {
   const root = new Node('main');
   const doc = Object.assign(new Node('document'), tinyDocument, { activeElement: root });
   class Element extends Node {
@@ -25,12 +25,15 @@ function details(t: TestContext, permissions: string[], direct = false) {
   const calls: unknown[] = [];
   const agents = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Ben' }, { id: 'c', name: 'Cy', archivedAt: 1 }];
   const noop = () => null;
+  const chat = { id: meeting ? 'meeting' : 'group', settings: { direct, room: meeting }, members: [{ kind: 'agent', memberId: 'a' }] };
   const modules: Record<string, any> = {
     preact, 'preact/hooks': hooks, 'preact/jsx-runtime': jsx, 'preact/compat': compat, '@preact/signals': signals,
     'icons.tsx': { Icon: noop }, 'leave.ts': leave,
     'session.ts': { can: (key: string) => permissions.includes(key) },
     'people.ts': { isPersonSession: () => false, colleagues: () => [{ id: 'p', name: 'Pat', status: 'active' }] },
-    'store.ts': { agents: { value: agents }, knownAgentMap: { value: new Map(agents.map(a => [a.id, a])) }, conversations: {} },
+    'guest-host.ts': { guestAccess: () => 'off' },
+    'open-meeting.ts': { meetingName: () => 'Meeting', canInvite: () => false },
+    'store.ts': { conversationMap: { value: new Map([[chat.id, chat]]) }, agents: { value: agents }, knownAgentMap: { value: new Map(agents.map(a => [a.id, a])) }, conversations: {} },
     'rpc.ts': { rpc: { call: (...args: unknown[]) => calls.push(args) } },
     'avatar.tsx': { agentMembers: () => ['a'] }, 'chat-naming.ts': { otherPeople: () => [] },
     'context-menu.tsx': { useContextMenu: noop }, 'working.ts': { workingIn: () => [] },
@@ -55,9 +58,11 @@ function details(t: TestContext, permissions: string[], direct = false) {
   modules['ui.tsx'] = { Icon: noop, AgentAvatar: noop, Popover: modules['popover.tsx'].Popover };
   for (const name of ['PeopleMembers', 'Members', 'Advanced']) load('chat/details/' + name + '.tsx');
   load('chat/ChatDetails.tsx');
-  const chat = { id: 'group', settings: { direct }, members: [{ kind: 'agent', memberId: 'a' }] };
+  load('meeting/MeetingSettings.tsx');
   act(() => preact.render([
-    preact.h(modules['ChatDetails.tsx'].ChatDetails, { chat }),
+    meeting
+      ? preact.h(modules['MeetingSettings.tsx'].MeetingSettings, { conversationId: chat.id })
+      : preact.h(modules['ChatDetails.tsx'].ChatDetails, { chat }),
     preact.h(modules['panel.tsx'].PanelHost, {}),
   ], root as any));
   const buttons = (name: string) => root.all('button').filter(b => (b.attributes['aria-label'] ?? b.textContent) === name);
@@ -92,9 +97,25 @@ test('Group info keeps search, Profile and Notes visible and offers Add only ins
 
 for (const extra of [[], ['chats.archive', 'chats.delete']]) {
   test('membership without update exposes only Add under Advanced even with ' + JSON.stringify(extra), t => {
-    const { root, click } = details(t, ['chats.members', ...extra]);
+    const { root, click, buttons, calls } = details(t, ['chats.members', ...extra]);
+    assert.equal(buttons('Add member').length, 0);
     click('Advanced');
     assert.equal(root.all('section').find(s => s.attributes['aria-label'] === 'Advanced')?.textContent, 'AdvancedAdd member');
+    click('Add member');
+    click('Ben');
+    assert.deepEqual(calls, [['chats.members', { id: 'group', add: ['b'] }]]);
+  });
+}
+
+for (const permissions of [['chats.members'], ['chats.members', 'chats.update']]) {
+  test('Meeting settings keeps Add in Members with ' + permissions.join(' and '), t => {
+    const { root, click, calls, buttons } = details(t, permissions, { meeting: true });
+    assert.equal(buttons('Advanced').length, 0);
+    const members = root.all('section').find(s => s.attributes['aria-label'] === 'Members');
+    assert.ok(members?.contains(buttons('Add member')[0]!));
+    click('Add member');
+    click('Ben');
+    assert.deepEqual(calls, [['chats.members', { id: 'meeting', add: ['b'] }]]);
   });
 }
 
@@ -102,8 +123,14 @@ for (const [label, permissions, direct] of [
   ['read only', [], false], ['update only', ['chats.update'], false],
   ['direct', ['chats.members', 'chats.update'], true], ['direct membership only', ['chats.members'], true],
 ] as const) {
-  test(label + ' has no Add member', t => {
-    const { buttons, click } = details(t, [...permissions], direct);
+  test('Meeting settings ' + label + ' has no Add member', t => {
+    const { buttons } = details(t, [...permissions], { direct, meeting: true });
+    assert.equal(buttons('Ada').length, 1);
+    assert.equal(buttons('Add member').length, 0);
+  });
+
+  test('Chat details ' + label + ' has no Add member', t => {
+    const { buttons, click } = details(t, [...permissions], { direct });
     if (permissions.some(p => p === 'chats.update')) click('Advanced');
     else assert.equal(buttons('Advanced').length, 0);
     assert.equal(buttons('Add member').length, 0);
