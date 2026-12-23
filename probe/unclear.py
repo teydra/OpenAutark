@@ -7,7 +7,7 @@ from base import *
 from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready, speaks
 from spoken import spoken as voiced
 
-KEEP = re.compile(r'^(PHONE (?!page: (?!call))|GARBLE |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
+KEEP = re.compile(r'^(PHONE (?!page: (?!call))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
 NOTE = 'Sent from the locked phone'  # BubbleLock.NOTE_TEXT
 LEFT = r'CALL (tasks\.addLine|messages\.send) '
 
@@ -16,11 +16,39 @@ def taps(case):
     return any(what != 'lock' for _, what in case.get('act', []))
 
 
+SCRAPS = ['Hier o.', 'Hey, au.', 'Tio.', 'Here au.', 'He ao.']  # what the hearing wrote of humming and singing after the name (run of 23.12.)
+MORE = {'kind': 'more', 'meant': 'unsure'}
+FINAL = {'empty': {'kind': 'request', 'text': '', 'meant': 'unsure'}, 'words': {'kind': 'request', 'text': '=', 'meant': 'unsure'}}  # the PC's answer after its change, and before it
+
+
+def voice_of(notes, vowel):
+    """A made-up voice on a melody, [(Hz, seconds)]: harmonics under the mouth's resonances, with some vibrato. 'm' is humming."""
+    peaks = {'m': [(260, 60, 1), (1100, 120, .06)], 'a': [(750, 90, 1), (1200, 110, .6), (2600, 170, .2)], 'o': [(450, 80, 1), (850, 90, .5), (2500, 170, .1)]}[vowel]
+    out, phase = [], 0.0
+    for hz, long in notes:
+        t = np.arange(int(long * RATE)) / RATE
+        f = hz * (1 + .012 * np.sin(2 * np.pi * 5.5 * t))
+        turn = phase + 2 * np.pi * np.cumsum(f) / RATE
+        phase = turn[-1]
+        tone = sum(np.sin(k * turn) / k * sum(high / (1 + ((k * hz - at) / wide) ** 2) for at, wide, high in peaks) for k in range(1, int(min(3800, RATE / 2.2) / hz)))
+        edge = np.minimum(1, np.minimum(t, t[::-1]) / .06)
+        out.append(tone * (.25 + .75 * edge))
+    out = np.concatenate(out)
+    return out / np.abs(out).max()
+
+
+TUNE = [(196, .5), (220, .5), (247, .7), (220, .4), (196, .9), (165, .6), (196, .9)]
+
+
 def sound_of(case, take):
     out = []
     for part in case['parts']:
         if isinstance(part, (int, float)):
             out.append(np.zeros(int(part * RATE)))
+        elif part in ('HUM', 'SING'):
+            loud = np.abs(out[0]).max()
+            tune = voice_of(TUNE, 'm') if part == 'HUM' else np.concatenate([voice_of(TUNE[:4], 'a'), voice_of(TUNE[4:], 'o')])
+            out.append((tune * loud * .7).astype(out[0].dtype))
         elif part.startswith('OTHER '):  # somebody else in the room
             who = mouth('en') if case['lang'] == 'en' else PiperVoice.load(f'{VOICE}/de2.onnx')
             out.append(voiced(who, part[6:], take + 2))
@@ -43,6 +71,8 @@ def prepare(case):
     choice = case.get('choice', 'send')
     tell(cmd='deaf', what='')
     tell(cmd='garble', **{'as': 'Hey,', 'first': case.get('first', '')})
+    tell(cmd='scraps', list=[])
+    tell(cmd='standin')
     tell(cmd='locked', choice=choice)
     time.sleep(1)
     if case.get('phone') == 'unlocked':
@@ -64,6 +94,10 @@ def prepare(case):
         time.sleep(1)
     if case.get('deaf'):
         tell(cmd='deaf', what=case['deaf'])
+    if case.get('scraps'):
+        tell(cmd='scraps', list=SCRAPS)
+    if case.get('final'):
+        tell(cmd='standin', more=MORE, final=FINAL[case['final']])
     return now
 
 
@@ -116,6 +150,11 @@ def attempt(case, take):
         time.sleep(3 if case.get('act') else 1)
     got['after'] = state()
     tell(cmd='deaf', what='')
+    if case.get('scraps'):
+        asked = time.time()
+        tell(cmd='tap', what='field')
+        field = wait('PHONE field:', asked, 5)
+        got['field'] = field and field[1].split('PHONE field:', 1)[1].strip()
     has, left = waiting(), list(had or [])
     if has is not None:
         got['new'] = []
@@ -150,6 +189,8 @@ def judge(case, got):
         return ['RIG the name was heard after all']
     if case.get('first') and not taps(case) and expect != 'gone' and not has('^PHONE looks in doubt'):
         return ['RIG it was in no doubt']
+    if case.get('final') and not has('^STANDIN .*"final": ?true'):
+        return ['RIG the last answer was never asked for']
     if new is None:
         wrong.append('nobody could see what waits')
     new = new or []
@@ -174,6 +215,15 @@ def judge(case, got):
             wrong.append('missing: ' + ', '.join(misses(text)))
     elif expect == 'gone':
         wrong += ['it left the phone'] * bool(sent) + ['it waits on the phone'] * bool(new) + ['it said something'] * bool(spoken_lines(events))
+        if not has('^PHONE listening,'):
+            wrong.append('the turn has no end')
+    elif expect == 'nothing':  # a silent end, or that it did not understand; no scrap of it anywhere
+        wrong += ['it left the phone'] * bool(sent) + ['it waits on the phone'] * bool(new)
+        wrong += [f'it said: {line}' for line in spoken_lines(events) if not re.search('did not understand|nicht verstanden', line)]
+        if got.get('field') is None:
+            wrong.append('nobody could see the line')
+        elif got['field']:
+            wrong.append('it stands in the line: ' + got['field'])
         if not has('^PHONE listening,'):
             wrong.append('the turn has no end')
     elif expect == 'call':

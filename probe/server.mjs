@@ -153,7 +153,12 @@ async function afterwards(line, words, look, read) {
  *  name too often. What stands before the request's first word becomes `as`, and the name heard alone becomes `as`: what the hearing
  *  really did with 18 of 40 lost calls ("Hey, would you fancy ..."). Everything behind it stays as it was heard, and each one is a GARBLE line. */
 let garble; // { as, first }
+/** Humming: what the hearing wrote of it in the run of 23.12. ("Hier o.", "Hey, au."), one after the other, whatever it hears here (driver: scraps). */
+let scraps = [], scrap = 0;
+/** The PC's answers to words in doubt, given by the rig (driver: standin { more, final }); the final one's text "=" is the words themselves. */
+let standin;
 function bent(text, alone) {
+  if (scraps.length) { const to = scraps[scrap++ % scraps.length]; log('GARBLE ' + JSON.stringify({ alone, from: text, to })); return to; }
   if (!garble || !text.trim()) return text;
   let to = text;
   if (alone) to = garble.as;
@@ -264,6 +269,11 @@ async function answer(method, params, look) {
     case 'calls.said':
       if (deaf === 'said') throw new Error('no reading now');
       if (deaf === 'late') return new Promise(() => {});
+      if (standin && params.doubt === true && params.unsure !== true) {
+        const read = params.final === true ? standin.final : standin.more, given = read.text === '=' ? { ...read, text: String(params.words ?? '') } : read;
+        log('STANDIN ' + JSON.stringify({ final: params.final === true, words: params.words, read: given, look }));
+        return given;
+      }
       if (params.unsure === true) return { kind: 'named', named: await named(String(params.words ?? ''), look) };
       { // as in rpc/handlers/calls.ts
         const after = String(params.after ?? ''), read = (model) => spokenCommand(services, params, chats, new Set(), model);
@@ -314,6 +324,8 @@ http.createServer((request, response) => {
     const cmd = JSON.parse(body);
     if (cmd.cmd === 'lang') { lang = cmd.lang; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'garble') { garble = cmd.first ? { as: cmd.as, first: cmd.first } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
+    if (cmd.cmd === 'scraps') { scraps = cmd.list ?? []; scrap = 0; log('DRIVER ' + body.trim()); response.end('ok'); return; }
+    if (cmd.cmd === 'standin') { standin = cmd.final ? { more: cmd.more, final: cmd.final } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'deaf') { deaf = cmd.what; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'away') { away = Date.now() + cmd.seconds * 1000; phone?.destroy(); log('DRIVER ' + body.trim()); response.end('ok'); return; }
     phone?.write(body.trim() + '\n'); log('DRIVER ' + body.trim()); response.end('ok'); });

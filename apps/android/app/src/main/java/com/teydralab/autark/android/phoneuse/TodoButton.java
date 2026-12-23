@@ -5037,6 +5037,7 @@ final class TodoButton {
     /** THROWAWAY: a finger on the mic or Send – the views' own click, so everything behind it is the app's. */
     void testTap(String what) {
         if (what.equals("open")) { show(Look.PANEL); TestLink.log("tap open: panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant()); return; } // what a tap on the round bubble does
+        if (what.equals("field")) { TestLink.log("field: " + (field == null ? "" : field.getText())); return; }
         if (what.equals("clear")) { setText("", 0); show(Look.DOT); return; }
         View view = what.equals("mic") ? mic : sendIcon;
         boolean shown = view != null && view.isShown();
