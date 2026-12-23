@@ -367,44 +367,53 @@ def clone(voices, said, part, tag, out, seconds):
     torch.set_num_threads(int(os.environ.get("THREADS", 2)))
     model = Qwen3TTSModel.from_pretrained(os.environ["QWEN"], device_map="cpu", dtype=torch.float32)
     files, sets, began, tried, kept = sorted(glob.glob(f"{voices}/*.wav"))[mine::of], {}, time.time(), 0, 0
+    def say(what, limit):  # what: (text, language, prompt). A batch takes as long as its longest text, so short ones go together
+        with torch.no_grad():
+            made, rate = model.generate_voice_clone(text=[w[0] for w in what], language=[QWEN[w[1]] for w in what],
+                                                    voice_clone_prompt=[w[2] for w in what], max_new_tokens=limit)
+        return [even(y, rate) for y in made]
+
     while time.time() - began < float(seconds):
-        for k in rng.permutation(len(files)):
+        order = rng.permutation(len(files))
+        for some in (order[i:i + 4] for i in range(0, len(order), 4)):
             if time.time() - began > float(seconds):
                 break
-            home = os.path.basename(files[k]).split("-")[1]
-            lang = said if said != "own" else home if home in QWEN and rng.random() < .5 else "de"
-            call, near, other, then = texts(rng, "cmn" if lang == "zh" else lang)
-            what = [call(), call(), call(), call(), pick(rng, then), near(), near(), other()]
-            x, rate = soundfile.read(files[k], dtype="float32")
-            with open(files[k][:-3] + "txt", encoding="utf-8") as f:
-                text = f.read()
-            with torch.no_grad():  # with the recording before it the way of speaking goes along, without it only the voice
-                prompt = model.create_voice_clone_prompt(ref_audio=(x, rate), ref_text=text, x_vector_only_mode=bool(rng.random() < .25))
-                made, rate = model.generate_voice_clone(text=what, language=[QWEN[lang]] * len(what), voice_clone_prompt=prompt, max_new_tokens=60)
-            made = [even(y, rate) for y in made]
-            name = f"{said}-qwen{tag}_{mine}" if said != "own" else f"xx-{home}.qwen{tag}_{mine}"
-            if name not in sets:
-                sets[name] = [Dry(out, f"{name}-{part}") for part in ("yes", "no", "near")]
-            yes, no, wrong = sets[name]
-            who = 40000 + int(k) * of + mine
-            for y in made[:4]:
-                tried += 1
-                if len(y) < RATE // 5 or np.abs(y).max() < .003:
-                    continue
-                first, last = spoken(y)
-                if not .35 < (last - first) / RATE < 1.35:
-                    continue
-                kept += 1
-                start = max(0, first - RATE // 20)
-                y = y[start:last + RATE * 15 // 100]
-                if rng.random() < .5 and len(made[4]) > RATE // 5:
-                    y = np.concatenate([y[:last - start + RATE // 50], np.zeros(int(rng.uniform(0, .45) * RATE), np.float32), made[4][spoken(made[4])[0]:]])
-                yes.add(y, last - start, who)
-            for y, to in ((made[5], wrong), (made[6], wrong), (made[7], no), (made[4], no)):
-                if len(y) > RATE // 5:
-                    to.add(y, -1, who)
-            if tried % 80 == 0 or tried < 9:
-                print("clone", part, tried, "calls, of a usable length", kept, round(time.time() - began), "s", flush=True)
+            short, long, them = [], [], []
+            for k in some:
+                home = os.path.basename(files[k]).split("-")[1]
+                lang = said if said != "own" else home if home in QWEN and rng.random() < .5 else "de"
+                call, near, other, then = texts(rng, "cmn" if lang == "zh" else lang)
+                x, rate = soundfile.read(files[k], dtype="float32")
+                with open(files[k][:-3] + "txt", encoding="utf-8") as f:
+                    text = f.read()
+                with torch.no_grad():  # with the recording before it the way of speaking goes along, without it only the voice
+                    prompt = model.create_voice_clone_prompt(ref_audio=(x, rate), ref_text=text, x_vector_only_mode=bool(rng.random() < .25))[0]
+                short += [(t, lang, prompt) for t in (call(), call(), call(), call(), call(), near())]
+                long += [(t, lang, prompt) for t in (pick(rng, then), other())]
+                name = f"{said}-qwen{tag}_{mine}" if said != "own" else f"xx-{home}.qwen{tag}_{mine}"
+                if name not in sets:
+                    sets[name] = [Dry(out, f"{name}-{part}") for part in ("yes", "no", "near")]
+                them.append((sets[name], 40000 + int(k) * of + mine))
+            short, long = say(short, 28), say(long, 60)  # 12.5 a second
+            for i, ((yes, no, wrong), who) in enumerate(them):
+                request, other = long[2 * i:2 * i + 2]
+                for y in short[6 * i:6 * i + 5]:
+                    tried += 1
+                    if len(y) < RATE // 5 or np.abs(y).max() < .003:
+                        continue
+                    first, last = spoken(y)
+                    if not .35 < (last - first) / RATE < 1.35:
+                        continue
+                    kept += 1
+                    start = max(0, first - RATE // 20)
+                    y = y[start:last + RATE * 15 // 100]
+                    if rng.random() < .5 and len(request) > RATE // 5:
+                        y = np.concatenate([y[:last - start + RATE // 50], np.zeros(int(rng.uniform(0, .45) * RATE), np.float32), request[spoken(request)[0]:]])
+                    yes.add(y, last - start, who)
+                for y, to in ((short[6 * i + 5], wrong), (other, no), (request, no)):
+                    if len(y) > RATE // 5:
+                        to.add(y, -1, who)
+            print("clone", part, tried, "calls, of a usable length", kept, round(time.time() - began), "s", flush=True)
     for three in sets.values():
         for one in three:
             one.close()
