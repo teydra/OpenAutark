@@ -6,7 +6,8 @@
 // The time of a reminder, and whether the person has said all of it, are small questions of their own, sent at the same moment
 // (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
 // The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
-// (nameModel; the question is spoken-name.ts). Only the one it was measured with: any other, or none, is no answer there.
+// (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
+// spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there.
 // Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
 import { isPersonId } from '../../shared/model/people.ts';
@@ -17,6 +18,7 @@ import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
 import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
+import { AFTER_SCHEMA, AFTER_SYSTEM, afterSure } from './spoken-after.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
 import { DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withDone, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
 
@@ -76,11 +78,16 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
 }
 
 /** How sure the model is that a take began with the name; undefined when it cannot answer now, or in time, or in the asked form. */
-export function nameModel(s: RuntimeServices): AskName {
+export const nameModel = (s: RuntimeServices): AskName => yesModel(s, NAME_SYSTEM, NAME_SCHEMA, nameSure);
+
+/** … that the words go on with the phone's line. */
+export const afterModel = (s: RuntimeServices): AskName => yesModel(s, AFTER_SYSTEM, AFTER_SCHEMA, afterSure);
+
+function yesModel(s: RuntimeServices, system: string, schema: Record<string, unknown>, sureOf: (answer: string) => number | undefined): AskName {
   return async (input) => {
     if (!leanDecides(s, PURPOSE)) return undefined;
-    const answer = await leanCodex(s, { system: NAME_SYSTEM, input, schema: NAME_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
-    return answer && nameSure(answer.text);
+    const answer = await leanCodex(s, { system, input, schema, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
+    return answer && sureOf(answer.text);
   };
 }
 

@@ -111,7 +111,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
-    @Override public void look(boolean last, String action, List<String> among, String about) {
+    @Override public void look(boolean last, String action, List<String> among, String about, String after) {
         int look = turn.looks();
         take.soFar((words) -> {
             if (over) return;
@@ -129,6 +129,7 @@ final class WakeTalk implements SpokenTurn.Phone {
                 if (!about.isEmpty()) asked.put("text", about);
                 params.put("asked", asked);
             }
+            if (after != null) params.put("after", after);
             try {
                 reader.execute(() -> {
                     Object said = null;
@@ -146,11 +147,13 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public void fresh() { from = heard; }
 
     /** The PC's reading. One from before `doubt` and `locked` refuses the words for them, at once: it is asked without, so a doubt
-     *  stays one and nothing is held. One from before `places` once more without that: it still calls and stops. */
+     *  stays one and nothing is held. One from before `places` once more without that: it still calls and stops. One from before
+     *  `after` cannot say whether the words are for Autark: then they are not, and the turn ends as it did with it. */
     private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
         try { return link.request("calls.said", params, READ_MS); }
         catch (UseLink.Refused refused) {
             if (!"bad_request".equals(refused.code)) throw refused;
+            if (params.containsKey("after")) return Json.map("kind", "other");
             boolean newer = params.remove("doubt") != null | params.remove("locked") != null;
             if (!newer) params.remove("places");
             return newer ? said(params) : link.request("calls.said", params, READ_MS);

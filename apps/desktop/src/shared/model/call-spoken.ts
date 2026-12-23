@@ -34,13 +34,16 @@ export type SpokenMeant = 'yes' | 'no' | 'unsure';
 export type SpokenJudged = SpokenCommand & { meant?: SpokenMeant };
 /** The answer to `unsure`: whether the words begin with a garbled "Hey Autark". */
 export interface SpokenNamed { kind: 'named'; named: boolean }
+/** The answer to `after` when the words are not for Autark. */
+export interface SpokenOther { kind: 'other' }
 
 declare module '../api/methods.ts' {
   interface Methods {
     /** The words after "Hey Autark" so far (`final`: the person is quiet; `asked`: the question they answer; `places`: this phone can send to a chat or a task).
      * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name.
      * `doubt`: it could not make out its name, but somebody speaks. `words` then start where the take does, with what the recognizer made of the name.
-     * `locked`: the phone was locked, so anybody may have spoken. */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; locked?: boolean }; result: SpokenJudged | SpokenNamed };
+     * `locked`: the phone was locked, so anybody may have spoken.
+     * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; locked?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }
 }

@@ -58,10 +58,13 @@ export async function isNamed(words: string, ask: AskName): Promise<boolean> {
 }
 
 /** How sure the answer is that the name was said: 0 for a no; undefined when it is not the form. */
-export function nameSure(answer: string): number | undefined {
+export const nameSure = (answer: string): number | undefined => sureYes(answer, 'called');
+
+/** An answer of the form { <yes>: boolean, sure: 0 to 1 }: how sure it is of a yes, 0 for a no; undefined when it is not the form. */
+export function sureYes(answer: string, yes: string): number | undefined {
   let said: Record<string, unknown>;
   try { said = JSON.parse(answer) as Record<string, unknown>; } catch { return undefined; }
-  if (!said || typeof said !== 'object' || typeof said.called !== 'boolean') return undefined;
+  if (!said || typeof said !== 'object' || typeof said[yes] !== 'boolean') return undefined;
   if (typeof said.sure !== 'number' || !Number.isFinite(said.sure) || said.sure < 0 || said.sure > 1) return undefined;
-  return said.called ? said.sure : 0;
+  return said[yes] ? said.sure : 0;
 }

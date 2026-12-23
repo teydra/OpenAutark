@@ -303,6 +303,22 @@ public final class WakeWordTest {
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
         check(talk.contains("@Override public void fresh() { from = heard; }"), "what was read and was no \"stopp\" stays out of the next look");
+        // 23.12.2026 (8.1.12): a turn that listens once more after "I did not understand that." runs on by itself for up to eight
+        // seconds. Whoever puts the bubble away meanwhile, on the red x or on the app's icon, has ended it: nothing more is asked or said
+        String puts = "        place.edit().putBoolean(HIDDEN, true).apply();\n        sync();";
+        check(part(button, "    private void hide() {", "\n    }").contains(puts) && part(button, "    void park() {", "\n    }").contains(puts), "a bubble put away is looked at in the same moment");
+        String hidden = part(button, "    private void sync() {", "        followWake();\n    }");
+        check(hidden.indexOf("if (UseLink.linked() == null || talk == null || !talk.locked()) {") >= 0
+                && hidden.indexOf("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") > hidden.indexOf("!talk.locked()"),
+                "the lit phone's take ends with it, the locked phone's turn never needed it");
+        check(part(button, "    private void finishDictation() {", "\n    }").contains("        endTalk();") && part(button, "    private void dropDictation() {", "\n    }").contains("        endTalk();")
+                && part(button, "    private void wakeEnded() {", "\n    }").contains("        endTalk();") && part(button, "    private void endTalk() {", "\n    }").contains("if (ends != null) ends.leave();"),
+                "and however the take ends, its turn is left");
+        String leaves = part(talk, "    void leave() {", "\n    }");
+        check(leaves.contains("over = true;") && leaves.contains("main.removeCallbacks(ticking);") && leaves.contains("main.removeCallbacks(voiceLate);") && leaves.contains("reader.shutdownNow();")
+                && leaves.contains("voice.shutdown();"), "a turn that was left looks no more, asks no more and falls silent");
+        for (String late : new String[] { "    private void tick() {", "    private void answer(int look, Object said) {", "    @Override public void say(String line) {", "    private void voiceEnded() {" })
+            check(part(talk, late, "\n    }").contains("if (over") || part(talk, late, "\n    }").contains("if (!over)"), "nothing that comes later wakes it: " + late.trim());
         check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!locked || !WakeLine.rings(context)) return;"), "nor the tone");
         // task 2.1.201: one vibration at the hit, in every state, before anything is drawn; two when a locked phone let the take go
         String line = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLine.java"), hit = part(button, "    private void woke() {", "\n    }");
