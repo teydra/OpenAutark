@@ -15,6 +15,10 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ways: ['big-buffer plain', 'many-periods bigger']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -26,7 +30,7 @@ jobs:
           pactl load-module module-null-sink sink_name=out rate=48000; pactl load-module module-null-sink sink_name=mic rate=48000
           pactl set-default-sink out; pactl set-default-source mic.monitor; pactl info | tail -n 5
           espeak-ng -s 140 -w "$RUNNER_TEMP/speech.wav" 'Good morning. This is the voice of the call. The blue boat leaves the harbour at seven, and nine people are on board.'
-          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install grpcio-tools
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install grpcio-tools faster-whisper
           PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/mic/build.sh "$RUNNER_TEMP/mic.apk"
       - name: Android
         run: |
@@ -38,14 +42,15 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
           printf 'hw.audioInput=yes\nhw.audioOutput=yes\nhw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-      - name: The four ways
+      - name: The ways
         run: |
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$RUNNER_TEMP/out"
           (Xvfb :7 -screen 0 1280x1024x24 >/dev/null 2>&1 &) ; sleep 2; export DISPLAY=:7
-          python3 apps/android/tools/phonepc/mic/probe.py "$RUNNER_TEMP/mic.apk" "$RUNNER_TEMP/speech.wav" "$RUNNER_TEMP/out" "$RUNNER_TEMP/v/bin/python"
+          python3 apps/android/tools/phonepc/mic/probe.py "$RUNNER_TEMP/mic.apk" "$RUNNER_TEMP/speech.wav" "$RUNNER_TEMP/out" "$RUNNER_TEMP/v/bin/python" ${{ matrix.ways }}
+          "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: mic-probe
+          name: mic-probe-${{ strategy.job-index }}
           path: ${{ runner.temp }}/out
           retention-days: 7

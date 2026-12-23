@@ -1,5 +1,5 @@
 # Throwaway: which way of giving an emulator's microphone a voice is heard? One boot for each variant, then the same recordings.
-# argv: apk, speech wav, out folder, python with grpcio-tools
+# argv: apk, speech wav, out folder, python with grpcio-tools, then the variants
 import os, re, subprocess, sys, time
 
 APK, SPEECH, OUT, PY = sys.argv[1:5]
@@ -38,128 +38,82 @@ class Host:
             time.sleep(1)
 
 
-class Inject:
-    """The speech through the emulator's own control (mic-feed.py)."""
-    def __init__(self):
-        self.child = subprocess.Popen([PY, HERE + '/../mic-feed.py', SPEECH], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
-        self.wait('ready')
-
-    def wait(self, word):
-        for line in self.child.stdout:
-            if line.strip() == word:
-                return
-        raise RuntimeError('the feed has ended')
-
-    def tell(self, word):
-        self.child.stdin.write(word + '\n')
-        self.child.stdin.flush()
-        self.wait(word + ' done')
-
-    def start(self): self.tell('start')
-    def stop(self): self.tell('stop')
-
-
-def record(name, how, seconds=8):
-    """Starts one recording, or several at once; the answer waits for what they heard."""
+def count(name):
+    """What happened to the card since the last look."""
+    log = adb('logcat', '-d')
+    said = [line.split(': ', 1)[1] for line in adb('logcat', '-d', '-s', 'MICPROBE:I').splitlines() if re.search('HOLDS|LOST', line)]
+    say(f'  -- {name}: card late {log.count("was late delivering")}, read errors {log.count("pcm_readi failed")}; {" / ".join(said) or "the hold stands"}')
     adb('logcat', '-c')
+
+
+def take(name, how, seconds=10, meanwhile=None):
     adb('shell', f'am start -n com.autark.probe.mic/.Mic --es name {name} --es how {how} --ei seconds {seconds}')
-    end = time.time() + seconds + 15
-
-    def result():
-        found = []
-        while time.time() < end and len(found) < len(how.split(',')):
-            time.sleep(1)
-            found = [line.split('RESULT ', 1)[1] for line in adb('logcat', '-d', '-s', 'MICPROBE:I').splitlines() if 'RESULT ' in line]
-        log = adb('logcat', '-d')
-        for line in found or [f'{name} {how}: NO RESULT']:
-            say(f'  {line} | card late {log.count("was late delivering")}, read errors {log.count("pcm_readi failed")}')
-    return result
-
-
-def healthy(name, times=12):
-    """How often is the card alive when it is opened anew?"""
-    feed, good = Host(), []
-    feed.start()
-    try:
-        for n in range(times):
-            adb('logcat', '-c')
-            adb('shell', f'am start -n com.autark.probe.mic/.Mic --es name {name}-o{n} --es how {MIC} --ei seconds 3')
-            time.sleep(7)
-            log = adb('logcat', '-d')
-            found = re.search(r'RESULT \S+ source \d: zeros ([\d.]+)%, rms \S+ sounding ([\d.]+)', log)
-            good.append((float(found[1]), f'{found[1]}% zeros/{found[2]} s/{log.count("was late delivering")} late') if found else (100, 'no result'))
-    finally:
-        feed.stop()
-    say(f'  alive in {sum(1 for zeros, _ in good if zeros < 60)} of {times} openings: ' + ' | '.join(text for _, text in good))
-    with open(f'{OUT}/{name}/card.txt', 'w') as file:
-        file.write(adb('shell', 'getprop | grep -iE "audio|alsa"; uname -r; cat /proc/asound/cards /proc/asound/pcm; su 0 dmesg | grep -iE "snd|sound|virtio" | tail -40'))
-
-
-def held(name):
-    """The card is opened until it lives, and stays open: does everyone who records afterwards hear?"""
-    adb('logcat', '-c')
-    adb('shell', 'am start -n com.autark.probe.mic/.Mic --ez hold true')
-    holds = []
-    for _ in range(100):
-        time.sleep(2)
-        holds = [line.split(': ', 1)[1] for line in adb('logcat', '-d', '-s', 'MICPROBE:I').splitlines() if 'HOLDS' in line]
-        if holds:
-            break
-    say('  ' + (holds[0] if holds else 'NEVER HOLDS'))
-    feed = Host()
-    record(name + '-quiet', f'{MIC},web')()
-    feed.start()
+    began = time.time()
     time.sleep(2)
-    for n in (1, 2):
-        for how in (MIC, CAM, VR, VC, 'web', f'web,{VR}', f'{VC},{VR}'):
-            record(f'{name}-{n}-{how.replace(",", "+")}', how, 5)()
-    feed.stop()
-    record(name + '-quiet-again', f'{VR},web')()
+    if meanwhile:
+        meanwhile()
+    time.sleep(max(0, began + seconds + 5 - time.time()))
+    for line in adb('logcat', '-d', '-s', 'MICPROBE:I').splitlines():
+        if f'RESULT {name} ' in line:
+            say('  ' + line.split('RESULT ', 1)[1])
+    count(name)
 
 
-def heard(name, kind):
+def busy():
+    """What a proof does to a phone: another app starts, one is compiled anew, the home screen comes."""
+    adb('shell', 'am start -a android.settings.SETTINGS')
+    adb('shell', 'cmd package compile -f -m speed com.android.settings', limit=120)
+    adb('shell', 'input keyevent HOME')
+
+
+def heard(name, props):
+    def services(): return ' | '.join(adb('shell', 'ps -A | grep -i audio').strip().split('\n'))
+    say('  audio services: ' + services())
+    if props:
+        for key, value in props.items():
+            adb('shell', f'su 0 setprop ro.hardware.audio.tinyalsa.{key} {value}')
+        say('  set: ' + ' '.join(adb('shell', 'getprop | grep tinyalsa').split('\n')))
+        adb('shell', "su 0 pkill -f 'hardware.[a]udio'; su 0 pkill audioserver")
+        time.sleep(8)
+        say('  after: ' + services())
     adb('install', '-r', '-g', APK, limit=180)
     adb('shell', 'svc power stayon true; wm dismiss-keyguard; input keyevent 82')
-    record(name + '-warm', MIC, 3)()  # the first start of the page
-    if kind in ('healthy', 'held'):
-        return healthy(name) if kind == 'healthy' else held(name)
-    feed = Inject() if kind == 'inject' else Host()
+    bridge = subprocess.Popen([PY, HERE + '/bridge.py', SERIAL], stdout=open(f'{OUT}/{name}/bridge.log', 'w'), stderr=subprocess.STDOUT)
+    feed = Host()
     try:
-        record(name + '-silence', f'{MIC},web')()  # the control: no speech, no sound
-        for n in (1, 2, 3):  # the speech runs already when the microphone opens
-            feed.start()
+        time.sleep(8)
+        adb('logcat', '-c')
+        adb('shell', 'am start -n com.autark.probe.mic/.Mic --ez hold true')
+        for _ in range(100):
             time.sleep(2)
-            record(f'{name}-before{n}', VR)()
-            feed.stop()
-        for n in (1, 2):  # the microphone is open first
-            result = record(f'{name}-after{n}', VR, 12)
-            time.sleep(4)
-            feed.start()
-            result()
-            feed.stop()
+            if 'HOLDS' in adb('logcat', '-d', '-s', 'MICPROBE:I'):
+                break
+        count('hold')
+        say('  the card: ' + adb('shell', 'su 0 sh -c "cat /proc/asound/card0/pcm*c/sub0/hw_params"').replace('\n', ' '))
+        time.sleep(4)
+        take(name + '-warm', 'web', 3)
+        take(name + '-quiet', f'{VR},web')
         feed.start()
-        time.sleep(2)
-        for how in (MIC, CAM, VC, 'web', f'web,{VR}'):
-            result = record(f'{name}-{how.replace(",", "+")}', how)
-            time.sleep(3)
-            readers = subprocess.run(['pactl', 'list', 'short', 'source-outputs'], capture_output=True, text=True).stdout.strip()
-            result()
-            say('    who reads the microphone at PulseAudio: ' + (readers.replace('\n', ' / ').replace('\t', ' ') or 'nobody'))
+        take(name + '-spoken', f'{VR},web')
+        take(name + '-beside', f'{VC},{VR}')
+        take(name + '-busy', VR, 30, busy)
+        take(name + '-after', f'{VR},web')
+        take(name + '-long', MIC, 60)
         feed.stop()
-        record(name + '-silence-again', MIC)()
+        take(name + '-quiet-again', f'{VR},web')
+        with open(f'{OUT}/{name}/logcat.txt', 'w') as file:
+            file.write(adb('logcat', '-d'))
     finally:
-        if kind == 'inject':
-            feed.child.kill()
-        else:
-            feed.stop()
+        feed.stop()
+        bridge.kill()
 
 
-def variant(name, flags, kind):
-    say(f'== {name}: {" ".join(flags)}, fed by {kind}')
+def variant(name, props):
+    say(f'== {name}: {props or "as the image comes"}')
     where = f'{OUT}/{name}'
     os.makedirs(where)
     log = open(where + '/emulator.log', 'w')
-    child = subprocess.Popen([EMU, '-avd', 'phone', '-allow-host-audio', '-no-boot-anim', '-no-snapshot', '-wipe-data', '-grpc', '8554', '-gpu', 'swangle', *flags],
+    child = subprocess.Popen([EMU, '-avd', 'phone', '-allow-host-audio', '-no-boot-anim', '-no-snapshot', '-wipe-data', '-grpc', '8554', '-gpu', 'swangle', '-qt-hide-window'],
                              stdout=log, stderr=log, env={**os.environ, 'QEMU_AUDIO_DRV': 'pa'}, start_new_session=True)
     began = time.time()
     try:
@@ -173,7 +127,7 @@ def variant(name, flags, kind):
         time.sleep(15)
         said = open(where + '/emulator.log', errors='replace').read()
         say('  the emulator on sound: ' + (' / '.join(sorted({line.strip() for line in said.splitlines() if re.search('audio driver|host microphone', line)})) or 'nothing'))
-        heard(name, kind)
+        heard(name, props)
         adb('pull', FILES, where)
     finally:
         adb('emu', 'kill', limit=15)
@@ -186,8 +140,14 @@ def variant(name, flags, kind):
         log.close()
 
 
-for one in (('held', ['-qt-hide-window'], 'held'), ('as-it-is', ['-qt-hide-window'], 'healthy'), ('two-cores', ['-qt-hide-window', '-cores', '2'], 'healthy'), ('no-virtio', ['-qt-hide-window', '-feature', '-VirtioSndCard'], 'healthy')):
+VARIANTS = {
+    'plain': {},
+    'big-buffer': {'period_size_multiplier': 4, 'period_count': 4},
+    'many-periods': {'period_size_multiplier': 4, 'period_count': 16},
+    'bigger': {'period_size_multiplier': 8, 'period_count': 8},
+}
+for one in sys.argv[5:]:
     try:
-        variant(*one)
+        variant(one, VARIANTS[one])
     except Exception as error:
         say(f'  BROKE OFF: {error!r}')
