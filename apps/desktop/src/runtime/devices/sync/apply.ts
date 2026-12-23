@@ -14,6 +14,7 @@ import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
+import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { seatAt } from './seat.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
@@ -59,13 +60,13 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         again = true;
         continue;
       }
-      if (line && !newer(wire, line, from, self)) {
       if (line && took.back === 'stays') { // a member took it back: that goes to the company's other PC, above its change
         if (!newer(wire, line, from, self)) continue;
         sync.feed.put(took.wire.k, took.wire.id, { ...line, l: Math.max(sync.feed.clock(), wire.l + 1) });
         again = true;
         continue;
       }
+      if (line && !newer(wire, line, from, self)) {
         // A member took their to-do back, or shares it again after that: it counts, whatever was changed here meanwhile. The
         // version it got here for that did not go to their PC, so the next change made there counts by its time.
         const back = took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by);
@@ -74,8 +75,8 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
-      const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       if (took.back === 'gone') keepCompanys(s, took.wire.id);
+      const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
       if (outcome === 'same') continue;
@@ -155,13 +156,13 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   });
 }
 
-/** The service event of an applied line, and what follows from it here. */
 /** A member's to-do goes from here: what the company hung on it (to-dos under it, appointments with a name of their own) stays, on its own. */
 function keepCompanys(s: DeviceSync['s'], id: string): void {
   s.db.run('UPDATE tasks SET parent_id = NULL WHERE parent_id = ?', [id]);
   s.db.run("UPDATE calendar_events SET task_id = NULL WHERE task_id = ? AND COALESCE(title, '') <> ''", [id]);
 }
 
+/** The service event of an applied line, and what follows from it here. */
 function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, self: string): void {
   const { s } = sync;
   const wire = took.wire;
@@ -179,6 +180,9 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
   }
 }
 
+/** kv: the joining (its time) this PC's own first-run Manager was looked for after. */
+const SEED = 'sync.seed_retired';
+
 /**
  * This device joined the company of `from`: its own untouched first-run Manager goes, so the company keeps one chief of
  * staff. On a member's PC only when that is their seat; a company of their own keeps its Manager. The PC that founded the
@@ -187,23 +191,29 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
  * the company added that PC, often long before this one had anything. Only a link from before there were lists says itself
  * who joined whom, and when. The seed was made here, and the change list names who made it: the company's Manager can be
  * older, run on this PC and carry no mark of the company, when the PC was in the company before and was set up anew.
+ * Once per join: later the company's Manager can look like the seed – changed here, and its chats not here yet when another
+ * of the company's PCs is asked for the first time.
  */
 function retireSeed(s: RuntimeServices, from: string): void {
   const link = new DevicesRepo(s.db).get(from);
   const member = link?.joinedAs === 'employee';
   if (member && !seatAt(s.db, s.clock.now())) return;
   const row = s.db.get<{ at: number | null; founder: number }>(
-    `SELECT CASE WHEN me.added_by IS NOT NULL THEN me.added_at END AS at, me.added_by IS NULL AND it.added_by IS NOT NULL AS founder
+    `SELECT CASE WHEN me.added_by IS NOT NULL THEN COALESCE(me.paired_at, me.added_at) END AS at, me.added_by IS NULL AND it.added_by IS NOT NULL AS founder
        FROM devices me LEFT JOIN devices it ON it.id = ? WHERE me.self = 1`, [from]);
   if (link?.joinedAs === undefined && row?.founder) return;
   const joined = (member ? joinedAt(s.db) : row?.at) ?? link?.pairedAt ?? s.clock.now();
+  const kv = new KvRepo(s.db);
+  if (kv.get<number>(SEED, 'joined') === joined) return;
   const seed = s.db.get<{ id: string }>(
     `SELECT a.id FROM agents a WHERE a.device_id IS NULL AND a.archived_at IS NULL AND a.template = 'manager' AND a.created_at < ?
        AND NOT EXISTS (SELECT 1 FROM feed f JOIN devices me ON me.self = 1 WHERE f.kind = 'agents' AND f.id = a.id AND f.by NOT IN ('', me.id))
        AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
        AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id WHERE x.member_id = a.id AND m.author_kind = 'human')
      ORDER BY a.created_at LIMIT 1`, [joined])?.id;
-  if (!seed || !s.db.get('SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?', [seed])) return;
+  if (!s.db.get('SELECT 1 FROM agents WHERE archived_at IS NULL AND id IS NOT ?', [seed ?? null])) return; // none of the company's yet
+  kv.set(SEED, 'joined', joined, s.clock.now());
+  if (!seed) return;
   try {
     const chats = s.db.all<{ id: string }>(
       `SELECT conversation_id AS id FROM members WHERE member_id = ?
