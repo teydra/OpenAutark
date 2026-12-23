@@ -35,11 +35,12 @@ export async function leaveCall(call: typeof rpc.call, callId: string): Promise<
 
 /**
  * Why the call that left the PC's list is over here: CALL_LOST when its row still has no end – the PC that held it is gone
- * (runtime/calls/ring.ts goesOn) –, and this device leaves it, so that its next call is a new one; undefined when it was ended, or nobody knows.
+ * (runtime/calls/ring.ts goesOn) – or when the question got no answer, and this device leaves it, so that its next call is
+ * a new one; undefined when it was ended.
  */
 export async function whyGone(call: typeof rpc.call, callId: string): Promise<string | undefined> {
   const recent = await call('calls.recent', { limit: 100 }).catch(() => undefined);
-  if (recent?.calls.find((one) => one.callId === callId)?.state !== 'running') return undefined;
+  if (recent && recent.calls.find((one) => one.callId === callId)?.state !== 'running') return undefined;
   void leaveCall(call, callId).catch(() => undefined);
   return CALL_LOST;
 }

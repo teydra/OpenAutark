@@ -156,6 +156,21 @@ test('the page is on another PC, which finds the first one gone and takes the ca
   }
 });
 
+test('the call left the list and the link breaks before the PC can say why: the live voice still says so, and leaves the call once the link is back', async () => {
+  rpc.status.value = 'open';
+  const d = device();
+  await d.start();
+  d.lists(true);
+  d.lists(false);
+  rpc.status.value = 'closed';
+  d.later(3_000);
+  await flush();
+  assert.deepEqual([d.track.stopped, d.ended, d.hangUps()], [true, [CALL_LOST], []]);
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([d.ended, d.hangUps()], [[CALL_LOST], [`calls.end ${CALL}`]]);
+});
+
 test('the watch counts only a link that was up, and its end stops it', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let gone = 0;

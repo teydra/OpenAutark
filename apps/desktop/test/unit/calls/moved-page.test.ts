@@ -1,6 +1,7 @@
 // 7.1.6: PC A, which holds a phone's call, dies, and the phone's page is on PC B by then: the phone's voice conversation (the
 // real VoiceSessions) against B's real CallLog and Rings. A person who already spoke on B is a guest of that call there: when
-// it ends by itself the phone leaves it, so that the next call is a new one; words that still wait are not lost.
+// it ends by itself the phone leaves it, so that the next call is a new one; words that still wait are not lost. The live voice
+// asks the same rows why its call left the list (ui/chat/call/lost-pc.ts whyGone).
 // Owns: these assertions only. Never: two real PCs, a network, or audio.
 
 import { test } from 'node:test';
@@ -12,7 +13,9 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { recentCalls } from '../../../src/runtime/rpc/handlers/calls-ring.ts';
 import { CALL_LOST, VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
+import { whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const tick = async () => { for (let i = 0; i < 8; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
@@ -52,6 +55,7 @@ async function onB(heard: string[]) {
       if (method === 'agents.activity') return [];
       if (method === 'voice.transcribe') return { text: heard.shift() ?? '' };
       if (method === 'calls.live') return { calls: rings.live() };
+      if (method === 'calls.recent') return { calls: recentCalls(services, params.limit) };
       if (method === 'calls.end') { log.end(params.callId, PHONE.key); return { ok: true }; }
       if (method === 'calls.start') {
         if (onA) return { callId: OLD, holder: 'dev_a/device:dev_phone' };
@@ -79,7 +83,8 @@ async function onB(heard: string[]) {
   onA = false;
   await voice.resync(); // the page's reconnect, at B
   return {
-    voice, starts, told, chat, h,
+    voice, starts, told, chat, h, rpc,
+    listed: () => rings.live().map((one) => one.callId),
     say: async () => { await voice.utterance(view.id, `f${++ids}`); await tick(); },
     lines: () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.authorId === HUMAN_ID && message.kind !== 'status').map((message) => message.body),
     /** B found A gone, or A is back. */
@@ -118,4 +123,20 @@ test('words said over a reply wait for its end: the call does not go before they
   assert.deepEqual(p.lines(), ['Hello, are you still there?', 'Please cancel the order.']);
   await p.grace();
   assert.deepEqual([p.voice.active, p.told.at(-1)], [false, CALL_LOST]);
+});
+
+test('the live voice whose call left the list of B asks the call rows there: the call of a dead PC is left and the next one is new; one that was ended says nothing', async () => {
+  const p = await onB(['Hello, are you still there?']);
+  await p.say(); // the phone is a guest of A's call here
+  assert.deepEqual(p.listed(), [OLD]);
+  await p.a(false);
+  assert.deepEqual(p.listed(), []);
+  assert.equal(await whyGone(p.rpc.call as never, OLD), CALL_LOST);
+  await tick();
+  const { callId } = await p.rpc.call('calls.start', { conversationId: p.chat.id });
+  assert.notEqual(callId, OLD);
+  assert.deepEqual(p.listed(), [callId]);
+  await p.rpc.call('calls.end', { callId });
+  assert.deepEqual(p.listed(), []);
+  assert.equal(await whyGone(p.rpc.call as never, callId), undefined);
 });
