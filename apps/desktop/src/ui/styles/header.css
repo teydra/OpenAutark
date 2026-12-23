@@ -126,6 +126,10 @@
 /* where the global pane lies over the chat (full view) they keep the zone's top; B-080: in a narrow window the pane
    yields its width (shell.css --pane-size) – the chat keeps 340 px, the list 200 px – so nothing floats over the chat there */
 .app-frame.pane-full > .main-slot > .status-host { top: calc(var(--header-h) + 8px); }
+/* the Tasks page has its buttons and its input at the top (To-dos/Calendar, the calendar's bar): there the lines stand at
+   its foot, and the list and the hours scroll clear of them. Without the anchor the call's bar (calls.css) keeps its own place */
+.app-frame:not(.pane-full) > .main-slot:has(> .tasks-page) > .status-host { anchor-name: none; top: auto; bottom: 16px; }
+.main-slot:has(> .status-host > .status-note) > .tasks-page :is(.tasks-list, .cal-grid) { padding-bottom: 64px; }
 .status-note {
   display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 32px; padding: 3px 4px 3px 12px; pointer-events: auto;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-popover);
