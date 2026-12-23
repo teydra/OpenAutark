@@ -14,7 +14,7 @@ import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { goneText, removalText } from '../../../src/shared/company/index.ts';
 import { apart, company as companyOf, join, level, makePc, pair, phonesOf, row, together, type Pc } from './pcs.ts';
-import { phoneKeys } from './phone.ts';
+import { ask, phoneKeys } from './phone.ts';
 import { World } from './rig.ts';
 
 /** This PC is off: it hears nothing and says nothing. */
@@ -249,6 +249,63 @@ test('a CEO pairs a phone again that they took out, their clock set back meanwhi
   everywhere([a, b], [], 'taken out');
   a.clock.advance(-3_600_000);
   const fresh = await pair(a, { keys });
+  await level(a, b);
+  everywhere([a, b], [fresh]);
+});
+
+test('a phone that left on its own is paired again at the PC that knows it left, a member\'s too, also as another person\'s', async () => {
+  for (const paired of ['ceo', 'member'] as const) {
+    const { a, b, at, other, keys, old } = await withPhone(paired);
+    const { ref, key } = at.dev.numbers.device(old)!;
+    const body = { ref, key, at: at.s.clock.now() };
+    assert.equal(await at.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
+    await level(a, b);
+    everywhere([a, b], [], 'left');
+    later([a, b]);
+    const fresh = await pair(at, { keys });
+    await level(a, b);
+    everywhere([a, b], [fresh], 'again');
+    const again = { ref: at.dev.numbers.device(fresh)!.ref, key, at: at.s.clock.now() };
+    assert.equal(await at.dev.company.takeGone([{ ...again, sig: b64url(sign(null, Buffer.from(goneText(again)), keys.privateKey)) }]), 1);
+    await level(a, b);
+    later([a, b]);
+    const others = await pair(other, { keys });
+    await level(a, b);
+    everywhere([a, b], [others], 'at the other PC');
+    assert.equal(at.dev.numbers.device(others)!.user, other.dev.numbers.self()!.user);
+  }
+});
+
+test('a phone a CEO took out is refused at a member\'s PC, and in again once a CEO paired it', async () => {
+  const { a, b, keys, old } = await withPhone('member');
+  a.dev.company.remove(a.dev.numbers.device(old)!.key);
+  await level(a, b);
+  later([a, b]);
+  const refused = await ask(b.dev, undefined, true, keys);
+  await b.dev.remote.decide(b.dev.shown.at(-1)!.id, true);
+  const answer = await refused.wait();
+  assert.equal(answer.status, 'declined');
+  assert.match(String(answer.reason), /Only a device of a CEO can add it again/);
+  await level(a, b);
+  everywhere([a, b], [], 'refused');
+  const back = await pair(a, { keys });
+  await level(a, b);
+  everywhere([a, b], [back], 'by the CEO');
+  later([a, b]);
+  const own = await pair(a, { keys });
+  await level(a, b);
+  everywhere([a, b], [own], 'once more');
+});
+
+test('a phone that left before a CEO took it out, that PC\'s clock behind: paired again later than the removal', async () => {
+  const { a, b, keys, old } = await withPhone();
+  const { ref, key } = a.dev.numbers.device(old)!;
+  const removal = { key, at: a.s.clock.now() + 3_600_000, by: a.dev.company.selfKey };
+  const body = { ref, key, at: a.s.clock.now() };
+  assert.equal(await a.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
+  a.dev.company.state.keepRemoval({ ...removal, sig: b64url(a.dev.identity.sign(Buffer.from(removalText(removal), 'utf8'))) }); // its row still says when it left itself
+  const fresh = await pair(a, { keys });
+  assert.ok(a.dev.numbers.device(fresh)!.addedAt > removal.at);
   await level(a, b);
   everywhere([a, b], [fresh]);
 });
