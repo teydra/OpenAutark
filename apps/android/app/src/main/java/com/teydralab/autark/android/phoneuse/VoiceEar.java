@@ -17,6 +17,9 @@ final class VoiceEar {
     /** How much quieter than the person's loudest lately still counts as them (0.2: 14 dB). Measured 22.12.2026 on 200 takes per
      *  language: from 0.3 on a person's own soft words count as a pause, below 0.15 a television in the room never becomes one. */
     static final float NEAR = 0.2f;
+    /** After the hit the phone vibrates (WakeLine.woke): until the motor starts, runs and stands still again. The listener reads
+     *  its microphone seldom, so the hit is noticed up to REST_MS after its place in the sound. */
+    static final int HUM_MS = 400 + (int) LiveMic.REST_MS;
     /** The loudest fades, about 1 dB in 5 s: a person may turn away or walk off. */
     private static final float FADE = 0.99926f;
     private static final int CONTEXT = 64, WINDOW = 256, HOP = 128, BINS = WINDOW / 2 + 1, FRAMES = 4, CELLS = 128;
