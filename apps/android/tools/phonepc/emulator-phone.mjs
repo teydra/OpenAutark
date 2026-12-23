@@ -1,4 +1,4 @@
-// The phone of join.mjs and switch.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs and own.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -14,7 +14,7 @@ import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const RECEIVER = `${APP}/com.teydralab.autark.android.TestPhoneReceiver`;
-const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
+export const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
 const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
 const SCREEN = 'Use its screen and apps';
@@ -44,8 +44,9 @@ export class EmulatorPhone {
   async state() { return JSON.parse(await this.tell('state')); }
   async agents() { return JSON.parse(await this.tell('agents')); }
 
+  launch() { return shell(`am start -W -n ${ACTIVITY}`); }
   async open() {
-    await shell(`am start -W -n ${ACTIVITY}`);
+    await this.launch();
     if (!this.withPage) return;
     await this.tell('devtools');
     this.page?.close();
@@ -65,11 +66,32 @@ export class EmulatorPhone {
     try { writeFileSync(file, await run(['exec-out', 'screencap', '-p'], 30_000)); } catch (error) { this.log(`no picture ${name}: ${error.message}`); }
   }
   /** Taps what a person would tap, once it is there and nothing lies over it. */
-  async tap(role, name) {
-    await this.until(() => this.page.find(role, name), (at) => at?.hit, `${role} "${name}" to tap`, 30_000);
+  tap(role, name, ms) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms); }
+  async touch(find, what, ms = 30_000) {
+    await this.until(find, (at) => at?.hit, `${what} to tap`, ms);
     await sleep(400); // a sheet that slides in is somewhere else a moment later
-    const at = await this.page.find(role, name);
+    const at = await find();
     await this.page.tap(at.x, at.y);
+  }
+  /** A field of the page: tapped, then written into. */
+  async write(selector, text) {
+    await this.touch(() => this.page.spot(selector), `the field ${selector}`);
+    await this.until(() => this.page.eval(`document.activeElement?.matches(${JSON.stringify(selector)}) ?? false`), (on) => on === true, `the field ${selector} to take the keyboard`, 10_000);
+    const holds = await this.page.type(text);
+    if (holds !== text) throw new Error(`the field ${selector} holds ${clip(JSON.stringify(holds), 200)} after typing`);
+  }
+  /** What Android itself has on the screen, the app's own windows among it; `middles`: where that stands. */
+  onScreen() { return shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'); }
+  middles(seen, what) { return [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; }); }
+  press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
+  /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
+  async pressText(text, ms = 40_000) {
+    const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
+    await this.press(await this.until(async () => {
+      const [at] = this.middles(await this.onScreen(), `text="${text}"`);
+      if (!at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
+      return at;
+    }, (at) => at?.x > 0, `"${text}" on the screen`, ms, 1000));
   }
   /** The same page in the phone's light and dark look; Android starts the app's window anew for each. */
   async bothLooks(name, shows) {
@@ -105,13 +127,17 @@ export class EmulatorPhone {
   async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', APP); }
   /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. */
   async killed() { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})`); await sleep(3000); }
-  /** Paired with the company, accepted on its PC, and closed. */
-  async pair(pc) {
+  /** Whether this Android can draw Autark's page (`withPage`). */
+  async browser(drawn, old) {
     const webview = /Current WebView package.*\(([^,]+), (\d+)\.([\d.]+)/.exec(await shell('dumpsys webviewupdate'));
     this.withPage = Number(webview?.[2]) >= PAGE_FROM;
-    this.fact(`Android ${await shell('getprop ro.build.version.release')} (API ${await shell('getprop ro.build.version.sdk')}), WebView ${webview?.[2] ?? 'unknown'}: ${this.withPage ? 'the switch is tapped on Autark’s page' : 'too old for Autark’s page, the switch is flipped behind it'}`);
+    this.fact(`Android ${await shell('getprop ro.build.version.release')} (API ${await shell('getprop ro.build.version.sdk')}), WebView ${webview?.[2] ?? 'unknown'}: ${this.withPage ? drawn : old}`);
+  }
+  /** Paired with the company, accepted on its PC, and closed. */
+  async pair(pc) {
+    await this.browser('the switch is tapped on Autark’s page', 'too old for Autark’s page, the switch is flipped behind it');
     const relay = `ws://127.0.0.1:${this.relayPort}`;
-    await shell(`am start -W -n ${ACTIVITY}`);
+    await this.launch();
     const paired = this.tell('pair', { relay, code: (await pc.call('remote.state')).self.myId }, (said) => said !== 'waits', 120_000);
     let accepted = false;
     paired.then(() => { accepted = true; }, () => { accepted = true; });
@@ -176,7 +202,7 @@ export class EmulatorPhone {
       try { await adb('root'); break; } catch (error) { if (tries === 10) throw error; await sleep(3000); await adb('wait-for-device'); }
     }
     await sleep(3000); await adb('wait-for-device');
-    await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`);
+    if (this.relayPort) await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`); // own.mjs has no meeting server
     await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
@@ -352,17 +378,15 @@ export class EmulatorPhone {
         const shade = async () => { await shell('cmd statusbar expand-notifications'); await sleep(2500); };
         await shell('input keyevent WAKEUP; wm dismiss-keyguard'); await shade(); await this.picture('notice');
         // among several notices Android shows ours folded, its Stop behind the arrow (22.12.2026, Android 11)
-        const middles = (seen, what) => [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; });
-        const press = (at) => shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
         const find = async () => {
-          const seen = await shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml');
-          const [stop] = middles(seen, 'text="Stop"'); if (stop) return stop;
-          const [title] = middles(seen, `text="${NOTICE}"`); const away = (at) => Math.abs(at.y - title.y);
-          const [arrow] = title ? middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
+          const seen = await this.onScreen();
+          const [stop] = this.middles(seen, 'text="Stop"'); if (stop) return stop;
+          const [title] = this.middles(seen, `text="${NOTICE}"`); const away = (at) => Math.abs(at.y - title.y);
+          const [arrow] = title ? this.middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
           // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
-          if (arrow) { await press(arrow); await sleep(1500); } else if (!title) await shade();
+          if (arrow) { await this.press(arrow); await sleep(1500); } else if (!title) await shade();
         };
-        await press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
+        await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
         await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
         await shell('cmd statusbar collapse');
         this.fact('Stop in Android’s notice turns it off: its processes and service end, the PC sees it offline');

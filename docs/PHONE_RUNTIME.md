@@ -339,6 +339,9 @@ anywhere else in the Linux.
   end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
   the update, an agent asking for a phone nobody decided about and the "Don't ask" that ends it, the older PC, and that those versions
   have no such switch; the workflow runs it without these three;
+- on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
+  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's end, and with no network at
+  all. No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
@@ -347,7 +350,8 @@ It runs for changes to the phone's own part and to what decides the runtime's ar
 `turn.mjs` drives the turns. The model is a stand-in on the phone that asks for real steps – write a script, `git init` and commit, run
 it, read the result – and answers only with what the steps gave; each step is then checked on disk. No key and no account takes part,
 so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-turns-api30`, `phonepc-logs-join-api30`, the same for 36).
-`join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place.
+`join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
+`own.mjs --process` starts the runtime alone, the way the app starts it.
 
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
