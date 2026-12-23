@@ -73,6 +73,7 @@ final class VoiceEar {
     private int filled = CONTEXT;
     private float[] state = new float[CELLS], cell = new float[CELLS];
     private float own;
+    private long at, humFrom, humTo;
 
     /** `net`: silero_vad.bin. */
     VoiceEar(byte[] net) {
@@ -95,18 +96,24 @@ final class VoiceEar {
         boolean heard = false;
         for (int i = 0; i < count; i++) {
             sound[filled++] = block[i] / 32768f;
+            at++;
             if (filled < CONTEXT + BLOCK) continue;
             heard |= near(likely());
         }
         return heard;
     }
 
+    /** From sample `from` to `to`, counted from the first, the phone itself vibrates (WakeLine.woke). In its own microphone that can
+     *  be louder than the person, and the net often takes it for a voice. A pause then begins a moment later, no more: how loud the
+     *  person is it does not say, else whoever speaks softly after it would be nobody. */
+    void humming(long from, long to) { humFrom = from; humTo = to; }
+
     /** A voice, and as near as the one that began. */
     private boolean near(float likely) {
         own *= FADE;
         if (likely < LIKELY) return false;
         float level = level();
-        own = Math.max(own, level);
+        if (at <= humFrom || at - BLOCK - CONTEXT >= humTo) own = Math.max(own, level);
         return level >= NEAR * own;
     }
 
@@ -175,5 +182,6 @@ final class VoiceEar {
         Arrays.fill(cell, 0);
         filled = CONTEXT;
         own = 0;
+        at = 0;
     }
 }

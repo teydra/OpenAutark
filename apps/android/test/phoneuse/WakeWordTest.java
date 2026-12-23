@@ -235,6 +235,8 @@ public final class WakeWordTest {
                 && hit.indexOf("WakeLine.woke(") < hit.indexOf("if (dark)"), "the words are answered with a vibration at once, on the lit, the locked and the dark phone");
         check(line.contains("vibrator.vibrate(how, PURPOSE);") && line.contains("setUsage(AudioAttributes.USAGE_ASSISTANT)") && line.split("vibrator\\.vibrate\\(", -1).length == 2,
                 "it is no touch feedback, which Android drops when that is off or the battery is saved");
+        check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java").contains("else ear.humming(SpokenAudio.samples(Hotword.BACK_MS), SpokenAudio.samples(Hotword.BACK_MS + HUM_MS));"),
+                "the take knows where the vibration lies in it");
         check(part(button, "    private void wakeWrong(", "    }").contains("wakeGone();") && part(button, "    private void wakeDictate() {", "\n    }").contains("if (dictation == null) wakeGone();")
                 && button.contains("private void wakeGone() { if (!wakeAny && guarded()) WakeLine.gone(service); }"), "a dark phone that let the take go says so");
         check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
