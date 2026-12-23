@@ -17,8 +17,9 @@ import { restartNote } from './restart-note.ts';
 import { countCut, cutKey, forgetCuts } from './turn-cuts.ts';
 
 const CLAIMS = 'turnClaims';
-/** `work`: what its cuts are counted by; a claim of an older version has none and is not counted. */
-type Claim = { ids: string[]; stopped: boolean; mail: boolean; work?: { key: string; agentId: string; taskId?: string } };
+/** `work`: what its cuts are counted by; a claim of an older version has none and is not counted. `waited`: on a phone, it waits
+ *  for a place for its program (dispatch-runs.ts writes the claim again when that begins and ends). */
+type Claim = { ids: string[]; stopped: boolean; mail: boolean; waited?: true; work?: { key: string; agentId: string; taskId?: string } };
 /** A task whose turn a crash cut off once too often, and how many times in a row. */
 export interface StuckTask { taskId: string; times: number }
 
@@ -28,7 +29,7 @@ export function againAt(attempts: number, now: number): number {
 
 function claimOf(e: RunEntry): Claim {
   return {
-    ids: e.wakeIds, stopped: e.control.stopKind === 'human', mail: mailMarker(e.origin),
+    ids: e.wakeIds, stopped: e.control.stopKind === 'human', mail: mailMarker(e.origin), ...(e.queued === 'programs' ? { waited: true as const } : {}),
     ...(e.split ? {} : { work: { key: cutKey(e), agentId: e.agentId, ...(e.taskId ? { taskId: e.taskId } : {}) } }), // a part has its own bound (splits/reconcile.ts)
   };
 }
@@ -89,7 +90,7 @@ export function recoverTurns(s: RuntimeServices) {
       } else {
         const run = s.runs.get(id);
         const crashed = run ? run.error === CRASH_ERROR : !quit.has(id);
-        const times = claim.work && crashed ? countCut(s, claim.work.key, id) : 0;
+        const times = claim.work && crashed ? countCut(s, claim.work.key, id, claim.waited) : 0;
         const held = times > 0 && !ownTask(s, claim.work!);
         if (held) { forgetCuts(s.db, claim.work!.key); s.log?.warn('turn held: the app stopped in the middle of it', { runId: id, agentId: claim.work!.agentId, times }); }
         else if (times > 0) stuck.push({ taskId: claim.work!.taskId!, times });
