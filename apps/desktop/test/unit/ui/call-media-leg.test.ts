@@ -46,7 +46,7 @@ class FakePeer implements LegPeer {
   remote?: { type: string; sdp: string };
   closed = false;
   replaced: unknown[] = [];
-  private sender(track: unknown) { return { track, replaceTrack: async (next: unknown) => { this.replaced.push(next); } }; }
+  private sender(track: unknown) { return { track: track as MediaStreamTrack, replaceTrack: async (next: unknown) => { this.replaced.push(next); } }; }
   addTrack(track: MediaStreamTrack) { this.added.push(track); return this.sender(track); }
   getSenders() { return this.added.map((track) => this.sender(track)); }
   createDataChannel(label: string) { const channel = new FakeChannel(); this.channels.push({ label, channel }); return channel; }
@@ -893,4 +893,57 @@ test('2.1.114: the microphone\'s turns are followed from the leg\'s start to its
   leg.stop();
   leg.stop();
   assert.deepEqual(turns, [`on ${CALL}`, 'off']);
+});
+
+test('startLive: hung up while the voice connects – the call ends once and quietly, so no other voice opens the microphone again', async () => {
+  for (const step of ['the microphone', 'the answer'] as const) {
+    const h = harness(step === 'the answer' ? { answer: () => new Promise(() => undefined) } : {});
+    let open = () => {};
+    const mic = h.deps.mic;
+    if (step === 'the microphone') h.deps.mic = async (constraints) => { await new Promise<void>((resolve) => { open = resolve; }); return mic(constraints); };
+    const ends: unknown[] = [];
+    const start = startLive(CHAT, (reason) => { ends.push(reason); }, null, undefined, h.deps);
+    await settle();
+    assert.equal(realtimeChat.value, CHAT);
+    stopRealtime();
+    await start; // a refusal (LiveFailed) would start the free voice (call-start.ts)
+    open();
+    await settle();
+    assert.deepEqual(h.mics.map((one) => one.stream.tracks[0].stopped), [true], `${step}: closed`);
+    assert.equal(h.calls.filter((one) => one.method === 'calls.end').length, 1);
+    assert.deepEqual(ends, []);
+    assert.equal(realtimeChat.value, null);
+  }
+});
+
+test('media leg: a renewal under way as the person hangs up – its connection closes at once, also when its answer never comes', async () => {
+  let hold = false;
+  const m = await withMouths({ answer: () => (hold ? new Promise<{ sdp: string }>(() => undefined) : Promise.resolve({ sdp: 'v=0\r\no=- answer' })) });
+  m.h.deps.wait = () => new Promise(() => undefined); // the last words are still on their way
+  hold = true;
+  m.control({ type: VOICE_RENEW });
+  await settle();
+  assert.deepEqual(m.peers.map((peer) => peer.closed), [false, false]);
+  m.leg.hangUp();
+  assert.deepEqual(m.peers.map((peer) => peer.closed), [false, true], 'the old one takes the last words');
+  m.leg.stop();
+  assert.equal(m.peers[0].closed, true);
+});
+
+test('media leg: another microphone picked while the voice is renewed is the one the new connection carries', async () => {
+  let answer = () => {};
+  let hold = false;
+  const m = await withMouths({ answer: async () => { if (hold) await new Promise<void>((resolve) => { answer = resolve; }); return { sdp: 'v=0\r\no=- answer' }; } });
+  hold = true;
+  m.control({ type: VOICE_RENEW });
+  await settle();
+  await m.leg.setInput('mic-2');
+  const next = m.h.mics[1].stream.tracks[0];
+  answer();
+  await settle();
+  assert.equal(m.peers[0].closed, true, 'the new connection has taken over');
+  assert.deepEqual(m.peers[1].replaced, [next], 'else it would carry the old microphone, which is closed');
+  assert.equal(next.stopped, false);
+  m.leg.stop();
+  assert.equal(next.stopped, true);
 });
