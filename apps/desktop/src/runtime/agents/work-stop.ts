@@ -27,6 +27,8 @@ const KV = { ns: 'work', key: 'stop' };
 export const WORK_STOP_REASON = 'All agent work was stopped by the person.';
 /** Why a background command or a cloud job ended with that stop, as its agent reads it after the Resume. */
 export const ALL_STOPPED = 'the person had stopped all agent work';
+/** A stop's reason as an agent reads it inside a sentence: the person's, or why this company's work ended here (endWork). */
+export const stopWords = (reason: string): string => (reason === WORK_STOP_REASON ? ALL_STOPPED : reason.replace(/^This /, 'this ').replace(/\.$/, ''));
 
 export interface WorkStopDeps {
   services: () => RuntimeServices;
@@ -218,11 +220,11 @@ function stopJobs(services: RuntimeServices, why: string): void {
  */
 export function endWork(services: RuntimeServices, reason: string): void {
   cutInput(services);
-  const commands = stopBackgroundIn(services.db, reason); // first: a command keeps the first reason it gets, and the signal below would name the person's stop
+  const commands = stopBackgroundIn(services.db, stopWords(reason)); // first: a command keeps the first reason it gets, and the signal below would name the person's stop
   latches.get(services)?.endCalls(reason);
   const halted = services.dispatcher?.haltAll?.(reason);
   stopEngines(services);
-  stopJobs(services, reason);
+  stopJobs(services, stopWords(reason));
   halted?.endWork?.();
   if (commands) services.log.info('the commands running for this company ended', { commands });
 }

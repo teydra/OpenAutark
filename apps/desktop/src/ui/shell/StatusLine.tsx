@@ -73,7 +73,7 @@ function realtimeNotice(): Notice | null {
   const id = realtimeChat.value;
   if (!id || shownConversationId.value === id) return null; // B-085: the open chat's call card shows it
   const actions: NoticeAction[] = [{ label: 'Open', run: () => navigate({ view: 'chat', id }) }];
-  actions.push({ label: 'End', run: () => stopRealtime() });
+  actions.push({ label: 'End', run: () => stopRealtime(id) });
   return { id: `realtime:${id}`, tone: 'info', text: `${chatName(id)} · realtime voice`, actions, priority: NOTICE_PRIORITY.call };
 }
 

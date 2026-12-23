@@ -21,7 +21,7 @@ export interface Membership { company: string; companyId: string; cert: CompanyC
 const isN = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) < 1e9;
 
 /** The Luhn-checked 9 digits of a text (the desktop's codeOf). */
-function codeOf(text: string): string {
+export function codeOf(text: string): string {
   const digest = createHash('sha256').update(text, 'utf8').digest();
   const payload = String(digest.readUInt32BE(0) * 4 + (digest.readUInt8(4) & 3)).padStart(10, '0').slice(-8);
   let sum = 0;

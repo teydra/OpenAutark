@@ -19,8 +19,8 @@ export const PAID_NOTE = 'A call on a paid voice ends after 60 minutes – the c
 /** Which limit ends a call. */
 export type Limit = 'idle' | 'paid';
 
-/** The seat in an outside meeting that holds a call: told before the paid end, and which limit ended it. */
-export interface MeetingSeat { soon(): void; ended(limit: Limit): void }
+/** The seat in an outside meeting that holds a call: told before the paid end, which limit ended it, and that its voice said goodbye there. */
+export interface MeetingSeat { soon(): void; ended(limit: Limit): void; goodbye(): void }
 
 export interface Limited {
   /** The voice runs on an API key. */

@@ -38,7 +38,7 @@ public final class CallNotice extends BroadcastReceiver {
     private static final String CHANNEL_FOREGROUND = "calls-in-app";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final IncomingCalls<Incoming> CALLS = new IncomingCalls<>();
-    /** Rings the PC sent to other devices: nothing shows here, and the page shows nothing for them either. */
+    /** Rings the PC sent to other devices, or that this phone's WebView is too old to take: nothing shows here, and the page shows nothing for them either. */
     private static final Set<String> ELSEWHERE = new LinkedHashSet<>();
     /** A decline the PC has not answered by then counts as lost (a half-dead link never says so itself). */
     private static final long DECLINE_WAIT_MS = 6_000;
@@ -81,7 +81,7 @@ public final class CallNotice extends BroadcastReceiver {
         String id = ring.callId;
         long left = CallRingPlan.left(ring, System.currentTimeMillis());
         if (left <= 0) { ELSEWHERE.remove(id); end(app, id); return; }
-        if (!ring.forThisPhone) {
+        if (!ring.forThisPhone || !WebViewScreen.takesCalls(app)) { // no usable WebView: no call can start here, so no Accept (3.1.59)
             if (ELSEWHERE.add(id)) MAIN.postDelayed(() -> ELSEWHERE.remove(id), left);
             end(app, id);
             return;
