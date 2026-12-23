@@ -106,6 +106,70 @@ test('a waiting job that was stopped never runs, also when the machine that beco
   assert.deepEqual([w.ran('cj_c'), w.ran('cj_d').length, w.wakes.includes('cj_c')], [[], 1, false]);
 });
 
+/** When this machine was looked at, from now on. */
+function looksAt(w: ReturnType<typeof world>, id: string): number[] {
+  const machine = w.at(id); const look = machine.look.bind(machine); const times: number[] = [];
+  machine.look = () => { times.push(w.clock.at); return look(); };
+  return times;
+}
+const pauses = (times: number[]) => times.slice(1).map((at, i) => at - times[i]);
+const LONG = { plan: (job: string) => ({ ms: job === 'cj_long' ? 40 * MIN : MIN }) };
+
+test('while a job waits, the end of the one before is seen within 15 s, however long that one ran', async () => {
+  for (const [minutes, after] of [[3], [7], [11], [16], [23], [11, 'cj_a'], [23, 'cj_a']] as Array<[number, string?]>) {
+    const w = world(undefined, { plan: (job) => ({ ms: (job === 'cj_a' ? minutes : 1) * MIN }) });
+    const looks = looksAt(w, 'cm_one');
+    w.add('cj_a');
+    w.jobs.add(jobRow('cj_b', after ? { after } : {}));
+    await w.clock.run(HOUR);
+    const given = (id: string) => w.at('cm_one').sent.find((one) => one.modes.includes('run') && one.text.includes(id))!.at;
+    const free = given('cj_b') - (given('cj_a') + minutes * MIN);
+    assert.ok(free >= 0 && free <= 15_000, `after ${minutes} min the machine stood free for ${free / 1000} s`);
+    const early = pauses(looks.filter((at) => at > given('cj_a') + MIN && at <= given('cj_b')));
+    assert.ok(early.every((ms) => ms >= 15_000), `and no look comes sooner: ${early.join()}`);
+  }
+});
+
+test('while nothing waits for this machine the pauses grow to 60 s and no further, also when another machine takes what comes', async () => {
+  const w = world(TWO(), LONG);
+  w.add('cj_long');
+  const looks = looksAt(w, 'cm_one');
+  await w.clock.run(10 * MIN);
+  w.add('cj_other'); // the second machine is free and takes it
+  await w.clock.run(20 * MIN);
+  assert.deepEqual(w.ran('cj_other'), ['cm_two']);
+  const steady = pauses(looks.filter((at) => at > T0 + 5 * MIN));
+  assert.ok(steady.length > 20 && steady.every((ms) => ms === 60_000), steady.join());
+});
+
+test('a job that comes in during a long pause brings the next look forward to 15 s after the last, once for many jobs', async () => {
+  for (const [into, next] of [[5_000, 15_000], [40_000, 40_000]]) {
+    const w = world(undefined, LONG);
+    w.add('cj_long');
+    const looks = looksAt(w, 'cm_one');
+    await w.clock.run(10 * MIN);
+    await w.clock.run(looks.at(-1)! + 60_000 - w.clock.at); // right at a look: the pause of 60 s begins
+    const last = looks.at(-1)!;
+    await w.clock.run(into);
+    assert.equal(looks.at(-1), last);
+    w.add('cj_b', 'cj_c', 'cj_d');
+    await w.clock.run(50_000);
+    assert.deepEqual(pauses([last, ...looks.filter((at) => at > last)]).slice(0, 2), [next, 15_000]);
+  }
+});
+
+test('a job that is stopped in the moment another one comes in is told so at once', async () => {
+  for (const first of ['stop', 'add']) {
+    const w = world(undefined, LONG);
+    w.add('cj_long');
+    await w.clock.run(10 * MIN);
+    const at = w.clock.at;
+    if (first === 'stop') { w.jobs.stop('cj_long'); w.add('cj_b'); } else { w.add('cj_b'); w.jobs.stop('cj_long'); }
+    await w.clock.run(1_000);
+    assert.equal(w.at('cm_one').sent.find((one) => one.modes.includes('cancel'))?.at, at, first);
+  }
+});
+
 test('a job that builds on another waits for its machine, though one is free, and goes first there', async () => {
   const w = world(TWO(), { plan: (job) => ({ ms: job === 'cj_long' ? 20 * MIN : 5 * MIN }) });
   w.add('cj_a', 'cj_long');

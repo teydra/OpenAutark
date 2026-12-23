@@ -44,7 +44,7 @@ test('a job of 25 minutes stays awake through one waiting turn and is sent once'
   const job = w.jobs.get('cj_long')!;
   assert.deepEqual([job.state, job.why, job.exit], ['failed', 'exit', 3]);
   assert.equal(w.wakes.length, 1);
-  assert.ok(w.cloud.looks < 25, `${w.cloud.looks} looks in 25 minutes`);
+  assert.ok(w.cloud.looks < 32, `${w.cloud.looks} looks in 25 minutes`);
 });
 
 test('when the model stops waiting too early the hook itself waits, before the machine sleeps', async () => {

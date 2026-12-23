@@ -18,7 +18,7 @@ machine, and `cloud.job` without an id shows each one's state, how many jobs wai
 ## When it pays
 - Work of more than about a minute that needs no company data: a build, a long test run, a large download with work
   on it, something that only runs on Linux. The PC stays free meanwhile.
-- Not for short things: beside its own work a job costs about one to two minutes on the way there and back.
+- Not for short things: beside its own work a job costs up to about a minute and a half on the way there and back.
 - Not for anything secret or confidential. What a job holds passes through Claude's cloud and stays in that session, so
   Autark refuses handles, stored secrets, keys and its own folders. It cannot see into a compressed archive, so before I
   pack a folder I leave out `.env` and key files. A file with other people's data I leave out myself: no check knows it

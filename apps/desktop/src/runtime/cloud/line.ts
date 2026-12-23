@@ -3,9 +3,12 @@
 // there. While no machine is usable the likeliest one holds the line, so its loop waits or fails as with a single machine; a
 // machine that becomes usable takes over what was only held. Who has a queued job is known in memory only: after a restart it
 // waits again.
-// Owns: who takes the next job, and what stands in the line now. Never: starts a machine or lets one go (cloud/further.ts),
+// A machine at work shows the end of its job only to a look, and until then the next job waits though the machine is free. So
+// the pause between two looks is short while a job waits that this machine could take, and longer while only an agent waits.
+// Owns: who takes the next job, what stands in the line now, and how soon a machine at work is looked at again. Never: starts a machine or lets one go (cloud/further.ts),
 // sends anything, or changes a job's row (cloud/jobs.ts).
 
+import { againIn } from '../../shared/flow/again.ts';
 import { limitUntil, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 
@@ -16,6 +19,10 @@ export interface LineDeps {
 
 /** The machines as an agent weighs them, and how many jobs none of them does yet. */
 export interface LineCounts { free: number; busy: number; starting: number; waiting: number }
+
+/** Between two looks at a machine at work. A look is one Claude Code call of 4 to 17 s, so it is never sooner than the first
+ *  step, and that step stays while a job waits. The pause was up to 120 s, and a machine stood free for 88 s a job (23.12.2026). */
+const LOOK_PACE = { first: 15_000, max: 60_000 };
 
 /** How soon a machine will do a job: 0 now. */
 const RANK: Record<CloudMachine['state'], number> = { ready: 0, starting: 1, limit: 2, signed_out: 3, failed: 4 };
@@ -62,6 +69,13 @@ export class CloudLine {
   waitsFor(job: CloudJob, machine: string): boolean { return shared(job) ? this.takes(machine) : job.machine === machine; }
   /** Whether a job ends with this machine: one in the line only when no machine is left. */
   endsWith(job: CloudJob, machine: string): boolean { return shared(job) ? !this.deps.machines.list().length : job.machine === machine; }
+
+  /** The pause before look number `looks` at a machine at work. */
+  lookIn(machine: string, looks: number, open: readonly CloudJob[]): number { return againIn(this.wanted(machine, open) ? 1 : looks, LOOK_PACE); }
+  /** Whether a job waits that this machine could take once its own is over. */
+  private wanted(machine: string, open: readonly CloudJob[]): boolean {
+    return open.some((job) => job.state === 'queued' && (job.after ? job.machine === machine : this.waits(job)));
+  }
 
   // ---- what stands in the line, for readers
 

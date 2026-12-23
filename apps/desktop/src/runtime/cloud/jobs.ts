@@ -22,6 +22,7 @@ import type { Transcript } from './claude/transcript.ts';
 import { CloudLine, type LineDeps } from './line.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 import type { JobFiles } from './files.ts';
+import { Naps } from './naps.ts';
 import { about, answerFor, bytesOf, ending, nameOf, type Marker } from './marker.ts';
 import { cancelMessage, getMessage, holdMessage, inMessages, PIECE_OUT, putMessages, runMessage, sha256, waitMessage } from './messages.ts';
 
@@ -48,8 +49,7 @@ export interface JobDeps {
 }
 
 const NS = 'cloud.jobs';
-/** Between two looks at a working machine; between looks for the answer to a message; how long an answer may take. */
-const JOB_PACE = { first: 10_000, max: 120_000 };
+/** Between looks for the answer to a message (at a machine at work: line.ts lookIn); how long an answer may take. */
 const ANSWER_PACE = { first: 3_000, max: 20_000 };
 const ANSWER_MS = 150_000;
 const LATE_MS = 2 * 60_000;
@@ -75,11 +75,11 @@ export class CloudJobs {
   readonly line: CloudLine;
   private readonly deps: JobDeps;
   private readonly loops = new Map<string, Promise<void>>();
-  private readonly naps = new Map<string, AbortController>();
+  private readonly naps: Naps;
   /** The last look at a machine whose loop runs. */
   private readonly last = new Map<string, Transcript>();
   private closed = false;
-  constructor(deps: JobDeps) { this.deps = deps; this.line = new CloudLine(deps); }
+  constructor(deps: JobDeps) { this.deps = deps; this.line = new CloudLine(deps); this.naps = new Naps(deps.clock); }
 
   list(): CloudJob[] { return this.deps.kv.list<CloudJob>(NS).map((row) => row.value).sort((a, b) => a.at - b.at); }
   get(id: string): CloudJob | undefined { return this.deps.kv.get<CloudJob>(NS, id); }
@@ -87,10 +87,11 @@ export class CloudJobs {
 
   add(job: CloudJob): void { this.save({ ...job, at: Math.max(job.at, (this.list().at(-1)?.at ?? 0) + 1) }); this.spread(); } // the end of the line, also behind one of the same millisecond
 
-  /** Every free machine takes its next job, also one that became usable. */
+  /** Every free machine takes its next job, also one that became usable; one at work is looked at sooner when a job waits for it. */
   spread(): void {
     if (this.closed) return;
     for (const { id } of this.deps.machines.list()) this.go(id);
+    this.naps.replan();
   }
 
   /** Ends a job on the word of its agent or the person; nobody is woken for it. `why`: the part that started it reads this
@@ -134,7 +135,7 @@ export class CloudJobs {
   }
 
   /** A loop that waits for its machine looks again. */
-  poke(machine: string): void { this.naps.get(machine)?.abort(); }
+  poke(machine: string): void { this.naps.poke(machine); }
 
   /** After a start of Autark: open jobs are looked after again, and an end nobody was told of is told once. */
   recover(): void {
@@ -145,7 +146,7 @@ export class CloudJobs {
 
   close(): void {
     this.closed = true;
-    for (const nap of this.naps.values()) nap.abort();
+    this.naps.end();
   }
 
   /** Whether something runs with this machine: a job, or a read of an output. */
@@ -243,7 +244,8 @@ export class CloudJobs {
         await this.through(machine(), (m) => this.deps.channel.send(m, text));
         waits += 1; sentAt = this.deps.clock.now(); before = active; looks = 1;
       }
-      await this.nap(job.machine, againIn(looks, JOB_PACE));
+      const pause = looks;
+      await this.nap(job.machine, () => this.line.lookIn(job.machine, pause, this.open()));
       state = answerFor(job.id, await this.look(machine())) ?? state;
     }
   }
@@ -398,11 +400,9 @@ export class CloudJobs {
     return job ? overAt(job) : 0;
   }
 
-  private async nap(machine: string, ms: number): Promise<void> {
+  private async nap(machine: string, ms: number | (() => number)): Promise<void> {
     if (this.closed) throw new Closed();
-    const nap = new AbortController();
-    this.naps.set(machine, nap);
-    try { await this.deps.clock.sleep(ms, nap.signal); } catch { /* poked */ } finally { this.naps.delete(machine); }
+    await this.naps.nap(machine, ms);
     if (this.closed) throw new Closed();
   }
 
