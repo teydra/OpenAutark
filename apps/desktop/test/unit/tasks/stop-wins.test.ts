@@ -14,6 +14,7 @@ import { test, type TestContext } from 'node:test';
 import { WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { RELEASE_MS } from '../../../src/runtime/agents/dispatch-settle.ts';
 import { TAKEN_GRACE_MS } from '../../../src/runtime/tasks/owners.ts';
+import type { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
@@ -64,7 +65,7 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
   w.services.settings.get = () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } }); // the world's one account is a paid one
   Object.assign(w.services.paths, { workspace: process.cwd(), data });
   Object.assign(w.services, { cloud });
-  const off = w.services.ownership.start!();
+  const off = (w.services.ownership as TaskOwnership).start();
   w.start();
   t.after(async () => { servers.forEach((one) => one.end()); await w.settle(12); off(); w.crash(); w.db.close(); rmSync(data, { recursive: true, force: true, maxRetries: 5 }); });
   const task = w.tasks.create({ title: 'Build the page', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'human' });
@@ -197,7 +198,7 @@ for (const state of ['done', 'open'] as const) {
     const next = boot({ agents: [agent('ag_one', 'Mira'), agent('ag_two', 'Noah')], db: one.w.db, clock: one.w.clock, brain: async () => ({ text: 'Fine.' }) });
     next.services.settings.get = one.w.services.settings.get;
     Object.assign(next.services, { cloud: one.cloud });
-    const off = next.services.ownership.start!();
+    const off = (next.services.ownership as TaskOwnership).start();
     next.start();
     await next.settle(16);
     off();
