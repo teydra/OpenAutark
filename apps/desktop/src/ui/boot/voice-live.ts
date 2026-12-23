@@ -2,9 +2,10 @@
 // dass dann das Transkribieren weitergeht. Egal ob auf Handy oder PC"): true while a call (realtime voice), a voice
 // conversation, a dictation/transcription take or a recording of this page holds the microphone. boot/desktop.ts feeds it the page's
 // signals and reports it: the desktop window over the bridge (voiceLive – main keeps a hidden window's page at full
-// speed), the Android app over the native port ({t:'voice.live', on, kind: 'call' | 'dictation', connected} – the app keeps
+// speed), the Android app over the native port ({t:'voice.live', on, kind: 'call' | 'dictation', connected, held} – the app keeps
 // the page and the microphone running in the background; `connected` once a call's voice is up, so a call from the phone
-// bubble can step back behind the person's app; sent on change, when a port arrives and when the page shows again).
+// bubble can step back behind the person's app; `held`: the chat of a live voice, whose session one PC holds – after a link
+// break the app brings the page back to that PC, relay/PcLinks.java; sent on change, when a port arrives and when the page shows again).
 // Beside it the call the page holds, as the floating bubble shows it (bubbleCall).
 // Owns: the rule what counts as live, which chat is the call, and reporting both on change. Never: starts or stops
 // voice, or reads the page's stores itself (the sources come in).
@@ -53,12 +54,13 @@ export function callChat(facts: VoiceFacts): string | null {
 
 /** "Voice live", what kind, whether a call is connected, and the bubble's call (as JSON, 'null' without one – a string,
  *  so an equal call is no change). */
-export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; call: ReadonlySignal<string> } {
+export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; held: ReadonlySignal<string | null>; call: ReadonlySignal<string> } {
   const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value });
   return {
     live: computed(() => isVoiceLive(facts())),
     kind: computed(() => voiceKind(facts())),
     connected: computed(() => callConnected(facts(), sources.phase?.value)),
+    held: sources.realtime,
     call: computed(() => {
       const id = callChat(facts());
       return id ? JSON.stringify({ conversationId: id, title: sources.title(id) } satisfies BubbleCall) : 'null';
@@ -74,10 +76,10 @@ export function follow<T>(value: ReadonlySignal<T>, report: (value: T) => void):
   });
 }
 
-/** The app's message: {t:'voice.live', on} with the kind while live, and `connected` for a call whose voice is up. */
-export function liveMessage(kind: 'call' | 'dictation' | null, connected = false): { t: 'voice.live'; on: boolean; kind?: 'call' | 'dictation'; connected?: true } {
+/** The app's message: {t:'voice.live', on} with the kind while live, `connected` for a call whose voice is up and `held` for a live voice (its chat). */
+export function liveMessage(kind: 'call' | 'dictation' | null, connected = false, held: string | null = null): { t: 'voice.live'; on: boolean; kind?: 'call' | 'dictation'; connected?: true; held?: string } {
   if (!kind) return { t: 'voice.live', on: false };
-  return kind === 'call' && connected ? { t: 'voice.live', on: true, kind, connected: true } : { t: 'voice.live', on: true, kind };
+  return { t: 'voice.live', on: true, kind, ...(kind === 'call' && connected ? { connected } : {}), ...(kind === 'call' && held ? { held } : {}) };
 }
 
 /** The Android app: voice.live on every change, and the state now whenever a (new) port arrives or the page shows again. */
@@ -85,14 +87,16 @@ export function reportToApp(
   kind: ReadonlySignal<'call' | 'dictation' | null>,
   native: { send(msg: ReturnType<typeof liveMessage>): boolean; onPort(fn: () => void): () => void; onVisible?(fn: () => void): () => void },
   connected?: ReadonlySignal<boolean>,
+  held?: ReadonlySignal<string | null>,
 ): () => void {
-  const tell = () => { native.send(liveMessage(kind.peek(), connected?.peek())); };
+  const tell = () => { native.send(liveMessage(kind.peek(), connected?.peek(), held?.peek())); };
   const off = native.onPort(tell);
   const offVisible = native.onVisible?.(tell) ?? (() => undefined);
   let first = true;
   const stop = effect(() => {
     void kind.value;
     void connected?.value;
+    void held?.value;
     if (first) { first = false; return; } // the port's arrival tells the first state
     tell();
   });

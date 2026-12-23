@@ -211,7 +211,7 @@ export class DeviceSync {
       if (TABLE.has(kind.name)) continue;
       if (kind.async || kind.refresh) { later.push(kind); continue; }
       try {
-        for (const key of kind.keys()) if (!this.feed.get(kind.name, key)) first(kind, key, kind.read(key) as State | undefined);
+        for (const key of this.feed.unlisted(kind)) first(kind, key, kind.read(key) as State | undefined);
       } catch (error) {
         failed(kind)(error);
       }
@@ -225,8 +225,8 @@ export class DeviceSync {
         }
         if (this.stopped) return;
         try {
-          for (const key of kind.keys()) {
-            if (this.feed.get(kind.name, key)) continue;
+          for (const key of this.feed.unlisted(kind)) {
+            if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
             try { // each on its own: one that cannot be read keeps no other from its line
               const state = await kind.read(key);
               if (this.stopped) return;
@@ -391,7 +391,7 @@ export class DeviceSync {
     if (!peer || peer.device.kind !== 'pc') return [];
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
-    let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.pageSize);
+    let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.pageSize, this.self()?.user.role === 'ceo');
     for (let asked = false; ;) {
       const who = this.who(id);
       if (!who) return [];
@@ -412,7 +412,7 @@ export class DeviceSync {
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
       // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;
-      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow, cleared: position.cleared, terms: position.terms };
+      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow, cleared: position.cleared, terms: position.terms, back: position.back };
       kv.set(POSITION_NS, id, position, this.s.clock.now());
       if (done) break;
     }

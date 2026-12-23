@@ -91,6 +91,7 @@ export function folderKinds(s: RuntimeServices, options?: FolderOptions): Kind[]
     read: (key) => store.sent(...parts(FILE, key)) as State | undefined,
     has: (key) => Boolean(store.row(...parts(FILE, key))),
     keys: () => store.rowKeys(),
+    unlisted: () => store.unlisted(),
     skips: (key) => { const [folder, member] = parts(FILE, key); return store.left(folder, member); },
     write: (key, state) => {
       const [folder, member, rel] = parts(FILE, key);

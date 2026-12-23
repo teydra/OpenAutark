@@ -2,6 +2,7 @@
 // `reach` keeps the processor awake after the screen went off (AwakeRule), so the connection to the PC answers – without
 // it the S918B dropped out of phone.status right after the screen went off. `lit` keeps a screen the AI woke (phone.act
 // press wakeup, WakeActivity) on between its steps, or under the black cover until Relock ends it. Both end by themselves; UseService starts and stops this with the service.
+// `seen` begins the phone's own display time anew for the person who is given it (key show).
 // Never: turns the screen on by itself, or holds anything while phone use is not agreed.
 package com.teydralab.autark.android.phoneuse;
 
@@ -16,6 +17,7 @@ final class Awake {
     private final Context context;
     private final PowerManager.WakeLock reach;
     private final PowerManager.WakeLock lit;
+    private final PowerManager.WakeLock seen;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
             String action = intent.getAction();
@@ -25,7 +27,7 @@ final class Awake {
         }
     };
 
-    @SuppressWarnings("deprecation") // SCREEN_DIM_WAKE_LOCK: the one way a service keeps a lit screen on
+    @SuppressWarnings("deprecation") // SCREEN_DIM_WAKE_LOCK and SCREEN_BRIGHT_WAKE_LOCK: the one way a service keeps a lit screen on
     Awake(Context context) {
         this.context = context;
         PowerManager power = context.getSystemService(PowerManager.class);
@@ -33,6 +35,8 @@ final class Awake {
         reach.setReferenceCounted(false);
         lit = power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "autark:phone-use-screen");
         lit.setReferenceCounted(false);
+        seen = power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE, "autark:phone-use-given");
+        seen.setReferenceCounted(false);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
@@ -56,9 +60,17 @@ final class Awake {
     /** The AI's run is over: the screen follows the phone's own timeout again. */
     void done() { release(lit); }
 
+    /** The person gets the phone now. Under the AI's hold its display time ran out unseen, so just letting go would turn the
+     *  display off in their hand: a moment of full light, and from its end Android counts the display time from the start. */
+    void letSee() {
+        seen.acquire(AwakeRule.SEEN_MS);
+        release(lit);
+    }
+
     void close() {
         try { context.unregisterReceiver(screen); } catch (IllegalArgumentException gone) { /* never registered */ }
         release(lit);
+        release(seen);
         release(reach);
     }
 

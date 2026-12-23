@@ -68,7 +68,7 @@ const UNMATCHED = 'Could not match this ADB serial to any attached Autark app ph
 const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (knowledge.open devices/input-recordings); this phone is reached over ADB only. Nothing was touched.';
 
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
-const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
+const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
 export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.

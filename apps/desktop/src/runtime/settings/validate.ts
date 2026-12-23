@@ -106,6 +106,14 @@ export function validTimezone(zone: unknown): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; } catch { return false; }
 }
 
+/** UTC under every name a system gives it; Node says '+00:00' for TZ=GMT. */
+const UTC = /^(?:(?:etc\/)?(?:utc|uct|gmt(?:[+-]?0)?|greenwich|universal|zulu)|[+-]00:?00)$/i;
+
+/** A UTC that is only this PC's system's, as on a server nobody set: no zone a person picked, so no other PC gets it from here. */
+export function unsetUtc(zone: unknown, system: unknown): boolean {
+  return typeof zone === 'string' && zone === system && UTC.test(zone);
+}
+
 const HHMM = new RegExp(PATTERNS.clock);
 const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
 const MICROSOFT_CLIENT_ID = new RegExp(PATTERNS.microsoftClientId);
@@ -184,6 +192,7 @@ export function validateSettings(s: Settings): void {
   if (s.devices.findable !== undefined) boolean(s.devices.findable, 'devices.findable'); // Remote (absent = on)
   if (s.devices.relay !== undefined && (typeof s.devices.relay !== 'string' || (s.devices.relay !== '' && relayAddress(s.devices.relay) !== s.devices.relay))) bad('devices.relay', 'a relay address (wss://…) or empty');
   if (s.devices.rtc !== undefined) boolean(s.devices.rtc, 'devices.rtc'); // F25 (absent = on)
+  if (s.devices.meetingRelay !== undefined) boolean(s.devices.meetingRelay, 'devices.meetingRelay'); // 22.12.2026 (absent = on)
   if (s.devices.wakeHelper !== undefined) boolean(s.devices.wakeHelper, 'devices.wakeHelper'); // 0.3.19 (absent = on)
   const stun = s.devices.stun;
   if (stun !== undefined && (!Array.isArray(stun) || stun.length > 4 || stun.some((url) => typeof url !== 'string' || !STUN_URL.test(url)))) bad('devices.stun', 'up to 4 "stun:host:port" addresses, or [] (none)');

@@ -12,8 +12,8 @@
 // the company's keys from the other, and a unit that holds none leaves the line here as it is (skips); a person's new
 // name from their own PC renames their account here too. A value this company took over from another company of this PC
 // (settings/shared-values.ts) is that company's change: here only the line's hash follows, so no change goes round. Review
-// 907 (21.12.2026): but the picture the person chose in the other company here travels as this company's change too, so a
-// PC that holds only this company shows it; what this kind writes is marked as sent by another PC (update synced), and a
+// 907 (21.12.2026): but the picture the person chose in the other company here – since 23.12.2026 their time zone and the
+// notes about them too – travels as this company's change as well, so a PC that holds only this company has it; what this kind writes is marked as sent by another PC (update synced), and a
 // company here that takes that over stays quiet – each change of the person makes at most one line per company of its PC.
 // Owns: the settings units. Never: writes settings.json itself (the store does), or takes a unit that stays on its PC.
 
@@ -97,7 +97,7 @@ export function settingsKind(s: RuntimeServices): Kind {
 
   /**
    * The units that hold a value taken over from another company of this PC since this was last asked: `quiet`, no change
-   * of this company's; `carried`, the picture the person chose there – sent on from here too (settings/shared-values.ts CARRIED).
+   * of this company's; `carried`, the picture, time zone or notes the person changed there – sent on from here too (settings/shared-values.ts CARRIED).
    */
   const takenOver = () => {
     const carried = new Set((s.settings.drainCarried?.() ?? []).map(unitWith));

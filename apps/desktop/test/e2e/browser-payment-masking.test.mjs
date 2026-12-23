@@ -18,10 +18,11 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { BrowserService } from '../../src/runtime/browser/service.ts';
-import { hiddenBoxes } from '../../src/runtime/browser/page.ts';
+import { hiddenBoxes } from '../../src/runtime/browser/page-secrets.ts';
 import { consoleOf, evaluate, networkOf } from '../../src/runtime/browser/inspect.ts';
 import { pageScript } from '../../src/main/side-driver/page-script.ts';
 import { takeLook } from '../../src/main/side-driver/read.ts';
+import { HiddenFields } from '../../src/shared/secrets/hidden-fields.ts';
 
 const CARD = '4242 4242 4242 4242';
 const EXPIRY = '12 / 34';
@@ -151,7 +152,7 @@ test('payment fields in a real browser: own browser snapshot, change list, text,
     const session = await context.newCDPSession(side);
     await session.send('Runtime.evaluate', { expression: pageScript('__report') });
     const value = async (expression) => (await session.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
-    const tab = { cdp: { send: (method, params) => session.send(method, params), world: async () => undefined, inWorld: value }, contents: { getURL: () => side.url(), getTitle: () => 'Testkasse' }, doc: 1, refs: new Map() };
+    const tab = { cdp: { send: (method, params) => session.send(method, params), world: async () => undefined, inWorld: value }, contents: { getURL: () => side.url(), getTitle: () => 'Testkasse' }, doc: 1, refs: new Map(), hidden: new HiddenFields() };
     const lines = (await takeLook(tab)).snap.lines.join('\n');
     hidden(lines, 'side snapshot');
     for (const kept of [FILL.mail, FILL.city]) assert.ok(lines.includes(kept), `still shown: ${kept}`);

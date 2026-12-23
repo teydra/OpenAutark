@@ -205,6 +205,27 @@ test('a file\'s bytes on a slow link: no probe and no cut under them for up to f
   assert.equal(socket.closed, true, 'no file on the way: a silent minute replaces the socket again');
 });
 
+test('7.1.6: bytes on their way up hold up no beat: a slow upload stays as long as beats come, a silent minute under one replaces the socket', async (t) => {
+  const { rpc, opened } = await page(t);
+  const socket = await opened();
+  const take = rpc.call('files.upload', { name: 'Utterance.wav', dataBase64: '' });
+  let failed = false;
+  void take.catch(() => { failed = true; });
+
+  for (let round = 0; round < 12; round++) { mock.timers.tick(15_000); socket.beat(); } // three minutes on a slow link
+  assert.equal(socket.closed, false, 'the upload is not cut');
+  assert.equal(socket.probes().length, 0, 'nor probed: the ping would wait behind its bytes');
+
+  mock.timers.tick(30_000);
+  void rpc.call('files.upload', { name: 'Utterance.wav', dataBase64: '' }).catch(() => undefined); // the next line said into the dead link
+  mock.timers.tick(SILENT_MS - 30_001);
+  assert.equal(socket.closed, false);
+  mock.timers.tick(1);
+  assert.equal(socket.closed, true, 'four beats missed: the PC is gone');
+  await flush();
+  assert.equal(failed, true, 'the upload rejects (unavailable)');
+});
+
 test('a resume or a pull-down under a file\'s bytes: no probe, no cut; the pull reloads at once', async (t) => {
   const { mod, rpc, opened, reloads } = await page(t);
   const socket = await opened();

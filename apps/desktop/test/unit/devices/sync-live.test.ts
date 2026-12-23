@@ -207,3 +207,15 @@ test('only a CEO link sends live work or a Stop', async () => {
   }
   await assert.rejects(liveA.cancel({ runId: 'run_tom' }, 'pc_emp'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });
+
+test('2.1.189: a waiting step on A waits on B too, since the same moment', async () => {
+  const { a, b } = setup();
+  const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Invoices' });
+  await settle();
+  a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
+  a.h.bus.emit('run.item', { id: 'ri_w', runId: 'run_tom', seq: 1, kind: 'tool_call', name: 'shell.exec', data: { callId: 'c1', own: true, summary: 'Waiting for tests', args: { wait: 'run_1' } }, createdAt: 1 });
+  await settle();
+  const [here] = liveOf(a, chat.id), [there] = liveOf(b, chat.id);
+  assert.deepEqual([there!.step, there!.waiting, there!.stepSince], ['Waiting for tests', true, here!.stepSince]);
+  assert.ok(here!.stepSince);
+});

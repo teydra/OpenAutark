@@ -47,7 +47,7 @@ function company(t: TestContext, address: string, id: string | null, name: strin
     changed: (state) => share.changed(state),
     ...clock.hooks,
   });
-  const facts = { rendererReady: true, idleSeconds: 600, runtimeReady: true };
+  const facts = { rendererReady: true, idleSeconds: 600, runtimeReady: true, personBusy: false };
   const share: UpdateShare = new UpdateShare({
     address, companyId: id, company: () => name, beta: () => wish.beta, service,
     facts: async () => ({ ...facts }),
@@ -401,9 +401,11 @@ test('a new owner leaves the download alone while an install runs', { skip }, as
 test('automatic restart waits for the company in use', { skip }, async (t) => {
   const { all: [first, second] } = await running(t, ['Alpha', 'Beta']);
   second.facts.idleSeconds = 4;
-  assert.deepEqual(await first.share.facts(), { rendererReady: true, idleSeconds: 4, runtimeReady: true });
+  assert.deepEqual(await first.share.facts(), { rendererReady: true, idleSeconds: 4, runtimeReady: true, personBusy: false });
   second.facts.runtimeReady = false;
   assert.equal((await first.share.facts()).runtimeReady, false);
+  second.facts.personBusy = true;
+  assert.equal((await first.share.facts()).personBusy, true, 'a call in one company holds them all');
 });
 
 test('an owner that never answers holds no caller for ever', { skip }, async (t) => {

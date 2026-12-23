@@ -4,7 +4,9 @@
 //   --process     the "phone" is a second runtime started the way the app starts it (--attended, the code over stdin): the
 //                 company's side of it without Android, for a quick look and on any system
 // What it goes through: join, an agent of the PC works on the phone (file, git commit, read back), an agent moved to the phone,
-// the PC off (who goes on, who waits, who can use the phone's screen), the PC back, the phone's PC off and on again, removed.
+// the PC off (who goes on, who waits, who can use the phone's screen), the PC back, the phone's PC off and on again, what Android does
+// to it (dark screen, deep sleep, no network; its process ended and the phone restarted, where nobody opens the app and an agent works
+// there all the same; stopped by its person, where it stays off), removed.
 // A turn counts only when each of its steps gave what it should and its own file lies on the phone; every message and every task
 // of the app's own must have started exactly one turn in the end, whatever was switched off, killed or restarted in between.
 // Owns: the company's side, the order of the steps, what must hold after each, and the summary. Never: a real company, account,
@@ -272,4 +274,4 @@ async function main() {
   });
 }
 
-await run(main, 45);
+await run(main, 55);

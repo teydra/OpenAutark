@@ -42,7 +42,9 @@ import { REMOTE_KINDS, RemoteService } from '../remote/service.ts';
 import { unpackedPath, type ComputerService } from '../computer/service.ts';
 import type { BrowserService } from '../browser/service.ts';
 import { browserReader } from '../browser/read-page.ts';
+import type { Supervisor } from '../system/supervisor.ts';
 import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
+import { adbHere, NO_ADB_HERE } from '../phone/adb-here.ts';
 import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
@@ -87,7 +89,7 @@ export interface DevicesInput {
   computer: ComputerService;
   browser: BrowserService;
   /** adb lookup (core.supervisor, core.finder). */
-  adb: Pick<AdbDeps, 'supervisor' | 'finder'>;
+  adb: Pick<AdbDeps, 'finder'> & { supervisor: Supervisor };
   /** The runtime HTTP server's port once it listens (web push, the phone access state). */
   port(): number;
   /** identity-sync P8: the RPC server a linked phone's calls run on (devices/phones). */
@@ -396,10 +398,10 @@ export function createDevices(input: DevicesInput): Devices {
   const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
-  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus });
+  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus, ...(s.host.noScreen ? { missing: NO_ADB_HERE } : {}) });
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
-  const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id) });
+  const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id), ...(s.host.noScreen ? { here: adbHere({ adb: adbPhone, supervisor: input.adb.supervisor, log: s.log, awake: () => s.host.keepAwake('adb for this phone is fetched') }) } : {}) });
   const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });

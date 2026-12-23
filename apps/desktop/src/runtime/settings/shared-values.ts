@@ -27,6 +27,7 @@ import { localProfile } from '../root/profiles.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { RootWatcher } from '../root/watcher.ts';
 import { SECTIONS, defaultOf, keyDef, parseText, type PcDefaults } from './schema.ts';
+import { unsetUtc } from './validate.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 type Plain = Record<string, unknown>;
@@ -45,11 +46,18 @@ export const PC_USE = 'security.pcUse';
 
 /**
  * Review 907 (21.12.2026, one picture on every PC): the keys a company that takes them over sends on as its own change,
- * when the person made it here – so a PC that holds only that company gets the picture too. A value another PC sent
- * (written `synced`) is taken over quietly, as every other key: each person's change makes at most one line per company
- * of the PC it was made on, and nothing goes round.
+ * when the person made it here – so a PC that holds only that company gets it too. A value another PC sent (written
+ * `synced`) is taken over quietly, as every other key: each person's change makes at most one line per company of the PC
+ * it was made on, and nothing goes round. 23.12.2026 (task 2.1.200): the time zone and the notes about the person too –
+ * changed in one company, a phone's Linux that held only another one kept UTC and the notes from before.
  */
-export const CARRIED: ReadonlySet<string> = new Set(['profile.avatarFileId']);
+export const CARRIED: ReadonlySet<string> = new Set(['profile.avatarFileId', 'profile.timezone', 'profile.notes']);
+const ZONE = 'profile.timezone';
+
+/** Does a company that takes `value` over under `key` send it on: a carried key the person changed here (not `synced`) – never a UTC nobody picked. */
+export function carries(key: string, held: { value: unknown; synced: boolean }, pc: PcDefaults): boolean {
+  return CARRIED.has(key) && !held.synced && !(key === ZONE && unsetUtc(held.value, valueAt({}, ZONE, pc)));
+}
 
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
 
