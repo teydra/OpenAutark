@@ -45,7 +45,7 @@ function sideband() {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a heard line, then the drain ends; the voice says nothing more', async () => {
+test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a heard line; with no last turn to follow, the drain waits its time for more; the voice says nothing more', async () => {
   const { session, socket, log, timers, cuts } = sideband();
   let done = false;
   void session.drain(LAST_WORDS_MS).then(() => { done = true; });
@@ -57,7 +57,10 @@ test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a h
   socket.message({ type: 'session.output_transcript.delta', delta: 'Okay, ' });
   socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Und deploy es dann auf den Server.' } });
   await tick();
-  assert.equal(done, true, 'the drain ended with the line, before its timer');
+  assert.equal(done, false, 'a next sentence can still come, and nothing after the drain would catch it');
+  timers.at(-1)!.run();
+  await tick();
+  assert.equal(done, true);
   assert.deepEqual(log.filter((line) => line.startsWith('heard:')), ['heard:Und deploy es dann auf den Server']);
   assert.ok(!log.some((line) => line.startsWith('said:') || line === 'answer'), 'nothing said after the hang-up');
   assert.deepEqual(cuts, [true], 'the cut stays');
@@ -65,14 +68,18 @@ test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a h
   assert.equal(log.at(-1), 'closed');
 });
 
-test('drain: the person\'s whole last turn ends the wait (turn.done), and a second drain is the same wait', async () => {
-  const { session, socket, log } = sideband();
-  const first = session.drain(LAST_WORDS_MS);
+test('drain: the person\'s whole last turn (turn.done) ends the wait when the last turn follows, and a second drain is the same wait', async () => {
+  const { session, socket, log, timers } = sideband();
+  const first = session.drain(LAST_WORDS_MS, () => 'The call has ended.');
   assert.equal(session.drain(LAST_WORDS_MS), first, 'idempotent');
+  const wait = timers.at(-1)!;
   socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Danke, tschüss.' } });
-  await first;
+  await tick();
+  assert.equal(wait.stopped, true, 'the wait is over');
+  assert.equal(socket.sent.length, 1, 'and the voice is told');
   assert.deepEqual(log, ['heard:Danke, tschüss.']);
   session.close();
+  await first;
 });
 
 test('drain: without a transcript it ends at LAST_WORDS_MS; a session already closed ends at once', async () => {

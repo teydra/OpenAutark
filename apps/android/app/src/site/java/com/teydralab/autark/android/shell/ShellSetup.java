@@ -47,6 +47,8 @@ public final class ShellSetup extends Activity {
     private TextView under;
     private CancellationSignal auth;
     private LinearLayout form;
+    /** Every line and button of `form`, as page() built it last. */
+    private final StringBuilder words = new StringBuilder();
 
     static Intent intent(Context context, String device) { return new Intent(context, ShellSetup.class).putExtra(DEVICE, device); }
 
@@ -96,13 +98,14 @@ public final class ShellSetup extends Activity {
 
     @Override protected void onDestroy() { if (auth != null) auth.cancel(); super.onDestroy(); }
 
-    /** Drawn again only when something it shows changed, so a button never goes from under a finger. While it is off only "Turn on"
-     *  stands there: a helper that came back in that second took the tap with it (run 51270176509, Android 16 and 17). */
+    /** Built every second, put up only when a word or a button of it changed: new views under a finger lose its tap, and what the page
+     *  does not show (a helper that came back, run 51270176509) changes in any second. */
     private void watch() {
         main.removeCallbacks(watch);
-        String now = !ShellState.granted(this, device) ? "off" : phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
-            + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer() + " " + ShellState.byHand(this);
-        if (!now.equals(shown)) { shown = now; render(); }
+        TextView stands = under;
+        ScrollView page = page();
+        String now = words.toString();
+        if (now.equals(shown)) under = stands; else { shown = now; setContentView(page); }
         under();
         main.postDelayed(watch, 1_000);
     }
@@ -119,8 +122,9 @@ public final class ShellSetup extends Activity {
     /** From Android 17 on an app always reads 0 here; the step then only stands there without need. */
     private boolean developer() { return Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1; }
 
-    private void render() {
+    private ScrollView page() {
         under = null;
+        words.setLength(0);
         form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int px = (int) (24 * getResources().getDisplayMetrics().density);
@@ -137,7 +141,7 @@ public final class ShellSetup extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
-        setContentView(scroll);
+        return scroll;
     }
 
     private void granted() {
@@ -156,7 +160,7 @@ public final class ShellSetup extends Activity {
                 : ShellState.byHand(this) ? "After a restart this version of Android needs you once: on Wi-Fi, switch on Wireless debugging, come back here and tap Connect."
                 : "After a restart it comes back by itself, as soon as the phone is on this Wi-Fi.");
             long used = ShellState.usedBy(this).equals(device) ? ShellState.used(this) : 0;
-            if (used != 0) text("Last used " + DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
+            if (used != 0) text("Last used ").append(DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)); // the minute alone draws nothing anew
         } else if (doing != null) {
             text(doing, 18);
             if (ShellPairing.waiting()) steps();
@@ -194,7 +198,7 @@ public final class ShellSetup extends Activity {
         button("Open Wireless debugging", this::pair);
     }
 
-    private void text(String line) { text(line, 15); }
+    private TextView text(String line) { return text(line, 15); }
 
     private TextView text(String line, int size) {
         TextView view = new TextView(this);
@@ -202,6 +206,7 @@ public final class ShellSetup extends Activity {
         view.setText(line);
         view.setPadding(0, 0, 0, form.getPaddingLeft() / 2);
         form.addView(view);
+        words.append(line).append('\n');
         return view;
     }
 
@@ -212,6 +217,7 @@ public final class ShellSetup extends Activity {
         view.setFilterTouchesWhenObscured(true);
         view.setOnClickListener(v -> tap.run());
         form.addView(view);
+        words.append(name).append('\n');
     }
 
     // ---------------------------------------------------------------- the taps
