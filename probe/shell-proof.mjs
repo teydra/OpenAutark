@@ -22,6 +22,8 @@ const sh = (command) => adb('shell', command);
 /** The PC's own adb, as the runtime sees it. */
 const pcAdb = (...args) => { const run = spawnSync('adb', args, { encoding: 'utf8', timeout: 30_000, env: { ...process.env, ANDROID_ADB_SERVER_PORT: '5099', ADB_LOCAL_TRANSPORT_MAX_PORT: '5553' } }); return `${run.stdout ?? ''}${run.stderr ?? ''}`.trim(); };
 const pcPhones = () => pcAdb('devices').split('\n').slice(1).map((line) => line.trim()).filter((line) => /\t/.test(line));
+/** adb starts its search for emulators on its own machine before it reads ADB_LOCAL_TRANSPORT_MAX_PORT (transport_emulator.cpp, local_init), so now and then the PC's server knows this machine's emulator in spite of it (Android 12 in run 51253346885). Only an emulator is ever found that way, no phone. The server is started again until it knows none. */
+const pcAlone = async () => { for (let i = 0; i < 6 && pcPhones().some((one) => one.startsWith('emulator-')); i += 1) { say('the PC’s adb found the emulator by itself, so it is started again:', pcPhones().join(', ')); pcAdb('kill-server'); await sleep(500); pcPhones(); await sleep(2500); } };
 const began = Date.now(), written = [];
 const say = (...words) => { const line = [`+${((Date.now() - began) / 1000).toFixed(1)}s`, ...words].join(' '); written.push(line); console.log('PROOF', line); };
 let failures = 0;
@@ -120,8 +122,9 @@ async function start(label, steps) {
 let logged = '';
 const keepLog = (name) => { try { const lines = adb('logcat', '-d', '-b', 'main,system,crash,events', '-v', 'threadtime', ...(logged ? ['-T', logged] : [])).split('\n').filter((line) => !line.includes(PIN)).map((line) => line.replaceAll(pc.code, '<code>')); writeFileSync(path.join(out, `logcat-${name.replace(/\W+/g, '-').slice(0, 24)}.txt`), lines.join('\n')); logged = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)/.exec(lines.at(-1) ?? '')?.[1] ?? logged; } catch (error) { say('no log', name, String(error.message).slice(0, 80)); } };
 const doing = async (label, steps, ms) => { const run = await start(label, steps); if (!(await run.ended(ms))) { say(label, 'did not end:', run.status()); await run.stop(); await run.ended(20_000); } return run; };
+let givenUp = false;
 const step = async (name, work) => {
-  if (ONLY && !new RegExp(ONLY).test(name)) return;
+  if (givenUp || (ONLY && !new RegExp(ONLY).test(name))) return;
   say(`--- ${name}`);
   try { await work(); } catch (error) { failures += 1; say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); if (adb('get-state') !== 'device') { adb('start-server'); adb('wait-for-device'); } shot(`broke-${name.replace(/\W+/g, '-').slice(0, 30)}`); }
   keepLog(name);
@@ -152,7 +155,19 @@ async function appPage() {
     } };
   }, 60_000, 1000);
 }
-async function openApp() { sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); }
+let crashed = false;
+/** Ends Autark's own process. Android 14 and later let `run-as` kill it, 12 and 13 do not (run 51253346885: the same number before and after). There it is crashed, by its number: `am crash <package>` ends only the WebView's own process of that name (run 51220121327). */
+async function endApp() {
+  const was = appPid(); sh(`run-as ${APP} kill -9 ${was}`); await sleep(1500);
+  if (was && appPid() === was) { say('kill did not reach it, so it is crashed'); crashed = true; sh(`am crash ${was}`); await sleep(3000); if (/keeps stopping|has stopped/.test(words())) await tapText(/^(Close app|OK)$/, 3000); }
+  return was;
+}
+/** After a crash Autark shows "Autark stopped last time" first, and the person goes on with its Continue. */
+async function openApp() {
+  sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); if (!crashed) return;
+  if (await until(() => /stopped last time/.test(words()), 15_000, 1000)) { shot('stopped-last-time'); say('Autark tells of the crash, and the person taps Continue:', await tapText(/^Continue$/, 5000)); await sleep(2500); }
+  crashed = false;
+}
 /** The person's way to the page: Settings, Devices, Full access. */
 async function openFullAccess() {
   await openApp(); const page = await appPage(); if (!page) { say('the app shows no page'); return false; }
@@ -173,7 +188,9 @@ async function agentsSwitch(label, on) {
 }
 async function serviceOn() {
   sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`);
-  return until(() => sh('dumpsys accessibility').split('\n').some((line) => /Bound services/i.test(line) && /Autark/.test(line)), 20_000);
+  // Android writes them on the lines after "Bound services:{". Up to run 51253346885 this read that line alone, never found one and waited its 20 s each time.
+  const bound = () => /Bound services:\{([\s\S]*?)\n\s*Enabled services:\{/.exec(sh('dumpsys accessibility'))?.[1] ?? '';
+  const on = await until(() => /Autark|teydralab/i.test(bound()), 20_000); if (on) await sleep(5000); else say('Android has bound for accessibility:', bound().replace(/\s+/g, ' ').slice(0, 300) || 'nothing'); return !!on;
 }
 const useOff = () => sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
 /** After Autark's process ended: only the opened app joins its PC. */
@@ -213,7 +230,7 @@ async function pairing(label) {
   if (setting('adb_wifi_enabled') !== '1') {
     await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000); shot(`${label}allow-network`); say('Android asks:', words());
     const always = nodes().find((node) => /^Always allow/.test(of(node, 'text'))); if (always) { const spot = middle(always); sh(`input tap ${spot.x} ${spot.y}`); await sleep(500); }
-    if (nodes().some((node) => /^Allow$/i.test(of(node, 'text')))) await tapText(/^Allow$/);
+    const yes = /^(Allow|OK)$/i; if (nodes().some((node) => yes.test(of(node, 'text')))) await tapText(yes); // the Android 17 beta after 37.0 asks with Cancel / OK
   }
   await sleep(2500); shot(`${label}wireless-on`); say('while wireless debugging is on, listening:', ports());
   await tapText(/^Pair device with pairing code$/); const tapped = Date.now(); await sleep(1200); shot(`${label}code`);
@@ -262,7 +279,7 @@ await step('1 linked, phone use on, full access off', async () => {
   check(await phoneRow(), 'the phone is linked'); await sleep(6000); await serviceOn(); await sleep(3000); sh('input keyevent 3');
   let line = ''; for (let i = 0; i < 6; i += 1) { line = await (await doing('reach', [tree])).said(0); if (/elements|Autark|Home/i.test(line) && !/REFUSED/.test(line)) break; await sleep(4000); }
   say('first look:', line);
-  check(pcPhones().length === 0, `the PC's adb knows no phone: [${pcPhones().join(', ')}]`);
+  await pcAlone(); check(pcPhones().length === 0, `the PC's adb knows no phone: [${pcPhones().join(', ')}]`);
   const row = await phoneRow(); const run = await doing('before', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]);
   say('phone.connect before:', await run.said(0, 400)); say('phone.open before:', await run.said(1, 500)); shot('open-before');
   check(/REFUSED|not on/.test(await run.said(0)), 'without the person’s switch there is no ADB');
@@ -286,10 +303,12 @@ await step('2 the person sets it up', async () => {
   sh('input keyevent 3');
 });
 
+if (!helper()) { givenUp = true; say('the set-up did not finish; every later step needs its helper, so none of them is tried'); }
+
 await step('3 mobile data only, no adb anywhere but through Autark', async () => {
   await wifi(false); say(net()); check(!/inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')), 'Wi-Fi is off'); check(await online(90_000), 'the phone is online over mobile data');
   sh(`am start -W -n ${PERSON}/com.autark.probe.Main`); await sleep(1500); const before = front(); keepLog('3-before'); adb('logcat', '-c'); const pid = helper();
-  check(pcPhones().length === 0, 'the PC’s adb has no phone yet');
+  await pcAlone(); check(pcPhones().length === 0, 'the PC’s adb has no phone yet');
   adb('kill-server'); await sleep(1000);
   const others = () => spawnSync('bash', ['-c', "ss -Htn state established '( dport = :5555 or dport = :5554 )' | wc -l; ss -Hltn 'sport = :5037' | wc -l"], { encoding: 'utf8' }).stdout.trim().replace('\n', ' + ');
   check(others() === '0 + 0', `the harness's adb is ended, nothing is connected to the emulator's adb port (${others()})`);
@@ -298,7 +317,7 @@ await step('3 mobile data only, no adb anywhere but through Autark', async () =>
   const seen = await first.raw(1), field = at(seen, /field hint|EditText/), button = at(seen, /Count 0/);
   say('the PC’s adb now:', pcPhones().join(', '), '| nothing else:', others());
   if (check(field && button, `the agent reads the app: field ${JSON.stringify(field)}, button ${JSON.stringify(button)}`)) {
-    from = Date.now(); const second = await doing('works', [act({ action: 'tap', ...button }), act({ action: 'tap', ...button }), act({ action: 'tap', ...field }), act({ action: 'type', value: 'from anywhere' }), pause(1), tree, picture]);
+    from = Date.now(); const second = await doing('works', [act({ action: 'tap', ...button }), pause(1), act({ action: 'tap', ...button }), act({ action: 'tap', ...field }), act({ action: 'type', value: 'from anywhere' }), pause(1), tree, picture]);
     say(`tapped and typed in ${((Date.now() - from) / 1000).toFixed(1)} s:`, await second.all(300)); const now = await second.raw(4);
     check(/Count 2/.test(now) && /from anywhere/.test(now), 'two taps and the typed words arrived');
   }
@@ -322,7 +341,9 @@ await step('3 mobile data only, no adb anywhere but through Autark', async () =>
   const counts = await owner.call('remote.relay'); say('bytes over the meeting server:', JSON.stringify((counts.phones ?? []).map(({ via, direct, relay }) => ({ via, direct, relay }))));
   adb('start-server'); adb('wait-for-device'); await sleep(2000);
   say(net()); check(/none/.test(net()) && setting('adb_wifi_enabled') !== '1', 'afterwards: still no Wi-Fi, no wireless debugging'); check(helper() === pid, `the helper is the same process (${pid})`);
-  check(sh(`pm path ${EXTRA}`).startsWith('package:'), 'the installed app is on the phone'); check(front() === before, `the person's own screen still shows ${before} (${front()})`); shot('person-screen');
+  check(sh(`pm path ${EXTRA}`).startsWith('package:'), 'the installed app is on the phone'); shot('person-screen');
+  // The second screen is Android 14's; below it phone.open opens on the person's own screen and says so.
+  if (SDK >= 34) check(front() === before, `the person's own screen still shows ${before} (${front()})`); else { const said = await first.said(0, 600); check(/"screen":"main"/.test(said) && /needs Android 14/.test(said), `phone.open says that this phone has no second screen: ${said}`); }
   if (SDK >= 34) { const touched = probe('agent').filter((line) => /touch|text=|click/.test(line)); check(touched.length > 0 && touched.every((line) => !/display=0 /.test(line)), `the agent's touches landed on another display (${touched.length} lines)`); check(!probe('person').some((line) => /touch|pause|focus=false|topResumed=false/.test(line)), `the person's app noticed nothing: ${probe('person').slice(0, 4).join(' ;; ') || 'no line'}`); }
 });
 
@@ -338,7 +359,14 @@ await step('5 the link goes in the middle of the work', async () => {
 
 await step('6 locked and dark', async () => {
   sh('input keyevent 3'); sh('input keyevent 223'); await until(() => locked() && panel() !== 'ON', 8000); await sleep(1500);
-  const it = await works('dark'); say(it.said, '|', it.seen.replace(/\s+/g, ' ').slice(0, 200)); check(it.ok, 'the agent works while the phone is locked and dark'); check(locked() && panel() !== 'ON', `the phone is ${locked() ? 'locked' : 'OPEN'} and its display ${panel()}`);
+  if (SDK >= 34) { const it = await works('dark'); say(it.said, '|', it.seen.replace(/\s+/g, ' ').slice(0, 200)); check(it.ok, 'the agent works while the phone is locked and dark'); }
+  else {
+    // Without a second screen an app opens behind the lock, and phone.open says so. What full access gives there is adb.
+    const run = await doing('dark', [tool('phone.open', { package: AGENT }), tool('phone.connect', { phone: (await phoneRow()).n })]), said = await run.said(0, 600), serial = /127\.0\.0\.1:\d+/.exec(await run.raw(1))?.[0];
+    check(/"behind":true/.test(said) && /needs Android 14/.test(said), `phone.open says that the app waits behind the lock: ${said}`);
+    const own = await (await doing('dark-adb', [exec(`adb -s ${serial} shell id; adb -s ${serial} shell getprop ro.build.version.sdk`)])).shell(); check(/uid=2000\(shell\)/.test(own) && own.includes(String(SDK)), `the agent's shell commands run while the phone is locked and dark: ${own.replace(/\s+/g, ' ').slice(0, 200)}`);
+  }
+  check(locked() && panel() !== 'ON', `the phone is ${locked() ? 'locked' : 'OPEN'} and its display ${panel()}`);
   await byHand();
 });
 
@@ -364,7 +392,7 @@ const endLeft = () => { for (const line of left().split('\n')) if (/^\s*\d+ /.te
 const linked = async (label) => { const row = await phoneRow(); await doing(label, [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ') || 'nothing'}`); return row; };
 /** Between the start of Autark's process and the helper's coming lie 2 to 5 s. The helper is held still, so that they last as long as the person's way to the switch. */
 async function helperAway(label) {
-  await linked(label); await leave(); const held = helper(), was = appPid(); sh(`kill -STOP ${held}`); sh(`run-as ${APP} kill -9 ${was}`); await sleep(3000);
+  await linked(label); await leave(); const held = helper(); sh(`kill -STOP ${held}`); const was = await endApp(); await sleep(1500);
   check(await appAgain() && appPid() !== was, `Autark's process is new (${was} → ${appPid() || 'none'}), its helper not back yet`); return held;
 }
 /** Switched off in that time: nobody can end the agent's work yet; the helper does as soon as it goes on. */
@@ -378,9 +406,8 @@ const turnOff = async () => { if (await tapText(/^Turn off$/, 4000)) return true
 const serviceLines = (since) => adb('logcat', '-d', '-b', 'main,system,events', '-v', 'threadtime', '-T', since).split('\n').filter((line) => /AutarkProof/.test(line) || (/am_proc_start|am_proc_died|am_kill/.test(line) && line.includes(APP)));
 
 await step('7 Autark’s process ends, and Autark is updated', async () => {
-  // `am crash <package>` ends only the WebView's own process of that name (run 51220121327), so the app's is ended by its number.
   await wifi(false); check(await online(90_000), 'on mobile data'); await linked('link-0'); await leave(); await leaveOther(); const mine = left();
-  const pid = helper(), app = appPid(); sh(`run-as ${APP} kill -9 ${app}`); await sleep(1500); if (appPid() === app) { say('kill did not reach it, so it is crashed'); sh(`am crash ${app}`); }
+  const pid = helper(), app = await endApp();
   await sleep(4000); check(app && appPid() !== app, `Autark's process ended (${app} → ${appPid() || 'none'})`); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', await drawn()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
   check(mine !== '' && left() === mine, `what this company's agent left running goes on after the restart of Autark's process: ${left() || 'IT IS GONE'}`); await otherEnded('Autark’s process anew, a company without full access', pid);
   const since = sh("date '+%m-%d %H:%M:%S.000'"), old = appPid();
@@ -425,7 +452,10 @@ await step('9 the phone restarts beside its Wi-Fi', async () => {
 
 await step('10 the phone restarts away from any Wi-Fi', async () => {
   await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data'); say(net()); const row = await phoneRow();
-  const run = await doing('no-wifi', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]); say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
+  const ask = () => doing('no-wifi', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]); let run = await ask();
+  // Right after a start this machine's emulator can be so slow that Android ends Autark for not answering (37.0 in run 51253346885: the processor was full, Autark had 3 to 10 % of it). The person opens it again then, and the agent asks again. What it has to hear stays the same.
+  for (let i = 0; i < 2 && /not connected through the Autark app/.test(await run.said(0, 500)); i += 1) { say('LOOK Autark was not linked when the agent asked:', await run.said(0, 160), '| Android:', sh(`logcat -d -b events | grep am_anr | grep ${APP} | tail -1`).slice(0, 260) || 'no word of it not answering'); await appAgain(); run = await ask(); }
+  say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
   check(/Wi-Fi/.test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
   if (SDK >= 33) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
   else { await wifi(true); check(await byConnect(), 'on Wi-Fi again, Connect and Allow bring it back'); }
@@ -449,7 +479,7 @@ await step('10b more than a week away, then a restart', async () => {
 await step('10c this company switches it off, another one keeps it', async () => {
   // The second company is written into the app's own file, as its switch would write it; the app reads it at its next start.
   const kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`);
-  const change = async (expression) => { sh(`run-as ${APP} sed -i '${expression}' shared_prefs/full_access.xml`); sh(`run-as ${APP} kill -9 ${appPid()}`); await sleep(3000); return appAgain(); };
+  const change = async (expression) => { sh(`run-as ${APP} sed -i '${expression}' shared_prefs/full_access.xml`); await endApp(); await sleep(1500); return appAgain(); };
   await wifi(true); await online(90_000); const row = await phoneRow(), pid = helper();
   check(await change(`s#</map>#<long name="grant:${OTHER}" value="1" /></map>#`) && kept().includes(`grant:${OTHER}`), 'a second company has full access on this phone');
   await doing('link-two', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`); await leave(); await leaveOther();

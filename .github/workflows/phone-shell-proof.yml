@@ -79,6 +79,8 @@ jobs:
         run: |
           set -e
           mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          # Android 12's image has WebView 91; the page is built for the one phones have today and stops there at Array.at.
+          if [ '${{ matrix.api }}' = 31 ]; then U=apps/android/app/build/generated/ui/ui; cp probe/old-webview.js $U/; sed -i 's#<script type="module" src="main.js">#<script src="old-webview.js"></script>&#' $U/index.html; test "$(grep -c 'old-webview.js' $U/index.html)" = 1; echo "the page got old-webview.js"; fi
           node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
           export JAVA_HOME="$JAVA_HOME_17_X64"
           bash probe/build.sh
