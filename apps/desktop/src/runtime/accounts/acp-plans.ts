@@ -21,7 +21,7 @@ import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignInDeps, SignIns } from './sign-in.ts';
 import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
-import { withPage, type CliHomes } from './cli-homes.ts';
+import { loginFiles, withPage, type CliHomes } from './cli-homes.ts';
 import { loginKey, type DismissedLogins } from './dismissed.ts';
 
 export interface AcpPlanDeps {
@@ -34,7 +34,7 @@ export interface AcpPlanDeps {
   /** The account check whose failure shows (the monitor's queue); resolves when it is done. */
   check(id: string): Promise<void>;
   signIns: SignIns;
-  /** Who signs in to an account's home (signer.ts), as for the other sign-ins. */
+  /** Who signs in to an account's home (signer.ts); not asked where the login lies in no file, as its end then proves nothing. */
   marks?: Required<Pick<SignInDeps, 'signing' | 'exited' | 'signed'>>;
   /** The ACP engine (its authMethods / authenticate hooks). */
   engine(): unknown;
@@ -114,18 +114,19 @@ export class AcpPlans {
     const who = { account: account.id, provider: account.provider };
     const over = (reason?: string) => this.deps.log?.info('sign-in ended', { ...who, result: reason ? 'failed' : 'ok', ...(reason ? { reason: checkReason(reason) } : {}) });
     this.deps.log?.info('sign-in started', who);
-    this.deps.marks?.signing(account);
+    const marks = loginFiles(account.provider).length ? this.deps.marks : undefined;
+    marks?.signing(account);
     /** Over, unless a newer one took its place (restart). */
     const leave = (ok: boolean) => {
       if (this.signingIn.get(account.id) !== ended) return;
       this.signingIn.delete(account.id);
-      this.deps.marks?.signed(account, ok, [device], false);
+      marks?.signed(account, ok, [device], false);
     };
     const started = startAuthentication(this.deps.engine(), account, spec);
     const ended = started
       .then(({ done }) => done)
       .then(async (end) => {
-        this.deps.marks?.exited(account);
+        marks?.exited(account);
         if (this.disposed) return;
         if (!end.ok && end.message) this.deps.failed?.(account.id, end.message);
         await this.deps.check(account.id);
