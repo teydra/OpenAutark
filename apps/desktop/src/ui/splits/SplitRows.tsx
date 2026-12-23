@@ -5,7 +5,9 @@
 // agent's run stream). Used by the parent's step line "Split · 3 of 5 done" (SplitStep, in run item lists), by a split
 // part's line in a chat's live bar (SplitGroupRows, LiveBarMore.tsx); the agent's activity log (Team › agent) shows the same step line, open
 // from the start and as columns – one per running part (SplitColumns, SplitLanes.tsx).
-// Rows open below fixed rows only; nothing above them moves.
+// A part that waits for a command it left running says for what and since when in a muted line under its row, closed or
+// open (2.1.189: a phone has no tooltip); long words wrap there, so that row is taller for as long as it waits.
+// A click opens a row below its own head and line only; nothing above it moves.
 // Owns: this markup and which rows are open. Never: polls, or shows a step the runtime did not journal.
 
 import { createContext } from 'preact';
@@ -65,9 +67,10 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
         </span>
         <span class="split-row-time tabular">{splitDuration(split)}</span>
       </button>
+      {split.waits && <p class="split-row-note split-row-waits">{reason}</p>}
       {open && (
         <div class="split-row-body">
-          {split.error && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{reason}</p>}
+          {split.error && !split.waits && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{reason}</p>}
           {split.run
             ? <SplitSteps runId={split.run.id} agentId={props.agentId} live={split.status === 'running'} quiet={!!split.error} />
             : <p class="split-row-note">{SPLIT_STATUS_LABEL[split.status]}</p>}

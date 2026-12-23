@@ -27,19 +27,19 @@ test('F21: the bar holds each Stop in a fixed slot beside the line (never nested
   assert.doesNotMatch(read('chat/ChatHeader.tsx'), /StopRun/, 'one run has one Stop in view');
 });
 
-test('2.1.189: a narrow chat gives the line\'s room to its words: no total beside the time, Stop as a square with its icon and its name for a screen reader', () => {
+test('2.1.189: a narrow chat gives the line\'s room to its words: the time without its total, Stop as a square with its icon and its name for a screen reader', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular">\{time\.now\}\{time\.total && <span class="live-bar-total">\{time\.total\}<\/span>\}<\/span>/);
+  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular">\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
   const css = read('styles/live-bar.css');
   const at = css.indexOf('@container chat-column (max-width: 599px)');
   assert.ok(at > 0, 'the chat column\'s width decides, not the window\'s');
   const wide = css.slice(0, at), narrow = css.slice(at, css.indexOf('\n}', at));
-  assert.match(narrow, /\.live-bar-total \{ display: none; \}/);
+  assert.match(narrow, /\.live-bar-more-time \{ display: none; \}/);
   assert.match(narrow, /\.live-bar-stop \{ width: 28px; \}/);
   assert.match(narrow, /@media \(pointer: coarse\) \{ \.live-bar-stop \{ width: 34px; \} \}/, 'a thumb hits it');
   assert.match(narrow, /\.stop-run > span \{ display: none; \}/);
   assert.match(wide, /\.live-bar-stop \{[^}]*width: 92px;/, 'a wide bar keeps icon and word');
-  assert.doesNotMatch(wide, /live-bar-total/);
+  assert.doesNotMatch(wide, /live-bar-more-time/);
   assert.match(read('chat/StopRun.tsx'), /aria-label=\{stopping \? `Stopping \$\{props\.name\}` : `Stop \$\{props\.name\}`\}/);
   assert.match(read('styles/chat.css'), /container: chat-column \/ inline-size;/);
 });

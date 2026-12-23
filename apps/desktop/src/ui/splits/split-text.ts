@@ -169,3 +169,8 @@ export function partStartedText(started: number, stepSince: number | undefined, 
 export function partReason(split: Pick<SplitView, 'error' | 'waits'>, clock: (at: number) => string): string {
   return split.waits ? `${split.waits.line}, since ${clock(split.waits.since)}` : split.error ?? '';
 }
+
+/** A part in the line of those without a column (SplitLanes.tsx): what it waits for when it knows, else its state. */
+export function partInLine(split: SplitView, clock: (at: number) => string): string {
+  return `${partLabel(split)} · ${split.waits ? partReason(split, clock) : SPLIT_STATUS_LABEL[split.status]}`;
+}

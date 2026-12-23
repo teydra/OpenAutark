@@ -201,9 +201,12 @@ export function runTimes(run: { startedAt: number; stepSince?: number; waiting?:
   return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };
 }
 
-/** 2.1.189: runTimes' text in the two pieces the bar draws – what counts now ("waiting 17 min") and the whole run beside
- *  it (" · 40 min total"), which a narrow chat hides (live-bar.css). A text that is only a total stays whole. */
-export function timePieces(text: string): { now: string; total: string } {
+/** 2.1.189: runTimes' text in the pieces the bar draws. `now` counts now ("waiting 17 min"), `total` is the whole run beside
+ *  it (" · 40 min total"); a text that is only a total stays whole in `now`. `said` is the word "waiting " when the line's
+ *  words before it (`line`) begin with it already. A narrow chat hides `said` and `total` (live-bar.css). */
+export function timePieces(text: string, line: string): { said: string; now: string; total: string } {
   const at = text.indexOf(' · ');
-  return at < 0 ? { now: text, total: '' } : { now: text.slice(0, at), total: text.slice(at) };
+  const now = at < 0 ? text : text.slice(0, at);
+  const said = line.startsWith('Waiting ') && now.startsWith('waiting ') ? 'waiting ' : '';
+  return { said, now: now.slice(said.length), total: at < 0 ? '' : text.slice(at) };
 }

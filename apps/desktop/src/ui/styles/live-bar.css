@@ -58,10 +58,10 @@
   .live-bar-more { margin-left: 32px; }
 }
 /* 2.1.189: a narrow chat column (a phone, a small window, a pane beside it) gives its room to the words – what the agent does or
-   waits for. The whole run's time stays in the line's title, Stop is a square with its icon (its aria-label says the word;
+   waits for. The whole run's time and a second "waiting" stay in the line's title, Stop is a square with its icon (its aria-label says the word;
    "Stopping…" keeps the size). From 600 px on the words have about 170 px beside the full time and Stop. */
 @container chat-column (max-width: 599px) {
-  .live-bar-total { display: none; }
+  .live-bar-more-time { display: none; }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
   .live-bar-stop > .stop-run > span { display: none; }
