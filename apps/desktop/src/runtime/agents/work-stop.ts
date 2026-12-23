@@ -118,6 +118,7 @@ export class WorkStop {
     const halted = dispatcher.haltAll(WORK_STOP_REASON);
     this.stopBackground(services);
     try { services.cloud?.jobs.stopAll(ALL_STOPPED); } catch (error) { services.log.warn('agent work stop: cloud jobs not ended', { error: String(error) }); }
+    halted.endWork?.(); // after the jobs: each has told its agent why by then, and the pause keeps that word (tasks/stop-notices.ts)
     services.log.warn('all agent work stopped by the person', { runs: halted.runIds.length, from: from ?? 'this PC' });
     this.state = { ...this.state, stoppedRuns: halted.runIds.length };
     this.save();

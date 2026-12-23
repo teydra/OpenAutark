@@ -77,16 +77,29 @@ export class TaskOwnership implements OwnershipService {
 
   private get t(): TaskServiceImpl { return this.s.tasks as unknown as TaskServiceImpl; }
 
+  /** 1.1.43: at the press of the person's Stop (agents/dispatcher.ts personStop), not at the end of the turn, which may never come. */
+  stopped(input: Pick<TurnInput, 'agentId' | 'taskId'>): void {
+    const task = this.own(input);
+    if (!task) return;
+    if (isFinished(task.status)) this.endWork(task.id, 'I was stopped'); // it takes no pause
+    else this.t.pause(task.id, HUMAN_ID); // that ends its work (start)
+  }
+
+  /** The task when it is this agent's: another agent's turn changes nothing. */
+  private own({ agentId, taskId }: Pick<TurnInput, 'agentId' | 'taskId'>): Task | undefined {
+    const task = this.t.repo.get(taskId);
+    return task?.assigneeKind === 'agent' && task.assigneeId === agentId ? task : undefined;
+  }
+
   afterTurn(input: TurnInput): void {
-    const task = this.t.repo.get(input.taskId);
-    if (!task || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
-    if (isFinished(task.status)) { // 1.1.43: it takes no pause, but the person's Stop ends its work as well. A task someone else marks
-      // done cuts its turn too (tasks/owners.ts): that alone is no Stop, so what the turn left running, a server say, goes on.
+    const task = this.own(input);
+    if (!task) return;
+    if (isFinished(task.status)) { // a second look, for what the stopped turn still started. A task someone else marks done cuts its
+      // turn too (tasks/owners.ts): that alone is no Stop, so what the turn left running, a server say, goes on.
       if (input.outcome === 'stopped' && !(input.taken && task.status === 'done')) this.endWork(task.id, 'I was stopped');
       return;
     }
-    if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
-    if (isPaused(task)) return;
+    if (isPaused(task) || input.outcome === 'stopped') return; // the Stop paused it; one that is open by now was told to go on since
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
