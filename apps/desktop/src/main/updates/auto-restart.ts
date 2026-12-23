@@ -29,6 +29,8 @@ export interface AutoRestartHost {
 export class AutoRestart {
   private readonly host: AutoRestartHost;
   private evaluating = false;
+  /** Asked for while a look ran: that one may have read its facts before the news, so it looks once more. */
+  private again = false;
   private readyAt: number | undefined;
   /** Tries called off after the drain, or refused by a company: each cut every agent's turn. */
   private calledOff = 0;
@@ -60,36 +62,41 @@ export class AutoRestart {
 
   /** On every relevant event (download finished, a check ended, renderer readiness changed) and by its own timer. */
   async evaluate(): Promise<void> {
+    this.again = true;
     if (this.evaluating) return;
     this.evaluating = true;
-    const { host } = this;
     try {
-      host.timers.clear('restart');
-      if (!host.ready()) return; // a running check looks again at its end
-      const early = this.notBefore - host.timers.now();
-      if (early > 0) { this.arm(early); return; }
-      const input = await this.input();
-      const decision = evaluateGate(input);
-      if (!host.ready()) return;
-      if (decision.action !== 'restart') {
-        if (host.restartAt()) host.announce(undefined);
-        if (decision.action === 'wait') this.waits(input.readyMs, decision.reasons);
-        if (decision.action === 'wait' && decision.recheckMs !== null) this.arm(decision.recheckMs);
-        return;
-      }
-      const at = host.restartAt();
-      if (!at) {
-        if (host.stale()) { host.check(); return; }
-        host.announce(host.timers.now() + COUNTDOWN_MS);
-        this.arm(COUNTDOWN_MS);
-        return;
-      }
-      const left = at - host.timers.now();
-      if (left > 0) { this.arm(left); return; }
-      await host.install().catch(() => {});
+      while (this.again) { this.again = false; await this.look(); }
     } finally {
       this.evaluating = false;
     }
+  }
+
+  private async look(): Promise<void> {
+    const { host } = this;
+    host.timers.clear('restart');
+    if (!host.ready()) return; // a running check looks again at its end
+    const early = this.notBefore - host.timers.now();
+    if (early > 0) { this.arm(early); return; }
+    const input = await this.input();
+    const decision = evaluateGate(input);
+    if (!host.ready()) return;
+    if (decision.action !== 'restart') {
+      if (host.restartAt()) host.announce(undefined);
+      if (decision.action === 'wait') this.waits(input.readyMs, decision.reasons);
+      if (decision.action === 'wait' && decision.recheckMs !== null) this.arm(decision.recheckMs);
+      return;
+    }
+    const at = host.restartAt();
+    if (!at) {
+      if (host.stale()) { host.check(); return; }
+      host.announce(host.timers.now() + COUNTDOWN_MS);
+      this.arm(COUNTDOWN_MS);
+      return;
+    }
+    const left = at - host.timers.now();
+    if (left > 0) { this.arm(left); return; }
+    await host.install().catch(() => {});
   }
 
   private waits(readyMs: number, reasons: readonly string[]): void {

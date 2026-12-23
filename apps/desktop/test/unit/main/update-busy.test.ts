@@ -163,6 +163,58 @@ test('a company that cannot stop now only puts the automatic install off', async
   h.service.dispose();
 });
 
+test('a click that a company refuses: the restart comes again by itself soon, not with the next check', async () => {
+  let refuses = true;
+  const h = await ready({ prepareInstall: async () => { if (refuses) throw new InstallRefused('The update waits: “Beta” cannot restart now.', 'retry'); } });
+  await assert.rejects(h.service.apply(), /“Beta” cannot restart now/);
+  refuses = false;
+  await pass(h, WORK_WAIT_MS + BUSY_RECHECK_MS + COUNTDOWN_MS);
+  assert.equal(h.calls.install, 1);
+  h.service.dispose();
+});
+
+test('a window or runtime too slow to stop only puts the restart off; an installer that failed is not started again by itself', async () => {
+  let slow = true;
+  const h = await ready({ prepareInstall: async () => { if (slow) throw new Error('The window did not confirm that its drafts are saved.'); } });
+  await pass(h, WORK_WAIT_MS + COUNTDOWN_MS);
+  assert.deepEqual([h.calls.install, h.order, h.service.state.status, h.service.state.failure], [0, ['resume'], 'downloaded', 'restart']);
+  slow = false;
+  await pass(h, WORK_WAIT_MS + BUSY_RECHECK_MS + COUNTDOWN_MS);
+  assert.equal(h.calls.install, 1);
+  h.emit('error', new Error('the installer did not start'));
+  await pass(h, CHECK_INTERVAL_MS);
+  assert.equal(h.calls.install, 1);
+  h.service.dispose();
+});
+
+test('a form closes while the facts are still on their way: the restart is looked at once more', async () => {
+  let hold: Promise<void> | undefined;
+  const facts = { rendererReady: false, idleSeconds: 600, runtimeReady: true, personBusy: false };
+  const h = harness({ autoDownload: () => true, facts: async () => { const read = { ...facts }; await hold; return read; } });
+  await h.service.check();
+  await settle();
+  let go = () => {};
+  hold = new Promise<void>((resolve) => { go = resolve; });
+  const first = h.service.evaluateRestart();
+  await settle();
+  hold = undefined;
+  facts.rendererReady = true;
+  await h.service.evaluateRestart(); // the window's word
+  go();
+  await first;
+  assert.ok(h.service.state.restartAt, 'the countdown is announced');
+  h.service.dispose();
+});
+
+test('with betas off, a beta that the official feed names leaves the update that is ready alone', async () => {
+  const h = await ready();
+  h.script.version = '0.3.1-beta.1';
+  await h.service.check();
+  assert.deepEqual([h.service.state.status, h.service.state.availableVersion], ['downloaded', '0.3.0']);
+  await pass(h, WORK_WAIT_MS + BUSY_RECHECK_MS + COUNTDOWN_MS);
+  assert.equal(h.calls.install, 1);
+  h.service.dispose();
+});
 test('a runtime too slow to answer is asked again', async () => {
   let answers = false;
   const h = harness({ autoDownload: () => true, facts: async () => { if (!answers) throw new Error('timed out'); return { rendererReady: true, idleSeconds: 600, runtimeReady: true, personBusy: false }; } });

@@ -293,6 +293,7 @@ export class UpdateService {
     const message = password ? `Type your password in the system window to install ${version ?? 'the update'}.` : undefined;
     this.emit({ status: 'installing', percent: 100, message, cancelled: undefined, failure: undefined, restartAt: undefined });
     let authorized: AuthorizedInstall | undefined;
+    let preparing = true;
     try {
       if (password) {
         authorized = await this.updater.authorizeInstall!(version);
@@ -306,24 +307,21 @@ export class UpdateService {
         return;
       }
       if (this.disposed) throw new Error('The app quits.');
+      preparing = false;
       await authorized?.run();
       this.startInstaller();
     } catch (error) {
       authorized?.abort();
-      if (error instanceof InstallRefused) {
-        this.refused(error);
-        if (automatic) this.auto.later();
-        if (error.quiet) return;
-        throw new Error(error.message);
-      }
-      this.failed(undefined, error);
-      throw new Error('Could not restart to update. Please try again.');
-    } finally {
-      this.busy = false;
-    }
+      // An error before any installer ran (the window or the runtime was too slow) only puts the restart off, like a company's no.
+      const refusal = error instanceof InstallRefused ? error : preparing && !this.disposed ? new InstallRefused(MESSAGES.restart, 'retry') : undefined;
+      if (!refusal) { this.failed(undefined, error); throw new Error('Could not restart to update. Please try again.'); }
+      this.refused(refusal);
+      if (automatic || refusal.next === 'retry') this.auto.later();
+      if (!refusal.quiet) throw new Error(refusal.message);
+    } finally { this.busy = false; }
   }
 
-  /** The password install did not happen: the app takes its work back (nothing happened before the drain) and says why. */
+  /** The install did not happen: the app takes its work back (nothing happened before the drain) and says why. */
   private refused(refusal: InstallRefused): void {
     this.options.cancelInstall?.();
     this.options.log?.(`update not installed (${refusal.next})`);
@@ -347,10 +345,10 @@ export class UpdateService {
   private onEvent(event: string, value: unknown): void {
     if (this.disposed) return;
     const info = (value ?? {}) as { version?: string; percent?: number };
-    // A check while an update is ready: only a newer version takes its place.
-    if (this.value.status === 'downloaded' && (event === 'update-not-available' || (event === 'update-available' && !this.newer(info.version)))) return;
     // A beta published without the prerelease mark is in the official feed: with the switch off it is no update.
     if (event === 'update-available' && isBeta(info.version) && !this.options.beta()) event = 'update-not-available';
+    // A check while an update is ready: only a newer version takes its place.
+    if (this.value.status === 'downloaded' && (event === 'update-not-available' || (event === 'update-available' && !this.newer(info.version)))) return;
     if (event === 'manual-only') this.emit({ automaticInstall: false });
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
