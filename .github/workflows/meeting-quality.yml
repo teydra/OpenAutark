@@ -69,7 +69,7 @@ jobs:
         shell: bash
     env:
       LINE: ${{ matrix.line }}
-      RUNS: ${{ inputs.runs || '1' }}
+      RUNS: ${{ inputs.runs || '5' }}
       MEET_LINK: ${{ inputs.meet }}
       RIG: test/e2e/meeting-quality
     steps:
