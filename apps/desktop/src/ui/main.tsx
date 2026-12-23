@@ -20,6 +20,7 @@ import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreDeviceCopy } from './pwa/device-copy.ts';
+import { watchGonePictures } from './pwa/gone-pictures.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneTerms } from './pwa/phone-terms.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
@@ -76,6 +77,7 @@ async function boot(): Promise<void> {
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
+  watchGonePictures(); // a removed or replaced profile picture leaves this device
   startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
   followTextSizes();
   startRepairWatch(); // desktop: repair.state on every connect – the start notice when this start could not open the company

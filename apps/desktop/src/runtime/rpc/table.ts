@@ -41,6 +41,8 @@ export interface MethodSpec {
    * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`).
    */
   person?: 'member' | 'ceo';
+  /** `secure` holds for these people too (devices.list): over plain LAN http they hear "Open the HTTPS address" as well. */
+  personSecure?: true;
 }
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
@@ -48,6 +50,8 @@ export interface CallRule {
   secure?: true;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
+  /** The person variant asks for a secure transport too. */
+  personSecure?: true;
   /** A method that exists for people only: the owner's side has no handler for it. */
   personOnly?: true;
 }
@@ -93,6 +97,7 @@ export class HandlerTable {
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.person ? { person: spec.person } : {}),
+      ...(spec.personSecure ? { personSecure: true as const } : {}),
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
@@ -177,7 +182,7 @@ export function scopeDenial(rule: CallRule, scope: ClientScope): 'scope' | 'inse
     case 'device': return rule.personOnly ? 'scope' : transport(rule.secure);
     case 'person': // F-52; F13: a `ceo` method only for a CEO person
       if (!rule.person) return 'scope';
-      return rule.person === 'ceo' && scope.role !== 'ceo' ? 'scope' : undefined;
+      return rule.person === 'ceo' && scope.role !== 'ceo' ? 'scope' : transport(rule.personSecure);
     default: return 'scope'; // peers/agents never use the client RPC surface
   }
 }

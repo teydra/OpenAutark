@@ -22,6 +22,7 @@ import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
 import { askerOf } from '../tasks/answer-receipt.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optId, optNum, optOneOf, optText, type Obj } from '../rpc/params.ts';
+import { readerDevice } from '../rpc/actor.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/messages.ts';
@@ -92,7 +93,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     if (attachments.some((file) => !uploadedBy(ctx.services.db, person.id, file.fileId))) bad('attachments', 'files you uploaded');
     const quest = optId(o, 'quest');
     if (quest) readable(ctx, person, quest);
-    return addLine(ctx.services, { ...lineOf(o), attachments, ...(quest ? { quest } : {}) }, person.id,
+    return addLine(ctx.services, { ...lineOf(o), attachments, ...(quest ? { quest } : {}), readOn: readerDevice(ctx) }, person.id,
       (task) => viewTaskFor(ctx.services, person.id, task));
   });
   table.addPerson('tasks.update', (params, ctx) => {
@@ -137,7 +138,7 @@ export function registerPersonTasks(table: HandlerTable): void {
         throw new WorkforceError('forbidden', 'This form asks for a password or key. Only the owner of the organisation enters those.', { details: { taskId: task.id, reason: 'owner_secret' } });
       }
       const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };
-      const view = ctx.services.tasks.answer({ taskId: task.id, answer: typed, by: person.id, clientId });
+      const view = ctx.services.tasks.answer({ taskId: task.id, answer: typed, by: person.id, clientId, readOn: readerDevice(ctx) });
       return viewTaskFor(ctx.services, person.id, view ?? readable(ctx, person, task.id));
     }
     return viewTaskFor(ctx.services, person.id, ctx.services.tasks.finish(task.id, { status, summary: note?.trim() || (status === 'done' ? 'Done' : 'Dropped') }, person.id));
@@ -149,7 +150,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const task = readable(ctx, person, id(o));
     if (task.assigneeId !== person.id || !(task.widget || askerOf(ctx.services, task))) throw new WorkforceError('forbidden', 'Only your own to-dos can be declined.', { details: { taskId: task.id } });
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
-    const view = ctx.services.tasks.answer({ taskId: task.id, answer: declineAnswer(reason), by: person.id, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
+    const view = ctx.services.tasks.answer({ taskId: task.id, answer: declineAnswer(reason), by: person.id, clientId: optText(o, 'clientId', { max: 100 }), decline: true, readOn: readerDevice(ctx) });
     return viewTaskFor(ctx.services, person.id, view ?? readable(ctx, person, task.id));
   });
 }

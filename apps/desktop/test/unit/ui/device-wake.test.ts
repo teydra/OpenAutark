@@ -42,7 +42,7 @@ test('the kept list while no PC answers: every own PC with a wake key offers Wak
   assert.deepEqual(shown.map((device) => [device.id, device.self, device.status]), [
     ['desk', false, 'offline'], ['tower', false, 'offline'], ['staff', false, 'offline'], ['old', false, 'offline'], ['phone', false, 'online']]);
   assert.deepEqual(shown.map((device) => canWake(device)), [true, true, false, false, false], 'not an employee\'s PC, not one without a wake key, not a phone');
-  assert.deepEqual(shownDevices([pc('b'), pc('a'), { ...pc('gone'), status: 'revoked' as const }, pc('me', { self: true })]).map((device) => device.id), ['me', 'a', 'b'], 'this device first, removed rows left out');
+  assert.deepEqual(shownDevices([pc('b'), pc('a'), { ...pc('gone'), status: 'revoked' as const }, pc('me', { self: true })]).map((device) => device.id), ['a', 'b', 'me'], 'by name, the PC that answers too, so the order is the same without it; removed rows left out');
   assert.equal(wakesFromHere(false, undefined), false, 'a browser with no PC: no Wake');
   assert.equal(wakesFromHere(false, 'android'), true);
   assert.equal(wakesFromHere(true, undefined), true);

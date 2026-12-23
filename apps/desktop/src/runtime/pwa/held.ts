@@ -14,6 +14,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { json, type Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
 import '../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { severalCeos } from '../company/rules.ts';
+import { ownDevice } from '../devices/phones/whose.ts';
 import { pushOne, type PushFetch, type PushSubscriptionData } from './push.ts';
 import { vapidHeader, type KeyPair } from './vapid.ts';
 
@@ -74,15 +76,19 @@ export function localSubs(db: Db, key: string, now: number): HeldSub[] {
 }
 
 /**
- * The owner's targets among held subscriptions: no person, and either no device (the owner's own browser) or a device
- * of a CEO user that the numbers list has not removed – the same list on every PC, so a removed phone is nobody's.
+ * The owner's targets among held subscriptions: no person, and a device of this PC's own user that the numbers list has
+ * not removed – the same list on every PC, so a removed phone is nobody's. One without a device (a CEO's own browser)
+ * does not say whose it is: it counts while the company has one CEO.
  */
 export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: HeldSub[]): HeldSub[] {
+  const { numbers } = s;
+  const several = numbers !== undefined && severalCeos(numbers);
   return subs.filter((sub) => {
     if (sub.person) return false;
-    if (sub.device === undefined) return true;
-    const device = s.numbers?.device(sub.device);
-    return Boolean(device && device.removedAt === undefined && s.numbers?.user(device.user)?.role === 'ceo');
+    if (sub.device === undefined) return !several;
+    const device = numbers?.device(sub.device);
+    if (!numbers || !device || device.removedAt !== undefined || numbers.user(device.user)?.role !== 'ceo') return false;
+    return !several || device.user === numbers.self()?.user;
   });
 }
 
@@ -90,7 +96,8 @@ export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: He
 export async function ownerSubs(s: Pick<Services, 'db' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>): Promise<HeldSub[]> {
   const now = s.clock.now();
   const own = await ownKey(s);
-  return [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))];
+  const mine = (sub: HeldSub): boolean => !sub.person && (!sub.deviceId || ownDevice({ db: s.db, numbers: () => s.numbers }, sub.deviceId));
+  return [...(own ? localSubs(s.db, own.pub, now) : []).filter(mine), ...ownerHeld(s, heldSubs(s.db))];
 }
 
 /**

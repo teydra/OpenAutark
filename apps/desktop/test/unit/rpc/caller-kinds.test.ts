@@ -32,6 +32,9 @@ const CEO = [
    'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
+/** A CEO on a secure transport alone: the company's devices (22.12.2026, companies with several CEOs). */
+const CEO_SECURE = ['devices.list'];
+
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
   const table = createHandlerTable();
@@ -45,9 +48,9 @@ test('a person of the organisation reaches exactly the member methods, on any tr
 
 // identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
 // the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
-test('a CEO reaches the member methods and the CEO ones, on any transport', () => {
+test('a CEO reaches the member methods and the CEO ones on any transport, the devices list only on a secure one', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
-  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO].sort());
+  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...CEO_SECURE].sort());
 });
 
 test('one handler serves every kind of caller where the registration says so; a second handler for the same callers is refused', async () => {
