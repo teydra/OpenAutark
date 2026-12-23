@@ -90,6 +90,15 @@ same('causes', [score.cause(case, 'wrong', [(0, one) for one in log]) for log in
      ['nothing was heard', 'heard badly', 'read otherwise', 'decided otherwise', 'read without the model', 'the model took too long'])
 same('refusals are counted', score.refusals([(0, 'HEARD {"refused": 2}'), (0, 'MODEL {"want": null}'), (0, no)]), 3)
 same('a right one has none', score.cause(case, 'right', []), '')
+same('refusals of the name question count too', score.refusals([(0, 'NAMED {"named": true, "refused": 1}'), (0, 'RIG /alone 502 HTTP 429')]), 2)
+kept = lambda *log: score.kept_by([(float(n), one) for n, one in enumerate(log)])
+same('kept by its text', kept('PHONE kept by its text', 'PHONE name in the text: true'), ('its text', True))
+same('kept by the name alone, which the text had lost', kept('ALONE {"text": "Hey Autark"}', 'PHONE kept by the name alone', 'PHONE name in the text: false'), ('the name alone', False))
+same('kept by the name alone before the text came, which held it too', kept('PHONE kept by the name alone', 'PHONE name in the text: false', 'PHONE name in the text: true'), ('the name alone', True))
+same('kept by the small model', kept('NAMED {"named": true}', 'PHONE kept by the small model', 'PHONE name in the text: false'), ('the small model', False))
+same('not kept at all', kept('PHONE wake wrong'), ('', False))
+check('a name cut the plan did not hear is no fault of the rig', CALL, ['RIG /alone TimeoutError', *RINGS], 'right')
+check('nor is it one when nothing came of the take', CALL, ['RIG /alone TimeoutError', 'RIG /name TimeoutError', 'PHONE says: I did not understand that.'], 'asked', 'kept, nothing done')
 own = lambda kind, ms: kind + ' ' + json.dumps(dict(ms=ms, text='x'))
 way = [(8.0, 'PHONE woke, dark true'), (9.0, 'SOUND {"fileId": "a"}'), (9.1, 'CALL voice.transcribe {"fileId": "a"}'), (9.8, own('HEARD', 500)),  # a first piece, while he still speaks
        (11.0, 'SOUND {"fileId": "b"}'), (11.1, 'CALL voice.transcribe {"fileId": "b"}'), (12.5, own('HEARD', 900)), (12.6, 'CALL calls.said {"words": "x"}'),

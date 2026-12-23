@@ -83,6 +83,22 @@ last = [row['takes'][-1]['take'] for row in woke if row['takes']]
 print('Said up to five times. In a language other than German and English the first two are in the sentence\'s own accent, the other three have a German voice for the name alone. '
       + 'Heard at the ' + ', '.join(f'{name}: {last.count(n)}' for n, name in enumerate(['first', 'second', 'third', 'fourth', 'fifth'], 1)) + f'; never: {count(rows, "not heard")}.\n')
 every = [(row, take) for row in rows for take in row['takes']]
+kept = [(row, take) for row, take in every if take['outcome'] == 'heard']
+saved = [(row, take) for row, take in kept if not take.get('in_text')]
+ways = [take.get('kept') or 'nothing it said' for _, take in kept]
+alone = [json.loads(line[6:]) for _, take in every for _, line in take['events'] if line.startswith('ALONE ')]
+asked = [json.loads(line[6:]) for _, take in every for _, line in take['events'] if line.startswith('NAMED ')]
+gone = {way: sum(line.startswith(f'RIG /{way} ') and not line.endswith(', once more') for _, take in every for _, line in take['events']) for way in ('alone', 'name')}
+print(f'The phone kept {len(kept)} takes: ' + ', '.join(f'{ways.count(way)} by {way}' for way in sorted(set(ways), key=lambda way: -ways.count(way))) + '. '
+      + f'**In {len(saved)} of them the text never held the name: the check before 8.1.3 would have taken those back.** It took back {sum(take["outcome"] == "taken back" for _, take in every)}.\n')
+print(f'The name alone was heard {len(alone)} times, half of them within {at(0.5, [one["ms"] / 1000 for one in alone])} and 95 of 100 within {at(0.95, [one["ms"] / 1000 for one in alone])} through the tunnel (two seconds are the phone\'s limit); {gone["alone"]} more gave nothing. '
+      + f'The small model was asked for the name {len(asked)} times, yes {sum(one["named"] for one in asked)} times, half of them within {at(0.5, [one["ms"] / 1000 for one in asked])}; {gone["name"]} answers never came.\n')
+if saved:
+    print('| language | said | take | kept by | the text of the take |')
+    print('|---|---|---|---|---|')
+    for row, take in saved:
+        print('| ' + ' | '.join(cell(one) for one in [row['lang'], row['words'], take['take'], take.get('kept'), ' / '.join(take.get('heard') or ['nothing'])]) + ' |')
+    print()
 missed = [(row, take) for row, take in every if take['outcome'] in ('taken back', 'not heard')]
 if missed:
     print('| language | said | take | the name as | what happened | heard as |')

@@ -3,12 +3,14 @@
 // open tasks under the same ids, and the same evening, 22.12.2026 21:40 in Vienna. All people are made up, a call is a loopback in the
 // app's test page, a line sent is a line in out/calls.txt. Hearing and reading are real: probe/reader.ts on the PC that has the login
 // answers both behind a tunnel, and lets in only this job, by the token GitHub signs for it. That token is never written anywhere.
+// The phone hears by itself, as with a real plan login: the one it gets here is made up, and its plan is the door on 8125 (task 8.1.5).
 //
 //   node probe/server.mjs <language of the profile> <out> [run.json]      – run.json: { address, audience }
 import net from 'node:net';
 import http from 'node:http';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spokenCommand } from '../apps/desktop/src/runtime/calls/spoken-command.ts';
+import { isNamed, NAME_CHARS } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { TOTAL_MS } from '../apps/desktop/src/runtime/calls/spoken-model.ts';
 import { HUMAN_ID } from '../apps/desktop/src/shared/ids.ts';
 import { wallOf, wallTime } from '../apps/desktop/src/shared/text/when.ts';
@@ -92,7 +94,7 @@ async function reader(path, body, type, patience, by = Infinity) {
       if (said && reply.status !== 503) final = true; // the reader itself said no: asking again changes nothing
     } catch (error) { why = String(error.cause?.code ?? error.name); }
     if (by - Date.now() < 1_000) final = true; // the phone gets its answer in time, also without a reading
-    log(`RIG ${path.split('?')[0]} ${why}${final ? '' : ', once more'}`);
+    log(`RIG ${path.includes('soon=1') ? '/alone' : path.split('?')[0]} ${why}${final ? '' : ', once more'}`);
     if (final) throw new Error(why);
   }
 }
@@ -108,10 +110,85 @@ const modelBy = (by, look) => async (ask) => {
   } catch { return undefined; } // the RIG line says why
 };
 
+/** Whether a take begins with the name, asked as calls.ts asks it: two answers side by side. The phone waits five seconds for it. */
+async function named(words, look) {
+  const start = Date.now(), by = start + 4_700, sures = [];
+  const said = await isNamed(words, async () => {
+    try {
+      const { sure, ms, refused, waited } = await reader('/name', JSON.stringify({ words: words.trim().slice(0, NAME_CHARS) }), 'application/json', 4_700, by);
+      sures.push({ sure, ms, refused, waited });
+      return sure ?? undefined;
+    } catch { return undefined; } // the RIG line says why
+  });
+  log('NAMED ' + JSON.stringify({ named: said, words, ms: Date.now() - start, refused: sures.reduce((sum, one) => sum + (one.refused ?? 0), 0), sures, look }));
+  return said;
+}
+
+const seconds = (wav, digits = 1) => +((wav.length - 44) / 32000).toFixed(digits);
+let next = 0;
+/** made-up voices: what the phone sent, to listen to when a take is in doubt */
+function keep(id, wav) {
+  mkdirSync(out + '/sound', { recursive: true });
+  writeFileSync(out + '/sound/' + id + '.wav', wav);
+}
+function sounds(wav) {
+  const id = 'file_' + ++next;
+  log('SOUND ' + JSON.stringify({ fileId: id, seconds: seconds(wav) }));
+  keep(id, wav);
+  return id;
+}
+/** One piece heard. The log says the same of it whether it came through the PC or straight from the phone. */
+async function hears(wav, fileId, language) {
+  const heard = await reader('/hear?lang=' + language, wav, 'audio/wav', 25_000);
+  log(`HEARD ${JSON.stringify({ fileId, seconds: seconds(wav), hint: heard.hint, text: heard.text, ms: heard.ms, refused: heard.refused, waited: heard.waited })}`);
+  return heard.text;
+}
+
+// ---------------------------------------------------------------- the plan's own hearing, as the phone asks it (PlanHearing)
+const TOKEN = 'made-up-for-the-test'; // nobody's login: the door below asks for exactly this
+/** PlanHearing.multipart's form: { file, name, language }; undefined for anything else. */
+function formOf(body, type) {
+  const boundary = /^multipart\/form-data; boundary=(\w{8,80})$/.exec(type ?? '')?.[1];
+  if (!boundary) return undefined;
+  const got = {}, edge = Buffer.from(`--${boundary}`);
+  for (let at = body.indexOf(edge); at >= 0; ) {
+    const from = at + edge.length + 2, head = body.indexOf('\r\n\r\n', from), until = body.indexOf(edge, from);
+    if (until < 0 || head < 0 || head > until) break;
+    const says = body.toString('utf8', from, head), value = body.subarray(head + 4, until - 2), name = /; name="(\w+)"/.exec(says)?.[1];
+    if (name === 'file') { got.file = value; got.name = /filename="([\w.]+)"/.exec(says)?.[1]; }
+    if (name === 'language') got.language = value.toString('utf8');
+    at = until;
+  }
+  return got.file && got.name ? got : undefined;
+}
+// whole pieces, and the name alone (name.wav): that is no hearing of the sentence and has a kind of line of its own
+http.createServer(async (request, response) => {
+  const end = (status, body) => { const text = JSON.stringify(body); response.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) }); response.end(text); };
+  try {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const form = formOf(Buffer.concat(parts), request.headers['content-type']);
+    if (!form || request.headers.authorization !== `Bearer ${TOKEN}`) { log(`REFUSED plan ${form ? 'login' : 'form'}`); end(form ? 401 : 400, {}); return; }
+    if (deaf === 'transcribe') { end(503, {}); return; }
+    const language = /^[a-z]{2}/.exec(form.language ?? '')?.[0] ?? lang;
+    if (form.name === 'name.wav') {
+      const id = 'name_' + ++next, start = Date.now();
+      keep(id, form.file);
+      const heard = await reader(`/hear?lang=${language}&soon=1`, form.file, 'audio/wav', 2_000, start + 2_000);
+      log('ALONE ' + JSON.stringify({ fileId: id, seconds: seconds(form.file, 2), text: heard.text, ms: Date.now() - start, own: heard.ms }));
+      end(200, { text: heard.text });
+      return;
+    }
+    const id = sounds(form.file);
+    log('CALL voice.transcribe ' + JSON.stringify({ fileId: id, direct: true }));
+    end(200, { text: await hears(form.file, id, language) });
+  } catch { if (!response.headersSent) end(502, {}); } // the RIG line says why; the phone goes the PC's way
+}).listen(8125, '0.0.0.0');
+
 // ---------------------------------------------------------------- what the phone asks its PC
 const files = new Map();
 let deaf = '', away = 0; // what the PC cannot do now (driver)
-let phone, next = 0, draft = { store: 'probe', rev: 0, text: '', attachments: [] };
+let phone, draft = { store: 'probe', rev: 0, text: '', attachments: [] };
 
 async function answer(method, params, look) {
   switch (method) {
@@ -129,26 +206,22 @@ async function answer(method, params, look) {
       if (params.store !== draft.store || params.rev !== draft.rev) return { ...draft, saved: false };
       draft = { store: draft.store, rev: draft.rev + 1, text: params.text, attachments: params.attachments, save: params.save };
       return { saved: true, store: draft.store, rev: draft.rev };
-    case 'voice.planLogin': throw new Error('no plan login in the test');
+    case 'voice.planLogin': return { token: TOKEN, accountId: 'nobody', expiresAt: Date.now() + 30 * 24 * 3_600_000, language: /^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang };
     case 'files.upload': {
-      const id = 'file_' + ++next, wav = Buffer.from(params.dataBase64, 'base64');
+      const wav = Buffer.from(params.dataBase64, 'base64'), id = sounds(wav);
       files.set(id, wav);
-      log('SOUND ' + JSON.stringify({ fileId: id, seconds: +((wav.length - 44) / 32000).toFixed(1) }));
-      mkdirSync(out + '/sound', { recursive: true });
-      writeFileSync(out + '/sound/' + id + '.wav', wav); // made-up voices: what the phone sent, to listen to when a take is in doubt
       return { file: { id } };
     }
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
       const wav = files.get(params.fileId);
       if (!wav) throw new Error('No such file');
-      const heard = await reader('/hear?lang=' + (/^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang), wav, 'audio/wav', 25_000);
-      log(`HEARD ${JSON.stringify({ fileId: params.fileId, seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms, refused: heard.refused, waited: heard.waited })}`);
-      return { text: heard.text };
+      return { text: await hears(wav, params.fileId, /^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang) };
     }
     case 'calls.said':
       if (deaf === 'said') throw new Error('no reading now');
       if (deaf === 'late') return new Promise(() => {});
+      if (params.unsure === true) return { kind: 'named', named: await named(String(params.words ?? ''), look) };
       return spokenCommand(services, params, chats, new Set(), modelBy(Date.now() + TOTAL_MS, look));
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
@@ -174,9 +247,12 @@ net.createServer((socket) => {
       const params = said.params ?? {};
       if (typeof params.slotAt === 'number') log('AT ' + local(params.slotAt)); // before the line it belongs to
       // looks run side by side since 23.12.: the request's number ties its CALL, MODEL and READ lines together
-      if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(said.method === 'calls.said' ? { ...params, look: said.id } : params)}`);
+      // the question for the name is no look at the sentence: it has a kind of line of its own
+      const name = said.method === 'calls.said' && params.unsure === true, reads = said.method === 'calls.said' && !name;
+      const shown = name || reads ? { ...params, look: said.id } : said.method === 'voice.planLogin' ? { language: params.language } : params;
+      if (said.method !== 'files.upload') log(`CALL ${name ? 'calls.named' : said.method} ${JSON.stringify(shown)}`);
       answer(said.method, params, said.id).then(
-        (result) => { if (said.method === 'calls.said') log('READ ' + JSON.stringify({ ...result, look: said.id })); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },
+        (result) => { if (reads) log('READ ' + JSON.stringify({ ...result, look: said.id })); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },
         (error) => { log(`REFUSED ${said.method} ${error.message}`); socket.write(JSON.stringify({ id: said.id, error: error.message }) + '\n'); });
     }
   });

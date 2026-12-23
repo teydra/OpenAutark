@@ -2,7 +2,8 @@
 // login, because the runner has none: the shipped request code, the login read from its own file for each request, and the answer
 // back – never the login. The tunnel's address stands in a public branch, so everybody may knock: only a job of this repository, on
 // this branch, in this workflow gets in, shown by the token GitHub signs for it (OIDC), checked before a byte of the body is read.
-// Two shapes and nothing else: /hear takes a short WAV, /read takes a ReadingAsk; what the model is told is built here.
+// Three shapes and nothing else: /hear takes a short WAV, /read takes a ReadingAsk, /name takes the first words of a take; what the model
+// is told is built here.
 //
 //   node probe/reader.ts --audience <word> --ref refs/heads/ci/hey-understands-1 [--port 8130] [--home ~/.codex] [--hours 5]
 //
@@ -14,6 +15,7 @@ import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
 import { hedged, leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
+import { NAME_CHARS, NAME_SCHEMA, NAME_SYSTEM, nameInput, nameSure } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
 import { PLAN_TRANSCRIBE_URL, tokenExpiry } from '../apps/desktop/src/runtime/voice/plan-transcribe.ts';
 import { serviceLanguage } from '../apps/desktop/src/runtime/voice/local/service.ts';
@@ -114,13 +116,23 @@ export function askOf(text: string): ReadingAsk | undefined {
   return { words: came.words, final: came.final === true, ...(came.question ? { question: came.question as string } : {}), places, now: came.now, zone: ZONE };
 }
 
-// ---------------------------------------------------------------- the two services, as the app asks them
+/** The words of a /name question, at most as many as the app asks about; undefined when it is anything else. */
+export function wordsOf(text: string): string | undefined {
+  let came: Record<string, unknown>;
+  try { came = JSON.parse(text); } catch { return undefined; }
+  return came && typeof came === 'object' && line(came.words, NAME_CHARS) ? came.words : undefined;
+}
+
+// ---------------------------------------------------------------- the services, as the app asks them
 /** What the log needs beside the answer. wrote: the time as the model wrote it, also one that the app then drops. refused: how often
  *  the server said HTTP 429, waited: the time before it was asked again. */
 export interface Note { wrote?: string; refused?: number; waited?: number }
 export interface Services {
-  hear(wav: Buffer, language: string, note: Note): Promise<{ text: string; hint: string }>;
+  /** soon: the name alone, which the phone waits for two seconds only – a refusal is then its answer. */
+  hear(wav: Buffer, language: string, note: Note, soon?: boolean): Promise<{ text: string; hint: string }>;
   read(ask: ReadingAsk, note: Note): Promise<SpokenReading | undefined>;
+  /** One answer to "does it begin with the name" (spoken-model.ts nameModel): how sure, undefined when not in the form. */
+  name(words: string, note: Note): Promise<number | undefined>;
 }
 
 /** The time in the model's answer as it stands there: only a time's own signs, anything else is named and not passed on. */
@@ -146,43 +158,48 @@ export async function patient<T>(once: () => Promise<T>, by: number, note: Note,
 }
 
 /** spoken-model.ts LEAN_MS and HEDGE_MS. Its last resort, the decisions' model, is not here: no answer then is no answer. */
-const LEAN_MS = 6_000, HEDGE_MS = 2_500;
+const LEAN_MS = 6_000, HEDGE_MS = 2_500, NAME_MS = 4_000;
 const luna = { model: 'gpt-6-luna', efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo;
 
 export function planServices(home: string): Services {
   const login = () => readLoginToken({ provider: 'codex', home } as never);
   const system = Intl.DateTimeFormat().resolvedOptions().locale;
+  /** One question to the small model, as leanCodex asks it: hedged, and over after `most`. */
+  const lean = async (what: { system: string; input: string; schema: Record<string, unknown> }, most: number, note: Note): Promise<string> => {
+    const { token, accountId } = login();
+    const body = JSON.stringify(leanBody({ ...what, effort: 'low' as never }, luna));
+    const over = new AbortController();
+    const timer = setTimeout(() => over.abort(), most), by = Date.now() + most;
+    const once = async (signal: AbortSignal) => {
+      const reply = await fetch(LEAN_URL, {
+        method: 'POST', redirect: 'error', signal, body,
+        headers: { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
+      });
+      const text = await reply.text();
+      if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+      return leanRead(text).text;
+    };
+    try {
+      return await hedged((signal) => patient(() => once(signal), by, note), HEDGE_MS, over.signal);
+    } catch (error) {
+      if (over.signal.aborted) throw new Error(note.refused ? 'HTTP 429' : 'TimeoutError'); // the app's own time limit, unless the server's refusals used it up
+      throw error;
+    } finally { clearTimeout(timer); over.abort(); }
+  };
   return {
-    async hear(wav, language, note) {
+    async hear(wav, language, note, soon) {
       const { token, accountId } = login();
       const hint = serviceLanguage(language, system);
       const heard = await patient(() => endpointHeard({ url: PLAN_TRANSCRIBE_URL, key: token, headers: { 'ChatGPT-Account-Id': accountId }, ...(hint ? { language: hint } : {}), dictation: true, fetch, timeoutMs: 20_000 },
-        { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) }), Date.now() + 14_000, note);
+        { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) }), Date.now() + (soon ? 2_000 : 14_000), note);
       return { text: heard.text, hint: hint ?? '' };
     },
     async read(ask, note) {
-      const { token, accountId } = login();
-      const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, luna));
-      const over = new AbortController();
-      const timer = setTimeout(() => over.abort(), LEAN_MS), by = Date.now() + LEAN_MS;
-      const once = async (signal: AbortSignal) => {
-        const reply = await fetch(LEAN_URL, {
-          method: 'POST', redirect: 'error', signal, body,
-          headers: { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
-        });
-        const text = await reply.text();
-        if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
-        return leanRead(text).text;
-      };
-      try {
-        const text = await hedged((signal) => patient(() => once(signal), by, note), HEDGE_MS, over.signal);
-        note.wrote = atWritten(text);
-        return readingOf(text, ask);
-      } catch (error) {
-        if (over.signal.aborted) throw new Error(note.refused ? 'HTTP 429' : 'TimeoutError'); // the app's own time limit, unless the server's refusals used it up
-        throw error;
-      } finally { clearTimeout(timer); over.abort(); }
+      const text = await lean({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA }, LEAN_MS, note);
+      note.wrote = atWritten(text);
+      return readingOf(text, ask);
     },
+    name: async (words, note) => nameSure(await lean({ system: NAME_SYSTEM, input: nameInput(words), schema: NAME_SCHEMA }, NAME_MS, note)),
   };
 }
 
@@ -204,7 +221,7 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
       const url = new URL(request.url ?? '/', 'http://reader');
       const why = await refusal(request.headers.authorization, rules);
       if (why) { log(`refused: ${why}`); end(401, { error: 'refused' }); return; }
-      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read' }[url.pathname] : undefined;
+      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read', '/name': 'name' }[url.pathname] : undefined;
       if (!what) { log('refused: no such thing here'); end(404, { error: 'nothing here' }); return; }
       const language = url.searchParams.get('lang') ?? '';
       if (what === 'hear' && !/^[a-z]{2}$/.test(language)) { log('refused: language'); end(400, { error: 'language' }); return; }
@@ -224,10 +241,17 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
         if (what === 'hear') {
           const seconds = wavSeconds(body);
           if (seconds === undefined) { log('refused: not such a recording'); end(400, { error: 'recording' }); return; }
-          const heard = await services.hear(body, language, note);
+          const heard = await services.hear(body, language, note, url.searchParams.get('soon') === '1');
           const ms = Date.now() - started;
           log(`hear ${language}, hint ${heard.hint || 'none'}: ${seconds.toFixed(1)} s of sound in ${ms} ms, ${heard.text.length} characters`);
           end(200, { ...heard, ...note, ms });
+        } else if (what === 'name') {
+          const words = wordsOf(body.toString('utf8'));
+          if (!words) { log('refused: not such words'); end(400, { error: 'question' }); return; }
+          const sure = await services.name(words, note);
+          const ms = Date.now() - started;
+          log(`name: ${sure === undefined ? 'not the form' : sure} in ${ms} ms`);
+          end(200, { sure: sure ?? null, ...note, ms });
         } else {
           const ask = askOf(body.toString('utf8'));
           if (!ask) { log('refused: not such a question'); end(400, { error: 'question' }); return; }

@@ -63,7 +63,15 @@ def lost(events):
 
 def refusals(events):
     """How often the server said HTTP 429 to this take, also when it answered in the end."""
-    return sum(one.get('refused') or 0 for kind in ('HEARD', 'MODEL') for one in of(kind, events)) + sum(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events)
+    return sum(one.get('refused') or 0 for kind in ('HEARD', 'MODEL', 'NAMED') for one in of(kind, events)) + sum(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events)
+
+
+def kept_by(events):
+    """(how the phone came to believe that the name was said, whether the text of the take held it too). The text was the whole check
+    before task 8.1.3: a take whose text never held the name is one the app before would have taken back."""
+    ways = [line[len('PHONE kept by '):] for _, line in events if line.startswith('PHONE kept by ')]
+    texts = [line.endswith('true') for _, line in events if line.startswith('PHONE name in the text: ')]
+    return (ways[0] if ways else ''), any(texts) or 'its text' in ways
 
 
 def lost_why(events):

@@ -8,7 +8,7 @@ from base import *
 
 SET, LANGS = sys.argv[4], sys.argv[5:]
 CASES = [dict(case, n=n) for n, case in enumerate(json.load(open(SET, encoding='utf8'))) if case['lang'] in LANGS]
-KEEP = re.compile(r'^(PHONE (woke|wake wrong|says|shown|aloud|listen|tells|ready|page: call)|AT |SOUND |HEARD |MODEL |READ |RIG |WARN |REFUSED (?!voice\.planLogin)|CALL (tasks\.addLine|messages\.send|chats\.thread|voice\.transcribe|calls\.said) )')
+KEEP = re.compile(r'^(PHONE (woke|wake wrong|says|shown|aloud|listen|tells|ready|kept|name in|page: call)|AT |SOUND |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |CALL (tasks\.addLine|messages\.send|chats\.thread|voice\.transcribe|voice\.planLogin|calls\.said|calls\.named) )')
 DEED = r'CALL (tasks\.addLine|messages\.send) |PHONE page: call #'
 RIG = 'the rig: '  # begins the outcome of a take that counts for nothing
 TAKES = 5
@@ -136,6 +136,9 @@ def speaks(lang):
     time.sleep(2)
     tell(cmd='bubble', on=False); time.sleep(3)
     note(f'the profile speaks {lang}: ' + json.dumps(lock()))
+    # the plan login is asked for once in every language, with the first whole piece; the name alone is heard only with one at hand
+    if not control():
+        note(f'no take before the first sentence in {lang}: that one has no login at hand')
 
 
 # ---------------------------------------------------------------- a sentence
@@ -160,7 +163,8 @@ def attempt(case, take):
         wait(DEED, began, 15)  # the phone keeps a line first and sends it then
         time.sleep(1)
     got['events'] = [(at, line) for at, line in lines(began) if KEEP.search(line)]
-    return dict(got, outcome='taken back' if any(line == 'PHONE wake wrong' for _, line in got['events']) else 'heard')
+    way, text = score.kept_by(got['events'])
+    return dict(got, kept=way, in_text=text, outcome='taken back' if any(line == 'PHONE wake wrong' for _, line in got['events']) else 'heard')
 
 
 def sentence(case):
