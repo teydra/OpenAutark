@@ -9,6 +9,7 @@ split.py piper <part> <de|en>   one line a voice: name, folder on the server, fi
 split.py foreign                the same for the voices of other languages, all for the training
 split.py talk <part>            one line an archive: name, address
 split.py tested                 the languages of Common Voice whose test people belong to the final test
+split.py weak                   the voices whose calls are not turned into other people
 """
 import sys
 
@@ -42,6 +43,11 @@ FOREIGN = {
     "pt_BR-jeff": 1, "ro_RO-mihai": 1, "ru_RU-denis": 1, "ru_RU-dmitri": 1, "ru_RU-natasha": 1, "sk_SK-lili": 1, "sq_AL-edon": 1, "sv_SE-nst": 1,
     "uk_UA-lada": 1, "vi_VN-vais1000": 1, "zh_CN-chaowen": 1,
 }
+
+# Not turned into other people: the text check understood about a third of their calls or fewer both ways. As they speak: 11, 23, 26, 29, 32
+# and 34 of 100 (about 300 each); turned, 12 of 58 in all. Ramona: 64 of 100 as she speaks, 46 turned, while Thorsten's calls of the same
+# length in the same 400 people keep 86 to 89, so it is her voice.
+WEAK = ["de-ramona", "xx-ru.natasha", "xx-pt.edresson", "xx-el.rapunzelina", "xx-pl.darkman", "xx-ne.chitwan", "xx-es.davefx"]
 
 # Pocket TTS speaks German (kyutai, CC BY 4.0) with the voices of these recordings: VCTK and Alba MacKenna (CC BY 4.0), voice
 # donations and LibriVox (CC0). Left out: cosette and jean (non-commercial), azelma (an old test voice), and those whose source or licence is not written down.
@@ -99,6 +105,8 @@ if __name__ == "__main__":
             print(f"xx-{place[:2]}.{who.replace('_', '')}", f"{PIPER}{place[:2]}/{place}/{who}/medium/{name}-medium", 0, many)
     elif sys.argv[1] == "tested":
         print(*TESTED)
+    elif sys.argv[1] == "weak":
+        print(*WEAK, sep="\n")
     else:
         for url in TALK[sys.argv[2]]:
             source = "fleurs" if "fleurs" in url else "yodas" if "yodas" in url else "vox"

@@ -148,12 +148,13 @@ into) # into <tag> <manner> <de|en>:<clips of each voice> | <artifact>[+<artifac
   folk turn "$@"; lap people chosen
   case $FROM in
   de:*|en:*) L=${FROM%%:*}; go say split.py piper train "$L" > list; i=0
-    case $L in de) these='de-thorsten de-thorsten de-eva de-ramona' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
+    case $L in de) these='de-thorsten de-thorsten de-eva de-emotional' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
     for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$TAG$i $first $last ${FROM#*:} $W/dry autark" >> jobs; done
     xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs ;;
   *) fetch "${FROM%%+*}" given; mv given/train dry
     case $FROM in *+*) fetch "${FROM#*+}" lists; for f in dry/*-yes.npy; do [ ! -e "lists/train/${f##*/}" ] || cp "lists/train/${f##*/}" "$f"; done ;; esac
-    find dry -name '*-yes.npy' -size +1000c | sort | while read -r f; do echo "- $(basename "$f" -yes.npy)" >> jobs; done ;; # at least about 30 calls
+    go turn split.py weak > weak
+    find dry -name '*-yes.npy' -size +1000c | sort | while read -r f; do n=$(basename "$f" -yes.npy); grep -qxF "${n%_*}" weak || echo "- $n" >> jobs; done ;; # at least about 30 calls
   esac; lap "$(wc -l < jobs)" sets spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$S $TAG"
   lap turned; ls -la out/train; du -sh out/* ;;
