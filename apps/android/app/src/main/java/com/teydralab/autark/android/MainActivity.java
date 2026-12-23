@@ -1126,6 +1126,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         awake.asleep(); // seen by the person from here
         optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do button hides (DotDodge)
         AppNotices.resumed(true);
+        optional(() -> CallSound.mend("back", false)); // a running call: the app the person was in may have taken its sound
         optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);

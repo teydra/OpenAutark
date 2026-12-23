@@ -50,9 +50,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -107,7 +104,6 @@ public final class KeepAlive extends Service {
     private boolean phoneCall;
     private long since;
     private PowerManager.WakeLock awake;
-    private AudioFocusRequest focus;
 
     /** Starts the service (from the app on screen); nothing while it runs already. */
     public static void start(Context context) {
@@ -319,9 +315,7 @@ public final class KeepAlive extends Service {
     private void hold(boolean on) {
         if (awake != null && awake.isHeld()) awake.release();
         awake = null;
-        AudioManager audio = getSystemService(AudioManager.class);
-        if (focus != null && audio != null) audio.abandonAudioFocusRequest(focus);
-        focus = null;
+        CallSound.stop();
         if (!on || !"call".equals(kind)) CallAudioRoute.reset(this); // the call (or anything but a call) went: Android's own mode and route again
         if (!on) return;
         PowerManager power = getSystemService(PowerManager.class);
@@ -330,10 +324,8 @@ public final class KeepAlive extends Service {
             awake.setReferenceCounted(false);
             awake.acquire(HOLD_MAX_MS);
         }
-        if ("call".equals(kind) && audio != null) {
-            focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).build();
-            audio.requestAudioFocus(focus);
+        if ("call".equals(kind)) {
+            CallSound.start(this); // the audio focus, and a look at the sound for as long as the call lasts
             CallAudioRoute.begin(this); // call mode and a call volume that can be heard; the speaker toggle then applies
         }
     }

@@ -30,9 +30,13 @@ export function awaitsAnswer(message: Pick<Message, 'authorId' | 'authorKind' | 
   return fromPerson(message, agentId) && (!message.silent || message.meta?.call != null);
 }
 
-/** The final text as run item(s) 'Answer' (redacted, split within the journal's limits); never fails the turn. */
-export function journalAnswer(services: Pick<RuntimeServices, 'runs' | 'secrets' | 'log'>, runId: string, text: string, visibility: AnswerVisibility, messageId?: string): void {
-  if (!text.trim()) return;
+/**
+ * The final text as run item(s) 'Answer' (redacted, split within the journal's limits); never fails the turn: false when
+ * it could not be kept. `closing`: the text a part ended itself with (agents.split_tell {end}), under that call's id, and
+ * whether it wakes its origin – the part's result and its end, whatever its turn still says or does (splits/results.ts).
+ */
+export function journalAnswer(services: Pick<RuntimeServices, 'runs' | 'secrets' | 'log'>, runId: string, text: string, visibility: AnswerVisibility, messageId?: string, closing?: { id: string; wake: boolean }): boolean {
+  if (!text.trim()) return false;
   let clean = text;
   try { clean = services.secrets.redact(text); } catch { /* the chat holds the same text; the journal is local */ }
   try { clean = maskLinksInText(clean); } catch { /* the journal copy only: the chat message itself is never touched here */ }
@@ -40,10 +44,12 @@ export function journalAnswer(services: Pick<RuntimeServices, 'runs' | 'secrets'
   try {
     parts.forEach((part, index) => services.runs.item(runId, {
       kind: 'note', name: ANSWER_ITEM, effectStatus: 'none',
-      data: { answer: true, text: part, visibility, ...(messageId ? { messageId } : {}), ...(parts.length > 1 ? { part: index + 1, parts: parts.length } : {}) },
+      data: { answer: true, text: part, visibility, ...(messageId ? { messageId } : {}), ...(closing ? { closing: closing.id, wake: closing.wake } : {}), ...(parts.length > 1 ? { part: index + 1, parts: parts.length } : {}) },
     }));
+    return true;
   } catch (error) {
     services.log?.warn('journaling the final answer failed', { runId, error: String(error) });
+    return false;
   }
 }
 

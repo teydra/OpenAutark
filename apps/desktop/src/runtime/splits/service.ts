@@ -32,7 +32,7 @@ import type { SplitCreateContext, SplitProgress, SplitRunEnd, SplitService } fro
 import { BUSY_GROUPS, LIVE_SPLITS, OPEN_GROUPS, SplitCore, isTerminal, type SplitServiceDeps } from './core.ts';
 import { checkCreate, checkTune, type CheckedPart } from './validate.ts';
 import { SplitRunner } from './runner.ts';
-import { cancelSplitWakes, groupEnded, visible, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
+import { cancelSplitWakes, groupEnded, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
 import { workerNotes } from './results.ts';
 import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
@@ -53,6 +53,11 @@ declare module '../contracts/splits.ts' {
   interface SplitService {
     /** B-083: a note for a part that has not started yet – it reads it with its input at its start; false when it runs or ended. Optional for fakes. */
     noteFor?(splitId: string, text: string): boolean;
+    /**
+     * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
+     * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
+     */
+    callBack?(splitId: string, wake: boolean): boolean;
     /** B-083: a live part's model, effort, temperature from now on (agents.split_tell; checked like agents.split's). Throws WorkforceError. Optional for fakes. */
     tune?(splitId: string, change: { model?: string; effort?: string; temperature?: number }): Split | undefined;
     /** Decision 10: holds the calling turn until those parts ended, `limit` passed or `signal` aborts; its result is what they brought back. Optional for fakes. */
@@ -75,8 +80,6 @@ export class SplitServiceImpl implements SplitService {
   private readonly runner: SplitRunner;
   /** B-083: notes for parts that have not started yet (noteFor), read at their start (inputFor). */
   private readonly notes = new Map<string, Array<{ text: string; at: number }>>();
-  /** Decision 10: per run, the ended parts its waiting calls brought back – FIXES-3 A3: and those agents.split_results showed it – gathered when that turn ends 'done'. */
-  private readonly read = new Map<string, string[]>();
 
   constructor(deps: SplitServiceDeps) {
     this.core = new SplitCore(deps);
@@ -118,16 +121,10 @@ export class SplitServiceImpl implements SplitService {
     const parts = input.splitIds.flatMap((id) => { const split = this.core.repo.getSplit(id); return split ? [split] : []; }).sort((a, b) => a.idx - b.idx);
     const group = parts.length ? this.core.repo.getGroup(parts[0].groupId) : undefined;
     if (!group) return { ended, text: 'The parts I waited for are gone.' };
-    const shown = parts.filter((split) => !isTerminal(split.status) || visible(group, split));
-    const text = waitedResults(this.core, group, this.core.repo.listSplits({ groupId: group.id }), shown, notes);
+    const text = waitedResults(this.core, group, this.core.repo.listSplits({ groupId: group.id }), parts, notes);
     if (ended === 'stopped') wakeUnread(this.core, group, notes);
-    else this.noteRead(input.runId, shown.filter((split) => isTerminal(split.status)).map((split) => split.id));
+    else this.core.noteRead(input.runId, parts.filter((split) => isTerminal(split.status)).map((split) => split.id));
     return { ended, text };
-  }
-
-  /** Run `runId` was shown these ended parts (see `read`). */
-  private noteRead(runId: string, splitIds: readonly string[]): void {
-    this.read.set(runId, [...(this.read.get(runId) ?? []), ...splitIds]);
   }
 
   waitingForSplit(splitId: string): boolean { return this.core.waits.waiting(splitId); }
@@ -173,8 +170,8 @@ export class SplitServiceImpl implements SplitService {
     // gathered when it ended 'done'; the person's Stop of this turn stops the groups it waited for quietly (they wake nobody); a
     // failed turn's ended parts that reached nobody wake the origin.
     const held = this.core.waits.end(runId, 'stopped');
-    const read = this.read.get(runId) ?? [];
-    this.read.delete(runId);
+    const read = this.core.read.get(runId) ?? [];
+    this.core.read.delete(runId);
     if (status === 'stopped') {
       const groupIds = new Set(held.flatMap((id) => this.core.repo.getSplit(id)?.groupId ?? []));
       for (const groupId of groupIds) this.runner.stop({ groupId }, HUMAN_ID, WAIT_STOPPED, { quiet: true });
@@ -242,6 +239,15 @@ export class SplitServiceImpl implements SplitService {
     return true;
   }
 
+  callBack(splitId: string, wake: boolean): boolean {
+    const split = this.core.repo.getSplit(splitId);
+    if (!split || !LIVE_SPLITS.includes(split.status)) return false;
+    this.core.calledBack.set(splitId, wake);
+    this.core.repo.updateSplit(splitId, { notify: wake });
+    this.core.emit([split.groupId]);
+    return true;
+  }
+
   tune(splitId: string, change: { model?: string; effort?: string; temperature?: number }): Split | undefined {
     const split = this.core.repo.getSplit(splitId);
     if (!split || !LIVE_SPLITS.includes(split.status)) return undefined;
@@ -260,7 +266,7 @@ export class SplitServiceImpl implements SplitService {
 
   results(agentId: string, q: { groupId?: string; idx?: number; thread?: string; runId?: string }): string {
     const { text, ended } = results(this.core, agentId, q);
-    if (q.runId && ended.length) this.noteRead(q.runId, ended); // FIXES-3 A3: read is read
+    if (q.runId && ended.length) this.core.noteRead(q.runId, ended); // FIXES-3 A3: read is read
     return text;
   }
 

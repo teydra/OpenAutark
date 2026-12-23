@@ -55,6 +55,14 @@ public final class CallAudioRouteRuleTest {
         check(CallAudioRouteRule.startRoute(List.of(1, 2, 7)) == null && CallAudioRouteRule.startRoute(List.of(1, 2, 26)) == null, "Bluetooth connected: Android's choice stays");
         check(CallAudioRouteRule.startRoute(List.of(1, 2, 3)) == null && CallAudioRouteRule.startRoute(List.of(2, 4)) == null && CallAudioRouteRule.startRoute(List.of(1, 2, 22)) == null, "a wired or USB headset: stays in the ear");
         check(CallAudioRouteRule.startRoute(List.of(1)) == null && CallAudioRouteRule.startRoute(List.of()) == null, "no speaker listed: nothing to switch");
+        // 2.1.152: a running call takes its mode and route back
+        check(CallAudioRouteRule.free(0) && CallAudioRouteRule.free(3), "no mode or an internet call's: the call takes it back");
+        check(!CallAudioRouteRule.free(1) && !CallAudioRouteRule.free(2) && !CallAudioRouteRule.free(4) && !CallAudioRouteRule.free(5) && !CallAudioRouteRule.free(6), "a phone call, its ring or its screening keeps the sound");
+        check(CallAudioRouteRule.lost("speaker", "earpiece", all), "sent to the speaker, now on the earpiece: back to the speaker");
+        check(!CallAudioRouteRule.lost("speaker", "speaker", all) && !CallAudioRouteRule.lost(null, "earpiece", all), "still there, or Android's own choice: left alone");
+        check(!CallAudioRouteRule.lost("bluetooth", "earpiece", List.of("earpiece", "speaker")), "the headset is gone: nothing to go back to");
+        check("normal".equals(CallAudioRouteRule.modeName(0)) && "communication".equals(CallAudioRouteRule.modeName(3)) && "mode-9".equals(CallAudioRouteRule.modeName(9)), "the log's word for a mode");
+        check("13 call media".equals(CallAudioRouteRule.playing(List.of(2, 1, 13, 1))) && "".equals(CallAudioRouteRule.playing(List.of())), "what plays, each once");
         System.out.println(assertions + " call audio route assertions passed.");
     }
 }
