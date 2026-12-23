@@ -2,9 +2,9 @@
 // to the provider and plays its voice on an audio element (setSinkId). The SDP offer goes to the runtime (calls.voiceOffer),
 // which creates the provider call with its own credential – no key, token or provider address reaches this page. The runtime
 // holds the sideband; the 'oai-events' channel is opened only because Live expects it. calls.voiceControl events are written to
-// it, except our own: 'autark.output_cut' (a stop) mutes the voice here, 'autark.voice_ended' ends the leg,
+// it, except our own: 'autark.output_cut' (an answer out of turn) mutes the voice here, 'autark.voice_ended' ends the leg,
 // 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
-// agent's own voice beside this one (mouth-leg.ts; a stop never mutes a mouth). This connection stays the call's one ear.
+// agent's own voice beside this one (mouth-leg.ts; a cut never mutes a mouth). This connection stays the call's one ear.
 // Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds

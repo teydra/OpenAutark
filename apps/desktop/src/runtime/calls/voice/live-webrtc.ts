@@ -113,7 +113,7 @@ export interface SidebandOptions {
   quiet?: boolean;
   instructions: string;
   /**
-   * The leg's playback cut (a stop, calls.stop): on – drop the voice's audio now; off – play again. Live has no command
+   * The leg's playback cut (an answer out of turn, live/mouths.ts): on – drop the voice's audio now; off – play again. Live has no command
    * that cuts its speech, so the leg does it (OpenAI's guide: "control playback at the client or media relay").
    */
   cut?: (on: boolean) => void;
@@ -199,7 +199,7 @@ export class LiveSideband implements LiveVoiceSession {
           this.turnFlushed = false;
           // its words went out already (the answer began first); else only the rest, never the whole turn again: a repeat
           // would be a second line of the person (hand check 07.12.2026: "Warte, wie" + "heißt die" + "Warte, wie heißt die
-          // Datei" made the stop detector's twice rule stop the work).
+          // Datei").
           if (this.heardText || !this.userFlushed) {
             if (!partly) this.heardText = transcript || this.heardText;
             this.flushHeard();
@@ -260,7 +260,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.options.events.heard(text, 'person-mic');
   }
 
-  /** A new answer: after a cut it is the voice's next words (e.g. "Stopped."), so the leg plays again. */
+  /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
   private startAnswer(): void {
     if (this.cutAnswerOver) this.uncut();
     this.answering = true;
@@ -307,8 +307,8 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   /**
-   * A stop (hub → stop.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
-   * cut ends when the person talks, when the voice's next answer begins (its "Stopped."), or after CUT_MAX_MS.
+   * An answer out of turn (live/mouths.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
+   * cut ends when the person talks, when the voice's next answer begins, or after CUT_MAX_MS.
    */
   interrupt(): void {
     if (this.closed) return;

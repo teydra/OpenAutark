@@ -336,7 +336,7 @@ test('a stop cuts the voice at the leg at once; the cut ends with the next answe
   assert.deepEqual(cuts, [true], 'the rest of the cut answer stays cut');
   socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'A long answer goes on' } });
   socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
-  assert.deepEqual(cuts, [true, false], 'its next answer ("Stopped.") plays');
+  assert.deepEqual(cuts, [true, false], 'its next answer plays');
 
   session.interrupt(); // nothing is being said: the next answer plays
   socket.message({ type: 'session.input_transcript.delta', delta: 'Wait' });

@@ -1,7 +1,7 @@
 // What a voice of a call is told: one text, built only here – who I am (the realtime brief with my SYSTEM.md), the call's
 // rules, the person's profile notes and word list, per `in` agent its role, top 5 open tasks and Digest line, and the chat's
-// last 16 lines (in the standing "Calls" chat only this call's). A voice opens with it (voice-calls.ts); a change of roles or
-// the end of a stop sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
+// last 16 lines (in the standing "Calls" chat only this call's). A voice opens with it (voice-calls.ts); a change of roles
+// sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
 // size; 'people' names who is in the call (live/speakers.ts callParticipants), so the transcript can name who speaks.
 // Owns: that text and its budget. Never: sends it.
 
@@ -26,8 +26,9 @@ export const VOICE_RULES = [
   'A correction from the work wins over what I said: I say "Correction: …".',
   'The agent is "I" and I am its voice: first person, one name; with several agents in the call I name who speaks when it changes.',
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
-  // It said "Sure, pausing now." / "Okay, it's not working right now."
-  'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
+  // No word in a call stops anything (Stanislaus, 23.12.2026: a word list, then a spoken "Stopped.", had cut work nobody meant to stop).
+  '"Stop" (or "Stopp") is a sentence like any other: nothing stops by it, and I cannot stop work. The agents at work read every line of the call by themselves and decide what it means for them – stop, change or carry on; the Stop button in the chat is what stops at once. So I never say that something is stopped or paused, unless the record shows it.',
+  'When a "stop" is about how I talk, I am quiet and listen. When it is about the work, I say in a few words that the agent hears it, and I ask for no "continue".',
   // 7-1.1/7-3.4/7-1.6 (company-6 1.1.2: the voice lost what the call was for, went to work on "das ist nur ein Test", and left questions unanswered)
   'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',

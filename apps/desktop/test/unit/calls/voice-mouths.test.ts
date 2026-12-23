@@ -1,5 +1,5 @@
-// M-1 (REVIEW H1, H3; PROBE-A1): several voice sessions in one call. The hub holds them by agent with one ear; a stop
-// reaches every one, a post or a status line the one of its agent, and one that ends leaves the others. VoiceCalls opens an
+// M-1 (REVIEW H1, H3; PROBE-A1): several voice sessions in one call. The hub holds them by agent with one ear; a
+// post or a status line reaches the one of its agent, and one that ends leaves the others. VoiceCalls opens an
 // agent's own mouth beside the shared voice without closing it, and only the shared voice's end hands the device on. A
 // one-voice call behaves as before (the rest of test/unit/calls). The mute watchdog renews a shared WebRTC session that took
 // a tell and started no answer within MUTE_MS – through its leg's new offer, with the tell sent again; a mouth it closes.
@@ -12,7 +12,6 @@ import { ARRIVAL, MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type 
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
@@ -73,20 +72,6 @@ test('M-1 hub: a status line goes to the voice of its agent', () => {
   s.bus.emit('agent.activity', { active: [{ agentId: 'ag_ben', runId: 'run_b', startedAt: s.clock.now(), conversationId: 'task_b', note: '' }] });
   assert.ok(ben.said.some((line) => line.startsWith('inform[status:ag_ben]')), 'Ben\'s status to his mouth');
   assert.ok(!shared.said.some((line) => line.startsWith('inform[status:ag_ben]')), 'not to the shared voice');
-});
-
-test('M-1 hub: Stop cuts the shared voice and closes the mouth; the resume gives the shared voice every agent\'s rules back', async () => {
-  const { s, entry, shared, ben, benSink } = twoVoices();
-  ben.close = () => { ben.said.push('close'); benSink.closed(); }; // as an engine's session does
-  s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' }); // Ava works
-  await s.flush();
-  await s.stops.stop(entry, 'button');
-  assert.ok(shared.said.includes('interrupt'), 'the shared voice is cut');
-  assert.ok(shared.said.includes(`redirect: ${STOPPED_RULE}`));
-  assert.ok(ben.said.includes('close') && !ben.said.includes('interrupt'), 'a mouth that must stop is closed, never cut');
-  assert.deepEqual([...entry.voices.keys()], [SHARED_VOICE]);
-  s.stops.resume(entry, 'button');
-  assert.match(shared.said.at(-1)!, /^redirect: I am Ava, speaking live[\s\S]*This call has more agents: Ben/);
 });
 
 test('M-1 hub: one session that ends leaves the other – its agent falls back to the shared voice', async () => {

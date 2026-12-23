@@ -1,8 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "open at every stage but clean"): the in-call screen's words as plain
 // functions over the one live state (CallLiveState, runtime/calls/live/hub.ts) – who is in (the lead first, then by
 // when they came), who listens ("Cleo, Dan +8"), who knocks, the Digest line under each face ("running tests · 2m",
-// "on hold (was: running tests)", "idle"), the Stop banner ("Stopped · Ava's work is on hold. Explain, then say
-// "weiter" – or tap Continue."), the caption's last three lines (a partial one greyed, a voice line cut by barge-in
+// "working", "idle"), the caption's last three lines (a partial one greyed, a voice line cut by barge-in
 // split into heard and unheard), Luna's quiet line while it decides, the engine badge and its details (engine, model, account, plan /
 // API key with the money so far / free, voice mode, words spoken).
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
@@ -56,21 +55,6 @@ export function listeningLine(state: Pick<CallLiveState, 'agents'>, shown = 2): 
 export function andList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
-/** The red banner while work is on hold; undefined when nothing is stopped. `resumeWord`: the language's first resume word. */
-export function stopBanner(state: Pick<CallLiveState, 'stop' | 'agents'>, resumeWord: string): string | undefined {
-  const stop = state.stop;
-  if (!stop) return undefined;
-  const names = stop.agents.map((id) => state.agents.find((agent) => agent.agentId === id)?.name ?? 'The agent');
-  const whose = names.length ? `${andList(names)}'s work is on hold` : 'The voice is quiet';
-  return `Stopped · ${whose}. Explain, then say "${resumeWord}" – or tap Continue.`;
-}
-
-/** The resume word the banner names: the person's own list first, else the language's ("weiter" / "continue"). */
-export function resumeWordFor(own: readonly string[] | undefined, language: string | undefined): string {
-  if (own?.[0]) return own[0];
-  return (language ?? '').toLowerCase().startsWith('de') ? 'weiter' : 'continue';
 }
 
 /** The word for a call nobody hears yet: the in-call title, the voice details and the call card (call-card-model.ts). */

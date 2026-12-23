@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.4): the in-call screen's rules (src/ui/calls/in-call-model.ts) on the fake live
 // states (src/ui/calls/fake-live.ts): who is in (lead first), who listens ("Listening: Cleo, Dan +8"), who knocks, the
-// Digest line under each face, the Stop banner, the caption (partial and cut-by-barge-in lines), Luna's line for 5 s,
+// Digest line under each face, the caption (partial and cut-by-barge-in lines), Luna's line for 5 s,
 // the engine badge with "unofficial" and the price, the pill and the green bar.
 // Owns: these assertions. Never: renders (test/ui/calls-incall-window.test.mjs).
 
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { fakeLive } from '../../../src/ui/calls/fake-live.ts';
 import {
   andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
-  paidOffNote, pillLine, resumeWordFor, stopBanner, titleLine, whyLine,
+  paidOffNote, pillLine, titleLine, whyLine,
 } from '../../../src/ui/calls/in-call-model.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 
@@ -25,23 +25,13 @@ test('roster: the lead first, then by when they came in; listeners by name in on
   assert.equal(listeningLine({ agents: state.agents.filter((agent) => agent.role !== 'listening') }), undefined);
 });
 
-test('the Digest line: what it does, "working", "idle", and "on hold (was: …)" after a stop', () => {
+test('the Digest line: what it does, "working", or "idle"', () => {
   assert.equal(digestLine({ doing: 'running tests · 2m', working: true }), 'running tests · 2m');
   assert.equal(digestLine({ working: true }), 'working');
   assert.equal(digestLine({}), 'idle');
-  assert.equal(digestLine({ held: true, doing: 'x' }, 'running tests'), 'on hold (was: running tests)');
-  assert.equal(digestLine({ held: true }), 'on hold');
 });
 
-test('the Stop banner names whose work is on hold and the resume word of the language', () => {
-  const stopped = fakeLive('stopped', 'c1', NOW);
-  assert.equal(stopBanner(stopped, 'weiter'), 'Stopped · Ava\'s work is on hold. Explain, then say "weiter" – or tap Continue.');
-  assert.equal(stopBanner(fakeLive('normal', 'c1', NOW), 'weiter'), undefined);
-  const two = { ...stopped, stop: { ...stopped.stop!, agents: ['agent-ava', 'agent-ben'] } };
-  assert.match(stopBanner(two, 'continue')!, /^Stopped · Ava and Ben's work is on hold\. Explain, then say "continue"/);
-  assert.equal(resumeWordFor(undefined, 'de-DE'), 'weiter');
-  assert.equal(resumeWordFor(undefined, 'en'), 'continue');
-  assert.equal(resumeWordFor(['los'], 'en'), 'los', 'the person\'s own word first');
+test('names in a sentence', () => {
   assert.equal(andList(['Ava', 'Ben', 'Cleo']), 'Ava, Ben and Cleo');
 });
 
