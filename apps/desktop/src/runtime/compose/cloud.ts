@@ -5,10 +5,11 @@
 
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { CloudJob } from '../../shared/model/cloud-machine.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
 import { cleanText } from '../../shared/text/clean.ts';
-import { jobNote } from '../../shared/text/cloud-text.ts';
+import { jobHeldNote, jobNote } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
@@ -58,14 +59,15 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
       return out;
     },
   });
+  // 'schedule': automatic, as a background command's wake – it counts against the task's brake
+  const wakeAgent = (job: CloudJob, note: string) => {
+    s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), note });
+  };
   const jobs = new CloudJobs({
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
-    // 'schedule': automatic, as a background command's wake – it counts against the task's brake
-    wake: (job) => {
-      if (job.splitId && s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) return;
-      s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), note: jobNote(job) });
-    },
+    wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
+    held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },
     stopped: (job, why) => { s.splits?.commandEnded?.(job.splitId!, job.id, `My cloud job "${job.name}" (${job.id}) was stopped: ${why}.`); },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });

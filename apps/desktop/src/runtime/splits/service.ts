@@ -62,6 +62,8 @@ declare module '../contracts/splits.ts' {
     commandSays?(splitId: string, id: string, line: string): void;
     /** 2.1.177: that command ended; `note` is what the part reads, none when the part ended it itself. False when nobody waits for it here. Optional for fakes. */
     commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
+    /** Its end cannot come before a person does something: the part reads `note` and waits for it no longer. False: no such part. */
+    commandHeld?(splitId: string, id: string, note: string): boolean;
     /** The cloud jobs are back after a start (compose/cloud.ts): a part's row on one that brings no end any more is settled. Optional for fakes. */
     settleCommands?(): void;
     /**
@@ -258,6 +260,7 @@ export class SplitServiceImpl implements SplitService {
     return known;
   }
 
+  commandHeld(splitId: string, id: string, note: string): boolean { const known = this.core.commands.held(splitId, id, note); this.pump(); return known; }
   settleCommands(): void { this.core.commands.settle(); this.pump(); }
 
   noteFor(splitId: string, text: string): boolean {
@@ -419,6 +422,7 @@ export class SplitServiceImpl implements SplitService {
   private endSettled(q: { agentId?: string; conversationId?: string }): void {
     try {
       const groups = this.core.repo.listGroups({ ...q, statuses: ['settled'] });
+      this.core.commands.dropOf(q, q.agentId ? 'Stopped: its agent was archived.' : CHAT_REMOVED); // also of parts whose result was read
       for (const group of groups) {
         this.core.repo.updateGroup(group.id, { status: 'stopped' });
         cancelSplitWakes(this.core, group);

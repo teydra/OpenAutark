@@ -27,8 +27,8 @@ machine, and `cloud.job` without an id shows its state and the latest jobs.
 - One script does the whole of it: install, fetch, work, check, print. I cannot answer it, so every command runs
   without a question (`-y`, `--yes`), and `set -euo pipefail` at the top ends it at the first failure instead of
   carrying on with half.
-- The last 4,000 bytes of what it prints come with its end, so the script prints what I need to judge it at the very
-  end: the counts, the versions, a hash. The rest I read with `cloud.job` and `from`.
+- The last 1,800 characters of what it prints come with its end, so the script prints what I need to judge it at the
+  very end: the counts, the versions, a hash. `cloud.job` shows the last 4,000 bytes, and with `from` the rest.
 - It runs in a new empty folder with the files from `files` in it. What I want back lies in that same folder at the
   end, under exactly the names in `results`; a folder goes in and out as one archive.
 - 25 MB go along, 5 MB come back, and each MB that comes back takes about a minute. Larger things the script

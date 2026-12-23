@@ -62,6 +62,8 @@ export interface CloudJob {
   results: CloudFile[];
   /** Its agent or the person wants it ended; the machine does not know yet. */
   stopping?: boolean;
+  /** Its agent or part was told that it waits for the plan's sign-in: the time of that sign-out (CloudMachine.since). */
+  held?: number;
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
 }

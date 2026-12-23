@@ -8,7 +8,7 @@
 //               machine is asked once more before the job counts as failed – never by the clock alone
 //   results     the named files, piece by piece, each checked by its sha256, into the job's own folder here
 // A message without an answer goes a second time; the job's id makes that safe (it runs once). While the plan is signed out or
-// used up the jobs stay and nothing is started here. A loop runs only while a job is open; its agent is woken once at the end, or the
+// used up the jobs stay and nothing is started here; signed out for longer, whoever waits for one hears so (held). A loop runs only while a job is open; its agent is woken once at the end, or the
 // part of it that started the job has the end (compose/cloud.ts wake, splits/commands.ts).
 // Owns: a job from the call to its one wake (kv cloud.jobs), and when the machine is looked at meanwhile. Never: ends a job on a
 // model's text or on the clock alone, keeps a script once the machine has it, runs or reads what came back.
@@ -41,6 +41,9 @@ export interface JobDeps {
   wake(job: CloudJob): void;
   /** A job of a part was stopped by somebody else, for this reason: the part may wait for it. */
   stopped?(job: CloudJob, why: string): void;
+  /** Its end cannot come before the person signs the plan in again: its agent, or the part that started it, hears so once and
+   *  waits no longer. The job stays, and its end is told as ever. */
+  held?(job: CloudJob): void;
   /** Whether this job's end brings its agent back; what a finished part left running wakes nobody. */
   comesBack?(job: CloudJob): boolean;
   changed(machine: string): void;
@@ -64,11 +67,15 @@ const OFFLINE_TRIES = 6;
 export const RESULT_BYTES = 5 * 1024 * 1024;
 const KEEP_JOBS = 20;
 const NEVER = 24 * 60 * 60_000;
+/** Signed out for this long, only a person brings the machine back: whoever waits for a job there hears of it. */
+export const HELD_MS = 10 * 60_000;
 
 /** The app closes, or the machine is gone from here: the loop ends without a word. */
 class Closed extends Error {}
 /** The machine left a message unanswered, twice. */
 class Silent extends Error {}
+/** The job was stopped before this message to the machine went out. */
+class Halted extends Error {}
 
 export class CloudJobs {
   private readonly deps: JobDeps;
@@ -100,8 +107,10 @@ export class CloudJobs {
     return this.get(id);
   }
 
-  /** Whether a job will still wake this agent on that task (the task's turn-end check). */
-  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && (this.deps.comesBack?.(job) ?? true)); }
+  /** Whether a job will still wake this agent on that task (the task's turn-end check). One that waits for a person's sign-in
+   *  does not: the task is reminded like any other. */
+  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.isHeld(job) && (this.deps.comesBack?.(job) ?? true)); }
+  private isHeld(job: CloudJob): boolean { const machine = this.deps.machines.get(job.machine); return machine?.state === 'signed_out' && job.held === machine.since; }
 
   /** The person stopped the task, or it was dropped: its jobs end and wake nobody. */
   stopOf(taskId: string, why?: string): void { for (const job of this.open()) if (job.taskId === taskId) this.stop(job.id, why); }
@@ -189,7 +198,8 @@ export class CloudJobs {
     // After a restart the machine may have gone on without us: look before anything is sent again.
     let state = job.state === 'queued' ? undefined : answerFor(job.id, await this.look(machine()));
     // It has run there, so the script is gone from here: the machine is asked, nothing is handed over again.
-    state ??= job.state === 'running' ? await this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t)) : await this.handOver(machine(), job);
+    state ??= job.state === 'running' ? await this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t))
+      : await this.handOver(machine(), job).catch((error) => { if (!(error instanceof Halted)) throw error; return this.callOff(machine(), job); });
     let waits = 0; let sentAt = 0; let before = 0; let stopped = false;
     for (let looks = 1; ; looks += 1) {
       if (state.kind === 'end') return state;
@@ -215,9 +225,12 @@ export class CloudJobs {
       state = answerFor(job.id, await this.look(machine())) ?? state;
     }
   }
-  /** The files and the script, in as few messages as they fit in; each is answered before the next goes. */
+  /** The files and the script, in as few messages as they fit in; each is answered before the next goes. Halted once the job
+   *  is stopped: it may be while its files are read, while a call waits for the plan, or between two tries. */
   private async handOver(machine: CloudMachine, job: CloudJob): Promise<Marker> {
+    const may = () => { const now = this.get(job.id); if (!now || !OPEN_JOB.has(now.state) || now.stopping) throw new Halted(); };
     const files = await Promise.all(job.files.map(async ({ name }) => ({ name, bytes: await this.deps.files.kept(job.id, name) })));
+    may();
     const run = runMessage(job.id, job.script ?? '', { minutes: job.minutes, files: files.map(({ name, bytes }) => ({ name, sha256: sha256(bytes) })), results: job.results.map(({ name }) => name) });
     const messages = [''];
     for (const block of [...putMessages(job.id, files), run]) {
@@ -231,10 +244,17 @@ export class CloudJobs {
       const refused = await this.ask(machine, () => [message], (t) => {
         const own = about(job.id, t); const stored = new Set(own.filter((m) => m.kind === 'stored').map((m) => `${m.fields.file} ${m.fields.from}`));
         return own.find((m) => m.kind === 'refused') ?? (stored.size >= want ? null : undefined);
-      });
+      }, may);
       if (refused) return refused;
     }
-    return this.ask(machine, () => [messages[messages.length - 1]], (t) => answerFor(job.id, t));
+    return this.ask(machine, () => [messages[messages.length - 1]], (t) => answerFor(job.id, t), may);
+  }
+
+  /** Stopped before the machine answered for its script. One that was never handed over needs nothing. Any other may run there
+   *  or still be on its way: the cancel ends it, or takes its place there so that a late script starts nothing (runner.mjs). */
+  private callOff(machine: CloudMachine, job: CloudJob): Promise<Marker> {
+    if (this.get(job.id)?.state !== 'sent') throw new JobOver('not_sent');
+    return this.ask(machine, () => [cancelMessage(job.id)], (t) => ending(job.id, t));
   }
 
   /** The named files a job left behind. One that is missing, too large or changed on the way says so and holds up nothing. */
@@ -283,10 +303,11 @@ export class CloudJobs {
 
   // ---- one message, one look
 
-  /** Sends and looks until `answer` finds something (null counts as found). No answer: once more, then Silent. */
-  private async ask<T>(machine: CloudMachine, texts: () => string[], answer: (transcript: Transcript) => T | undefined): Promise<T> {
+  /** Sends and looks until `answer` finds something (null counts as found). No answer: once more, then Silent. `may` throws
+   *  when nothing may be sent any more; it is asked right before every try. */
+  private async ask<T>(machine: CloudMachine, texts: () => string[], answer: (transcript: Transcript) => T | undefined, may?: () => void): Promise<T> {
     for (let tries = 0; tries < 2; tries += 1) {
-      for (const text of texts()) await this.through(machine, (m) => this.deps.channel.send(m, text));
+      for (const text of texts()) await this.through(machine, (m) => this.deps.channel.send(m, text), may);
       const sent = this.deps.clock.now();
       for (let look = 1; ; look += 1) {
         await this.nap(machine.id, againIn(look, ANSWER_PACE));
@@ -306,12 +327,13 @@ export class CloudJobs {
   }
 
   /** One call, again while there is no way through; while the machine starts, or the plan is signed out or used up, it waits without calling. */
-  private async through<T>(machine: CloudMachine, call: (machine: CloudMachine) => Promise<T>): Promise<T> {
+  private async through<T>(machine: CloudMachine, call: (machine: CloudMachine) => Promise<T>, may?: () => void): Promise<T> {
     for (let tries = 1; ;) {
       if (this.closed) throw new Closed();
+      may?.();
       const current = this.deps.machines.get(machine.id);
       if (!current || current.key !== machine.key) throw new CloudError('gone', '');
-      if (current.state === 'signed_out' || current.state === 'starting') { await this.nap(machine.id, NEVER); continue; }
+      if (current.state === 'signed_out' || current.state === 'starting') { await this.nap(machine.id, this.untilHeld(current)); continue; }
       const free = limitUntil(current) - this.deps.clock.now();
       if (current.state === 'limit' && free > 0) { await this.nap(machine.id, Math.min(free, NEVER)); continue; }
       try { return await call(current); } catch (error) {
@@ -323,6 +345,18 @@ export class CloudJobs {
         tries += 1;
       }
     }
+  }
+
+  /** How long to wait for a machine only somebody else brings back. Signed out for HELD_MS, its open jobs say so, once per sign-out. */
+  private untilHeld(machine: CloudMachine): number {
+    if (machine.state !== 'signed_out') return NEVER;
+    const left = machine.since + HELD_MS - this.deps.clock.now();
+    if (left > 0) return left;
+    for (const job of this.open()) {
+      if (job.machine !== machine.id || job.stopping || job.held === machine.since) continue;
+      try { this.deps.held?.(job); this.save({ ...(this.get(job.id) ?? job), held: machine.since }); } catch (error) { this.deps.log.warn('cloud job wait not told', { error: String(error) }); }
+    }
+    return NEVER;
   }
 
   /** A job that runs there goes on without this PC's internet: until its time is over no failed look ends it. */
