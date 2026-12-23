@@ -124,7 +124,7 @@ export interface AccountService {
   add(input: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string }): Promise<Account>;
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account;
   /** 17.11.2026: a plan login on offer (DetectionReport.found) becomes an account here only by the person's word (accounts/adoption.ts); optional so simple fakes stay valid. */
-  useFound?(key: string): Promise<Account>;
+  useFound?(key: string, everyone?: boolean): Promise<Account>;
   declineFound?(key: string): Promise<void>;
   /** 22.12.2026 (2.1.164): the offers between the person's own PCs (remote/plan-offers.ts), and the person's word that a PC is theirs. */
   ownOffers?(): Promise<HomeOffer[]>;

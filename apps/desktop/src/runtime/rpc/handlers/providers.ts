@@ -260,15 +260,16 @@ export function register(table: HandlerTable): void {
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone) – in Trust AI mode an agent or a script too.',
-    properties: { key: { type: ['string', 'null'], maxLength: 300 } },
+    properties: { key: { type: ['string', 'null'], maxLength: 300 }, everyone: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     offersOnly(ctx);
-    const key = text(input(params), 'key', { max: 300 });
+    const o = input(params);
+    const key = text(o, 'key', { max: 300 });
     // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
     if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
-    return ctx.services.accounts.useFound?.(key) ?? notFound('Found sign-ins');
+    return ctx.services.accounts.useFound?.(key, optBool(o, 'everyone') === true) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',

@@ -31,7 +31,7 @@ export function asCaller(scope: ClientScope): { as?: string } {
 
 type Caller = Pick<HandlerContext, 'scope' | 'services'>;
 
-/** False only for another user's phone, whichever scope it gets: the offers (DetectionReport.found, planPcs) are this PC's user's. */
+/** False only for another user's phone, whichever scope it gets: the offers (DetectionReport.found, notMine) are this PC's user's. */
 function ownOffers({ scope, services }: Caller): boolean {
   if (scope.kind === 'person') return false;
   if (scope.kind !== 'device') return true;
@@ -43,7 +43,7 @@ function ownOffers({ scope, services }: Caller): boolean {
 /** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. */
 export function offersFor(ctx: Caller, report: DetectionReport): DetectionReport {
   if (ownOffers(ctx) && isPersonScope(ctx.scope)) return report;
-  const { planPcs: _, ...rest } = report;
+  const { notMine: _, ...rest } = report;
   return { ...rest, found: [] };
 }
 
@@ -55,7 +55,7 @@ export function offersOnly(ctx: Caller): void {
 export function registerPlanPcs(table: HandlerTable): void {
   table.add('accounts.planPc', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The person\'s word whether that PC is theirs (DetectionReport.planPcs.asks); only the person, in every mode.',
+    description: 'The person\'s word whether that PC in their devices is theirs (DetectionReport.notMine); only the person, in every mode.',
     properties: { device: { type: ['string', 'null'], maxLength: 128 }, mine: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {

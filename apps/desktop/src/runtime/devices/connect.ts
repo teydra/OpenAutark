@@ -306,7 +306,7 @@ export function createDevices(input: DevicesInput): Devices {
     planOffers = new PlanOffers({
       here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(),
       own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
-      use: (key) => s.accounts.useFound?.(key) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+      use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
     });
     s.accounts.setOtherPcs(planOffers);
   }

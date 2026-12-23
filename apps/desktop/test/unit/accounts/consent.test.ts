@@ -143,7 +143,7 @@ function handlers(mode?: 'trust' | 'secure', more: object = {}) {
     ...(mode ? { settings: { get: () => ({ security: { mode } }) } } : {}),
     ...more,
     accounts: {
-      detect: async () => ({ clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } }),
+      detect: async () => ({ clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] }),
       useFound: async (key: string) => { log.push(`use ${key}`); return { id: 'acc_x' }; },
       declineFound: async (key: string) => { log.push(`decline ${key}`); },
       install: async (provider: string) => { log.push(`install ${provider}`); },
@@ -216,7 +216,7 @@ test('the offers are this PC\'s person\'s alone: another CEO\'s phone, which wor
   const CEO_PHONE: ClientScope = { kind: 'device', deviceId: 'dev_ceo000000001', secure: true };
   const UNLISTED: ClientScope = { kind: 'device', deviceId: 'dev_new000000001', secure: true };
   const { call, log } = handlers('trust', { numbers });
-  const whole = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } };
+  const whole = { clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] };
   for (const scope of [WINDOW, PHONE, UNLISTED]) assert.deepEqual(await call('accounts.detect', {}, scope), whole);
   assert.deepEqual(await call('accounts.detect', {}, CEO_PHONE), { clis: [], envKeys: [], found: [] }, 'the rest of the report stays');
   for (const [method, params] of [
@@ -242,7 +242,7 @@ test('the same for another CEO\'s phone that arrives as that person (scope perso
   ] as const) await forbidden(call(method, params, CEO_PERSON));
   assert.deepEqual(log, [], 'nothing reached the service');
   const ctx = { scope: CEO_PERSON, services: {} as RuntimeServices }; // no devices list to ask: the scope says it
-  const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
+  const report = { clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] } as unknown as DetectionReport;
   assert.deepEqual(offersFor(ctx, report), { clis: [], envKeys: [], found: [] });
   assert.throws(() => offersOnly(ctx), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });
@@ -257,7 +257,7 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
     for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.useFound', { key }, scope));
     assert.equal(log.length, 2, mode);
   }
-  const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
+  const report = { clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] } as unknown as DetectionReport;
   const seen = (scope: ClientScope): DetectionReport => offersFor({ scope, services: {} as RuntimeServices }, report);
   assert.deepEqual([seen(WINDOW), seen(PHONE)], [report, report]);
   for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });

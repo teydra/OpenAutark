@@ -197,7 +197,11 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** 17.11.2026: "Use" for a plan login on offer (DetectionReport.found) – only now it is an account here. */
-  useFound(key: string): Promise<Account> { return this.adoption.useFound(key); }
+  async useFound(key: string, everyone = false): Promise<Account> {
+    const account = await this.adoption.useFound(key, everyone);
+    // their click says who gets it (CEO 23.12.2026); a PC from before that made it for its user alone
+    return everyone && account.thisPcOnly ? this.update(account.id, { thisPcOnly: false }) : account;
+  }
 
   /** "Not here": the offered plan login stays on the PC and unused in this company. */
   declineFound(key: string): Promise<void> { return this.adoption.declineFound(key); }
@@ -211,7 +215,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     return {
       id: newId('acc', this.now()), provider, label: PROVIDER_NAMES[provider] ?? provider, auth: 'none', state: 'unknown',
       priority: samePriority, enabled: true, detected: false, createdAt: this.now(),
-      // U14: a new plan is its user's alone (all of their PCs) until they switch "Share with team" on.
+      // U14: a new plan is its user's alone (all of their PCs) until they choose "Everyone".
       ...(patch.auth === 'cli' ? { thisPcOnly: true } : {}), ...patch,
     };
   }
