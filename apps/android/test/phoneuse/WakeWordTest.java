@@ -284,8 +284,8 @@ public final class WakeWordTest {
                 "another person gets the words alone: no picture, no word about one");
         check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
         // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap
-        String submits = part(button, "    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, long at) {", "\n    }");
-        check(sends.contains("handsFree = true;\n            submit(false, request);\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, at); return; }")
+        String submits = part(button, "    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {", "\n    }");
+        check(sends.contains("handsFree = true;\n            submit(false, request);\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at); return; }")
                 && alone.contains("pictureIfAny(picture)") && button.contains("BubbleChat.withNote(text, NO_PAGE_NOTE)"),
                 "a spoken note goes without a picture that cannot be taken, and says so");
         check(away.contains("!draftEmpty() && !currentText().equals(leftDraft)"), "and it keeps no called-out bubble on the screen");
@@ -296,7 +296,12 @@ public final class WakeWordTest {
         // the room's talk on a dark phone, which nobody could check, is dropped however the take ends
         check(part(button, "    private void finishDictation() {", "endTalk();").contains("if (unmeant()) { dictation.cancel(); wakeGone(); wakeOver(); return; }")
                 && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(recover);"),
-                "an unchecked take of the locked phone is not kept");
+                "an unchecked take of the locked phone in which nobody spoke is not kept (SpokenTurn.waits)");
+        // second review of 23.12.2026: Send tapped in such a take is what it was at the tap, also when the phone is unlocked before the words are there
+        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
+        check(tapped.contains("Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake);") && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
+        check(heardWords.contains("List<String> marks = sendMarks;") && heardWords.contains("submit(words, picture, to, toPlace, marks, 0);") && submits.contains("Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));"), "they come through the hearing, and only become stricter");
+        check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
         String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
         String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
@@ -365,6 +370,11 @@ public final class WakeWordTest {
         // 22.12.2026 (2.1.99): a pause is when nobody near speaks, not when it is quiet
         check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;")
                 && dictation.contains("ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));"), "a take from the words listens for a voice");
+        // the phone locks while a name is said or shown (second review, 23.12.2026): the voice stops, its queue goes, and the panel shows none
+        String instead = part(button.isEmpty() ? "" : source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java"), "    @Override public void instead(String line) {", "\n    }");
+        check(instead.contains("host.replaces(said, line)") && instead.indexOf("lines++;") < instead.indexOf("voice.stop();") && instead.indexOf("voice.stop();") < instead.indexOf("say(line);"), "the cut line's end does not count as the new one's");
+        String syncs = part(button, "    private void sync() {", "\n    }");
+        check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCallIcon();"), "a finished turn's line goes too, and the call button says no name there");
         // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
         String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
         check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");

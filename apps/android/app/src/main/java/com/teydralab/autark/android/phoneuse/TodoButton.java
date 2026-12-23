@@ -314,6 +314,8 @@ final class TodoButton {
     /** The opened row it goes into, and that row's company, as they were at the tap on Send (null: a task). */
     private BubbleNow.Row sendRow;
     private String sendPlace;
+    /** … and what becomes of it on a locked phone (Outbox.marks): hearing takes seconds, and the phone may be unlocked by then. */
+    private List<String> sendMarks;
     private ImageView sendIcon;
     private GradientDrawable dotRound;
     private ImageView dotMark;
@@ -736,6 +738,11 @@ final class TodoButton {
             if (moved) { quickPlace = null; closeRow(); } // another company: its own rows, and no line into the other's
             if (locked && pick != null && pick.getVisibility() == View.VISIBLE) grow(pick, false);
             renderWaits();
+            renderCallIcon(); // with or without the name
+            if (locked && talk == null && stopWord == null && turnLine != null) { // the turn is over: a name it said is not for the lock screen
+                if (line != null && turnLine.contentEquals(line.getText())) say(null);
+                turnLine = null;
+            }
             if (locked && menuOpen()) showMenu(false); // locked while the gallery stood open: none of the phone's pictures stay on the lock screen
             if (!fresh && (moved || quickReadable != BubbleLock.readable(locked))) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
@@ -4016,7 +4023,16 @@ final class TodoButton {
             return BubbleLock.keeps(lockChoiceNow(), true);
         }
 
-        @Override public void shows(String line) { say(line); }
+        @Override public void shows(String line) {
+            turnLine = guarded() ? null : line;
+            say(line);
+        }
+
+        @Override public void replaces(String before, String now) {
+            TextView shown = TodoButton.this.line;
+            turnLine = null;
+            if (before != null && shown != null && before.contentEquals(shown.getText())) say(now);
+        }
 
         @Override public void call(String chat, String name, String before) {
             if (dictation != take) return;
@@ -4066,6 +4082,8 @@ final class TodoButton {
             wakeOver();
         }
     }
+
+    private String turnLine; // what a turn said on the unlocked phone last: it may hold a name (sync)
 
     /** The Send that runs now came from the voice: nobody is there to tap "Send without screenshot". */
     private boolean handsFree;
@@ -4216,8 +4234,9 @@ final class TodoButton {
         dictation.finish();
     }
 
-    /** A take on the locked phone in which nobody could hear "Hey Autark" yet (Dictation.sure): it may be a wrong reaction and the
-     *  room's talk, so however it ends – the microphone went, the link went, its limit – nothing of it is kept (SpokenTurn.keeps). */
+    /** A take on the locked phone in which nobody could hear "Hey Autark" yet (Dictation.sure) and nobody spoke: a wrong reaction, and
+     *  nothing of it is kept. When somebody spoke and it ends in the middle – the microphone went, the link went, its limit – the
+     *  words wait (SpokenTurn.waits); the room's talk, once the PC knows it as that, ends by WakeHost.over. */
     private boolean unmeant() { return talk != null && dictation != null && !talk.waits(); }
 
     private Dictation darkTake; // the turn's take that was on the locked phone, all of it or its end
@@ -4269,9 +4288,12 @@ final class TodoButton {
         TodoPost.Page picture = sendAfter;
         BubbleNow.Row to = sendRow;
         String toPlace = sendPlace;
+        List<String> marks = sendMarks;
         sendAfter = null;
         sendRow = null;
         sendPlace = null;
+        sendMarks = null;
+        if (take == darkTake) darkTake = null;
         if (picture == null) return;
         String words = currentText().trim();
         // D1 (6D1): a take that came back without words and left no recording must not send the draft's pictures alone – the
@@ -4284,7 +4306,7 @@ final class TodoButton {
             dropSentPage();
             return;
         }
-        submit(words, picture, to, toPlace, 0);
+        submit(words, picture, to, toPlace, marks, 0);
     }
 
     /**
@@ -4389,6 +4411,7 @@ final class TodoButton {
         sendAfter = null;
         sendRow = null;
         sendPlace = null;
+        sendMarks = null;
     }
 
     // ------------------------------------------------------------------ send and call
@@ -4437,23 +4460,27 @@ final class TodoButton {
         String toPlace = placed ? company() : openPlace;
         // his word is a picture of the page with every Send; where another person reads, only what he attached himself
         TodoPost.Page picture = omitPage ? explicit : to != null && to.people || locked() ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend()); // a lock screen is no page
+        // as the person sends it; a take that was on the locked phone stays one, whoever taps Send
+        List<String> marks = Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake);
         if (dictation != null) {
             sendRow = to;
             sendPlace = toPlace;
+            sendMarks = marks;
             sendAfter = picture;
             if (talk != null) talk.meant();
             finishDictation();
         } else {
-            submit(text, picture, to, toPlace, placed ? said.at : 0);
+            submit(text, picture, to, toPlace, marks, placed ? said.at : 0);
         }
     }
 
     /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out:
-     *  as a task (`at`: at that time, 0: none said), or into the chat of the row `to` of the company at `toPlace`. */
-    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, long at) {
+     *  as a task (`at`: at that time, 0: none said), or into the chat of the row `to` of the company at `toPlace`. `tapped`: its marks
+     *  at the tap on Send (Outbox.marks). */
+    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {
         int epoch = draftEpoch;
         say("Sending …");
-        List<String> marks = Outbox.marks(lockChoiceNow(), locked()); // as the person sent it
+        List<String> marks = Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));
         String company = to == null ? company() : toPlace;
         boolean spoken = handsFree;
         run(() -> {
@@ -4473,7 +4500,7 @@ final class TodoButton {
             } catch (Failed error) {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, at); return; }
+                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at); return; }
                     setBusy(false);
                     dropSentPage();
                     say(error.getMessage());
@@ -5261,7 +5288,7 @@ final class TodoButton {
         if (callIcon == null) return;
         boolean on = DotCall.PHONE.active();
         callIcon.setImageResource(on ? R.drawable.ic_todo_hangup : R.drawable.ic_todo_call);
-        callIcon.setContentDescription(on ? "End call" : BubbleTarget.calls(headId, headGone, headTitle)); // no line under it (Stanislaus, 20.12.2026: no explaining texts)
+        callIcon.setContentDescription(on ? "End call" : BubbleTarget.calls(headId, headGone, guarded() ? null : headTitle)); // no name on the lock screen; no line under it (Stanislaus, 20.12.2026: no explaining texts)
     }
 
     /** The dot during the bubble's call: fully visible, a ring (white while it connects, orange once live) and the agent's
