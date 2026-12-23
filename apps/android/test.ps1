@@ -52,6 +52,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/IncomingCalls.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallAudioRouteRule.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/InstallHint.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/WebViewAge.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/FileTransfer.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/FolderFiles.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Again.java') +
@@ -158,7 +159,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'WebViewAgeTest', 'phonepc.PcRunTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }

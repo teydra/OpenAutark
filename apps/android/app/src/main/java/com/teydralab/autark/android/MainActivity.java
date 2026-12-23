@@ -10,7 +10,7 @@
 // renderer's recovery. Back goes back layer by layer in the web UI (window.autarkBack) and, with nothing left, puts the
 // app in the background – it never closes itself. Its own screen besides pairing: "can't open its page" (EntranceScreen,
 // no button – owner 27.11.2026) when the company's port stays taken, which opens the company again every few seconds
-// while it shows; the link hears whether the app is in front (short pauses between its tries then).
+// while it shows; the link hears whether the app is in front (short pauses between its tries then). And WebViewScreen (3.1.59) where the phone's WebView is too old for the page or missing.
 // Above them all, the update line (UpdateBar, UpdateCheck) when a newer Autark is there. Before everything, the last
 // start's crash report when there is one (CrashReport; its Report hands the trace to the page through NativePort); a
 // failing optional part (bar colours, the foreground service, the notification question, the update line) never keeps
@@ -127,6 +127,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Runnable asleep = this::sleepBehind;
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
+    private boolean viewless; // the phone has no WebView: WebViewScreen stands there and nothing else has started
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
     private static final int CALL_MIC_REQUEST = 44;
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
@@ -145,6 +146,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The person's Report: into the feedback form of the company's page, or the app's own without a company. */
     private void reportCrash(String crash) {
+        if (viewless) return; // the report stays for the next start
         if (companies.current() != null) { port.crash(crash); return; }
         openForm("Autark crashed:\n" + crash, null);
         CrashReport.clear(this); // the form's draft has it
@@ -152,6 +154,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The app itself; until it ran (port == null) the lifecycle methods below leave everything alone. */
     private void start(Bundle state) {
+        viewless = WebViewScreen.missing(this);
+        if (viewless) return;
         current = this;
         app = getApplicationContext(); // the link outlives this screen (stored)
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
@@ -368,6 +372,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The open link's page takes the screen. */
     private void loadPage() {
+        String agent = web.getSettings().getUserAgentString();
+        if (WebViewAge.tooOld(agent)) { leaveWeb(); WebViewScreen.show(this, content, agent); return; }
         chrome.cancelMedia();
         setup = false;
         pageUp = false;
@@ -1162,6 +1168,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
         if (parked) { backParked(); return; }
         if (setup && PairScreens.back()) return;
+        if (setup && WebViewScreen.on(content)) { moveTaskToBack(true); return; }
         PhoneConnection.Paired paired = companies.current();
         if (setup && paired != null && pairing == null) { open(paired); return; }
         if (setup) { moveTaskToBack(true); return; }
@@ -1190,8 +1197,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> UsageCount.resumed(this)); // owner 25.11.2026: the app in front is "in use" – the anonymous usage count (usage/UsageCount)
         optional(() -> FeedbackSend.resumed(this)); // a report the app's own form could not send yet
         if (port != null) resumed();
+        else if (viewless && paused) recreate(); // back from the store or the settings: is there one now?
     }
     private void resumed() {
+        if (viewless) return;
         current = this;
         paused = false;
         keys.removeCallbacks(asleep);
