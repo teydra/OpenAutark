@@ -484,9 +484,9 @@ public final class UseService extends AccessibilityService {
     }
 
     /** A pattern or PIN was entered on the lock screen: `dark` in its answer when the phone is open now, under the cover (Relock puts it
-     *  up a moment after Android took the lock screen away). */
+     *  up a moment after Android took the lock screen away; after wakeup 1.5 s were too short on an emulator, 23.12.2026). */
     @SuppressWarnings("unchecked") private void opened(Object answer) {
-        for (int i = 0; i < 15 && !(dark() && !locked()); i++) SystemClock.sleep(100);
+        for (int i = 0; i < 30 && !(dark() && !locked()); i++) SystemClock.sleep(100);
         if (dark() && !locked() && answer instanceof Map) ((Map<String, Object>) answer).put("dark", true);
     }
 
