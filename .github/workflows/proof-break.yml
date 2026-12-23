@@ -1,0 +1,17 @@
+# Throwaway, never merged: takes each check out of the Swift two-digit proof once and shows that its test goes red.
+name: Two-digit proof, broken checks (throwaway)
+on:
+  push:
+    branches: ['ci/proof-break-*']
+permissions:
+  contents: read
+jobs:
+  break:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: swift:6.4.3-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for one in /__e/node*/bin/node; do if "$one" --version; then node="$one"; fi; done
+          "$node" break-swift.mjs "$GITHUB_WORKSPACE/apps/ios" "$RUNNER_TEMP/proof" 2>&1
