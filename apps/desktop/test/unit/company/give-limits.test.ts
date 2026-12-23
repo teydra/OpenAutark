@@ -123,7 +123,7 @@ test('what another device decided since the gift is not undone either: the role,
   await quiet(world);
   assert.deepEqual(whose(tower), whose(notebook));
   stays(tower, galaxy, /changed since/);
-  stays(tower, pixel, /changed since/);
+  stays(tower, pixel, /belongs to Anna, who is a CEO/); // how it came to her now is hers to say (devices/sync/access.ts)
 });
 
 test('the reverse leaves nobody without the device they had before the gift', (t) => {

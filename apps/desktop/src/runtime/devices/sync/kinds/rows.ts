@@ -45,6 +45,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     stands: (id, state, gone) => table.stands?.(id, state as Row | null, gone, s.db),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
     emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first, from: ctx.from.id }, existed),
+    again: (_id, state, from) => table.again?.(state as Row, { s, first: false, from: from.id }),
     events: EVENTS[table.name],
   };
 }

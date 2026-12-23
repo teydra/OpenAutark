@@ -214,9 +214,16 @@ function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
 }
 
-/** Whether an assigned line moves the device held here to or from a CEO whose own devices alone say so. Who says it is the device it comes from: `by` in the line is only what that one wrote. */
+/**
+ * Whether an assigned line is about the device of a CEO whose own devices alone say so, or moves one to such a CEO. How a
+ * device came to them counts like whose it is: a device goes back by it (keep-one.ts), so the line stays whole as it is here.
+ * What another CEO who removed the device notes of it is taken. Who says it is the device it comes from: `by` in the line
+ * is only what that one wrote.
+ */
 function notTheirs(s: RuntimeServices, wire: Wire, from: Peer, own: ReadonlySet<string>): boolean {
   const device = s.numbers && deviceOf(s.numbers, wire.id);
+  const owner = device && s.numbers!.user(device.user)?.ref;
+  if (owner && owner !== from.user.ref && own.has(owner) && (device.removedAt === undefined || typeof wire.s?.from === 'string')) return true;
   return device !== undefined && mayMove(s.numbers!, from.user.ref, device, String(wire.s?.user ?? ''), own) !== undefined;
 }
 

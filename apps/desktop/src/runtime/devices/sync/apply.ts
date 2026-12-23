@@ -39,22 +39,18 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
-  // Kind order (what a line names first), within a kind in the order made (a chat line's place here).
-  const made = (wire: Wire) => (typeof wire.s?.created_at === 'number' ? wire.s.created_at : 0);
+  // Kind order (what a line names first), within a kind in the order made (a chat line's place here); who is a CEO before whose a device is.
+  const made = (wire: Wire) => (wire.k === ASSIGNED ? (wire.id.startsWith(personKey('')) ? 0 : 1) : typeof wire.s?.created_at === 'number' ? wire.s.created_at : 0);
   const wires = incoming.filter((raw): raw is Wire => valid(sync, raw))
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
   for (const wire of wires) if (isStamp(wire.id)) sync.numbers.atLeast(wire.id);
   const failed: Array<[string, string]> = [];
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
+  const news: Array<() => void> = []; // told once all is written, in this order
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
-  const own = addTheirOwn(sync.numbers); // as before this answer – without who is no CEO any more by it: what a gift with the role brought goes back with the role
-  if (from.user.role === 'ceo') for (const wire of wires) {
-    if (wire.k !== ASSIGNED || wire.s?.role !== 'member') continue;
-    const line = sync.feed.get(wire.k, wire.id);
-    if (!line || newer(wire, line, from, self)) own.delete(sync.numbers.users().find((user) => personKey(user.ref) === wire.id)?.ref ?? '');
-  }
+  const own = addTheirOwn(sync.numbers); // as before this answer – without who is no CEO here any more once their line is written: what a gift with the role brought goes back with the role
   const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
   const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
@@ -78,15 +74,23 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         continue;
       }
       if (line && !newer(wire, line, from, self)) {
-        if (stands !== 'came' || from.user.role !== 'ceo') continue;
+        if (stands !== 'came' || from.user.role !== 'ceo') {
+          if (!line.gone) news.push(() => cameAgain(sync, took, from));
+          continue;
+        }
         if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
-      if (outcome === 'same') continue;
+      if (outcome === 'same') {
+        if (line && !line.gone) news.push(() => cameAgain(sync, took, from));
+        continue;
+      }
+      if (wire.k === ASSIGNED) for (const ref of own) if (personKey(ref) === took.wire.id && sync.numbers.userOf(ref)?.role !== 'ceo') own.delete(ref);
       applied.push({ took, existed, ctx });
+      news.push(() => announce(sync, took, existed, ctx, self.id));
       if (back) keepOne(sync); // before anything else is read or sent
       if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
@@ -106,7 +110,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
     const line = sync.feed.get(took.wire.k, took.wire.id)!;
     try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([wire.k, wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
-  for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
+  for (const tell of news) tell();
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
   if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, from.id);
   if (applied.length || again) sync.poke();
@@ -136,12 +140,13 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
   };
-  // The same content under another version (both held it before): only the version moves.
+  // The same content under another version (both held it before): only the version moves. Under the same one nothing does: a line that moves goes out again.
+  const held = line !== undefined && line.l === l && line.at === at && line.by === by;
   if (line && !line.gone && state && !gone(state)) {
     const here = await readable();
-    if (here && hashState(kind, here) === hashState(kind, state)) { keep(here); return 'same'; }
+    if (here && hashState(kind, here) === hashState(kind, state)) { if (!held || line.h !== hashState(kind, here)) keep(here); return 'same'; }
   }
-  if (line?.gone && state === null) { keep(null); return 'same'; }
+  if (line?.gone && state === null) { if (!held) keep(null); return 'same'; }
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
     // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
     if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
@@ -184,6 +189,15 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
     }
   } catch (error) {
     s.log.warn('synced thing not announced', { kind: wire.k, key: wire.id, error: errorText(error) });
+  }
+}
+
+/** A line known here came from one more device: nothing is written, but what it says can count by the word of that one (kind.ts `again`). */
+function cameAgain(sync: DeviceSync, { wire }: Taken, from: Peer): void {
+  try {
+    if (wire.s) sync.kinds.get(wire.k)!.again?.(wire.id, wire.s, from);
+  } catch (error) {
+    sync.s.log.warn('synced thing not announced', { kind: wire.k, key: wire.id, error: errorText(error) });
   }
 }
 

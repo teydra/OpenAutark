@@ -29,7 +29,8 @@ import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts'
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, noteCounts, notedHere, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
+import { noteByPeer, noteCounts, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
+import { HeardNotes, onAgain } from './heard-notes.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
 export interface RunningCall { callId: string; conversationId: string }
@@ -40,7 +41,7 @@ export { attachKind, type Attached, type AttachKind, type Taken } from './call-a
 export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
   /** Calls another PC holds that devices of this PC joined. */
-  private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
+  private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers; private readonly notes = new HeardNotes();
   /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
   private gone: string[] = [];
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -61,7 +62,7 @@ export class CallLog {
         this.heard(message);
         if (message.editedAt !== undefined && message.state === 'final' && !callRecord(message)) this.follow(message.conversationId, message.id, message);
       }),
-      bus.on('message.removed', ({ id, conversationId }) => this.follow(conversationId, id)),
+      bus.on('message.removed', ({ id, conversationId }) => this.follow(conversationId, id)), onAgain(bus, (message) => this.noted(message, true)),
     ];
   }
 
@@ -349,8 +350,8 @@ export class CallLog {
   tellRecording(conversationId: string, callId: string, device: CallDevice, recording: RecordingNote): void { recordingToHolder(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, this.entry(device), recording); }
 
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
-  private noted(message: Message): void {
-    const noted = notedHere(this.s, message);
+  private noted(message: Message, again = false): void {
+    const noted = this.calls.size ? this.notes.hear(this.s, message, again) : undefined;
     const call = noted ? this.calls.get(noted.callId) : undefined;
     if (!noted || !call || message.conversationId !== call.conversationId || !noteCounts(this.s, call.conversationId, this.record(call.conversationId, call.id), noted)) return;
     this.write(call.rowId, (record) => applyNote(record, noted));
@@ -401,7 +402,6 @@ export class CallLog {
     for (const call of [...this.calls.values()]) {
       const line = lineOf(this.s, call, message);
       if (line) this.write(call.rowId, (record) => withLine(record, line)); // a line that grew in place keeps its place (call-row.ts)
-
     }
   }
 

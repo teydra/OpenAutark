@@ -11,7 +11,8 @@ import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { DeviceSync, POSITION_NS, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
-import { deviceKey, noteGift } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
+import { deviceKey, giftOf, noteGift, type Gift } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
+import { keepOne } from '../../../src/runtime/devices/sync/keep-one.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -285,6 +286,75 @@ test('a CEO\'s device goes to someone else by the word of that CEO\'s own device
     await hears(at, self === SECOND ? STANS : SECOND, STANS, 'per_max');
     assert.equal(at.ownerOf(STANS.key!), MAX, 'one of that CEO\'s own says it');
   }
+});
+
+const role = (ref: string, said: 'ceo' | 'member', l = 50) => ({ k: 'assigned', id: `person:${ref}`, l, at: 5000, by: LENAS.ref!, s: { role: said } });
+const whose = (device: DeviceEntry, ref: string, gift: Gift = {}, l = 50) => ({ k: 'assigned', id: deviceKey(device), l, at: 5000, by: device.ref!, s: { user: ref, ...gift } });
+
+test('the device of a CEO stays theirs beside a line about their role that does not hold here; one that holds lets it go in the same answer', async () => {
+  for (const self of [STANS, SECOND, MAXS]) for (const turned of [false, true]) {
+    const at = pc(new Map(), self);
+    const lines = [role('human', 'member'), whose(SECOND, 'per_lena'), whose(STANS, 'per_max')];
+    await at.core.apply(turned ? lines.reverse() : lines, at.core.peer(LENAS.ref!)!, false);
+    assert.deepEqual([at.ownerOf(STANS.key!), at.ownerOf(SECOND.key!), at.numbers.user(STAN)!.role, at.numbers.self()!.user], [STAN, STAN, 'ceo', self.user], `${self.ref}, ${turned}`);
+  }
+  for (const [l, expected] of [[40, ['ceo', MAX]], [60, ['member', LENA]]] as const) for (const turned of [false, true]) {
+    const at = pc(new Map(), STANS);
+    await at.core.apply([role('per_max', 'ceo')], at.core.peer(LENAS.ref!)!, false);
+    const lines = [role('per_max', 'member', l), whose(MAXS, 'per_lena')];
+    await at.core.apply(turned ? lines.reverse() : lines, at.core.peer(LENAS.ref!)!, false);
+    assert.deepEqual([at.numbers.user(MAX)!.role, at.ownerOf(MAXS.key!)], expected, `an ${l === 40 ? 'older' : 'newer'} line, ${turned}`);
+  }
+});
+
+test('how the device of a CEO came to them stays as their own devices say, so it goes back to nobody by the word of another CEO', async () => {
+  const keep = ['device:key_gone'];
+  for (const self of [STANS, SECOND, MAXS]) {
+    const at = pc(new Map(), self);
+    const { db } = at.core.s;
+    const stands = () => { const line = at.core.feed.get('assigned', deviceKey(SECOND)); return [giftOf(db, deviceKey(SECOND)), line?.l, line?.at, at.ownerOf(SECOND.key!)]; };
+    at.numbers.put({ list: 'users', entry: person(NEW, 'per_new') });
+    await at.core.apply([whose(SECOND, 'human', { from: 'per_gone', keep })], at.core.peer((self === SECOND ? STANS : SECOND).ref!)!, false);
+    const before = stands();
+    assert.deepEqual(before, [{ from: 'per_gone', keep }, 50, 5000, STAN], 'one of their own says it');
+    for (const said of [whose(SECOND, 'human', { from: 'per_new', keep }, 60), whose(SECOND, 'human', {}, 60), whose(SECOND, 'human', { from: 'per_gone', keep }, 60), { ...whose(SECOND, 'human', {}, 60), s: null }, whose(SECOND, 'per_nobody', { from: 'per_new', keep }, 60)]) {
+      await at.core.apply([said], at.core.peer(LENAS.ref!)!, false);
+      keepOne(at.core);
+      assert.deepEqual(stands(), before, `${self.ref} hears ${JSON.stringify(said.s)}`);
+    }
+  }
+});
+
+test('a member whose last two PCs two CEOs took apart has the one taken last again, on the PCs of both', async () => {
+  for (const later of [false, true]) {
+    const net: Net = new Map();
+    const [stan, lena] = [pc(net, STANS), pc(net, LENAS)];
+    const [toLena, toStan] = [{ ...whose(MAXS, 'per_lena', { from: 'per_max', keep: [deviceKey(MAXS_SECOND)] }), at: 5000 }, { ...whose(MAXS_SECOND, 'human', { from: 'per_max', keep: [deviceKey(MAXS)] }), at: later ? 6000 : 4000 }];
+    await stan.core.apply([toStan], stan.core.peer(SECOND.ref!)!, false);
+    noteGift(lena.core.s.db, toLena.id, { from: 'per_max', keep: toLena.s.keep! }, 5000);
+    lena.numbers.put({ list: 'devices', entry: { ...MAXS, user: LENA } });
+    await settle();
+    lena.core.feed.put('assigned', toLena.id, { ...lena.core.feed.get('assigned', toLena.id)!, l: 50, at: 5000 });
+    for (let i = 0; i < 2; i++) {
+      await stan.core.apply([toLena], stan.core.peer(LENAS.ref!)!, false);
+      await lena.core.apply([toStan], lena.core.peer(STANS.ref!)!, false);
+      for (const at of [stan, lena]) keepOne(at.core);
+    }
+    for (const at of [stan, lena]) assert.deepEqual([at.ownerOf(MAXS.key!), at.ownerOf(MAXS_SECOND.key!)], later ? [LENA, MAX] : [MAX, STAN], `${later}`);
+  }
+});
+
+test('what another CEO noted with the removal of a PC is taken: the one its owner gave away apart from it comes back', async () => {
+  const net: Net = new Map();
+  const two = entry(8, LENA, 'lena_second');
+  const [lena, at] = [LENAS, two].map((self) => pc(net, self, { held: [...HELD, two] })) as [Pc, Pc];
+  await at.pull(LENAS, true);
+  await at.core.apply([whose(SECOND, 'per_max', { from: 'human', keep: [deviceKey(STANS)] })], at.core.peer(SECOND.ref!)!, false);
+  assert.equal(at.ownerOf(SECOND.key!), MAX, 'given away while the first one was there');
+  noteGift(lena.core.s.db, deviceKey(STANS), { keep: [deviceKey(SECOND)] }, 6000);
+  await lena.say({ device: { ...STANS, removedAt: 6000 } });
+  await at.pull(LENAS);
+  assert.deepEqual([giftOf(at.core.s.db, deviceKey(STANS)), at.ownerOf(SECOND.key!)], [{ keep: [deviceKey(SECOND)] }, STAN]);
 });
 
 test('another CEO\'s PC that lists this one as its own changes nothing here when both exchange their lists', async () => {

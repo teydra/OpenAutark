@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
-import { deviceNote } from '../../../src/runtime/calls/call-row.ts';
+import { deviceNote, recordingNote } from '../../../src/runtime/calls/call-row.ts';
 import { callRecord, type CallJoin } from '../../../src/shared/model/call.ts';
 import { record } from './sync-net.ts';
 import { idOf, linkedPair, settle } from './mesh-nodes.ts';
@@ -413,27 +413,34 @@ test('the file a closed PC waits with names only the person\'s own devices, and 
 function call(d: ReturnType<typeof desk>, chat: string) {
   const core = new DeviceSync(d.services, d.numbers, [...numberKinds(d.services, d.numbers), ...rowKinds(d.services)], { pokeMs: 0 });
   let lines = 0;
+  /** What a device says of the call, as the line its PC sends; each is made a second after the one before. */
+  const line = (device: CallJoin, more: { left?: boolean; recording?: { id: string; startedAt?: number } } = {}, id = `2.3.${++lines}`) => {
+    const left = Boolean(more.left), at = d.clock.now() + lines * 1000;
+    const note = more.recording ? recordingNote(chat, open, device, more.recording) : deviceNote(chat, open, device, left, left);
+    const like = d.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [row])!;
+    return { k: 'messages', id, l: 5, at, by: device.pc!, s: { ...like, id, author_id: note.authorId, author_kind: note.authorKind, kind: note.kind, body: note.body, silent: 1, meta: JSON.stringify(note.meta), created_at: at } };
+  };
+  /** The sync takes these lines from the linked PC `from` in one answer: stored whatever they do to the call. */
+  const take = async (from: string, ...wires: Array<ReturnType<typeof line>>): Promise<void> => {
+    assert.deepEqual(await core.apply(wires, core.peer(from)!, false), []);
+    for (const wire of wires) assert.equal(d.chats.message(wire.id)?.body, wire.s.body, 'the line is stored');
+  };
   Object.assign(d.services, { settings: { get: () => ({ profile: { name: 'Ava' } }) } });
   const s = d.services as unknown as Parameters<typeof servePeer>[0];
   const log = new CallLog(() => s);
-  const id = log.start(chat, { key: 'pc', name: 'office' });
+  const id = log.start(chat, { key: 'pc', name: 'office', signs: true }), open = id;
   const row = d.chats.messages(chat, { limit: 50 }).find((message) => callRecord(message)?.id === id)!.id;
   const signals: unknown[] = [];
   d.bus.on('calls.signal', (event) => signals.push(event));
   const leg = (pc: string, key = 'pc'): CallJoin => ({ participant: `device:${key}`, name: pc, pc });
   return {
-    log, id, signals, leg,
+    log, id, signals, leg, core,
     now: () => log.record(chat, id)!,
     legs: () => (log.record(chat, id)!.joined ?? []).map((one) => `${one.pc}/${one.participant}`),
     put: (joined: CallJoin[]) => writeCallRow(s, row, (record) => ({ ...record, joined })),
     note: (from: string, more: Record<string, unknown> = {}) => servePeer(s, { op: 'note', conversationId: chat, callId: id, device: leg(from), left: false, ...more }, from, { live: () => true }),
-    /** The note as a line the sync takes from the linked PC `from`: stored whatever it does to the call. */
-    synced: async (device: CallJoin, left = false, from = device.pc!) => {
-      const note = deviceNote(chat, id, device, left, left), line = `msg_${id}_${++lines}`, at = d.clock.now();
-      const like = d.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [row])!;
-      await core.apply([{ k: 'messages', id: line, l: 5, at, by: from, s: { ...like, id: line, author_id: note.authorId, author_kind: note.authorKind, kind: note.kind, body: note.body, silent: 1, meta: JSON.stringify(note.meta), created_at: at } }], core.peer(from)!, false);
-      assert.equal(d.chats.message(line)?.body, note.body, 'the line is stored');
-    },
+    line, take,
+    synced: (device: CallJoin, left = false, from = device.pc!) => take(from, { ...line(device, { left }, `msg_${id}_${++lines}`), by: from }),
     signal: (from: string) => servePeer(s, { op: 'signal', conversationId: chat, callId: id, from: `${from}/device:pc`, to: 'stan_pc/device:pc', data: { op: 'hello' } }, from, { live: () => true }),
   };
 }
@@ -460,6 +467,89 @@ test('a call: another CEO\'s PC takes part in a chat its person reads and in a m
       await open.synced(open.leg('lena_pc'));
       assert.deepEqual(open.legs(), ['lena_pc/device:pc'], `${name}, synced`);
     }
+  }
+});
+
+/** A call in a meeting room on Stan's PC, which Lena's joins. */
+function room() {
+  const d = desk(TWO_CEOS);
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  return call(d, d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Launch', settings: { room: true } }).id);
+}
+const IN = ['lena_pc/device:pc'];
+
+test('a call note that came through another PC first counts once the PC it is from sends it too: join, recording and leave', async () => {
+  const open = room();
+  const leg = { ...open.leg('lena_pc'), signs: true as const };
+  const recorded = () => open.now().recording?.id === 'rec_1';
+  const [join, start, stop, leave] = [open.line(leg), open.line(leg, { recording: { id: 'rec_1', startedAt: 5 } }), open.line(leg, { recording: { id: 'rec_1' } }), open.line(leg, { left: true })];
+  await open.take('stan_two', join);
+  assert.deepEqual(open.legs(), [], 'nobody speaks for the other one');
+  await open.take('stan_two', join);
+  assert.deepEqual(open.legs(), [], 'nor twice');
+  await open.take('lena_pc', join);
+  assert.deepEqual(open.legs(), IN);
+  await open.take('stan_two', start);
+  assert.equal(recorded(), false);
+  await open.take('lena_pc', start);
+  assert.equal(recorded(), true);
+  await open.take('stan_two', stop);
+  await open.take('lena_pc', stop);
+  assert.equal(recorded(), false);
+  await open.take('stan_two', leave);
+  assert.deepEqual(open.legs(), IN);
+  await open.take('lena_pc', leave);
+  assert.deepEqual([open.legs(), open.now().endedAt], [[], undefined]);
+});
+
+test('a call note counts once: a copy after it, by whichever PC, changes nothing any more', async () => {
+  for (const first of [['lena_pc'], ['stan_two', 'lena_pc']]) {
+    const open = room();
+    const leg = open.leg('lena_pc');
+    const [join, leave] = [open.line(leg), open.line(leg, { left: true })];
+    for (const from of first) await open.take(from, join);
+    for (const from of ['lena_pc', 'stan_two']) await open.take(from, join);
+    assert.deepEqual(open.legs(), IN);
+    for (const from of first) await open.take(from, leave);
+    for (const from of ['lena_pc', 'stan_two']) await open.take(from, join);
+    assert.deepEqual(open.legs(), [], 'who left does not join again by the old line');
+    await open.take('lena_pc', open.line(leg));
+    for (const from of ['lena_pc', 'stan_two']) await open.take(from, leave);
+    assert.deepEqual(open.legs(), IN, 'who came back does not leave again by it');
+  }
+});
+
+test('a late copy of a call note gives way to what its leg said since, and one answer is heard in its order', async () => {
+  const late = room();
+  const leg = late.leg('lena_pc');
+  const [join, leave, back] = [late.line(leg), late.line(leg, { left: true }), late.line(leg)];
+  await late.take('stan_two', join);
+  await late.take('lena_pc', leave);
+  await late.take('lena_pc', join);
+  assert.deepEqual(late.legs(), [], 'the leave was made after that join');
+  await late.take('lena_pc', back);
+  assert.deepEqual(late.legs(), IN);
+  const again = room();
+  const [came, went, returned] = [again.line(leg), again.line(leg, { left: true }), again.line(leg)];
+  await again.take('stan_two', came, went);
+  await again.take('lena_pc', came, returned);
+  await again.take('lena_pc', went);
+  assert.deepEqual(again.legs(), IN, 'the leave was made before they came back');
+  const once = room();
+  const [one, two] = [once.line(leg), once.line(leg, { left: true })];
+  await once.take('stan_two', one);
+  await once.take('lena_pc', one, two);
+  assert.deepEqual(once.legs(), [], 'a known join and a new leave in one answer');
+});
+
+test('a call note that came through another PC first counts as its own PC says it, also as a newer version of that line', async () => {
+  for (const l of [4, 5, 6]) {
+    const open = room();
+    const join = open.line(open.leg('lena_pc'));
+    const other = open.line(open.leg('stan_two', 'web:1'), {}, join.id);
+    await open.take('stan_two', { ...other, by: 'lena_pc', s: { ...join.s, body: 'Someone joined the call', meta: null as unknown as string } });
+    await open.core.apply([{ ...join, l }], open.core.peer('lena_pc')!, false);
+    assert.deepEqual(open.legs(), IN, `version ${l}`);
   }
 });
 
