@@ -145,17 +145,25 @@ function mine(by: string | null, devices: readonly DeviceRecord[]): boolean {
 }
 
 /**
- * Agents or tasks of the person's own from before they joined; a first-run Manager nobody wrote with is none (apply.ts
- * retireSeed). `on`: only those made on that PC – a stamp names it, for an old id the change list does.
+ * Agents or tasks of the person's own from `before`; a first-run Manager nobody wrote with is none (apply.ts retireSeed).
+ * `before` per PC (its number): those made on that PC before then – a stamp names the PC, for an old id the change list does –
+ * and all of a PC unknown here: the company's list names every PC that joined, so that one is the person's, at home.
  */
-export function heldOwn(db: Db, joined: number, on?: { id: string; n: number }): boolean {
-  const made = (row: 'a' | 't', kind: 'agents' | 'tasks') => (!on ? '' : ` AND CASE WHEN ${row}.id GLOB '[0-9]*.[0-9]*.[0-9]*' THEN ${row}.id GLOB '[0-9]*.${Number(on.n)}.[0-9]*'
-          ELSE COALESCE(NULLIF((SELECT f.by FROM feed f WHERE f.kind = '${kind}' AND f.id = ${row}.id), ''), (SELECT id FROM devices WHERE self = 1)) = ? END`);
+export function heldOwn(db: Db, before: number | ReadonlyMap<number, number>): boolean {
+  const made = (row: 'a' | 't', kind: 'agents' | 'tasks') => {
+    if (typeof before === 'number') return `${row}.created_at < ${Number(before)}`;
+    const n = `CAST(substr(${row}.id, instr(${row}.id, '.') + 1) AS INTEGER)`;
+    const by = `COALESCE(NULLIF((SELECT f.by FROM feed f WHERE f.kind = '${kind}' AND f.id = ${row}.id), ''), (SELECT id FROM devices WHERE self = 1))`;
+    const pc = `CASE WHEN ${row}.id GLOB '[0-9]*.[1-9]*.[0-9]*'
+      THEN CASE WHEN EXISTS (SELECT 1 FROM devices WHERE n = ${n}) THEN ${n} WHEN CAST(${row}.id AS INTEGER) = (SELECT user_n FROM devices WHERE self = 1) THEN -1 END
+      ELSE CASE WHEN EXISTS (SELECT 1 FROM devices WHERE id = ${by}) THEN (SELECT n FROM devices WHERE id = ${by}) ELSE -1 END END`;
+    return `CASE ${pc} WHEN -1 THEN 1 ${[...before].map(([of, until]) => `WHEN ${Number(of)} THEN ${row}.created_at < ${Number(until)}`).join(' ')} ELSE 0 END`;
+  };
   return Boolean(db.get(
-    `SELECT 1 FROM agents a WHERE a.created_at < ? AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
+    `SELECT 1 FROM agents a WHERE ${made('a', 'agents')} AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
         AND NOT (a.template IS 'manager' AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id
-                  WHERE x.member_id = a.id AND m.author_kind = 'human'))${made('a', 'agents')}
+                  WHERE x.member_id = a.id AND m.author_kind = 'human'))
      UNION ALL
-     SELECT 1 FROM tasks t WHERE t.created_at < ? AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'tasks/' || t.id)${made('t', 'tasks')}
-     LIMIT 1`, on ? [joined, on.id, joined, on.id] : [joined, joined]));
+     SELECT 1 FROM tasks t WHERE ${made('t', 'tasks')} AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'tasks/' || t.id)
+     LIMIT 1`));
 }

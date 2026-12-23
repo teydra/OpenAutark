@@ -176,6 +176,61 @@ test('a PC with a company of her own that joins after her seat keeps its to-dos,
   assert.deepEqual(titles(a), ['Prepare the slides']);
 });
 
+for (const [name, founder] of [['', false], [' (it does not say who accepted the PC that founded it)', true]] as const) test(`a company she founded later at home keeps its to-dos when only a PC that made none of them joins${name}`, async () => {
+  const net = new Net();
+  const a = employer(net);
+  const seat = makePc(net, 'dev_first');
+  joinToday(a, seat, LENA);
+  relink(net);
+  await settled();
+  seat.h.clock.advance(60_000);
+  todo(seat, 'Prepare the slides');
+  await settled();
+  const home = makePc(net, 'dev_home');
+  const laptop = makePc(net, 'dev_laptop');
+  for (const pc of [home, laptop]) pc.h.clock.advance(WEEK);
+  link(home, laptop);
+  const lists = createNumbers({ db: home.h.db, clock: home.h.clock, stampIds: true }); // her company at home has its own lists
+  createNumbers({ db: laptop.h.db, clock: laptop.h.clock, stampIds: true }).join({ users: lists.users(), devices: [
+    ...lists.devices().filter((entry) => entry.ref === home.id), { ...laptop.device, n: 2, user: 1, ref: laptop.id, addedAt: laptop.h.clock.now(), addedBy: 1 }] }, { user: 1, device: 2 });
+  await settled();
+  todo(home, 'Pick up the prescription');
+  await settled();
+  assert.deepEqual(titles(laptop), ['Pick up the prescription'], 'her company at home is on both');
+  laptop.h.clock.advance(WEEK);
+  joinToday(a, laptop, LENA, { mine: [seat] });
+  if (founder) laptop.h.db.run('UPDATE devices SET added_by = NULL WHERE id = ?', [home.id]);
+  learns(seat, laptop, a);
+  relink(net);
+  await settled();
+  todo(laptop, 'Call the bank');
+  await settled();
+  assert.deepEqual(titles(a), ['Prepare the slides']);
+  assert.doesNotMatch(JSON.stringify(net.calls.filter((call) => call.to === 'dev_a')), /prescription|the bank/, 'nor do their words go there in any other shape');
+});
+
+test('her two PCs from before there were lists (nobody knows who accepted them) both send her open to-dos', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const [first, second] = [makePc(net, 'dev_first'), makePc(net, 'dev_second')];
+  joinToday(a, first, LENA);
+  joinToday(a, second, LENA, { mine: [first] });
+  learns(first, second, a);
+  for (const pc of [first, second]) {
+    pc.h.db.run('UPDATE devices SET added_by = NULL');
+    pc.h.db.run('UPDATE devices SET paired_at = ? WHERE id = ?', [pc.h.clock.now(), a.id]);
+    pc.h.clock.advance(60_000);
+  }
+  relink(net);
+  await settled();
+  todo(first, 'Prepare the slides');
+  todo(second, 'Book the room');
+  await settled();
+  todo(first, 'Order the badges');
+  await settled();
+  assert.deepEqual(titles(a), ['Book the room', 'Order the badges', 'Prepare the slides']);
+});
+
 for (const [name, own] of [['her first PC', true], ['the company', false]] as const) {
   test(`a fresh second PC beside her seat, accepted by ${name}, sends her open to-dos like the first`, async () => {
     const net = new Net();
