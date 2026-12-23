@@ -84,15 +84,16 @@ export interface NumberStore {
 }
 
 /** `wait`: after how many seconds it is worth asking again. */
-export type NumberAnswer = { yes: boolean } | { error: 'busy' | 'blocked'; wait: number };
+export interface NumberRefusal { error: 'busy' | 'blocked'; wait: number }
+export type NumberAnswer = { yes: boolean } | NumberRefusal;
 
 export interface Numbers {
   take(proof: PersonProof, address: string): Promise<NumberAnswer>;
   have(proof: PersonProof, address: string): Promise<NumberAnswer>;
   /** Whether `address` may check another proof now; counts it. */
-  command(address: string): NumberAnswer | undefined;
+  command(address: string): NumberRefusal | undefined;
   /** Whether `address` may search for a person's number now; counts the search. */
-  search(address: string): NumberAnswer | undefined;
+  search(address: string): NumberRefusal | undefined;
   /** A search by `address` that nobody answered. */
   missed(address: string): void;
   /** Forgets addresses whose time is over. */
@@ -112,7 +113,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   let restUntil = 0;
 
   const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
-  const blocked = (ms: number): NumberAnswer => ({ error: 'blocked', wait: seconds(ms) });
+  const blocked = (ms: number): NumberRefusal => ({ error: 'blocked', wait: seconds(ms) });
   const day = () => new Date(now()).toISOString().slice(0, 10);
   const newDay = () => { if (today !== day()) { if (count) log('numbers taken in a day', { day: today, count }); today = day(); count = 0; } };
 
@@ -123,12 +124,12 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   }
 
   /** The database did not answer: a word in the log at most once per rest, and nobody asks it again until then. */
-  function failed(error: unknown): NumberAnswer {
+  function failed(error: unknown): NumberRefusal {
     if (now() >= restUntil) log('numbers: the database did not answer', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
     restUntil = now() + REST_MS;
     return { error: 'busy', wait: seconds(REST_MS) };
   }
-  const rests = (): NumberAnswer | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
+  const rests = (): NumberRefusal | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
 
   function missed(address: string): void {
     misses.add(address);
@@ -190,14 +191,14 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     }
   }
 
-  function command(address: string): NumberAnswer | undefined {
+  function command(address: string): NumberRefusal | undefined {
     const wait = commands.wait(address, limits.numberCommandsPerMinute);
     if (wait) return blocked(wait);
     commands.add(address);
     return undefined;
   }
 
-  function search(address: string): NumberAnswer | undefined {
+  function search(address: string): NumberRefusal | undefined {
     const wait = Math.max(resting.wait(address, 1), searches.wait(address, limits.findsPerMinute));
     if (wait) return blocked(wait);
     searches.add(address);

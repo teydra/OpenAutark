@@ -88,7 +88,7 @@ test('the account comes from the environment, as it is or in base64; anything el
   assert.equal(accountOf(Buffer.from(FILE).toString('base64'))?.project, 'numbers-test');
   const lines: string[] = [];
   assert.equal(numbersFromEnv({}, (line) => lines.push(line)), undefined);
-  assert.deepEqual(lines, []);
+  assert.equal(lines.length, 0);
   for (const bad of ['{', 'secret-text', FILE.replace('PRIVATE', 'BROKEN'), FILE.replace('numbers-test"', '../x"')]) assert.equal(numbersFromEnv({ RELAY_NUMBERS_ACCOUNT: bad }, (line) => lines.push(line)), undefined);
   assert.deepEqual([...new Set(lines)], ['RELAY_NUMBERS_ACCOUNT is no service account: no numbers']);
   assert.ok(numbersFromEnv({ RELAY_NUMBERS_ACCOUNT: FILE }));
