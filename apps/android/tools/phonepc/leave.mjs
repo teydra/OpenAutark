@@ -39,6 +39,11 @@ const journal = () => look(`cat /data/data/${APP}/shared_prefs/forget.xml 2>/dev
 const since = (at) => `${((Date.now() - at) / 1000).toFixed(1)} s`;
 
 async function main() {
+  // The PCs find a Codex that never starts: else they fetch the real one, which would show the made-up login to its maker and call it signed out.
+  const bin = path.join(out, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   const relay = await meetingServer(relayDir);
   cleanup.push(() => relay.child.kill());
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
