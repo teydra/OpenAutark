@@ -245,7 +245,23 @@ public final class ShellWiringTest {
         check(setup.contains("under = text(\"\", 15);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
         String approve = setup.substring(setup.indexOf("private void approve() {"), setup.indexOf("private void approved() {")), refuse = setup.substring(setup.indexOf("private void refused("));
         check(approve.indexOf("refused(null);") > 0 && approve.indexOf("refused(null);") < approve.indexOf("new BiometricPrompt.Builder") && refuse.indexOf("under();") < refuse.indexOf("}") && refuse.indexOf("under();") > 0, "a new tap takes the old line away at once, so Cancel leaves none");
+        // Without a fingerprint: two steps, and the second one is a hand's (14.1.4)
+        check(approve.contains("Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) { lock(); return; }") && approve.indexOf("lock(); return;") < approve.indexOf("new BiometricPrompt.Builder"), "a phone without a usable fingerprint goes the other way at once");
+        String lock = between(setup, "private void lock() {", "private static boolean byHand("), held = between(setup, "private void held() {", "private void approved() {"), hand = between(setup, "private static boolean byHand(", "private boolean touched(");
+        check(lock.contains("Authenticators.DEVICE_CREDENTIAL)") && lock.contains("two.first(") && !lock.contains("approved()") && !lock.contains("ShellState.grant("), "the screen lock alone switches nothing on");
+        check(held.contains("if (two.done(now)) {") && held.indexOf("two.done(now)") < held.indexOf("approved();") && held.contains("if (!front || !hasWindowFocus()) two.up();") && held.indexOf("hasWindowFocus()") < held.indexOf("two.done(now)"), "only a finished hold on the open page does");
+        check(setup.split("approved\\(\\)", -1).length == 4 && setup.split("ShellState\\.grant\\(", -1).length == 2, "the finger and the hold are the only two ways to it");
+        check(hand.contains("return from != null && !from.isVirtual() && !from.isExternal();"), "a hand is what the phone's own hardware reports");
+        check(setup.contains("boolean hand = byHand(event) && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);") && setup.contains("boolean hand = byHand(event) && (event.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) != 0;"), "asked for touches and for keys");
+        check(between(setup, "@Override protected void onPause() {", "}").contains("two.end();") && between(setup, "private void opened(", "}").contains("two.end();") && between(setup, "private void watch() {", "TextView stands").contains("if (!current()) two.end();"), "leaving, another company and a lost link end the attempt");
+        check(setup.contains("addFlags(WindowManager.LayoutParams.FLAG_SECURE)") && setup.contains("view.setFilterTouchesWhenObscured(true);") && setup.contains("setHideOverlayWindows(true)"), "no picture of the page, and no window over it");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
+    }
+
+    private static String between(String all, String from, String to) {
+        int start = all.indexOf(from), end = all.indexOf(to, start + from.length());
+        check(start >= 0 && end > start, "\"" + from + "\" and after it \"" + to + "\"");
+        return all.substring(start, end);
     }
 
     private static String source(String name) throws Exception {

@@ -134,9 +134,10 @@ own launcher and its own battery rules. A few minutes on the phone settle it (An
 
 If a step goes differently, that step and the log line `second screen` with its `facts` are enough to find it.
 
-Full access through the app, on a phone with a fingerprint:
+Full access through the app:
 
-5. In the Autark app: Settings › Devices › Full access, Turn on, finger, "Open Wireless debugging". There: switch it on, allow
+5. In the Autark app: Settings › Devices › Full access, Turn on, finger (without a usable one: screen lock, then hold the button
+   or a volume key for three seconds), "Open Wireless debugging". There: switch it on, allow
    the Wi-Fi with "Always", tap "Pair device with pairing code" and wait. *Right:* Autark comes to the front by itself and says
    "It is on", and Wireless debugging is off again. (Do the switches react, or did Auto Blocker grey them out?)
 6. Switch Wi-Fi off, so that only mobile data is left. Repeat 1 and 2. *Right:* the same as before, a little slower.
@@ -152,7 +153,7 @@ Android gives the rights of the user `shell` only to what its own debugging serv
 service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LADB take. "Full access" in the Autark app
 (Settings › Devices, website version only, Android 12 and later) does it like this:
 
-1. The person switches it on with their fingerprint and, once, opens Android's Wireless debugging and taps "Pair device with
+1. The person switches it on with their fingerprint (or [without one](#without-a-fingerprint)) and, once, opens Android's Wireless debugging and taps "Pair device with
    pairing code". Phone use reads the six digits in that window, so nobody carries them over. The key is made on the phone and
    stays in its key store.
 2. The app starts one helper process (`shell/ShellHelper`) through `adbd` and switches wireless debugging off again.
@@ -229,8 +230,9 @@ restart the helper is still there and renews the pairing itself.
 
 ### Who may use it
 
-- Off until the person switches it on, on the phone, per company, with a strong biometric. An agent cannot do that: the page
-  asks for the finger, gives no picture (`FLAG_SECURE`), and Autark's own app is closed to an agent's touches.
+- Off until the person switches it on, on the phone, per company, with a strong biometric or [without one](#without-a-fingerprint)
+  in two steps. An agent cannot do that: the page asks for the finger or a hand, gives no picture (`FLAG_SECURE`), and Autark's
+  own app is closed to an agent's touches.
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
@@ -267,6 +269,29 @@ restart the helper is still there and renews the pairing itself.
   is written and keeps agents on the right phone; it is no wall against a program that starts `adb` by itself.
 - What it cannot keep apart: an agent with full access has the rights of `shell` on the whole phone, as over a cable. The page
   says so before the finger.
+
+### Without a fingerprint
+
+For a phone without a sensor, with a dead one or with no finger enrolled (`shell/ShellTwoSteps` the rule, `shell/ShellSetup` the
+page). Without a usable fingerprint "Turn on" goes this way at once. With an enrolled one the finger is asked for as before; when
+that ends without a finger, "Turn on without a fingerprint" stands below it.
+
+1. **The screen lock**, asked by Android itself. It keeps a stranger out, but not an agent: an agent may know the PIN or pattern from
+   unlocking the phone. A phone without a screen lock has nothing to ask, so there the page asks "Yes, go on".
+2. **A hand on the phone**: hold a button on the page, or a volume key, for three seconds. Android names the device every touch and key
+   came from. Only what the phone's own touch screen or keys report counts; what an accessibility service, another app or debugging's
+   `input` sends has no such device. So this step is what keeps an agent out.
+
+Both belong to one attempt: letting go, Cancel, leaving the page, another company, a lost link or two minutes without a hold end it, and
+nothing is on. While the page is open, Android hides other apps' windows over it.
+
+What to know about it:
+
+- Whoever already has debugging rights on the phone (a cable or Wireless debugging to a PC, or Full access of another company) stands
+  outside this protection: with these rights Android lets them do more than this page guards.
+- With a screen reader on, the page asks to turn it off for this one hold: TalkBack keeps the volume keys to itself, and from late
+  Android 16 on a finger under it reaches apps without its device. Holding a volume key needs no look at the screen.
+- Keys and touch screens that are plugged in or paired do not count, so a switch for Switch Access does not either.
 
 ### What may stop it
 
