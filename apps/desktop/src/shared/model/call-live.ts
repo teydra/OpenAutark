@@ -6,9 +6,9 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { FloorSettings, FloorState } from './call-floor.ts';
-import type { CallShare } from './call-share.ts';
+import type { CallVideos } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
-import type { VoiceMouth } from './call-voice-keys.ts';
+import type { VoiceHush, VoiceMouth } from './call-voice-keys.ts';
 import type { PhoneAnswerSettings } from './phone-answer.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -127,7 +127,7 @@ export interface CallMediaState {
 }
 
 /** The whole live state of a running call: every screen, the agents' "## Live call" section, the Bridge and the Gate read this one value. */
-export interface CallLiveState {
+export interface CallLiveState extends CallVideos {
   callId: string;
   conversationId: string;
   scope: CallScope['kind'];
@@ -145,8 +145,6 @@ export interface CallLiveState {
   media: CallMediaState;
   /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
   floor?: FloorState;
-  /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
-  shares?: CallShare[];
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -249,7 +247,7 @@ export interface LiveVoiceEvents {
   closed(reason?: string): void;
 }
 
-export interface LiveVoiceSession {
+export interface LiveVoiceSession extends VoiceHush {
   readonly transport: VoiceTransport;
   /** socket engines: mic audio, PCM16 LE mono 24 kHz. */
   sendAudio?(pcm: Uint8Array): void;

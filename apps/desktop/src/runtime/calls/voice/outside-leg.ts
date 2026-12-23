@@ -46,6 +46,7 @@ export function guardOutside(session: GuardedSession, instructions: string): Gua
   return {
     transport: session.transport,
     interrupt: (playedMs) => session.interrupt(playedMs),
+    hush: () => session.hush?.(),
     inform: () => undefined,
     tell: (text) => session.tell(text),
     redirect: () => session.redirect(instructions),

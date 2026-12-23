@@ -7,6 +7,7 @@
 import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { oneLine } from '../../../shared/text/step-label.ts';
+import { sharesLine } from './seen.ts';
 
 /** About four characters a token – the budget's estimate. */
 export const CHARS_PER_TOKEN = 4;
@@ -116,7 +117,7 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
     `${view.role === 'in' ? 'I am in the call – my voice speaks for me.' : LISTEN_LINE} ${delta.roster}`.trim(),
     `${view.person} is on: ${view.devices.length ? view.devices.join(', ') : '–'}.`
       + (delta.wordsSpokenTotal ? ` Words my voice spoke this call: ${delta.wordsSpokenTotal}.` : ''),
-    ...(view.shares.length ? [`${view.person} shares: ${view.shares.map((share) => `${share.kind} (${share.name})`).join(', ')} – call.look sees it.`] : []),
+    ...(view.shares.length ? [sharesLine(view.shares, view.person)] : []),
     ...body(delta, view, CALL_DELTA_TOKENS),
   ];
   if (view.outside) lines.push(`Someone other than ${view.person} is on the line and hears my voice: what I post here or give call.say, they hear.`);

@@ -14,9 +14,12 @@ import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
+import { Asked, BEGIN_WAIT_MS, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
+import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
+import { withoutVideo } from './video-line.ts';
 
 export type LiveDialect = 'codex' | 'public';
 
@@ -52,7 +55,7 @@ export function codexHeaders(token: string, accountId: string): Record<string, s
 export function liveInstructions(config: LiveVoiceConfig): string {
   const parts = [config.instructions.trim()];
   if (config.context.trim()) parts.push(`## Context\n${config.context.trim()}`);
-  if (config.vocabulary?.trim()) parts.push(`## Words and names to spell this way\n${config.vocabulary.trim()}`);
+  if (config.vocabulary?.trim()) parts.push(`## How names I hear are spelled (only that: none of them answers a question)\n${config.vocabulary.trim()}`);
   if (config.history.length) {
     let lines = config.history.map((line) => `${line.role === 'user' ? 'Person' : 'You'}: ${line.text.replace(/\s+/g, ' ').trim()}`);
     while (lines.length > 1 && lines.join('\n').length > HISTORY_CHARS) lines = lines.slice(1);
@@ -71,8 +74,21 @@ export function liveSession(route: Pick<LiveRoute, 'model' | 'dialect'>, config:
   return { model: route.model, instructions, ...(route.dialect === 'codex' ? { initial_items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: instructions }] }] } : {}), audio: { output: { voice: liveVoice(config.voice, route.dialect) } }, delegation: { type: 'client' } };
 }
 
-/** Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. */
+/**
+ * Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. The leg's video
+ * line goes only to ChatGPT's route: OpenAI's own API bills a minute with video higher. Refused there, the call opens without it.
+ */
 export async function createLiveCall(route: LiveRoute, offer: string, session: Record<string, unknown>, fetch: LiveFetch, signal?: AbortSignal): Promise<{ answer: string; callId: string }> {
+  const plain = withoutVideo(offer);
+  const soundOnly = async () => { const made = await postCall(route, plain!.offer, session, fetch, signal); return { ...made, answer: plain!.answer(made.answer) }; };
+  if (plain && route.dialect === 'public') return soundOnly();
+  try { return await postCall(route, offer, session, fetch, signal); } catch (error) {
+    if (plain && error instanceof LiveCallError && [400, 415, 422].includes(error.status)) return soundOnly();
+    throw error;
+  }
+}
+
+async function postCall(route: LiveRoute, offer: string, session: Record<string, unknown>, fetch: LiveFetch, signal?: AbortSignal): Promise<{ answer: string; callId: string }> {
   const codex = route.dialect === 'codex';
   const ids: Record<string, string> = codex ? { 'session-id': randomUUID(), 'thread-id': randomUUID(), 'x-session-id': randomUUID() } : {};
   const body = codex ? { sdp: offer, session } : { session, transport: { type: 'webrtc', sdp: offer } };
@@ -134,6 +150,9 @@ export class LiveSideband implements LiveVoiceSession {
   private saidText = '';
   private answering = false;
   private readonly asking = new Asked(); // a voice's answer nobody asked for is a filler of its own
+  private readonly made = new Hush(); // … and what it says before the agent's answer is made up
+  private madeUp = 0; // so many characters of saidText are
+  private readonly spokeOn: SpokeOn; // … and an answer the person spoke over waits
   private delegation: string | null = null;
   private informed = new Map<string, string>();
   private instructions: string;
@@ -145,6 +164,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.options = options;
     this.instructions = options.instructions;
     this.quiet = options.quiet ?? false;
+    this.spokeOn = new SpokeOn(options.later ?? later, (text) => this.give(text));
     this.link = new SidebandLink({
       dial: () => options.connect(sidebandUrl(options.route.dialect, options.callId), options.route.headers),
       message: (data) => this.feed(parseJson(String(data))),
@@ -171,6 +191,7 @@ export class LiveSideband implements LiveVoiceSession {
         }
         this.asking.ask(); if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
+        this.spokeOn.word();
         events.heardPartial(this.heardText.trim(), 'person-mic');
         return;
       }
@@ -179,8 +200,10 @@ export class LiveSideband implements LiveVoiceSession {
         if (!text) return;
         this.flushHeard();
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
-        if (!this.answering) this.startAnswer();
+        if (!this.answering) this.startAnswer(); else if (this.made.over) this.uncut();
         this.saidText += text;
+        this.made.says(text);
+        this.say(this.made.due(this.saidText));
         events.answerDelta?.();
         return;
       }
@@ -217,7 +240,11 @@ export class LiveSideband implements LiveVoiceSession {
         if (item && item.target && item.target !== 'client') return;
         this.delegation = typeof item?.id === 'string' ? item.id : this.delegation;
         this.flushHeard();
-        const asked = contentText(item?.content) || this.lastHeard || 'The person asked for help in the call.';
+        const piece = contentText(item?.content) || this.lastHeard || 'The person asked for help in the call.';
+        const asked = this.newHeard.includes(piece) ? this.newHeard : piece; // after a pause in a question the item holds only its last piece ("it?")
+        this.newHeard = '';
+        this.made.pass();
+        this.spokeOn.passed();
         events.delegated(asked, 'now');
         if (this.last.on) this.last.end();
         return;
@@ -244,6 +271,7 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   private lastHeard = '';
+  private newHeard = ''; // the last line heard since the last hand-over
   private userFlushed = false;
   /** A piece of the running user turn went out as a heard line (reset at that turn's turn.done). */
   private turnFlushed = false;
@@ -254,7 +282,7 @@ export class LiveSideband implements LiveVoiceSession {
     const text = this.heardText.trim();
     this.heardText = '';
     if (!/[\p{L}\p{N}]/u.test(text)) return; // Live splits a user turn: a lone "." or "?" is no line of its own
-    this.lastHeard = text;
+    this.lastHeard = this.newHeard = text;
     this.userFlushed = true;
     this.turnFlushed = true;
     this.options.events.heard(text, 'person-mic');
@@ -262,7 +290,8 @@ export class LiveSideband implements LiveVoiceSession {
 
   /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
   private startAnswer(): void {
-    if (this.cutAnswerOver) this.uncut();
+    if (this.made.on ? this.made.over : this.cutAnswerOver) this.uncut();
+    if (this.made.on) this.mark.cut(0);
     this.answering = true;
     this.options.events.answerStarted();
   }
@@ -279,17 +308,27 @@ export class LiveSideband implements LiveVoiceSession {
     this.cutTimer?.stop();
     this.cutTimer = null;
     try { this.options.cut?.(false); } catch { /* the leg's own */ }
+    if (this.made.on) { this.madeUp = this.saidText.length; this.mark.plays(); }
+    this.say(this.made.end(this.saidText));
+  }
+
+  private say(words: string[]): void {
+    for (const text of words) { this.asking.ask(); this.context(text, 'speakable'); }
+    if (words.length && this.made.on) this.cutFor(BEGIN_WAIT_MS); // the silence ends with its next words
   }
 
   private finishAnswer(transcript: string): void {
     if (this.cutting) this.cutAnswerOver = true;
-    const text = (transcript || this.saidText).trim();
+    const text = (this.madeUp ? this.saidText.slice(this.madeUp) : transcript || this.saidText).trim();
+    this.madeUp = 0;
+    this.made.spoken(this.saidText || transcript);
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
-    const heard = this.mark.take(text);
-    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...heard, ...this.asking.mark() });
+    const heard = this.mark.take(this.made.on ? '' : text); // made up: never said again either
+    if (text && !this.made.on) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...heard, ...this.asking.mark() });
     if (was || text) this.options.events.answerDone();
+    this.say(this.made.due('')); // what it made up is over
   }
 
   private send(event: Record<string, unknown>): void {
@@ -312,12 +351,11 @@ export class LiveSideband implements LiveVoiceSession {
    */
   interrupt(): void {
     if (this.closed) return;
+    this.made.drop();
+    this.spokeOn.take();
     this.cutAnswerOver = !this.answering;
-    if (this.answering) this.mark.cut(this.saidText.length);
-    this.cutting = true;
-    try { this.options.cut?.(true); } catch { /* the leg's own */ } // each time: the leg counts CUT_MAX_MS too
-    this.cutTimer?.stop();
-    this.cutTimer = (this.options.later ?? later)(CUT_MAX_MS, () => { this.cutTimer = null; this.uncut(); });
+    if (this.answering) this.mark.cut(this.saidText.length - this.madeUp);
+    this.cutFor(CUT_MAX_MS);
   }
 
   inform(text: string, key?: string): void {
@@ -329,7 +367,28 @@ export class LiveSideband implements LiveVoiceSession {
 
   tell(text: string): void {
     const clean = text.trim();
-    if (clean) { this.asking.ask(); this.context(clean, 'speakable'); }
+    if (!clean) return;
+    if (this.made.looked && /[\p{L}\p{N}]/u.test(this.heardText)) this.spokeOn.hold(clean); else this.give(clean);
+  }
+
+  private give(clean: string): void {
+    if (this.closed) return;
+    this.say(this.made.answer(this.spokeOn.with(clean), this.saidText));
+    if (this.made.on && !this.made.over) this.cutFor(HUSH_WAIT_MS); // it waits for the end of a sentence
+  }
+
+  /** An agent looks at what the person asked about (live-answers.ts Hush): the leg plays nothing the voice says before its answer. */
+  hush(): void {
+    if (this.closed || this.cutting || this.last.on || !this.made.begin()) return;
+    if (this.answering) this.mark.cut(this.saidText.length);
+    this.cutFor(CUT_MAX_MS);
+  }
+
+  private cutFor(ms: number): void {
+    this.cutting = true;
+    try { this.options.cut?.(true); } catch { /* the leg's own */ } // each time: the leg counts CUT_MAX_MS too
+    this.cutTimer?.stop();
+    this.cutTimer = (this.options.later ?? later)(ms, () => { this.cutTimer = null; const unsaid = this.made.unsaid(); this.uncut(); this.say(unsaid); });
   }
 
   redirect(instructions: string): void {
@@ -371,71 +430,10 @@ export class LiveSideband implements LiveVoiceSession {
     if (this.closed) return;
     this.closed = true;
     this.last.end();
+    this.spokeOn.take();
     this.cutTimer?.stop();
     this.link.close(this.codex ? JSON.stringify({ type: 'session.close' }) : undefined);
     try { this.options.hangup?.(); } catch { /* best effort */ }
     this.options.events.closed(reason);
-  }
-}
-
-/** UTF-8-safe pieces of at most `max` bytes, split at spaces where it can. */
-export function chunks(text: string, max: number): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (Buffer.byteLength(rest) > max) {
-    let cut = rest.length;
-    while (cut > 0 && Buffer.byteLength(rest.slice(0, cut)) > max) cut = Math.floor(cut * 0.9);
-    const space = rest.lastIndexOf(' ', cut);
-    if (space > cut / 2) cut = space + 1; // the space ends this piece: the pieces joined are the text again ("rules in", not "rulesin")
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  if (rest.trim()) out.push(rest);
-  return out.filter((piece) => piece.trim());
-}
-
-function parseJson(text: string): Record<string, unknown> | undefined {
-  try { const value = JSON.parse(text) as unknown; return value && typeof value === 'object' ? value as Record<string, unknown> : undefined; } catch { return undefined; }
-}
-
-function errorText(text: string): string {
-  const json = parseJson(text);
-  const error = json?.error as Record<string, unknown> | string | undefined;
-  const message = typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : typeof json?.detail === 'string' ? json.detail : '';
-  return (message || text).slice(0, 300);
-}
-
-function deltaText(event: Record<string, unknown>): string {
-  if (typeof event.delta === 'string') return event.delta;
-  const item = event.item as Record<string, unknown> | undefined;
-  if (typeof item?.text === 'string') return item.text;
-  return typeof event.text === 'string' ? event.text : '';
-}
-
-function turnOf(event: Record<string, unknown>): Record<string, unknown> | undefined {
-  return (event.turn ?? event.item) as Record<string, unknown> | undefined;
-}
-
-function contentText(content: unknown): string {
-  if (typeof content === 'string') return content.trim();
-  if (!Array.isArray(content)) return '';
-  return content.map((part) => (part && typeof (part as Record<string, unknown>).text === 'string' ? (part as Record<string, unknown>).text as string : '')).join(' ').trim();
-}
-
-/**
- * Whether a Live voice's answer was asked for (the greeting, the person's words, a post to pass on); a status note asks for
- * none. Decided when the answer ends: an unasked answer is a filler, heard but never kept (voice-events.ts).
- */
-class Asked {
-  private asked = true; // the greeting
-
-  /** The person speaks, or the voice is told something to say. */
-  ask(): void { this.asked = true; }
-
-  /** An answer ends: `unasked: true` if nothing asked since the last one ended, else nothing to add. */
-  mark(): { unasked?: true } {
-    const unasked = !this.asked;
-    this.asked = false;
-    return unasked ? { unasked: true } : {};
   }
 }

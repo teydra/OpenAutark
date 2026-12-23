@@ -105,9 +105,10 @@ export function speakersNote(labels: readonly string[]): string {
 /**
  * Who is in the call, by name (Owner 20.12.2026: the names go in as a section of their own beside the voice's text, never in
  * its place – voice-context.ts 'people'; a change of people comes as the 'participants' inform, followParticipants). A voice not
- * known by name is "Speaker N" until it is.
+ * known by name is "Speaker N" until it is. `shows`: who shows a screen or camera and which agent sees it (22.12.2026); `sight`:
+ * whether the voice gets those videos itself, and has proven that it sees them (voice-sight.ts).
  */
-export function participantsText(people: readonly string[], agents: readonly string[]): string {
+export function participantsText(people: readonly string[], agents: readonly string[], shows: readonly string[] = [], sight?: CallLiveState['voiceVideo']): string {
   const clean = (names: readonly string[]) => [...new Set(names.map((name) => name.replace(/\s+/g, ' ').trim()).filter(Boolean))].map((name) => name.slice(0, 80)).slice(0, 20);
   const humans = clean(people);
   const ais = clean(agents);
@@ -116,18 +117,30 @@ export function participantsText(people: readonly string[], agents: readonly str
     '## Who is in this call',
     humans.length ? `People: ${humans.join(', ')}.` : '',
     ais.length ? `Agents: ${ais.join(', ')}.` : '',
+    shows.length ? `Show a video: ${shows.join(', ')}. ${SIGHT[sight ?? 'none']} "Stop looking" is not the "Stop" that ends my talking: they still see until my full turn has ended it.` : '',
     'More people may speak through one microphone than are listed. A voice whose name is not known yet is "Speaker 1", "Speaker 2" …; once that person says their name or is addressed by it, that name is theirs.',
   ].filter(Boolean).join('\n');
 }
 
-/** The call's participants now: the people in it (else the person whose call it is) and the agents in it. */
-export function callParticipants(state: Pick<CallLiveState, 'people' | 'agents'>, person: string): string {
+const HAND_OVER = 'I hand over each time. Then I say only "Sure." and stay silent until the answer comes, because before it I do not know what a video shows and could only make something up; then I say what it says and no more. What it leaves out I do not know: asked for that, I hand over again and never say it is not there.';
+/** How the voice deals with a video. 'sent': only the words in the picture tell whether it reaches the voice – asked for a view it may not have, a voice guesses (22.12.2026). */
+const SIGHT = {
+  none: `My voice sees none of it, my full turns do: whose video to look at, every question about it, and also to stop looking, ${HAND_OVER}`,
+  sent: `My full turns see it. The picture may reach my voice too: then two words stand large at its top edge. Asked about a video, I say those two words first and answer from the picture; when I do not read them there, no picture reached me, and I hand the question over. Whose video to look at, and also to stop looking, ${HAND_OVER}`,
+  seen: `I see the picture myself: asked what it shows, I answer from it at once, without the words at its top edge. What I cannot make out there, whose video to look at, and also to stop looking, ${HAND_OVER}`,
+};
+
+const showing = (state: Pick<CallLiveState, 'shares'>, person: string): string[] => (state.shares ?? [])
+  .map((share) => `${share.person ? share.name : person} (${share.kind}${share.seenBy ? `, seen by ${share.seenBy.join(' and ')}` : ''})`);
+
+/** The call's participants now: the people in it (else the person whose call it is), the agents in it and who shows what. */
+export function callParticipants(state: Pick<CallLiveState, 'people' | 'agents' | 'shares' | 'voiceVideo'>, person: string): string {
   const people = state.people.filter((one) => one.state === 'in').map((one) => one.name);
-  return participantsText(people.length ? people : [person], state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.name));
+  return participantsText(people.length ? people : [person], state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.name), showing(state, person), state.voiceVideo);
 }
 
 /**
- * The people of a call changed: each of its voices hears the new list beside its text (inform 'participants', never a new
+ * The people of a call or what they show changed: each of its voices hears the new list beside its text (inform 'participants', never a new
  * system text – owner 20.12.2026). A role change already sends the whole brief (live-wiring.ts roles). Returns the off switch.
  */
 export function followParticipants(hub: Pick<CallLive, 'onChange' | 'entry' | 'person'>): () => void {
@@ -135,7 +148,7 @@ export function followParticipants(hub: Pick<CallLive, 'onChange' | 'entry' | 'p
   return hub.onChange((state) => {
     const entry = hub.entry(state.callId);
     if (!entry) return;
-    const people = JSON.stringify(state.people.filter((one) => one.state === 'in').map((one) => one.name));
+    const people = JSON.stringify([state.people.filter((one) => one.state === 'in').map((one) => one.name), showing(state, hub.person()), state.voiceVideo]);
     const before = seen.get(entry);
     seen.set(entry, people);
     if (before === undefined || before === people) return; // the voice's brief at its start holds the first list

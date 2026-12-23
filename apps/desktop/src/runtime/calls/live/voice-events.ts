@@ -19,6 +19,7 @@ import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { writeHeard } from './utterance.ts';
+import { sightHeard, sightPassed, sightSaid } from './voice-sight.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
 
@@ -83,12 +84,13 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
     heard: (text, source) => {
       if (!hears() || !text.trim() || onlyAccountName(hub.services(), text)) return;
+      sightHeard(entry);
       storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
       hub.heard(entry, text.trim(), source);
     },
     said: (text, heard) => {
-      if (!live() || !text.trim()) return;
-      if (refused) return;
+      if (!live() || refused || !text.trim()) return;
+      if (key === SHARED_VOICE) sightSaid(hub, entry, text, heard.unasked === true);
       if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
       const name = agentId ? hub.nameOf(entry, agentId) : 'Voice';
@@ -130,6 +132,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
+      sightPassed(hub, entry);
       hub.parts?.delegated(entry, agentId, request.trim(), mode);
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),

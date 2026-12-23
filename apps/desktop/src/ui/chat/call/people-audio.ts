@@ -16,7 +16,8 @@
 // Audio and video. The same connection also carries the agents' live voice this window plays and
 // its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
 // camera and screen each have their own slot). Mute stays the microphone's alone; that it is on is said on the media channel
-// ("mute:1", which an older app ignores), so everybody sees who is muted. A second channel (SIDE_CHANNEL, only where the
+// ("mute:1", which an older app ignores), so everybody sees who is muted; so is which agents see the peer's video
+// ('seen:["Ava"]'), to that peer alone. A second channel (SIDE_CHANNEL, only where the
 // caller asks for it) carries what the meeting's guests need between two members' windows (meeting/guest-people.ts).
 // Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what
 // goes on the slots (people-call.ts hands it in) or the voice a live engine hears (media-leg.ts: its own microphone only).
@@ -90,7 +91,18 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; side?: MediaChannel }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
+
+const SEEN = 'seen:';
+/** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
+function seenNames(data: unknown): string[] | undefined {
+  if (typeof data !== 'string' || !data.startsWith(SEEN) || data.length > 1_000) return undefined;
+  try {
+    const names: unknown = JSON.parse(data.slice(SEEN.length));
+    if (!Array.isArray(names)) return undefined;
+    return names.filter((name) => typeof name === 'string').map((name) => name.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 8);
+  } catch { return undefined; }
+}
 
 /** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
 export function tunedOpus(sdp: string): string {
@@ -149,6 +161,7 @@ export class PeopleAudio {
   private stream?: Promise<MediaStream | undefined>;
   private muted = false;
   private sending: Outgoing = { voice: null, video: null };
+  private seen: (peerId: string) => readonly string[] = () => [];
   private closed = false;
 
   constructor(deps: PeopleAudioDeps) { this.deps = deps; }
@@ -188,6 +201,12 @@ export class PeopleAudio {
   /** This window's camera or screen, for every peer (null: none). The track stays its maker's. */
   setVideo(video: Outgoing['video']): void {
     if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind) this.change({ ...this.sending, video });
+  }
+
+  /** Which agents see a peer's video here now, by name: each peer hears it of its own. */
+  setSeen(seen: (peerId: string) => readonly string[]): void {
+    this.seen = seen;
+    for (const [id, link] of this.links) this.publishSeen(id, link);
   }
 
   /** This window leaves the call: every connection and the microphone close. */
@@ -255,17 +274,19 @@ export class PeopleAudio {
   private async open(id: string, offerer: boolean, tries = 0): Promise<Link | undefined> {
     this.drop(id);
     const pc = this.deps.peer();
-    const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? [], this.deps.sendOnly), saidMuted: false, farMuted: false };
+    const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? [], this.deps.sendOnly), saidMuted: false, farMuted: false, saidSeen: '[]', farSeen: [] };
     this.links.set(id, link);
     this.stand(id, 'connecting');
     const bind = (channel: MediaChannel) => {
       if (channel.label === SIDE_CHANNEL && this.deps.side && !link.side && this.links.get(id) === link) { this.bindSide(id, link, channel); return; }
       if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
       link.channel = channel;
-      channel.onopen = () => { if (this.links.get(id) === link) this.publish(link); };
+      channel.onopen = () => { if (this.links.get(id) === link) { this.publish(link); this.publishSeen(id, link); } };
       channel.onmessage = (event) => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
         if (event.data === 'mute:1' || event.data === 'mute:0') { link.farMuted = event.data === 'mute:1'; this.report(id, link); return; }
+        const seen = seenNames(event.data);
+        if (seen) { link.farSeen = seen; this.report(id, link); return; }
         const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen)$/.exec(event.data) : null;
         if (!state) return;
         link.slots.select(state[2] as VideoState, state[1] === '1');
@@ -274,6 +295,7 @@ export class PeopleAudio {
       channel.onclose = () => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
         link.slots.select('off', false);
+        link.farSeen = [];
         this.report(id, link);
       };
     };
@@ -371,7 +393,7 @@ export class PeopleAudio {
   }
 
   private report(id: string, link: Link): void {
-    this.deps.media?.(id, { ...link.slots.media(), ...(link.farMuted ? { muted: true as const } : {}) });
+    this.deps.media?.(id, { ...link.slots.media(), ...(link.farMuted ? { muted: true as const } : {}), ...(link.farSeen.length ? { seenBy: link.farSeen } : {}) });
   }
 
   private bindSide(id: string, link: Link, channel: MediaChannel): void {
@@ -405,6 +427,12 @@ export class PeopleAudio {
       link.channel.send(state);
       link.published = state;
     } catch { /* closing */ }
+  }
+
+  private publishSeen(id: string, link: Link): void {
+    const names = JSON.stringify(this.seen(id).slice(0, 8).map((name) => name.slice(0, 60)));
+    if (names === link.saidSeen || link.channel?.readyState !== 'open') return;
+    try { link.channel.send(`${SEEN}${names}`); link.saidSeen = names; } catch { /* closing */ }
   }
 
   private drop(id: string): void {

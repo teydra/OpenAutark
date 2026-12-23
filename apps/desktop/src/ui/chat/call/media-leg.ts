@@ -4,7 +4,8 @@
 // holds the sideband; the 'oai-events' channel is opened only because Live expects it. calls.voiceControl events are written to
 // it, except our own: 'autark.output_cut' (an answer out of turn) mutes the voice here, 'autark.voice_ended' ends the leg,
 // 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
-// agent's own voice beside this one (mouth-leg.ts; a cut never mutes a mouth). This connection stays the call's one ear.
+// agent's own voice beside this one (mouth-leg.ts; a cut never mutes a mouth). This connection stays the call's one ear, and
+// its one eye: it offers a video line, on which the videos an agent chose go out (voice-sight.ts).
 // Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
@@ -27,6 +28,7 @@ import type { PhoneSound } from './phone-sound.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
+import type { VoiceSight } from './voice-sight.ts';
 import { followCallVolume } from './call-volume.ts';
 
 /** The voice counts as speaking until it was quiet this long. */
@@ -45,6 +47,7 @@ export interface LegPeer {
   onconnectionstatechange: (() => void) | null;
   ontrack: ((event: { track: MediaStreamTrack; streams: readonly MediaStream[] }) => void) | null;
   addTrack(track: MediaStreamTrack, stream: MediaStream): unknown;
+  addTransceiver?(kind: 'video', init: RTCRtpTransceiverInit): RTCRtpTransceiver;
   createDataChannel(label: string, init?: { ordered?: boolean }): LegChannel;
   createOffer(): Promise<{ type: string; sdp?: string }>;
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
@@ -73,6 +76,8 @@ export interface MediaLegDeps {
   meter(stream: MediaStream): LevelReader | null;
   /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
   relay?(stream: MediaStream): VoiceTap | null;
+  /** The video line to the voice; absent: it gets sound only. */
+  sight?(callId: string): VoiceSight;
   /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
   phone?: PhoneSound;
   /** The running and ringing calls (call-notices.ts liveCalls). */
@@ -117,6 +122,7 @@ export class MediaLeg {
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
+  private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
 
   /** `holder`: this device as the call names it (calls.start's holder). */
@@ -126,6 +132,7 @@ export class MediaLeg {
     this.deps = deps;
     this.events = events;
     this.mouths = new Mouths(callId, deps);
+    this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
       changed: (still, ms, by) => {
@@ -159,10 +166,12 @@ export class MediaLeg {
     pc.ontrack = (event) => this.track(pc, event);
     this.channel = pc.createDataChannel('oai-events', { ordered: true });
     pc.onconnectionstatechange = () => this.state(pc.connectionState);
+    const video = this.sight?.line(pc);
     const sdp = await offerSdp(pc, d.wait);
     const answer = await d.call('calls.voiceOffer', { callId: this.callId, sdp });
     if (this.closed) throw new Error('The call ended while it started.');
     await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    this.sight?.use(video, answer.sdp);
     this.off.push(
       effect(() => { const muted = callMuted.value; for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !muted; }),
       d.on('calls.voiceControl', (data) => { if (data.callId === this.callId) this.control(data.event); }),
@@ -212,6 +221,7 @@ export class MediaLeg {
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
     this.mouths.closeAll();
+    this.sight?.close();
     this.tap?.off();
     closePeer(this.pc, this.channel);
     this.release();
@@ -268,10 +278,12 @@ export class MediaLeg {
       pc.ontrack = (event) => { if (this.pc === pc) this.track(pc, event); else tracks.push(event); };
       const channel = pc.createDataChannel('oai-events', { ordered: true });
       pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
+      const video = this.sight?.line(pc);
       const sdp = await offerSdp(pc, this.deps.wait);
       const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, renew: true });
       if (this.closed || this.hung) { closePeer(pc, channel); return; } // hung up meanwhile: the old connection takes the last words
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+      this.sight?.use(video, answer.sdp);
       closePeer(this.pc, this.channel);
       this.pc = pc;
       this.channel = channel;
@@ -295,6 +307,7 @@ export class MediaLeg {
     this.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
+    this.sight?.close();
     micMeter.clear();
     playMeter.clear();
     void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
