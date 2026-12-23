@@ -4,6 +4,7 @@
 // Never: Android calls (WebViewScreen), the page's own fallbacks for older engines (ui/lib/older-webview.ts).
 package com.teydralab.autark.android;
 
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -13,6 +14,8 @@ final class WebViewAge {
     static final int LOWEST = 85;
     static final String GOOGLE = "com.google.android.webview";
     private static final Pattern ENGINE = Pattern.compile("\\bChrome/(\\d{1,4})\\.");
+
+    private static final Pattern LEADING = Pattern.compile("^(\\d{1,4})\\.");
 
     private WebViewAge() {}
 
@@ -25,6 +28,17 @@ final class WebViewAge {
     static boolean tooOld(String agent) {
         int version = version(agent);
         return version > 0 && version < LOWEST;
+    }
+
+    /** Whether a call can start on this phone: its page needs the WebView. `installed`: the WebView package's own version,
+     *  null when there is none. From LOWEST on that number is enough, so nothing is loaded for a ring. A lower one may be a
+     *  maker's own count: then the engine itself is asked (`agent`, null when it cannot start). */
+    static boolean takesCalls(String installed, Supplier<String> agent) {
+        if (installed == null) return false;
+        Matcher number = LEADING.matcher(installed);
+        if (number.find() && Integer.parseInt(number.group(1)) >= LOWEST) return true;
+        String engine = agent.get();
+        return engine != null && !tooOld(engine);
     }
 
     /** Google's own packages, their beta, dev and canary too, have a page in Google Play; com.android.webview and a maker's own come with the system. */

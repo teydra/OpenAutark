@@ -1,5 +1,5 @@
 // Owns: host checks of the too-old-WebView decision (WebViewAge, 3.1.59): who is stopped, who never is, and where the button leads;
-// and that MainActivity asks before it creates a WebView or loads the page.
+// that MainActivity asks before it creates a WebView or loads the page, and that a phone where no call can start does not ring.
 package com.teydralab.autark.android;
 
 import java.nio.charset.StandardCharsets;
@@ -36,6 +36,17 @@ public final class WebViewAgeTest {
         check(WebViewAge.step(83, true).contains("Google Play") && !WebViewAge.step(83, false).contains("Google Play") && WebViewAge.step(83, false).contains("system update"), "the step is one this phone can take");
         check(WebViewAge.step(0, false).contains("turn it on under Settings › Apps") && WebViewAge.step(0, false).contains("system update") && !WebViewAge.step(83, false).contains("turn it on"), "without Google Play too, one that is turned off is turned on");
         check(WebViewAge.button(83, true).equals("Update") && WebViewAge.button(83, false).equals("Open system update") && WebViewAge.button(0, true).equals("Open Google Play"), "the button says where it leads");
+
+        java.util.function.Supplier<String> unasked = () -> { throw new AssertionError("a good phone loads nothing for a ring"); };
+        check(WebViewAge.takesCalls("143.0.7499.34", unasked) && WebViewAge.takesCalls("85.0.4183.81", unasked), "a good WebView rings, told by its package alone");
+        check(!WebViewAge.takesCalls("83.0.4103.106", () -> agent("Chrome/83.0.4103.106")), "too old: no ring");
+        check(!WebViewAge.takesCalls(null, unasked) && !WebViewAge.takesCalls("83.0.4103.106", () -> null), "missing, turned off or not starting: no ring");
+        check(WebViewAge.takesCalls("12.0.4.1", () -> agent("Chrome/99.0.4844.88")) && !WebViewAge.takesCalls("12.0.4.1", () -> agent("Chrome/83.0.4103.106")), "a maker's own count: the engine decides");
+        check(WebViewAge.takesCalls("null", () -> agent("Chrome/99.0.4844.88")) && WebViewAge.takesCalls("", () -> ""), "an unknown version rings");
+        String notice = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/CallNotice.java")), StandardCharsets.UTF_8);
+        String arrives = notice.substring(notice.indexOf("private static void receive("), notice.indexOf("public static void restore("));
+        int asked = arrives.indexOf("if (!ring.forThisPhone || !WebViewScreen.takesCalls(app)) {");
+        check(asked > 0 && asked < arrives.indexOf("CALLS.add(") && asked < arrives.indexOf("CallConnectionService.ring(") && asked < arrives.indexOf("post(app, in)"), "asked before the card, Telecom and the notice");
 
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         String start = main.substring(main.indexOf("private void start(Bundle state) {"));

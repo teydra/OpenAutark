@@ -6,6 +6,7 @@
 package com.teydralab.autark.android;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
@@ -26,13 +27,26 @@ final class WebViewScreen {
     private WebViewScreen() {}
 
     /** Whether Android has a WebView for the app now. */
-    static boolean there(Activity activity) {
+    static boolean there(Activity activity) { return agent(activity) != null; }
+
+    /** The engine's user agent, null when there is no WebView. The first ask loads the engine. */
+    private static String agent(Context context) {
         try {
-            WebSettings.getDefaultUserAgent(activity);
-            return true;
+            return WebSettings.getDefaultUserAgent(context);
         } catch (RuntimeException error) { // Android's MissingWebViewPackageException inside an AndroidRuntimeException
             Log.w("Autark", "no WebView on this phone: " + error);
-            return false;
+            return null;
+        }
+    }
+
+    /** Whether a call can start on this phone (WebViewAge.takesCalls), asked for each ring, the app open or not. */
+    static boolean takesCalls(Context app) {
+        try {
+            PackageInfo provider = WebView.getCurrentWebViewPackage();
+            return WebViewAge.takesCalls(provider == null ? null : String.valueOf(provider.versionName), () -> agent(app));
+        } catch (RuntimeException error) { // cannot be read: it rings as before
+            Log.w("Autark", "WebView not read for a ring: " + error);
+            return true;
         }
     }
 
