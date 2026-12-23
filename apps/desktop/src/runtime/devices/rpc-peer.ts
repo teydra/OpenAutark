@@ -8,6 +8,7 @@
 // stop(), which aborts the handlers running here first (a shell.exec's process tree ends with them).
 // B-087: a message too large for the link (channel.ts) never leaves: a call fails with that error, and an answer too large
 // (a long full-page screenshot) goes back as an error naming it, so the link and every other call on it stay.
+// 23.12.2026: `count` hears each frame's kind and size (link-traffic.ts); an answer counts under its question's kind.
 // Owns: correlation of calls (the waiting ones, their ids and deadlines: the one request/answer block, shared/flow/pending.ts),
 // error mapping to WorkforceError data. Never: transport or handshake (channel.ts) and never retries a call (effects must not
 // run twice).
@@ -16,6 +17,7 @@ import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shar
 import { pendingCalls } from '../../shared/flow/pending.ts';
 import { realTimers } from '../flow/timers.ts';
 import type { SecureChannel } from './channel.ts';
+import { trafficKind, type CountFrame, type TrafficKind } from './link-traffic.ts';
 
 export type PeerHandler = (params: unknown, fromDeviceId: string, signal: AbortSignal) => Promise<unknown>;
 
@@ -39,7 +41,7 @@ const LAST_WORD_MS = 5_000;
 export class RpcPeer {
   readonly channel: SecureChannel;
   /** This PC's calls waiting for the other's answer (shared/flow/pending.ts). */
-  private readonly calls = pendingCalls<string>({
+  private readonly calls = pendingCalls<TrafficKind>({
     timers: realTimers,
     deadline: 120_000,
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
@@ -48,10 +50,13 @@ export class RpcPeer {
   private stopped = false;
   private handlers: (method: string) => PeerHandler | undefined;
 
-  constructor(channel: SecureChannel, handlers: (method: string) => PeerHandler | undefined) {
+  private readonly count?: CountFrame;
+
+  constructor(channel: SecureChannel, handlers: (method: string) => PeerHandler | undefined, count?: CountFrame) {
     this.channel = channel;
     this.handlers = handlers;
-    channel.onMessage((message) => this.receive(message as Frame));
+    this.count = count;
+    channel.onMessage((message, bytes) => this.receive(message as Frame, bytes));
     // B-080: the handlers running here go on (serve drops their answers); a link's end is no one's stop
     channel.onClose(() => this.calls.close(new WorkforceError('unavailable', LINK_DROPPED)));
   }
@@ -78,30 +83,38 @@ export class RpcPeer {
   }
 
   private send(method: string, params: unknown, options: { signal?: AbortSignal; timeoutMs?: number }): Promise<unknown> {
+    const kind = trafficKind(method, params);
     return this.calls.call((id) => {
-      try { this.channel.send({ id, method, params }); } catch (error) {
+      try { this.write({ id, method, params }, kind); } catch (error) {
         throw error instanceof WorkforceError ? error : unsent(); // B-087: too large for the link says so, not "offline"
       }
     }, {
-      meta: method, deadline: options.timeoutMs, signal: options.signal,
-      stopped: (id, _method, sent) => { // the caller's stop reaches the other PC as a cancel frame
-        if (sent) try { this.channel.send({ cancel: id }); } catch { /* closed */ }
+      meta: kind, deadline: options.timeoutMs, signal: options.signal,
+      stopped: (id, _kind, sent) => { // the caller's stop reaches the other PC as a cancel frame
+        if (sent) try { this.write({ cancel: id }, kind); } catch { /* closed */ }
         return new WorkforceError('cancelled', 'Cancelled.');
       },
     });
   }
 
-  private receive(frame: Frame): void {
+  private write(frame: Frame, kind: TrafficKind): void {
+    void this.channel.send(frame, (bytes) => this.count?.(kind, bytes, true));
+  }
+
+  private receive(frame: Frame, bytes: number): void {
     if (typeof frame !== 'object' || frame === null) return;
     if (typeof frame.cancel === 'number') {
+      this.count?.('rest', bytes, false);
       this.running.get(frame.cancel)?.abort();
       return;
     }
     if (typeof frame.method === 'string' && typeof frame.id === 'number') {
+      this.count?.(trafficKind(frame.method, frame.params), bytes, false);
       if (!this.stopped) void this.serve(frame.id, frame.method, frame.params);
       return;
     }
     if (typeof frame.id === 'number') {
+      this.count?.(this.calls.metaOf(frame.id) ?? 'late', bytes, false);
       if (frame.error) this.calls.refuse(frame.id, new WorkforceError(frame.error.code, frame.error.message, { details: frame.error.details }));
       else this.calls.answer(frame.id, frame.result);
     }
@@ -121,10 +134,11 @@ export class RpcPeer {
       this.running.delete(id);
     }
     if (!this.channel.closed && !this.stopped) {
-      try { this.channel.send(reply); } catch (error) {
+      const kind = trafficKind(method, params);
+      try { this.write(reply, kind); } catch (error) {
         // B-087: the answer is too large for the link – the caller hears that instead (the effect here happened)
         const why = error instanceof Error ? error.message : String(error);
-        try { this.channel.send({ id, error: toErrorData(new WorkforceError('bad_request', `The call ran on that PC, but its answer did not come back. ${why}`)) }); } catch { /* closed */ }
+        try { this.write({ id, error: toErrorData(new WorkforceError('bad_request', `The call ran on that PC, but its answer did not come back. ${why}`)) }, kind); } catch { /* closed */ }
       }
     }
   }

@@ -24,7 +24,7 @@ import { MAX_ADDRESSES, addressesPatch, openChannel, firstOpen, seenText, type M
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
-import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
+import { RpcPeer, type PeerHandler } from './rpc-peer.ts'; import type { LinkTraffic } from './link-traffic.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { sendWake, wakeKey, type Waker } from './wake.ts';
@@ -46,7 +46,7 @@ export interface MeshDeps {
   dial(address: string, to?: string): Promise<SocketLike>;
   timers?: Timers;
   random?: () => number; // the retries' ±20 % spread (Math.random; tests pass 0.5 for exact steps)
-  load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
+  load?(): DeviceLoad; traffic?: LinkTraffic; // this PC's load, answered with every ping (load.ts; devices.list shows it); what the links carry (link-traffic.ts)
   userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
   userRole?(n: number): 'ceo' | 'member' | undefined; // 2.1.83: user n's role as the numbers island has it (Device.member)
 }
@@ -255,7 +255,7 @@ export class DeviceMesh implements DeviceService {
     this.retries.cancel(deviceId); this.retry(deviceId, 'closed');
   }
 
-  close(): void { this.closed = true; this.retries.clear(); this.unlink(); }
+  close(): void { this.closed = true; this.retries.clear(); this.unlink(); this.deps.traffic?.flush(); }
   unlink(): void { const ids = [...this.links.keys()], ended = [...this.links.values()]; this.retries.cancelAll(); this.links.clear(); for (const link of ended) link.peer.stop(); if (!this.closed) for (const id of ids) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts)
 
   // ---------------------------------------------------------------- connections
@@ -346,7 +346,7 @@ export class DeviceMesh implements DeviceService {
   /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
   private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
     const below = belowFloor(channel.peerVersion);
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
+    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)), this.deps.traffic?.link(deviceId, channel, () => this.links.get(deviceId)?.via));
   }
 
   private redial(deviceId: string): void {
