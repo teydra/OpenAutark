@@ -68,7 +68,11 @@ export function isOwnPc(db: RuntimeServices['db'], id: string): boolean {
 
 /** The other CEO whose PC `id` is: their record id; undefined for a PC of mine, a member's, and a row that says no user. */
 export function pcPerson(db: RuntimeServices['db'], id: string): string | undefined {
-  if (!isCeoPc(db, id) || isOwnPc(db, id)) return undefined;
+  return !isCeoPc(db, id) || isOwnPc(db, id) ? undefined : rowPerson(db, id);
+}
+
+/** The record id of the person whose device `id` is, as its row says, linked here or not. */
+export function rowPerson(db: RuntimeServices['db'], id: string): string | undefined {
   const user = deviceRow(db, 'id', id)?.user;
   return user === undefined ? undefined : userByNumber(db, user)?.ref;
 }

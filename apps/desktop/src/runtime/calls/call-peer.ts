@@ -20,7 +20,8 @@ import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callSt
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { EVERY_LINK } from '../devices/mesh-methods.ts';
-import { links } from '../devices/sync/home.ts';
+import { ceoReads } from '../devices/sync/co-ceo.ts';
+import { links, ownRow, rowPerson } from '../devices/sync/home.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
@@ -37,6 +38,25 @@ export const LEGS_PER_PC = 4;
 /** The PC `pc` is another person's: an employee's PC here, or the employer's PC on an employee's seat (not one of my own PCs). */
 export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean {
   return quiet(() => links(s.db).some(({ record, link }) => record.id === pc && link.kind !== 'ceo'), false);
+}
+
+/**
+ * Whether the person of the PC `pc` may take part in a call of this chat: always this PC's own; a member of the company in their
+ * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
+ */
+export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, pc: string | undefined): boolean {
+  if (!pc || pc === thisPc(s)) return true;
+  const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
+  if (link?.kind === 'employee') return quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined || personMayJoin(s, conversationId, link.personId) === undefined;
+  if (link?.kind === 'employer' || ownRow(s.db, pc)) return true;
+  const person = rowPerson(s.db, pc);
+  return person !== undefined && (isRoom(s, conversationId) || ceoReads(s.db, person, conversationId));
+}
+
+/** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part. */
+export function noteCounts(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord | undefined, noted: NonNullable<ReturnType<typeof notedDevice>>): boolean {
+  if (!record) return false;
+  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc));
 }
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
@@ -124,8 +144,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (!record && o.op !== 'ring') throw new WorkforceError('not_found', 'That call does not run here.');
   const peer = quiet(() => links(s.db).find(({ record }) => record.id === from), undefined);
   const link = peer?.link;
-  // 7-6.10: a person of the company not yet in the chat comes into a room's call as the owner does (the room adds them, calls-chat.ts personMayJoin)
-  if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined) && personMayJoin(s, o.conversationId, link.personId) !== undefined) throw new WorkforceError('forbidden', 'That person is not in this chat.');
+  if (!takesPart(s, o.conversationId, from)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
   if (o.op === 'ring') {
     const row = callRowId(s, o.conversationId, o.callId);

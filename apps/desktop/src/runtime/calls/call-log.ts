@@ -29,7 +29,7 @@ import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts'
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, otherPerson, recordingToHolder } from './call-peer.ts';
+import { noteByPeer, noteCounts, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
 export interface RunningCall { callId: string; conversationId: string }
@@ -303,7 +303,7 @@ export class CallLog {
     const pc = thisPc(this.s);
     const reachable = (device: CallJoin) => !isOutsideLeg(device) && Boolean(device.pc && device.pc !== pc && quiet(() => this.s.devices.online(device.pc!), false));
     const joined = (this.record(call.conversationId, call.id)?.joined ?? []).filter(reachable);
-    const away = joined.find((device) => !otherPerson(this.s, device.pc!));
+    const away = joined.find((device) => !otherPerson(this.s, device.pc!) && takesPart(this.s, call.conversationId, device.pc));
     if (!away) { // other people are still in – the call stays with this PC, its row says the holder is out
       if (!joined.length) return false;
       call.holder.off();
@@ -352,7 +352,7 @@ export class CallLog {
   private noted(message: Message): void {
     const noted = notedDevice(message);
     const call = noted ? this.calls.get(noted.callId) : undefined;
-    if (!noted || !call || message.conversationId !== call.conversationId) return;
+    if (!noted || !call || message.conversationId !== call.conversationId || !noteCounts(this.s, call.conversationId, this.record(call.conversationId, call.id), noted)) return;
     this.write(call.rowId, (record) => applyNote(record, noted));
     const now = noted.left ? this.record(call.conversationId, call.id) : undefined;
     if (now && leaveEnds(notedLeave(now, noted), leaveChat(this.s, call.conversationId))) this.end(call.id);

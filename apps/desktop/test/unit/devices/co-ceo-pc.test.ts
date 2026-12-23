@@ -6,8 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
+import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { deviceNote } from '../../../src/runtime/calls/call-row.ts';
+import { callRecord, type CallJoin } from '../../../src/shared/model/call.ts';
 import { record } from './sync-net.ts';
-import { idOf, linkedPair } from './mesh-nodes.ts';
+import { idOf, linkedPair, settle } from './mesh-nodes.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
@@ -41,8 +45,8 @@ function whose(db: { run(sql: string, params: Array<string | number | null>): un
   for (const [id, n] of Object.entries(owners)) db.run('UPDATE devices SET user_n = ? WHERE id = ?', [n, id]);
 }
 
-/** Stan's PC, linked with his second PC, Lena's, a member's, and one whose row names no user. */
-function desk(users = TWO_CEOS) {
+/** Stan's PC, linked with his second PC, Lena's, a member's, and one whose row names no user. `[me, other]`: the two CEOs the other way round. */
+function desk(users = TWO_CEOS, [me, other] = [STAN, LENA]) {
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(record('stan_pc', { self: true }));
@@ -50,9 +54,9 @@ function desk(users = TWO_CEOS) {
   repo.upsert(record('max_pc', { personId: 'per_max' }));
   const numbers = createNumbers({ db: h.db, clock: h.clock, bus: h.bus, stampIds: true });
   h.services.numbers = numbers;
-  const lenas = entry(3, LENA, 'lena_pc');
-  numbers.join({ users, devices: [entry(1, STAN, 'stan_pc'), entry(2, STAN, 'stan_two'), lenas, entry(4, MAX, 'max_pc')] }, { user: STAN, device: 1 });
-  whose(h.db, { stan_two: STAN, lena_pc: LENA, max_pc: MAX, nobodys_pc: null });
+  const lenas = entry(3, other, 'lena_pc');
+  numbers.join({ users, devices: [entry(1, me, 'stan_pc'), entry(2, me, 'stan_two'), lenas, entry(4, MAX, 'max_pc')] }, { user: me, device: 1 });
+  whose(h.db, { stan_two: me, lena_pc: other, max_pc: MAX, nobodys_pc: null });
   const people = new PeopleRepo(h.db);
   for (const one of users) if (one.ref !== 'human') people.save({ id: one.ref!, name: one.name, title: '', avatar: { kind: 'initials', value: 'X' }, status: 'active', owner: false, role: one.role as 'ceo' | 'member', scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
   const calls: Array<{ to: string; method: string; params: Record<string, unknown> }> = [];
@@ -77,7 +81,7 @@ async function linked(owner: number) {
   whose(a.db, { [otherRow.id]: owner });
   a.mesh.register('test.own', async () => 'own');
   a.mesh.register('test.company', async () => 'company', ['ceo', 'coceo', 'employer'] as never);
-  return { give: (to: number) => numbers.put({ list: 'devices', entry: { ...theirs, user: to } }), ask: (method: string) => b.mesh.call(idOf(a), method, {}) };
+  return { a, b, give: (to: number) => numbers.put({ list: 'devices', entry: { ...theirs, user: to } }), ask: (method: string) => b.mesh.call(idOf(a), method, {}) };
 }
 
 test('over the mesh: a method is closed to another CEO\'s PC until it names it, and the refusal is true for a CEO', async () => {
@@ -94,6 +98,29 @@ test('over the mesh: a corrected row counts with the next call, both ways, on th
   assert.equal(await ask('test.company'), 'company');
   give(STAN);
   assert.equal(await ask('test.own'), 'own');
+});
+
+test('over the mesh: whose a PC is counts when the method runs, not when it was asked for', async () => {
+  const { a, ask, give } = await linked(STAN);
+  let asked: () => void = () => undefined;
+  let go: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => { asked = resolve; });
+  a.mesh.agreeFirst(() => { asked(); return new Promise((resolve) => { go = resolve; }); });
+  const own = ask('test.own');
+  await waiting;
+  give(LENA);
+  go();
+  await assert.rejects(own, code('forbidden'));
+});
+
+test('over the mesh: how a PC is woken is told only to its person\'s own PCs', async () => {
+  for (const [owner, told] of [[LENA, false], [STAN, true]] as const) {
+    const { a, b, ask } = await linked(owner);
+    a.mesh.updateSelf({ caps: { os: 'win32', wakeKey: 'wake_pub', macs: ['a4:bb:6d:01:02:03'] } });
+    await settle();
+    const seen = [b.mesh.list().find((device) => device.id === idOf(a))!.caps, await ask('device.caps') as Record<string, unknown>];
+    for (const caps of seen) assert.deepEqual([caps.os, 'wakeKey' in caps, 'macs' in caps], ['win32', told, told]);
+  }
 });
 
 test('commands, files, screen and security answers keep to the person\'s own PCs', () => {
@@ -223,4 +250,102 @@ test('the file a closed PC waits with names only the person\'s own devices, and 
   assert.deepEqual(pins(TWO_CEOS), ['fp_stan_two']);
   assert.deepEqual(pins(ONE_CEO), ['fp_lena_pc', 'fp_nobodys_pc', 'fp_stan_two'], 'one CEO: every linked PC of the company is theirs');
   assert.deepEqual(['stan_pc', 'stan_two', 'lena_pc', 'nobodys_pc', 'max_pc'].filter((id) => minePc(s(TWO_CEOS), id)), ['stan_pc', 'stan_two']);
+});
+
+/** A call this PC holds in a chat of `d`, and what another PC tells it: by the mesh (`note`, `signal`) or as a synced message (`synced`). */
+function call(d: ReturnType<typeof desk>, chat: string) {
+  Object.assign(d.services, { settings: { get: () => ({ profile: { name: 'Ava' } }) } });
+  const s = d.services as unknown as Parameters<typeof servePeer>[0];
+  const log = new CallLog(() => s);
+  const id = log.start(chat, { key: 'pc', name: 'office' });
+  const row = d.chats.messages(chat, { limit: 50 }).find((message) => callRecord(message)?.id === id)!.id;
+  const signals: unknown[] = [];
+  d.bus.on('calls.signal', (event) => signals.push(event));
+  const leg = (pc: string, key = 'pc'): CallJoin => ({ participant: `device:${key}`, name: pc, pc });
+  return {
+    log, id, signals, leg,
+    now: () => log.record(chat, id)!,
+    legs: () => (log.record(chat, id)!.joined ?? []).map((one) => `${one.pc}/${one.participant}`),
+    put: (joined: CallJoin[]) => writeCallRow(s, row, (record) => ({ ...record, joined })),
+    note: (from: string, more: Record<string, unknown> = {}) => servePeer(s, { op: 'note', conversationId: chat, callId: id, device: leg(from), left: false, ...more }, from, { live: () => true }),
+    synced: (device: CallJoin, left = false) => { d.chats.send(deviceNote(chat, id, device, left, left)); },
+    signal: (from: string) => servePeer(s, { op: 'signal', conversationId: chat, callId: id, from: `${from}/device:pc`, to: 'stan_pc/device:pc', data: { op: 'hello' } }, from, { live: () => true }),
+  };
+}
+
+test('a call: another CEO\'s PC takes part in a chat its person reads and in a meeting room, in no other', () => {
+  for (const [me, other] of [[STAN, LENA], [LENA, STAN]] as const) {
+    const d = desk(TWO_CEOS, [me, other]);
+    for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+    const chat = (agentIds: string[], more = {}) => d.chats.create({ agentIds, createdBy: 'human', title: 'Launch', ...more }).id;
+    const own = call(d, chat(['ag_tom'], { title: '' }));
+    for (const more of [{}, { left: true, hungUp: true }]) assert.throws(() => own.note('lena_pc', more), code('forbidden'));
+    assert.throws(() => own.signal('lena_pc'), code('forbidden'));
+    own.synced(own.leg('lena_pc'));
+    own.synced(own.leg('lena_pc'), true);
+    assert.deepEqual([own.legs(), own.now().endedAt, own.signals], [[], undefined, []], 'the call goes on as it was');
+    own.note('stan_two');
+    assert.deepEqual(own.legs(), ['stan_two/device:pc'], 'the person\'s own second PC');
+    for (const [name, where] of [['a chat they read', chat(['ag_tom', 'ag_ada'])], ['a meeting room', chat(['ag_tom'], { settings: { room: true } })]] as const) {
+      const open = call(d, where);
+      open.note('lena_pc');
+      assert.deepEqual(open.legs(), ['lena_pc/device:pc'], name);
+      open.note('lena_pc', { left: true });
+      assert.deepEqual([open.legs(), open.now().endedAt], [[], undefined], name);
+      open.synced(open.leg('lena_pc'));
+      assert.deepEqual(open.legs(), ['lena_pc/device:pc'], `${name}, synced`);
+    }
+  }
+});
+
+test('a call in a chat of two CEOs takes the other one\'s PC, and its signal once it is in', () => {
+  const d = desk();
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+  d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_lena', 'human', 1)", [chat]);
+  const c = call(d, chat);
+  c.note('lena_pc');
+  c.signal('lena_pc');
+  assert.deepEqual([c.legs(), c.signals.length], [['lena_pc/device:pc'], 1]);
+  assert.throws(() => c.note('nobodys_pc'), code('forbidden'));
+});
+
+test('a leave counts only for a leg that is in the call, an agent\'s picture among them', () => {
+  const d = desk();
+  for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+  const c = call(d, d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id);
+  const picture = c.leg('lena_pc', 'picture-ag_tom');
+  for (const leave of [() => c.note('lena_pc', { device: picture, left: true }), () => c.synced(picture, true)]) {
+    c.put([c.leg('stan_two'), picture]);
+    leave();
+    assert.deepEqual([c.legs(), c.now().endedAt], [['stan_two/device:pc'], undefined]);
+  }
+});
+
+test('a hang-up ends a call between two people when it comes from one of them in it', () => {
+  const d = desk();
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+  d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_lena', 'human', 1)", [chat]);
+  const c = call(d, chat);
+  c.note('lena_pc', { left: true, hungUp: true });
+  c.synced({ ...c.leg('lena_pc'), personId: 'per_lena' }, true);
+  assert.equal(c.now().endedAt, undefined);
+  c.note('lena_pc');
+  c.note('lena_pc', { left: true, hungUp: true });
+  assert.notEqual(c.now().endedAt, undefined);
+});
+
+test('a call goes on at a PC whose person takes part in it, never at another', () => {
+  const d = desk();
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+  const next = (...pcs: string[]) => {
+    const c = call(d, chat);
+    c.put(pcs.map((pc) => c.leg(pc)));
+    c.log.end(c.id, 'pc');
+    return c.now().pc;
+  };
+  assert.equal(next('lena_pc', 'stan_two'), 'stan_two');
+  assert.equal(next('lena_pc'), 'stan_pc');
 });
