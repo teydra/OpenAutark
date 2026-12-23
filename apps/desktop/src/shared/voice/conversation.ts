@@ -21,8 +21,7 @@
 // quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
 // once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
-// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one.
-// add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
+// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
 // device that heard the person's newest line of it: a person's line of my call said on another device makes this one
@@ -109,8 +108,8 @@ export class VoiceSessions {
       chat.release = release;
       const taking = callId ? { conversationId, callId } : { conversationId };
       const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
-      if (!this.chats.includes(chat)) { this.endCall(call?.callId); throw new Error('Voice conversation was cancelled.'); }
-      chat.callId = call?.callId;
+      if (!this.chats.includes(chat)) { this.endCall(call?.callId, conversationId); throw new Error('Voice conversation was cancelled.'); }
+      chat.callId = call?.callId ?? chat.callId;
       chat.holder = call?.holder;
       chat.joined = call?.joined === true;
       chat.starting = false;
@@ -408,8 +407,10 @@ export class VoiceSessions {
     this.publish();
   }
 
-  private endCall(callId: string | undefined): void {
-    if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
+  /** Leaves the call. `unawaited`: only the late answer of a cancelled start there named it – a chat the person started there since leaves it when it ends. */
+  private endCall(callId: string | undefined, unawaited?: string): void {
+    const next = unawaited === undefined ? undefined : this.chats.find((chat) => chat.conversationId === unawaited);
+    if (next) next.callId ??= callId; else if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
   }
 
   private clearTimer(chat: Chat): void {

@@ -11,15 +11,18 @@ import { connectionFailure } from '../../lib/rpc-error.ts';
 type Call = typeof rpc.call;
 type Ask = (method: string, params: object, timeoutMs?: number) => Promise<unknown>;
 
-/** `asked`: whether the PC took the start is not known yet, `left`: the person hung up – a late word of it still says this one. */
-interface Stay { id: string; state: 'asked' | 'in' | 'left' }
+/** `asked`: its start is on the way, `lost`: the connection lost the answer – the PC may have taken it, `left`: the person hung up – a late word of it still says this one. `nth`: which Join of this page it is. */
+interface Stay { id: string; nth: number; state: 'asked' | 'lost' | 'in' | 'left' }
+let joins = 0;
 const stays = new Map<string, Stay>();
 /** Calls remembered at most, the oldest go first. */
 const KEPT = 50;
 
-const newStay = (): string => [...crypto.getRandomValues(new Uint32Array(3))].map((part) => part.toString(36)).join('');
+const newStay = (state: Stay['state']): Stay => ({ id: [...crypto.getRandomValues(new Uint32Array(3))].map((part) => part.toString(36)).join(''), nth: ++joins, state });
 
+/** The call's stay is this one now – unless the person pressed Join again since: an answer that comes late never takes the newer one's place. */
 function keep(callId: string, stay: Stay): void {
+  if ((stays.get(callId)?.nth ?? 0) > stay.nth) return;
   stays.delete(callId);
   stays.set(callId, stay);
   if (stays.size > KEPT) stays.delete(stays.keys().next().value!);
@@ -42,10 +45,11 @@ async function ask(call: Ask, method: string, params: { stay?: string }, timeout
   }
 }
 
-/** A start whose answer the connection lost is the same Join when it is asked again; any other is a new one. */
+/** A start whose answer the connection lost is the same Join when it is asked again; any other is a new one – also while the one before is on its way (hung up and pressed again). */
 async function start(call: Ask, params: { callId?: string }, timeoutMs?: number): Promise<unknown> {
   const before = params.callId === undefined ? undefined : stays.get(params.callId);
-  const stay: Stay = before?.state === 'asked' ? before : { id: newStay(), state: 'asked' };
+  const stay = before?.state === 'lost' ? before : newStay('asked');
+  if (stay.state === 'lost') stay.state = 'asked';
   if (params.callId !== undefined) keep(params.callId, stay);
   try {
     const answer = await ask(call, 'calls.start', { ...params, stay: stay.id }, timeoutMs) as { callId: string };
@@ -53,7 +57,7 @@ async function start(call: Ask, params: { callId?: string }, timeoutMs?: number)
     keep(answer.callId, stay);
     return answer;
   } catch (error) {
-    if (!connectionFailure(error) && stay.state === 'asked') stay.state = 'in'; // the PC answered: no more the same Join
+    if (stay.state === 'asked') stay.state = connectionFailure(error) ? 'lost' : 'in'; // the PC answered: no more the same Join
     throw error;
   }
 }
@@ -61,7 +65,7 @@ async function start(call: Ask, params: { callId?: string }, timeoutMs?: number)
 /** A spoken line says its call's stay; one that no call was started for opens its own, and the end then says that. */
 async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: number): Promise<unknown> {
   const { speech } = params;
-  const stay: Stay | undefined = speech.call === undefined ? { id: newStay(), state: 'in' } : stays.get(speech.call);
+  const stay: Stay | undefined = speech.call === undefined ? newStay('in') : stays.get(speech.call);
   if (!stay) return call('messages.send', params, timeoutMs);
   const message = await call('messages.send', { ...params, speech: { ...speech, stay: stay.id } }, timeoutMs) as { meta?: { call?: { id?: string } } } | undefined;
   const callId = message?.meta?.call?.id;
