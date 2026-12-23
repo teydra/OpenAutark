@@ -154,6 +154,31 @@ for (const sender of [SECOND, MAXS]) {
   });
 }
 
+for (const sender of [SECOND, MAXS]) {
+  for (const owns of [false, true]) {
+    test(`from ${sender === MAXS ? 'a member\'s PC' : 'a CEO\'s PC'}: a device waits while its person's number is that of another one here, ${owns ? 'who has a device' : 'who has none'}, and arrives under its own`, async () => {
+      const net: Net = new Map();
+      const here = pc(net, STANS);
+      const there = pc(net, sender);
+      await here.pull(sender, true);
+      await there.pull(STANS, true);
+      await here.say({ user: person(NEW, 'per_other') }, ...(owns ? [{ device: entry(8, NEW, 'other_pc') }] : []));
+      there.numbers.take({ users: [...PEOPLE, person(NEW, 'per_new')], devices: [] });
+      await settle();
+      await there.say({ device: entry(9, NEW, 'new_pc') });
+      const left = await here.pull(sender);
+      assert.deepEqual([here.numbers.user(NEW)?.ref, here.ownerOf('key_new_pc')], ['per_other', undefined], 'not the other person\'s');
+      assert.ok(left.some(([kind, key]) => kind === 'devices' && key === '9'), 'asked for again');
+      await there.pull(STANS); // the other way of the same link: from here on both number them alike
+      assert.deepEqual(await here.pull(sender), [], 'nothing is left to ask for');
+      const refOf = (side: Pc, key: string) => side.numbers.user(side.ownerOf(key) ?? -1)?.ref;
+      for (const side of [here, there]) assert.deepEqual([refOf(side, 'key_new_pc'), refOf(side, 'key_other_pc')], ['per_new', owns ? 'per_other' : undefined]);
+      assert.deepEqual(...([here, there].map((side) => ['per_other', 'per_new'].map((ref) => side.numbers.userOf(ref)?.n)) as [unknown, unknown]));
+      assert.deepEqual([await here.pull(sender), await there.pull(STANS)], [[], []]);
+    });
+  }
+}
+
 test('a device whose person the other PC does not know either stays there until it does', async () => {
   const net: Net = new Map();
   const here = pc(net, STANS);
