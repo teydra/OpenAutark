@@ -10,7 +10,7 @@ import { VOICE_VIDEO_ENGINE, type LookTile } from '../../../shared/model/call-sh
 import { liveStates } from '../../calls/call-live-store.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { callShare } from './call-view.ts';
-import type { LegPeer } from './media-leg.ts';
+import type { LegPeer } from './leg-peer.ts';
 import { peopleVideo } from './people-call.ts';
 import { composed } from './seen-video.ts';
 import { shareSeenBy } from './share-link.ts';

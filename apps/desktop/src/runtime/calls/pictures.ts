@@ -9,7 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { PICTURE_LEG, type CallDevice } from '../../shared/model/call.ts';
+import type { CallDevice } from '../../shared/model/call.ts';
+import { PICTURE_LEG } from '../../shared/model/picture-leg.ts';
 import type { LegPeople, PictureOver, PictureSource } from '../../shared/model/call-picture.ts';
 import type { Host } from '../host.ts';
 import type { RuntimeServices } from '../contracts.ts';

@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callDeviceNames, callDevices, callRecord, callSignal, isNobodysKey, pictureAgent, pictureLegs, PICTURE_LEG, type CallJoin, type CallRecord } from '../../../src/shared/model/call.ts';
+import { callDeviceNames, callDevices, callRecord, callSignal, isNobodysKey, type CallJoin, type CallRecord } from '../../../src/shared/model/call.ts';
+import { pictureAgent, pictureLegs, PICTURE_LEG } from '../../../src/shared/model/picture-leg.ts';
 import { audioEpoch, audioLegs } from '../../../src/shared/model/call-audio.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';

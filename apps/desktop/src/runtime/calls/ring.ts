@@ -14,7 +14,8 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { RING_MS, SHORT_CALL_WHY, ringBody, callDeviceNames, callHolder, callRecord, callState, pictureAgent, pictureLegs, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
+import { RING_MS, SHORT_CALL_WHY, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
+import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';

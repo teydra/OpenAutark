@@ -23,6 +23,7 @@
 
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
+import { pictureAgent } from './picture-leg.ts';
 
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
@@ -222,11 +223,6 @@ export const AUDIO_PORT_LEG = 'audio-port';
 /** The device key of the call's seat in a Meet, Teams or Zoom meeting (runtime/calls/outside/bridge.ts): it has sound, but is nobody's device – it never holds the call nor keeps it running. */
 export const OUTSIDE_LEG = 'outside';
 export const isOutsideLeg = (leg: Pick<CallJoin, 'participant'>): boolean => leg.participant === `device:${OUTSIDE_LEG}`;
-/** The device key of an agent's own picture in a call, followed by the agent's id (runtime/calls/pictures.ts): what it shows there, sent like anyone's video. */
-export const PICTURE_LEG = 'picture-';
-/** The agent whose picture a leg is, else undefined. */
-export const pictureAgent = (leg: Pick<CallJoin, 'participant'>): string | undefined =>
-  (leg.participant.startsWith(`device:${PICTURE_LEG}`) && leg.participant.slice(`device:${PICTURE_LEG}`.length)) || undefined;
 /** A leg that is nobody's device: the seat in an outside meeting, an agent's picture. It never holds the call nor keeps it running. */
 export const isNobodysLeg = (leg: Pick<CallJoin, 'participant'>): boolean => isOutsideLeg(leg) || pictureAgent(leg) !== undefined;
 /** The same by a device's key. */
@@ -248,14 +244,11 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
   return (!record.holderOut && callHolder(record) === who) || (record.joined ?? []).some((device) => callHolder(device) === who);
 }
 
-/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). An agent's picture is no device: pictureLegs. */
+/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). An agent's picture is no device: picture-leg.ts. */
 export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut' | 'signs'>>): CallJoin[] {
   const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
   return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? []).filter((leg) => pictureAgent(leg) === undefined)];
 }
-
-/** The agents' pictures in the call now, each one leg. */
-export const pictureLegs = (record: Pick<CallRecord, 'joined'>): CallJoin[] => (record.joined ?? []).filter((leg) => pictureAgent(leg) !== undefined);
 
 /**
  * Who is in the call by name, the holder first: one person's devices by device name ("Pixel", "Pixel and laptop",

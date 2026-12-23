@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { CallLiveState, VoiceEngineId } from '../../../src/shared/model/call-live.ts';
 import type { CallShare } from '../../../src/shared/model/call-share.ts';
 import { putLive } from '../../../src/ui/calls/call-live-store.ts';
-import type { LegPeer } from '../../../src/ui/chat/call/media-leg.ts';
+import type { LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import { PeopleSeen } from '../../../src/ui/chat/call/people-call.ts';
 import { takesVideo, VoiceSight } from '../../../src/ui/chat/call/voice-sight.ts';
 import type { rpc } from '../../../src/ui/lib/rpc.ts';

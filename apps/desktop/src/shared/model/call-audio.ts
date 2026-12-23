@@ -8,7 +8,8 @@
 // Nothing plays or sends by this yet: the pages and the Android app do not read `audio` (calls.peers) until a later change.
 // Owns: the reading and the settling, as pure functions of the row. Never: writes a row, sends or plays audio.
 
-import { callHolder, pictureAgent, type CallRecord } from './call.ts';
+import { callHolder, type CallRecord } from './call.ts';
+import { pictureAgent } from './picture-leg.ts';
 
 /** The row fields the sound is read from. */
 export type AudioRow = Pick<CallRecord, 'participant' | 'joined' | 'holderOut' | 'personId' | 'sound' | 'audioSeq'> & Partial<Pick<CallRecord, 'pc'>>;

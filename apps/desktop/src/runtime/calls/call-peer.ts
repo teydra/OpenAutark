@@ -17,7 +17,8 @@
 // Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, pictureAgent, pictureLegs, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { links } from '../devices/sync/home.ts';
