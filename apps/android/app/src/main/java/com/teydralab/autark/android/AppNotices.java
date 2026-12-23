@@ -52,14 +52,14 @@ public final class AppNotices {
     /** The app is on screen now (phoneuse/AskNotice: a question then needs no notification). */
     public static boolean onScreen() { return resumed; }
 
-    /** One 'notify' event's data ({kind, title, body, conversationId?, taskId?, toast?, route?, tag?, closeAfterMs?}) from the PC. */
+    /** One 'notify' event's data ({kind, title, body, conversationId?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
     public static void event(Context context, Map<String, Object> data) {
         if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
         if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
             cancel(context, PhoneRoutes.tag(null, Json.str(data, "conversationId"), Json.str(data, "taskId")));
             return;
         }
-        String route = PhoneRoutes.forNotice(Json.str(data, "kind"), data.get("toast"), Json.str(data, "conversationId"), Json.str(data, "route"));
+        String route = PhoneRoutes.forNotice(Json.str(data, "kind"), data.get("toast"), data.get("push"), Json.str(data, "conversationId"), Json.str(data, "route"));
         if (route == null) return;
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
         Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
