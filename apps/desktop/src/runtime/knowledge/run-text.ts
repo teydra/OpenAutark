@@ -10,7 +10,7 @@ import { outcome, outputText, wholeOutput } from '../context/items.ts';
 import { dueText, profileZone, stampText } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 import type { RunPlace } from './acl.ts';
-import { answerOf, runName } from './search.ts';
+import { answerOf, runName } from './saved-runs.ts';
 
 export interface SavedRunRow extends RunPlace {
   id: string; trigger: string; engine: string | null; model: string | null; status: string;

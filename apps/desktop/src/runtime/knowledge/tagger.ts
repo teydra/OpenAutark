@@ -15,7 +15,7 @@ import { helperOf } from '../day/helper.ts';
 import { profileZone } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 import type { RunPlace } from './acl.ts';
-import { partOf } from './search.ts';
+import { partOf } from './saved-runs.ts';
 
 /** A chat is tagged once this many of its lines are untagged, at most BATCH lines at a time. */
 export const TAG_FROM = 30;

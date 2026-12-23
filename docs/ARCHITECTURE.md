@@ -1209,7 +1209,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
   - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
-    teammates (`knowledge/search.ts turnHits`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    teammates (`knowledge/saved-runs.ts`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
     line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
     take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
     and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
