@@ -26,6 +26,7 @@ import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
 import type { Numbers } from '../numbers/types.ts';
+import { keepHand } from './profile-pc.ts';
 import type { Accepted } from './requests.ts';
 
 export interface AcceptDeps {
@@ -91,6 +92,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   }
   const entry = numbers.deviceByKey(info.pub); // the certificate names the stored user: only ever the one Accept named
   if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
+  keepHand(deps.db, entry, accepted.byHand === true && user === self.user);
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   if (old.length) deps.endPhones?.(old);
@@ -123,7 +125,7 @@ const SIG = '_'.repeat(86);
  * Before anything is written: the grant as it will be, with the longest value wherever only storing gives the real one (the
  * numbers, a new person's id) and blanks for the signatures. It may come out a little longer than the real one, never shorter.
  */
-function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, alone, except, room = GRANT_MAX }: Accepted): void {
+function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, room = GRANT_MAX }: Accepted): void {
   const known = user === undefined ? undefined : numbers.user(user);
   const owner: RowUser = known ? rowUserOf(known)
     : { n: BIG, kind: 'human', name: (newPerson?.name ?? '').slice(0, 80), role: 'member', ref: newId('per', LATE), manager: BIG, addedAt: LATE };
@@ -142,7 +144,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
       devices: [...devices.filter((row) => row.key !== info.pub), { ...device, ...(info.kind === 'pc' && info.addresses.length ? { addresses: info.addresses.slice(0, 8) } : {}) }],
       removed,
     }),
-    ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }), ...(alone ? { alone: true } : info.kind === 'pc' && except ? { account: true } : {}), // account: service.ts
+    ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }),
   });
   if (length <= room) return;
   const name = plainLabel(info.name) || 'this device';

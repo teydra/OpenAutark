@@ -1,13 +1,14 @@
-// A person's chat line that says only stop or pause ("Stopp", "Pausier dein Team", "Stop all work") pauses the agents it
+// A person's chat line that says only pause ("Pause", "Pausier dein Team", "Pause all work") pauses the agents it
 // reaches and everyone under them at once, in the delivery itself: no agent turn has to read it first, so no queued wake
 // and no usage-limit retry runs before it (audit 20.12.2026: "Pausier dein Team" took ~3 h, 17 wakes were deleted by
 // hand). Their unclaimed wakes (retries among them) go and their running turns stop as the person's Stop; Resume is the
-// person's, as after the Pause button. Owns: the word rule and that cascade. Never: a line with anything else in it.
+// person's, as after the Pause button. "Stop" is no such word (Stanislaus, 23.12.2026): that line goes to the agent like any
+// other, and it decides. Owns: the word rule and that cascade. Never: a line with anything else in it.
 
 import type { DeliveryDeps } from './delivery-route.ts';
 
-const STOP = new Set(['stop', 'stopp', 'stoppe', 'stoppt', 'stopt', 'stoppen', 'pause', 'pausier', 'pausiere', 'pausiert', 'pausieren', 'anhalten']);
-/** What may stand beside the stop word: whom it is for and fillers – any other word makes it an ordinary line ("Stop the build"). */
+const PAUSE = new Set(['pause', 'pausier', 'pausiere', 'pausiert', 'pausieren']);
+/** What may stand beside the pause word: whom it is for and fillers – any other word makes it an ordinary line ("Pause the build"). */
 const AROUND = new Set(['bitte', 'please', 'jetzt', 'now', 'sofort', 'mal', 'alle', 'alles', 'all', 'everyone', 'everybody', 'everything',
   'dein', 'deine', 'euer', 'eure', 'your', 'the', 'das', 'die', 'team', 'arbeit', 'work', 'agents', 'agenten', 'ihr', 'du', 'und', 'and', 'nein', 'no']);
 
@@ -25,17 +26,17 @@ function distance(a: string, b: string, max: number): number {
 
 /** Build list 6A3: dictation spells the pause word its own way ("Pauseier mal dein Team", "pausir"): a word of five letters
  *  or more starting with "paus" and at most two letters off one of them counts as that word. */
-function isStopWord(word: string): boolean {
-  if (STOP.has(word)) return true;
-  if (word.length < 5 || !word.startsWith('paus')) return false; // a stop is short and heard right; "stopfen" is no stop
-  for (const stop of STOP) if (stop.startsWith('paus') && distance(word, stop, 2) <= 2) return true;
+function isPauseWord(word: string): boolean {
+  if (PAUSE.has(word)) return true;
+  if (word.length < 5 || !word.startsWith('paus')) return false;
+  for (const pause of PAUSE) if (distance(word, pause, 2) <= 2) return true;
   return false;
 }
 
 export function isPauseLine(text: string): boolean {
   if (text.includes('?')) return false;
   const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
-  return words.length <= 6 && words.some(isStopWord) && words.every((word) => isStopWord(word) || AROUND.has(word));
+  return words.length <= 6 && words.some(isPauseWord) && words.every((word) => isPauseWord(word) || AROUND.has(word));
 }
 
 /** Pauses `agentIds` and everyone under them; their names. */

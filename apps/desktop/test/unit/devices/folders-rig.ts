@@ -49,7 +49,8 @@ export class Device {
     return this;
   }
   remove(rel: string): this { rmSync(this.file(rel)); return this; }
-  read(rel: string): string | undefined { return existsSync(this.file(rel)) ? readFileSync(this.file(rel), 'utf8') : undefined; }
+  /** undefined while it is not there, also in the moment the sync puts a new version in its place. */
+  read(rel: string): string | undefined { try { return readFileSync(this.file(rel), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } }
   tree(): Record<string, string> { return treeOf(this.root); }
   conflicts(): string[] { return this.folders.list().flatMap((folder) => folder.conflicts.map((one) => one.path)); }
 }

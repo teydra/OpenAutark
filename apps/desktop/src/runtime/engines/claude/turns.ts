@@ -3,7 +3,8 @@
 // once each was answered or the CLI ended), one that comes while the turn is set up goes into the first request; a line counts
 // as taken only at the model request after the CLI replayed it (live 08.12.2026, 2.1.337: the replay comes when the CLI takes
 // the line, not when it reads it from stdin). B-080: set_model switches the model of its next request (ranOn: once one ran on it);
-// a Stop is an interrupt request and the turn returns after 3 s at the latest. Split from engine.ts, which builds the command.
+// a Stop withdraws the steered lines the CLI has not taken, interrupts it, and the turn returns at its next result or after 3 s
+// (kept.ts interrupt). Split from engine.ts, which builds the command.
 // Sicher-Runde 19.11.2026: in Secure mode the CLI's can_use_tool requests are answered on the same stdin (permissions.ts hostRequests).
 // 23.12.2026: so stdin is not ended while a steered line is still to be answered: the CLI refuses each step it cannot ask about
 // ("Tool permission request failed: AbortError: Stream closed", real 2.1.356).
@@ -42,6 +43,7 @@ interface LiveTurn {
   asked?: { id: string; model: string; calls: number };
   /** uuid → `taken` of each steered line the CLI has not replayed yet. */
   waiting: Map<string, (() => void) | undefined>;
+  signal: AbortSignal;
   /** Its first answer is out and only lines it already has are answered yet: no line is taken any more. */
   closing?: true;
 }
@@ -90,9 +92,11 @@ export class ClaudeTurns {
     const starting = this.starting.get(runId);
     if (starting) { starting.push({ text, taken }); return true; }
     const stdin = this.running.get(runId)?.child.stdin;
-    if (!stdin || stdin.destroyed || stdin.writableEnded || this.live.get(runId)?.closing) return false; // the turn already answered: the next turn reads it
+    const turn = this.live.get(runId);
+    if (!stdin || stdin.destroyed || stdin.writableEnded || turn?.closing) return false; // the turn already answered: the next turn reads it
+    if (turn?.signal.aborted) return false; // stopped: the CLI could still start on it; the next turn reads it
     const uuid = this.deps.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
-    this.live.get(runId)?.waiting.set(uuid, taken);
+    turn?.waiting.set(uuid, taken);
     stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
     return true;
@@ -144,7 +148,7 @@ export class ClaudeTurns {
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(secure?.waited ? secure.waited.stamp(event) : event); } catch { /* isolate */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
     const parser = new ClaudeStreamParser(emit, this.deps.now);
-    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map() };
+    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map(), signal: input.signal };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).
     const stdin = lease.child.stdin;
@@ -161,6 +165,7 @@ export class ClaudeTurns {
     const asks = Boolean(host || input.ends); // the CLI may still ask on this stream: for a step, or whether a sent message ends the turn
     let late: NodeJS.Timeout | undefined;
     let broken = false;
+    let interrupted = false;
     let lines = 0;
     let open = true; // the turn has not returned yet; afterwards the lines of a CLI ending by itself are not part of it
     let stopWaiting = () => {};
@@ -208,7 +213,8 @@ export class ClaudeTurns {
         }
         // Steered lines (17:09) are taken into this turn or answered as their own: no more input, then each
         // answer (one result per line) or the CLI's end – a steered line is never left unanswered.
-        if (results > (this.steered.get(input.runId) ?? 0)) { if (result) resolve(); }
+        // After a Stop nothing more is answered: the interrupted answer's result ends the turn.
+        if (interrupted || results > (this.steered.get(input.runId) ?? 0)) { if (result) resolve(); }
         else if (asks && !result) return; // a late line is being answered
         else {
           const end = () => { if (stdin && !stdin.writableEnded) { try { stdin.end(); } catch { /* gone */ } } };
@@ -220,10 +226,9 @@ export class ClaudeTurns {
       }, () => { broken = true; resolve(); }, LINE_MAX + first.length * 2); // --replay-user-messages echoes the first request, images and all
       lease.exited.then(() => resolve());
     });
-    let interrupted = false;
     const onAbort = () => {
       interrupted = true;
-      interrupt(lease, stopWaiting); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
+      interrupt(lease, stopWaiting, turn.waiting.keys()); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
     };
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {

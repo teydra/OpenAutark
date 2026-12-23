@@ -25,7 +25,7 @@ public final class Membership {
     public final Map<String, Object> row;
     /** The company's private key (pkcs8, as the grant carries it), or null. */
     public final String privateKey;
-    /** The person accepted this phone for this company only: it never asks here for the account's others (MoreCompanies). */
+    /** The person accepted this phone for this company only. */
     public final boolean alone;
 
     private Membership(Proofs.Cert cert, String name, Map<String, Object> row, String privateKey, boolean alone) {

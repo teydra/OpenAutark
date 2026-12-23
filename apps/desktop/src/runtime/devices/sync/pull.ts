@@ -73,8 +73,8 @@ export class DeviceSync {
   /** The kind order: what a thing names is applied before it. */
   readonly order: Map<string, number>;
   readonly pageSize: number;
-  /** Lists exchanged on this link. */
-  private readonly greeted = new Set<string>();
+  /** Lists exchanged on this link; one taken out (apply.ts) exchanges them again before its next pull. */
+  readonly greeted = new Set<string>();
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();

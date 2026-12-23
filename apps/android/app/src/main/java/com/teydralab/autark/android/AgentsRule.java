@@ -32,6 +32,9 @@ final class AgentsRule {
     /** Untouched, and nothing set up beneath it: off, but an agent may still ask the person for it, on the phone. Their no ends that. */
     static boolean asks(Choice choice, boolean anything) { return choice == Choice.NONE && !anything; }
 
+    /** Its screen shows off only because the person never agreed to phone use: an agent may still ask for it here, until they say no to that. */
+    static boolean screenAsks(Choice choice, boolean wanted, boolean agreed) { return choice != Choice.OFF && wanted && !agreed; }
+
     static Screen screenShown(Choice choice, boolean wanted, boolean agreed, boolean service) {
         if (!wanted || choice == Choice.OFF) return Screen.OFF;
         if (agreed && service) return Screen.ON;

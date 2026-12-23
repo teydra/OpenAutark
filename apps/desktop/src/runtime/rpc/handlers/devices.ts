@@ -25,6 +25,7 @@ import type { DeviceMesh } from '../../devices/mesh.ts';
 import { foldersOf } from '../../devices/folders/service.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
+import { recordShutdownRuns } from '../../runs/journal.ts';
 import { fromMain } from './security.ts';
 import { atThisPc, isPersonScope } from '../../security/rpc-guard.ts';
 import { setMemberPcSecurity } from '../../security/pc-security.ts';
@@ -65,13 +66,19 @@ export const pushHandlers = {
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
 const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake'>>;
 
-/** devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC). */
+/**
+ * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC).
+ * When the system ends the session it may end this process before the runtime's own stop: the turns it cuts off are named first, so
+ * the next start takes them for no crash (agents/turn-cuts.ts).
+ */
 async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sleeper: boolean }> {
   if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', "devices.bye is the desktop app's own step right before it stops.");
   const o = input(params);
   onlyKeys(o, ['reason']);
   const reason = optOneOf(o, 'reason', AWAY_REASONS) ?? bad('reason', 'quit, update or session-end');
   const s = ctx.services;
+  const cut = reason === 'session-end' ? s.dispatcher.activity().map((run) => run.runId) : [];
+  if (cut.length) try { recordShutdownRuns(s, cut); } catch (error) { s.log.warn('cut-off runs not recorded', { runs: cut.length, error: String(error) }); }
   await meshOf(ctx).bye?.(reason);
   const written = writeWakeFile(s.paths.data, currentWakeFile(s)); // W: my phones wake it too; 0.3.19: none while "Wake while closed" is off
   return { ok: true, sleeper: reason === 'quit' && written };

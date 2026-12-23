@@ -33,7 +33,6 @@ const STUBS: Record<string, string> = {
   'calls/KnockChip.tsx': part('KnockChip'),
   'calls/Roster.tsx': part('Roster'),
   'calls/ShareStrip.tsx': part('ShareStrip'),
-  'calls/StopBanner.tsx': part('StopBanner'),
   'calls/FloorQueue.tsx': part('FloorQueue'),
   'pwa/native-port.ts': `export const nativeCan = () => true; export const onNative = () => {}; export const askNative = async (type, ask, waitMs, none) => none; export const sendNative = (msg) => { (globalThis.sent ??= []).push(msg); return true; };`,
 };

@@ -197,7 +197,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
   assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'ai.taskSpendUsd': null,
-    'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
+    'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
 test('2.1.100: the person\'s own texts for models travel, one taken out goes everywhere; at the first link both PCs\' texts stay', async () => {
@@ -332,9 +332,9 @@ test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on 
   const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
   link(a, b);
   await settled();
-  edit(a, { calls: { audioPort: true, audioPortNumber: 5555, stopWords: ['halt'] } });
+  edit(a, { calls: { audioPort: true, audioPortNumber: 5555, floor: { mode: 'off' } } });
   await settled();
-  assert.deepEqual((b.store.current as unknown as { calls: Record<string, unknown> }).calls, { stopWords: ['halt'] });
+  assert.deepEqual((b.store.current as unknown as { calls: Record<string, unknown> }).calls, { floor: { mode: 'off' } });
   await send(b, a, [unit(a, 'calls.audioPort', true, 900, 99_000)]); // a PC on an older build still sends it
   assert.equal((b.store.current as unknown as { calls: Record<string, unknown> }).calls.audioPort, undefined);
   assert.equal(await heldOf(b, 'calls.audioPort'), undefined, 'and it goes no further');

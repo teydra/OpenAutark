@@ -186,6 +186,32 @@ sandbox the folder and web limits do not hold for them (on a PC that is so for C
 "allow everything" mode for root, and the user in the phone's Linux looks like root, so there Autark answers each of its questions with yes.
 Android's wall around the app stays in every case; inside it an agent reaches everything Autark keeps on the phone.
 
+## Your code on the phone
+
+**git.** An agent on the phone clones a private repository at github.com, commits, pulls and pushes with the GitHub sign-in the person
+gave Autark once under Settings › Apps › GitHub. It has the rights for that already. Without one, git's answer is a
+sentence that says where to sign in. An employee's phone does not get the company's stored sign-ins, so there it says the same.
+Commits carry the name git is told, as on a PC; where nobody told it one, "Autark".
+
+**How the token travels.** It is the same on a phone and on a PC. `engines/git-signin.ts` names `wf git-credential` to git as the helper for
+`https://github.com`, through git's own variables, in every agent's shell. git runs it, it asks the runtime (`github.credential`), and the runtime
+answers only an agent of its own company, by the proof that agent's shell carries until the runtime restarts. In Trust mode the agent just
+works; in Secure mode the person is asked under the switch for sign-ins. The token goes through git's pipe as a ready header marked as not to
+be kept: Autark puts it in no file, log, argument or environment, and git's own `store` and `cache` leave it alone. Any other helper that git
+has for github.com is handed it with that mark. Another host, `http` or a redirect gets nothing. git 2.46 or newer can take it so; the phone
+has one, and an older git on a PC works as it did before. **What this does not hide:** an agent may run the helper itself. Its commands go
+through Autark's own shell, with Claude Code and Codex too, and that masks the token on its way to the model like every stored secret. But any
+command an agent writes can use it. The switch is the control.
+
+**The Files app.** While the phone's Linux is set up, Android's own Files app has "Autark" among its places: the agents' work folder
+(`Workforce`), to open, copy in and out, make a folder, rename and delete. `WorkFolders.java` holds the one rule. The runtime's data, sign-ins and keys lie
+beside that folder and have no name there. A name that begins with a dot and a link are not shown and not followed. So a repository
+copied out comes without its `.git`: to take a whole one along, let the agent push or pack it. Moving to another app copies and deletes file
+by file, each folder after what was in it ([MoveJob]), and what is not shown would be gone unseen. So two kinds of folder are not deleted there:
+one with a repository in it, and one that shows no file at any depth and is not empty (a `.env`). Moving such a folder takes along files that are shown and stops
+there; the hidden ones stay on the phone, and in a repository `git restore .` brings the committed files back. An agent deletes what stayed.
+A clone an agent puts elsewhere in its home folder is not shown.
+
 ## What was measured
 
 Runs 50980135664, 50981129569 and 50983275168, 22 Dec 2026; a range is the lowest and highest of the three. The emulators have 4 processors and 6 GB of
@@ -353,8 +379,8 @@ anywhere else in the Linux.
    phone". *Your own plan works on the phone.*
 4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
    Android's limit. *It is back by itself after a restart.*
-5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.
-   *Work on a repository from the train.*
+5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
+   from the phone's Files app. *Work on a repository from the train.*
 6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
 
@@ -384,9 +410,13 @@ It runs for changes to the phone's own part and to what decides the runtime's ar
 `turn.mjs` drives the turns. The model is a stand-in on the phone that asks for real steps – write a script, `git init` and commit, run
 it, read the result – and answers only with what the steps gave; each step is then checked on disk. No key and no account takes part,
 so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-turns-api30`, `phonepc-logs-join-api30`, the same for 36).
+`git.mjs` lets an agent clone, push and pull a private repository with the Linux' own git. `github.mjs` stands in for github.com and demands the token;
+other hosts, `http`, a redirect and a refused question must get none, and the token is looked for in every process, file and log. It runs
+in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
 `own.mjs --process` starts the runtime alone, the way the app starts it.
 
+[MoveJob]: https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/refs/heads/main/src/com/android/documentsui/services/MoveJob.java
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
 [fgs-timeout]: https://developer.android.com/develop/background-work/services/fgs/timeout

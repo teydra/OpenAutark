@@ -22,6 +22,7 @@ import type { TaskStatus, TaskView } from '../../shared/model/tasks.ts';
 import { flag, integer, text, values, type Parsed } from './args.ts';
 import type { Rpc } from './client.ts';
 import { exportCommand } from './chat-files.ts';
+import { gitCredential } from './git-credential.ts';
 import { CliError } from './errors.ts';
 import { chatTitle, formatAgents, formatChats, formatMessage, formatMessages, formatTasks, formatTodos, namesOf } from './format.ts';
 import { loadAgents, resolveChat } from './resolve.ts';
@@ -67,6 +68,10 @@ export interface Command {
   options: readonly string[];
   /** Positional arguments after the command: [min, max]. */
   arity: readonly [number, number];
+  /** Run by a program, not by people: the help does not list it. */
+  hidden?: true;
+  /** This call is done without the runtime. */
+  nothingToDo?(parsed: Parsed): boolean;
   /** Runs until Ctrl+C, --count or --timeout and ends cleanly then (watch, events). */
   streams?: boolean;
   defaultTimeoutMs?(parsed: Parsed): number | undefined;
@@ -287,4 +292,4 @@ const agents: Command = {
   },
 };
 
-export const COMMANDS: Readonly<Record<string, Command>> = { call, chats, read, send, watch, todos, tasks, agents, events, export: exportCommand };
+export const COMMANDS: Readonly<Record<string, Command>> = { call, chats, read, send, watch, todos, tasks, agents, events, export: exportCommand, 'git-credential': gitCredential };
