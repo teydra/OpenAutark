@@ -76,10 +76,53 @@ def record(name, how, seconds=8):
     return result
 
 
+def healthy(name, times=12):
+    """How often is the card alive when it is opened anew?"""
+    feed, good = Host(), []
+    feed.start()
+    try:
+        for n in range(times):
+            adb('logcat', '-c')
+            adb('shell', f'am start -n com.autark.probe.mic/.Mic --es name {name}-o{n} --es how {MIC} --ei seconds 3')
+            time.sleep(7)
+            log = adb('logcat', '-d')
+            found = re.search(r'RESULT \S+ source \d: zeros ([\d.]+)%, rms \S+ sounding ([\d.]+)', log)
+            good.append((float(found[1]), f'{found[1]}% zeros/{found[2]} s/{log.count("was late delivering")} late') if found else (100, 'no result'))
+    finally:
+        feed.stop()
+    say(f'  alive in {sum(1 for zeros, _ in good if zeros < 60)} of {times} openings: ' + ' | '.join(text for _, text in good))
+    with open(f'{OUT}/{name}/card.txt', 'w') as file:
+        file.write(adb('shell', 'getprop | grep -iE "audio|alsa"; uname -r; cat /proc/asound/cards /proc/asound/pcm; su 0 dmesg | grep -iE "snd|sound|virtio" | tail -40'))
+
+
+def held(name):
+    """The card is opened until it lives, and stays open: does everyone who records afterwards hear?"""
+    adb('logcat', '-c')
+    adb('shell', 'am start -n com.autark.probe.mic/.Mic --ez hold true')
+    holds = []
+    for _ in range(100):
+        time.sleep(2)
+        holds = [line.split(': ', 1)[1] for line in adb('logcat', '-d', '-s', 'MICPROBE:I').splitlines() if 'HOLDS' in line]
+        if holds:
+            break
+    say('  ' + (holds[0] if holds else 'NEVER HOLDS'))
+    feed = Host()
+    record(name + '-quiet', f'{MIC},web')()
+    feed.start()
+    time.sleep(2)
+    for n in (1, 2):
+        for how in (MIC, CAM, VR, VC, 'web', f'web,{VR}', f'{VC},{VR}'):
+            record(f'{name}-{n}-{how.replace(",", "+")}', how, 5)()
+    feed.stop()
+    record(name + '-quiet-again', f'{VR},web')()
+
+
 def heard(name, kind):
     adb('install', '-r', '-g', APK, limit=180)
     adb('shell', 'svc power stayon true; wm dismiss-keyguard; input keyevent 82')
     record(name + '-warm', MIC, 3)()  # the first start of the page
+    if kind in ('healthy', 'held'):
+        return healthy(name) if kind == 'healthy' else held(name)
     feed = Inject() if kind == 'inject' else Host()
     try:
         record(name + '-silence', f'{MIC},web')()  # the control: no speech, no sound
@@ -143,7 +186,7 @@ def variant(name, flags, kind):
         log.close()
 
 
-for one in (('hidden-host', ['-qt-hide-window'], 'host'), ('headless-inject', ['-no-window'], 'inject'), ('headless-host', ['-no-window'], 'host'), ('hidden-inject', ['-qt-hide-window'], 'inject')):
+for one in (('held', ['-qt-hide-window'], 'held'), ('as-it-is', ['-qt-hide-window'], 'healthy'), ('two-cores', ['-qt-hide-window', '-cores', '2'], 'healthy'), ('no-virtio', ['-qt-hide-window', '-feature', '-VirtioSndCard'], 'healthy')):
     try:
         variant(*one)
     except Exception as error:

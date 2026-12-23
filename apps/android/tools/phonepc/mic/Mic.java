@@ -34,6 +34,7 @@ public final class Mic extends Activity {
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); take(intent); }
 
     private void take(Intent intent) {
+        if (intent.getBooleanExtra("hold", false)) startForegroundService(new Intent(this, Hold.class));
         String name = intent.getStringExtra("name"), how = intent.getStringExtra("how");
         int seconds = intent.getIntExtra("seconds", 8);
         if (name == null || how == null) return;

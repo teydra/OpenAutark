@@ -7,7 +7,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 PROBE_PASS="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; export PROBE_PASS # the key lives as long as this build
 keytool -genkeypair -keystore "$work/key" -storepass:env PROBE_PASS -alias probe -dname CN=probe -keyalg RSA -keysize 2048 -validity 100 2>/dev/null
 mkdir "$work/classes"
-javac -nowarn --release 11 -cp "$jar" -d "$work/classes" Mic.java
+javac -nowarn --release 11 -cp "$jar" -d "$work/classes" Mic.java Hold.java
 "$tools/d8" --min-api 31 --lib "$jar" --output "$work" $(find "$work/classes" -name '*.class')
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$work/a.zip"
 (cd "$work" && zip -q a.zip classes.dex)

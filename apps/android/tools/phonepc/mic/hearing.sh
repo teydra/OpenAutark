@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A build server becomes a room with an Android emulator in it whose microphone hears: `sound` first, then `start <where the phone's own sound goes>`.
 # sink "mic": whatever plays there is what the microphone hears; sink "out": nobody hears it. The emulator runs WITH its window, hidden on a
-# virtual screen: the one without a window (-no-window) has no way to this machine's sound.
+# virtual screen: the one without a window (-no-window) has no way to this machine's sound. And its sound card, opened anew, is dead most
+# of the time: a small app of ours holds it open once it lives (Hold.java), and a trial shows that speech is heard and that silence is silent.
 set -euo pipefail
 case "$1" in
 sound)
@@ -30,5 +31,20 @@ start)
   # the screen on and unlocked, as a person hands a phone over
   "$ANDROID_HOME/platform-tools/adb" shell 'svc power stayon true; wm dismiss-keyguard; input keyevent 82'
   grep -iE 'audio|microphone' "$RUNNER_TEMP/emulator.log" | sort | uniq -c | head -8 || true
+  adb="$ANDROID_HOME/platform-tools/adb"; probe=com.autark.probe.mic/.Mic
+  PATH="$JAVA_HOME_17_X64/bin:$PATH" bash "$(dirname "$0")/build.sh" "$RUNNER_TEMP/mic.apk"
+  "$adb" install -r -g "$RUNNER_TEMP/mic.apk" >/dev/null
+  "$adb" logcat -c; "$adb" shell "am start -n $probe --ez hold true" >/dev/null
+  timeout 240 bash -c 'until "$0" logcat -d -s MICPROBE:I | grep HOLDS; do sleep 2; done' "$adb" || { echo 'THE CARD NEVER CAME ALIVE'; "$adb" logcat -d | grep -E 'MICPROBE|AndroidRuntime|pcm_' | tail -60; exit 1; }
+  trial() { # name: what a plain recorder and a page hear in 6 s
+    "$adb" shell "am start -n $probe --es name $1 --es how 6,web --ei seconds 6" >/dev/null; sleep 12
+    "$adb" logcat -d -s MICPROBE:I | grep "RESULT $1 "
+  }
+  trial warm || true # the page's first start
+  setsid bash -c 'while :; do paplay --device=mic "$0"; done' "$RUNNER_TEMP/speech.wav" & feed=$!
+  sleep 1; spoken="$(trial spoken || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial quiet || true)"
+  printf '%s\n' "$spoken" "$quiet"
+  [ "$(grep -cE 'sounding [2-6]\.' <<<"$spoken")" = 2 ] && [ "$(grep -cE 'sounding 0\.[0-3]' <<<"$quiet")" = 2 ] || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; exit 1; }
+  "$adb" shell 'input keyevent HOME'
   ;;
 esac
