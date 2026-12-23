@@ -175,7 +175,8 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
  * the old exception for to-dos was a relic of steps that ran inside their parent's turn; runs are matched by the to-do's
  * own id). Anyone else – a colleague agent or Autark itself – never cuts another agent's turn: that turn gets a note at
  * once (takenLine), and the tool boundary refuses its further outside steps (tools/task-taken.ts). The one who made the
- * change hears nothing of its own change.
+ * change hears nothing of its own change. A turn cut here, now or after its grace, was not stopped by a person: it says so
+ * (interrupt's `taken`), so a server it left running on a done task goes on (tasks/ownership.ts afterTurn).
  */
 export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   const dispatcher = t.s.dispatcher;
@@ -185,7 +186,7 @@ export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by, undefined, true); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
-    dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+    dispatcher.interrupt(run.agentId, run.conversationId, true).catch((error: unknown) => {
       t.s.log?.warn('stopping the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
     });
   }
@@ -218,7 +219,7 @@ function cutAfterGrace(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServic
         const run = dispatcher.activity().find(item => item.agentId === agentId && item.runId === runId && item.taskId === taskId);
         if (!run) return; // the turn ended in time
         t.s.log?.warn('the turn on a taken task did not end in time – interrupting it', { taskId, agentId, runId });
-        dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+        dispatcher.interrupt(run.agentId, run.conversationId, true).catch((error: unknown) => {
           t.s.log?.warn('interrupting the turn on a taken task failed', { taskId, agentId, error: String(error) });
         });
       } catch (error) {

@@ -138,10 +138,10 @@ export class DispatcherImpl implements Dispatcher {
   // ------------------------------------------------------------------ control
 
   /** Stops the agent's main-lane turn (in that chat). B-057: never its splits – the person's Stop in a chat ends those itself (messages.stop). */
-  async interrupt(agentId: string, conversationId?: string): Promise<void> {
+  async interrupt(agentId: string, conversationId?: string, taken = false): Promise<void> {
     const entry = this.runs.get(agentId);
     if (!entry || (conversationId && entry.conversationId !== conversationId)) return;
-    this.personStop(entry, 'The turn was stopped.');
+    this.personStop(entry, 'The turn was stopped.', taken);
     await settleWithin([entry.finished], SETTLE_MS);
   }
 
@@ -156,9 +156,11 @@ export class DispatcherImpl implements Dispatcher {
     return true;
   }
 
-  /** The person's Stop of a running turn; its end is no idle moment for the quiet pickup. */
-  private personStop(entry: RunEntry, reason: string): void {
+  /** The person's Stop of a running turn; its end is no idle moment for the quiet pickup. `taken`: its task was ended or given
+   *  away – that never covers a Stop, whichever came first (TurnControl.taken). */
+  private personStop(entry: RunEntry, reason: string, taken = false): void {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
+    if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');
     if (!entry.split && entry.control.stopKind === 'human') saveClaim(this.deps.services(), entry);
     stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
