@@ -21,8 +21,11 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Logger } from '../contracts.ts';
 import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
 
-/** A mapping in place: the outside address and port, and how to remove it. */
-export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; remove(): Promise<void> }
+/**
+ * A mapping in place: the outside address and port, and how to remove it. Where several openings stand in one, `lease`
+ * is the shortest (it says when to renew) and `until` the moment the last of them ends (it says how long to remove).
+ */
+export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; until?: number; remove(): Promise<void> }
 
 export interface PortMapDeps {
   log: () => Logger;
@@ -256,13 +259,21 @@ export function hostOf(url: string): string {
 
 /**
  * Keeps one port mapped while it is wanted: `start` maps and renews at half the lease (one timer), `stop` removes it.
- * A renewal that fails (a router reboot, a lost packet) is tried again on the same timer (the work pace: 1, 2, 4 … minutes) while the port
- * is wanted. `onChange` hears the public base URL (undefined after a stop or a failed renewal).
+ * A try that fails is made again on the same timer (the work pace: 1, 2, 4 … at most every 30 minutes) while the port is
+ * wanted, the very first one too (23.12.2026, 5.1.7): right after a start the router may refuse once or the network may
+ * not be up yet, and a PC that gave up there stayed on the tunnel until its next start. `onChange` hears the public base
+ * URL when it changes (undefined after a stop or a failed renewal).
+ * What the router holds is kept apart from that URL: after a renewal it did not answer the lease before runs on, and a
+ * stop or another port removes that one too. Requests go one after another, so a map() that ends after its stop is
+ * removed by that stop, and an old removal never closes what a new start opened.
  */
 export class PortKeeper {
   private readonly map: Pick<PortMap, 'map'>;
   private readonly onChange: (url: string | undefined) => void;
   private current?: Mapped;
+  /** What the router may still have open for this port, by way, each until its lease ends (then it may be another's). */
+  private readonly held = new Map<string, { mapped: Mapped; until: number }>();
+  private queue: Promise<void> = Promise.resolve();
   private port = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private run = 0;
@@ -277,35 +288,49 @@ export class PortKeeper {
 
   async start(port: number): Promise<void> {
     if (this.port === port && this.current) return;
-    await this.stop();
+    const stopped = this.stop();
+    const run = this.run; // a stop or another start from here on ends this one
     this.port = port;
-    await this.renew(++this.run);
+    await stopped;
+    await this.renew(run);
   }
 
-  private async renew(run: number): Promise<void> {
-    const mapped = await this.map.map(this.port);
-    if (run !== this.run) { await mapped?.remove().catch(() => undefined); return; }
-    const before = this.current?.url;
-    this.current = mapped;
-    if (mapped?.url !== before) this.onChange(mapped?.url);
-    if (mapped) this.misses = 0;
-    else if (before || this.misses > 0) this.misses++; // it worked here before: the router comes back
-    else return; // no router maps ports here: nothing to wait for
-    const wait = mapped ? Math.max(60, mapped.lease / 2) * 1000 : againIn(this.misses, PACE.work);
-    this.timer = setTimeout(() => { this.timer = undefined; void this.renew(run); }, wait);
-    (this.timer as { unref?: () => void }).unref?.();
+  private renew(run: number): Promise<void> {
+    return this.inTurn(async () => {
+      if (run !== this.run) return;
+      const mapped = await this.map.map(this.port).catch(() => undefined);
+      if (mapped) this.held.set(mapped.via, { mapped, until: mapped.until ?? Date.now() + mapped.lease * 1000 });
+      if (run !== this.run) return; // the stop that came meanwhile has the next turn and removes it
+      const before = this.current?.url;
+      this.current = mapped;
+      if (mapped?.url !== before) this.onChange(mapped?.url);
+      if (run !== this.run) return; // onChange may stop it
+      this.misses = mapped ? 0 : this.misses + 1;
+      const wait = mapped ? Math.max(60, mapped.lease / 2) * 1000 : againIn(this.misses, PACE.work);
+      this.timer = setTimeout(() => { this.timer = undefined; void this.renew(run); }, wait);
+      (this.timer as { unref?: () => void }).unref?.();
+    });
+  }
+
+  private inTurn(work: () => Promise<void>): Promise<void> {
+    this.queue = this.queue.then(work).catch(() => undefined);
+    return this.queue;
   }
 
   async stop(): Promise<void> {
     this.run++;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    const mapped = this.current;
+    const said = this.current;
     this.current = undefined;
     this.port = 0;
     this.misses = 0;
-    if (!mapped) return;
-    this.onChange(undefined);
-    await mapped.remove().catch(() => undefined);
+    const removed = this.inTurn(async () => {
+      const open = [...this.held.values()].filter(({ until }) => until > Date.now());
+      this.held.clear();
+      await Promise.all(open.map(({ mapped }) => mapped.remove().catch(() => undefined)));
+    });
+    if (said) this.onChange(undefined);
+    await removed;
   }
 }

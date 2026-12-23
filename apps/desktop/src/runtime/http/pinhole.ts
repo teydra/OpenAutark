@@ -7,7 +7,8 @@
 // open in 'lan' mode with a global IPv6 address, a PortKeeper (the mapping's own)
 // keeps one pinhole per advertised global address (at most two): PCP MAP (RFC 6887) from that address to the default
 // IPv6 gateway (UDP 5351) first, then UPnP IGDv2 WANIPv6FirewallControl AddPinhole (found by SSDP on the IPv4 router).
-// Renewed at half the lease (PCP with the same nonce, UPnP with UpdatePinhole), removed when the listener closes.
+// Renewed at half the lease (PCP with the same nonce, UPnP with UpdatePinhole), removed when the listener closes – each
+// one still open for that port, also one whose last renewal got no answer.
 // Two IPv4-only networks behind carrier NAT still go through the tunnel: punching that needs ICE, which the phone app
 // left on purpose (WebRTC removed 02.12.2026). Everything here is best effort; one info line per changed result,
 // never with an address in it.
@@ -69,35 +70,48 @@ export function pcpAnswer(data: Buffer, nonce: Buffer): { lifetime: number } | {
   return data[3] === 0 ? { lifetime: data.readUInt32BE(4) } : { refused: data[3] };
 }
 
-interface Hole { via: 'pcp' | 'upnp-pinhole'; lease: number; remove(): Promise<void> }
+/** One pinhole the router opened: `key` is the way, router, address and port it was asked for, `id` UPnP's number of it. */
+interface Hole { via: 'pcp' | 'upnp-pinhole'; key: string; id?: string; port: number; lease: number; until: number; remove(): Promise<void> }
 
 export class Pinhole {
   private readonly deps: PinholeDeps;
-  /** PCP nonce and UPnP pinhole id per address: a renewal refreshes the same pinhole instead of adding one. */
+  /** PCP nonce per address and port, kept from the first request on: with another one the router refuses to renew, also when only its answer was lost. */
   private readonly nonces = new Map<string, Buffer>();
-  private readonly ids = new Map<string, string>();
+  /** What the router may still have open, each until its lease ends (then its id may be another's). */
+  private open: Hole[] = [];
   private said?: string;
   constructor(deps: PinholeDeps) { this.deps = deps; }
 
   /** Opens (or renews) the pinholes for `port`; undefined when this PC has no global IPv6 address or no router opens one. */
   async map(port: number): Promise<Mapped | undefined> {
     const addresses = globalIpv6(this.deps.interfaces).slice(0, MAX_IPV6);
-    if (!addresses.length) return undefined; // nothing to open: no line, no timer
+    if (!addresses.length) return undefined; // nothing to open: nobody is asked, no line
+    this.open = this.open.filter((hole) => hole.until > Date.now());
     const holes: Hole[] = [];
     const results: string[] = [];
     let firewall: Promise<{ type: string; control: string } | undefined> | undefined;
     for (const address of addresses) {
       try {
         const hole = await this.pcp(address, port, results) ?? await this.upnp(address, port, (firewall ??= this.firewall(results)), results);
-        if (hole) holes.push(hole);
+        if (!hole) continue;
+        holes.push(hole);
+        this.open = [...this.open.filter((old) => old.key !== hole.key || old.id !== hole.id), hole];
       } catch (error) { results.push(`error ${String((error as Error)?.name ?? 'Error')}`); }
     }
     this.say(holes.length, addresses.length, results);
     if (!holes.length) return undefined;
     return {
       url: `http://[${addresses[0]}]:${port}`, via: holes[0].via, lease: Math.min(...holes.map((hole) => hole.lease)),
-      remove: async () => { await Promise.all(holes.map((hole) => hole.remove().catch(() => undefined))); },
+      until: Math.max(...this.open.filter((hole) => hole.port === port).map((hole) => hole.until)),
+      remove: () => this.close(port),
     };
+  }
+
+  /** Removes every pinhole still open for `port`, not only those of the last try. */
+  private async close(port: number): Promise<void> {
+    const mine = this.open.filter((hole) => hole.port === port && hole.until > Date.now());
+    this.open = this.open.filter((hole) => hole.port !== port);
+    await Promise.all(mine.map((hole) => hole.remove().catch(() => undefined)));
   }
 
   private say(open: number, of: number, results: string[]): void {
@@ -114,31 +128,40 @@ export class Pinhole {
     return socket;
   }
 
+  /** A socket that sends from `address`; undefined when this PC does not have it (any more). */
+  private async from(address: string): Promise<Socket | undefined> {
+    const socket = this.socket('udp6');
+    const bound = await new Promise<boolean>((resolve) => {
+      socket.once('error', () => resolve(false));
+      try { socket.bind(0, address, () => resolve(true)); } catch { resolve(false); }
+    });
+    if (bound) return socket;
+    socket.close();
+    return undefined;
+  }
+
   /** PCP from `address` itself (the router checks the sender), to each default IPv6 gateway. */
   private async pcp(address: string, port: number, results: string[]): Promise<Hole | undefined> {
     const gateways = await (this.deps.routes6 ?? defaultGateways6)().catch(() => [] as string[]);
     if (!gateways.length) { results.push('pcp: no ipv6 gateway'); return undefined; }
-    const nonce = this.nonces.get(address) ?? randomBytes(12);
+    const own = `${address} ${port}`;
+    const nonce = this.nonces.get(own) ?? randomBytes(12);
+    this.nonces.set(own, nonce);
     const lease = this.deps.lease ?? 3600;
     for (const gateway of gateways) {
-      const socket = this.socket('udp6');
+      const socket = await this.from(address);
+      if (!socket) { results.push('pcp: cannot send from the address'); return undefined; }
       try {
-        const bound = await new Promise<boolean>((resolve) => {
-          socket.once('error', () => resolve(false));
-          try { socket.bind(0, address, () => resolve(true)); } catch { resolve(false); }
-        });
-        if (!bound) { results.push('pcp: cannot send from the address'); return undefined; }
         const answer = await ask(socket, gateway, PMP_PORT, pcpRequest(address, port, lease, nonce, this.deps.protocol), (data) => pcpAnswer(data, nonce)) as ReturnType<typeof pcpAnswer>;
         if (!answer) { results.push('pcp: no answer'); continue; }
         if ('refused' in answer) { results.push(`pcp: refused ${answer.refused}`); continue; }
         results.push('pcp: open');
-        this.nonces.set(address, nonce);
+        const granted = answer.lifetime || lease;
         const remove = async () => {
-          this.nonces.delete(address);
-          const s = this.socket('udp6');
-          try { await new Promise<void>((resolve) => { try { s.bind(0, address, () => resolve()); } catch { resolve(); } }); await ask(s, gateway, PMP_PORT, pcpRequest(address, port, 0, nonce, this.deps.protocol), (data) => pcpAnswer(data, nonce)); } finally { s.close(); }
+          const s = await this.from(address);
+          try { if (s) await ask(s, gateway, PMP_PORT, pcpRequest(address, port, 0, nonce, this.deps.protocol), (data) => pcpAnswer(data, nonce)); } finally { s?.close(); }
         };
-        return { via: 'pcp', lease: answer.lifetime || lease, remove };
+        return { via: 'pcp', key: `pcp ${gateway} ${own}`, port, lease: granted, until: Date.now() + granted * 1000, remove };
       } finally { socket.close(); }
     }
     return undefined;
@@ -171,15 +194,15 @@ export class Pinhole {
     if (!service) return undefined;
     const fetcher = this.deps.fetch ?? globalThis.fetch;
     const lease = this.deps.lease ?? 3600;
-    const known = this.ids.get(address);
+    const key = `upnp ${service.control} ${address} ${port}`;
+    const known = this.open.findLast((hole) => hole.key === key)?.id;
     const renewed = known && await soap(fetcher, service.control, service.type, 'UpdatePinhole', { UniqueID: known, NewLeaseTime: lease });
     const id = renewed ? known : /<UniqueID>\s*(\d+)\s*</i.exec(await soap(fetcher, service.control, service.type, 'AddPinhole', {
       RemoteHost: '', RemotePort: 0, InternalClient: address, InternalPort: port, Protocol: PROTOCOL[this.deps.protocol ?? 'TCP'], LeaseTime: lease,
     }) ?? '')?.[1];
-    if (!id) { this.ids.delete(address); results.push('upnp: refused'); return undefined; }
+    if (!id) { results.push('upnp: refused'); return undefined; }
     results.push('upnp: open');
-    this.ids.set(address, id);
-    const remove = async () => { this.ids.delete(address); await soap(fetcher, service.control, service.type, 'DeletePinhole', { UniqueID: id }); };
-    return { via: 'upnp-pinhole', lease, remove };
+    const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePinhole', { UniqueID: id }); };
+    return { via: 'upnp-pinhole', key, id, port, lease, until: Date.now() + lease * 1000, remove };
   }
 }
