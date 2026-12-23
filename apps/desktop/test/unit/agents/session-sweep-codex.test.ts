@@ -63,7 +63,11 @@ function codexWorld(t: TestContext) {
   /** The sweep of one app start. */
   const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [acc], folders: () => [workspace], copy: () => undefined, engine: () => codex, random });
   const sweep = start(() => 0); // all alike: the oldest first
-  const serve = async () => assert.equal((await codex.run(turnInput({ account: acc }).input)).stop, 'done');
+  /** One turn, and its seal: it dates the mark of thr_open anew a moment after the turn's end. */
+  const serve = async () => {
+    assert.equal((await codex.run(turnInput({ account: acc }).input)).stop, 'done');
+    await (codex as any).trust.settled();
+  };
   return { acc, workspace, other, codex, clock, logged, on, deletes, calls, put, bind, marks, start, sweep, serve };
 }
 
