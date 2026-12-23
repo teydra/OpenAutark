@@ -220,7 +220,7 @@ public final class UseLink {
 
     /** STIMME 21.11.2026: the phone's own dictation hearing (PlanHearing) with the plan login this PC hands to this phone
      *  (voice.planLogin, proven with the device key `seed` – only this native side has it; `fresh` after the plan refused
-     *  the copy). */
+     *  the copy, or when it and the PC's own are ageing). */
     public PlanHearing hearing() {
         return PlanHearing.of(new PlanHearing.Pc() {
             @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed, InterruptedException {

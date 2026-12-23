@@ -51,9 +51,9 @@ public final class PlanHearing {
     static final long REST_MS = 60 * 60_000;
     /** A login this close to its expiry is asked again. */
     static final long MARGIN_MS = 60_000;
-    /** While a PC answers, a login with less than this left is replaced: the phone hears by itself at least this long after the last PC went. */
+    /** While a PC answers, a login with less than this left is replaced. Once that worked, the phone hears by itself at least this long after the last PC went. */
     static final long RENEW_MS = 5 * 24 * 60 * 60_000L;
-    /** One try to replace it stands this long, whatever came of it: a renewal turns the login over at the PC. */
+    /** A renewal at a PC is asked for once in this long, whatever came of it: it turns the login over there. The login a PC has anyway is asked for at every link. */
     static final long RENEW_REST_MS = 12 * 60 * 60_000L;
     /** The endpoint takes 25 MB; the answer is read up to 4 MiB (an event stream has an event per word), a text up to 100 000 chars (as the PC). */
     static final int MAX_AUDIO = 25 * 1024 * 1024;
@@ -105,7 +105,7 @@ public final class PlanHearing {
     private static final Map<String, Long> resting = new LinkedHashMap<>();
     /** The PCs asked once more in this process because the kept login named no hearing model. */
     private static final Set<String> renewed = new HashSet<>();
-    /** When this process last tried to replace a PC's ageing login. */
+    /** When this process last asked a PC to renew an ageing login. */
     private static final Map<String, Long> tried = new LinkedHashMap<>();
 
     private final Pc pc;
@@ -190,26 +190,36 @@ public final class PlanHearing {
         if (known == null) known = kept(place);
         if (known == null) return;
         long now = clock.getAsLong();
-        boolean old;
+        boolean silent;
+        synchronized (PlanHearing.class) { silent = known.hearing == null && renewed.add(place); }
+        if (!silent && !ageing(known, now)) return;
+        try { known = better(known, given(place, known.asked, false, now)); }
+        catch (Missed none) { // the known one goes on, and the next link asks again: it may be another PC of the company
+            if (silent) synchronized (PlanHearing.class) { renewed.remove(place); }
+            return;
+        }
+        if (!ageing(known, now)) return;
         synchronized (PlanHearing.class) {
             Long last = tried.get(place);
-            old = ageing(known, now) && (last == null || now - last >= RENEW_REST_MS || now < last);
-            boolean silent = known.hearing == null && renewed.add(place);
-            if (!old && !silent) return;
-            if (old) tried.put(place, now);
+            if (last != null && now >= last && now - last < RENEW_REST_MS) return;
+            tried.put(place, now);
         }
-        try {
-            known = better(known, given(place, known.asked, false, now));
-            if (old && ageing(known, now)) better(known, given(place, known.asked, true, now));
-        } catch (Missed none) { /* the known one goes on */ }
+        try { better(known, given(place, known.asked, true, now)); } catch (Missed none) { /* the known one goes on */ }
     }
 
     private static boolean ageing(Login login, long now) { return login.expires - now < RENEW_MS; }
 
-    /** The one that goes on: `given`, and then it is held, when it lives longer or names the hearing model `known` lacks. Another PC
-     *  of the company may hand out an older one. */
+    /** The one that goes on, and then it is held: of `given` and the one held by now (a dictation may have fetched one while the PC
+     *  was asked; `known` when there is none) the one that lives longer, with the hearing model either of them names. Another PC of
+     *  the company may hand out an older login, or be too old to name the model. */
     private Login better(Login known, Login given) {
-        return given.expires > known.expires || known.hearing == null && given.hearing != null ? hold(given) : known;
+        synchronized (PlanHearing.class) {
+            Login held = logins.getOrDefault(known.place, known);
+            Login longer = given.expires > held.expires ? given : held;
+            Map<String, Object> hearing = longer.hearing != null ? longer.hearing : longer == given ? held.hearing : given.hearing;
+            if (longer == held && hearing == held.hearing) return held;
+            return hold(new Login(longer.place, longer.asked, longer.token, longer.account, longer.language, hearing, longer.expires));
+        }
     }
 
     /** The cached login of this PC (memory, then the keep) for this language – `listens`: one that names the hearing model, in
@@ -241,12 +251,14 @@ public final class PlanHearing {
         return new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires);
     }
 
-    /** `login` is its PC's from now on, in memory and in the keep. */
+    /** `login` is its PC's from now on, in memory and in the keep: both under the lock, so that the two never hold different ones. */
     private Login hold(Login login) {
-        synchronized (PlanHearing.class) { logins.put(login.place, login); }
-        if (keep != null) {
-            try { keep.save(login.place, Json.write(Json.map("asked", login.asked, "token", login.token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", login.expires))); }
-            catch (RuntimeException unkept) { /* memory still has it */ }
+        synchronized (PlanHearing.class) {
+            logins.put(login.place, login);
+            if (keep != null) {
+                try { keep.save(login.place, Json.write(Json.map("asked", login.asked, "token", login.token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", login.expires))); }
+                catch (RuntimeException unkept) { /* memory still has it */ }
+            }
         }
         return login;
     }
@@ -270,10 +282,15 @@ public final class PlanHearing {
         }
     }
 
+    /** The plan refused `login`: it goes from memory and the keep, unless a newer one took its place meanwhile. */
     private void forget(Login login) {
-        synchronized (PlanHearing.class) { if (logins.get(login.place) == login) logins.remove(login.place); }
-        if (keep != null) {
-            try { keep.forget(login.place); } catch (RuntimeException ignored) { /* it is refused again next time */ }
+        synchronized (PlanHearing.class) {
+            Login held = logins.get(login.place);
+            if (held != null && !held.token.equals(login.token)) return;
+            logins.remove(login.place);
+            if (keep != null) {
+                try { keep.forget(login.place); } catch (RuntimeException ignored) { /* it is refused again next time */ }
+            }
         }
     }
 
