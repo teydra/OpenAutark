@@ -67,7 +67,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   /** This person's companies on this PC. One that does not say whose it is counts, and does not say who is beside it. */
   const mine = () => listCompanies(app).flatMap(({ id }) => {
     const folder = companyFolder(app, id);
-    const whose = folder && personIn(folder);
+    const whose = folder && (path.resolve(folder) === here ? person : personIn(folder));
     return folder && (whose === undefined || whose === person) ? [{ folder, whose }] : [];
   });
   const card = (): Card => ({ name: ownName(s), kind: 'pc' });

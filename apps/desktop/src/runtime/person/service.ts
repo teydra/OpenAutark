@@ -23,7 +23,7 @@ import type { Look } from './look.ts';
 import { PersonMeeting } from './meeting.ts';
 import type { Near, NearHear } from './near.ts';
 import { Notes, type Card } from './notes.ts';
-import type { Press } from './own-screen.ts';
+import { isPress, type Press } from './own-screen.ts';
 import type { PersonStore } from './store.ts';
 import type { Speaker } from './speaker.ts';
 import { fallsOf, viewOf } from './view.ts';
@@ -55,6 +55,11 @@ export interface MyIdDeps {
 }
 
 interface Speaking { speaker: Speaker; links: Links; meeting: PersonMeeting; near?: ReturnType<NonNullable<MyIdDeps['near']>> }
+
+/** Nothing here is signed for a caller that did not go through own-screen.ts. */
+function onlyAPress(press: Press): void {
+  if (!isPress(press)) throw new WorkforceError('forbidden', 'Only you can do this, in Autark on this PC.');
+}
 
 export class MyIdService {
   readonly #deps: MyIdDeps;
@@ -110,6 +115,7 @@ export class MyIdService {
   /** "Yes, this is my first device", or a new My ID in the place of the present one. */
   first({ instead = false }: { instead?: boolean }, press: Press): Promise<MyId> {
     return this.#next(async () => {
+      onlyAPress(press);
       const { is } = this.#look();
       if (is === 'newer') throw new WorkforceError('conflict', 'A newer version of Autark wrote the list of your devices. Update Autark on this PC.');
       if (is === 'in' && !this.#sealed) {
@@ -130,11 +136,14 @@ export class MyIdService {
 
   remove({ key, asked, mine }: { key: string; asked: readonly string[]; mine: readonly string[] }, press: Press): Promise<{ ok: true } | { no: 'changed' }> {
     return this.#next(async () => {
+      onlyAPress(press);
       if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined }));
       const { speaker, links, meeting } = this.#speaking!;
       const entry = speaker.remove(key, { asked, mine });
       if (entry === 'changed') return { no: 'changed' };
       if (entry === 'nothing') throw new WorkforceError('not_found', 'This device is not in your list any more.');
+      // One more would finish the My ID, and a finished list goes to nobody: the others would go on trusting the removed one.
+      if (typeof entry === 'string') throw new WorkforceError('conflict', 'Nothing was removed: this device has reached the number of removals one My ID allows. Remove it on another of your devices, or start a new My ID.');
       this.#signed(entryId(entry), press);
       meeting.refresh(); // still whom it was: those that are out have to hear it
       links.tell();

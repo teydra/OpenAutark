@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { MyIdService, type MyIdDeps } from '../../../src/runtime/person/service.ts';
+import { requireOwnScreen, type Press } from '../../../src/runtime/person/own-screen.ts';
 import type { Server } from './meeting-server.ts';
 import { joins, pc, type Pc } from './pcs.ts';
 
@@ -56,6 +57,10 @@ export async function home(t: TestContext, name: string, at: Server | undefined,
   };
   return self;
 }
+
+/** The person in the window of this PC, or an agent of this PC in Trust AI mode. */
+export const press = (agent?: string): Press => (agent === undefined ? requireOwnScreen({ kind: 'owner', desktop: true, person: true })
+  : requireOwnScreen({ kind: 'agent', agentId: 'ag_1', runId: 'run_1' }, { trusted: () => true, ceo: () => true, name: () => agent }));
 
 /** `newer` comes in through `older`, as joining will do it (4b): the services rest meanwhile. */
 export async function comesIn(newer: Home, older: Home): Promise<void> {

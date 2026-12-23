@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
 import { Near, type NearHear } from '../../../src/runtime/person/near.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
-import { comesIn, home, until, type Home } from './homes.ts';
+import { comesIn, home, until, type Home, press } from './homes.ts';
 
 const HOSTS = ['127.0.0.2', '127.0.0.3'];
 let port = 47_900;
@@ -51,7 +51,7 @@ test('without any server two devices of one person find each other and exchange 
   await online(laptop, 'Office');
   assert.equal((await office.get()).waits, 'offline'); // the number still needs the internet
   const key = laptop.pc.me;
-  assert.deepEqual(await office.service.remove({ key, asked: [], mine: [] }, {}), { ok: true });
+  assert.deepEqual(await office.service.remove({ key, asked: [], mine: [] }, press()), { ok: true });
   await until('the removed one hears it here too', async () => (await laptop.get()).is === 'out');
 });
 
@@ -75,7 +75,7 @@ test('a device that is not known gets no answer, and one that is out and heard i
   assert.deepEqual(await asks(t, net.port, 'x'.repeat(2_000)), []);
   assert.deepEqual(await asks(t, net.port, '{"v":1,"t":"q"}'), []);
 
-  assert.deepEqual(await office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, {}), { ok: true });
+  assert.deepEqual(await office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press()), { ok: true });
   await until('it heard', async () => (await laptop.get()).is === 'out' && (await office.get()).devices.every(({ behind }) => !behind) && !net.seen[net.seen.length - 2]!.hear.known().length);
   assert.deepEqual(await asks(t, net.port, await question(hear.self, long)), []);
 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { isPersonNumber } from '../../../src/shared/person/index.ts';
-import { comesIn, home, until, type Home } from './homes.ts';
+import { comesIn, home, until, type Home, press } from './homes.ts';
 import { meetingServer, stranger } from './meeting-server.ts';
 
 const number = (one: Home) => until('a number', async () => (await one.get()).number);
@@ -50,7 +50,7 @@ test('three devices of one person: names and lists go round, a removed one hears
 
   const key = kitchen.pc.me;
   assert.deepEqual(office.service.falls(key), []);
-  assert.deepEqual(await office.service.remove({ key, asked: [], mine: [] }, { agent: 'Sarah' }), { ok: true });
+  assert.deepEqual(await office.service.remove({ key, asked: [], mine: [] }, press('Sarah')), { ok: true });
   await until('the removed one hears it', async () => (await kitchen.get()).is === 'out');
   const out = await kitchen.get();
   assert.equal(out.outBy, 'Office');

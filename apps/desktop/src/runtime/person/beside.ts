@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { bindingFile, readJson } from '../root/person.ts';
+import { bindingFile, LEGACY, readJson } from '../root/person.ts';
 
 const file = (folder: string) => path.join(folder, 'my-id-beside.json');
 
@@ -28,10 +28,13 @@ export function besideIn(folder: string): number | undefined {
   } catch { return undefined; }
 }
 
-/** Whose company the folder is: another person's on this PC does not count. Undefined: it does not say. */
+/** Whose company the folder is, as its own binding says (root/person.ts): another person's on this PC does not count.
+ * Undefined: it does not say – nothing is written, or only what 0.3.61–0.3.66 wrote whoever the person was. */
 export function personIn(folder: string): string | undefined {
   try {
-    const { id } = readJson(bindingFile(folder)) as { id?: unknown };
-    return typeof id === 'string' ? id : undefined;
+    const { id, shown, storeId, company } = readJson(bindingFile(folder)) as Record<string, unknown>;
+    if (id === LEGACY && !shown && !storeId && company === undefined) return undefined;
+    const person = shown ?? id;
+    return typeof person === 'string' ? person : undefined;
   } catch { return undefined; }
 }
