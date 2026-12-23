@@ -3,7 +3,7 @@ name: Hey Autark, spoken sentences (throwaway)
 # login, behind a tunnel that is open only while this runs), which sentences are said and how the languages are split over the jobs.
 on:
   push:
-    branches: ['ci/hey-understands-*']
+    branches: ['ci/hey-understands-*', 'ci/hey-listen-again-*']
 permissions:
   contents: read
 concurrency:
@@ -65,7 +65,8 @@ jobs:
           get() { for end in onnx onnx.json; do curl -sfL --retry 3 -o ~/voice/$1.$end "https://huggingface.co/rhasspy/piper-voices/resolve/main/$2.$end" || { echo "no voice $1"; exit 1; }; done; }
           get v de/de_DE/kerstin/medium/de_DE-kerstin-medium
           for lang in $LANGS; do case $lang in
-            de|mixed) ;;
+            de) get de2 de/de_DE/thorsten/medium/de_DE-thorsten-medium; get de3 de/de_DE/ramona/low/de_DE-ramona-low ;; # for what is said after the phone's line
+            mixed) ;;
             en) get en en/en_GB/vctk/medium/en_GB-vctk-medium ;;
             es) get es es/es_ES/davefx/medium/es_ES-davefx-medium ;;
             fr) get fr fr/fr_FR/siwis/medium/fr_FR-siwis-medium ;;

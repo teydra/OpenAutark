@@ -208,6 +208,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void over(String kept) {
         if (over) return;
+        TestLink.log("turn over, keeps " + (kept != null));
         leave();
         host.over(kept != null);
     }

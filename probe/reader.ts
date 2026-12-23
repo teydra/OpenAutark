@@ -2,19 +2,21 @@
 // login, because the runner has none: the shipped request code, the login read from its own file for each request, and the answer
 // back – never the login. The tunnel's address stands in a public branch, so everybody may knock: only a job of this repository, on
 // this branch, in this workflow gets in, shown by the token GitHub signs for it (OIDC), checked before a byte of the body is read.
-// Three shapes and nothing else: /hear takes a short WAV, /read takes a ReadingAsk, /name takes the first words of a take; what the model
-// is told is built here.
+// Four shapes and nothing else: /hear takes a short WAV, /read takes a ReadingAsk, /name takes the first words of a take, /after takes
+// the line the phone said last and the first words said after it; what the model is told is built here.
 //
-//   node probe/reader.ts --audience <word> --ref refs/heads/ci/hey-understands-1 [--port 8130] [--home ~/.codex] [--hours 5]
+//   node probe/reader.ts --audience <word> --ref refs/heads/ci/hey-listen-again-1 [--port 8130] [--home ~/.codex] [--hours 5]
 //
 // Its log says what kind of request came, how long it took and why one was refused: no words, no token, no account.
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
 import { hedged, leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
+import { AFTER_SCHEMA, AFTER_SYSTEM, afterInput, afterSure } from '../apps/desktop/src/runtime/calls/spoken-after.ts';
 import { NAME_CHARS, NAME_SCHEMA, NAME_SYSTEM, nameInput, nameSure } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
 import { PLAN_TRANSCRIBE_URL, tokenExpiry } from '../apps/desktop/src/runtime/voice/plan-transcribe.ts';
@@ -123,6 +125,13 @@ export function wordsOf(text: string): string | undefined {
   return came && typeof came === 'object' && line(came.words, NAME_CHARS) ? came.words : undefined;
 }
 
+/** The two texts of an /after question, no longer than calls.said lets them be; undefined when it is anything else. */
+export function afterOf(text: string): { line: string; words: string } | undefined {
+  let came: Record<string, unknown>;
+  try { came = JSON.parse(text); } catch { return undefined; }
+  return came && typeof came === 'object' && line(came.line, 200) && line(came.words, NAME_CHARS) ? { line: came.line, words: came.words } : undefined;
+}
+
 // ---------------------------------------------------------------- the services, as the app asks them
 /** What the log needs beside the answer. wrote: the time as the model wrote it, also one that the app then drops. refused: how often
  *  the server said HTTP 429, waited: the time before it was asked again. */
@@ -133,6 +142,8 @@ export interface Services {
   read(ask: ReadingAsk, note: Note): Promise<SpokenReading | undefined>;
   /** One answer to "does it begin with the name" (spoken-model.ts nameModel): how sure, undefined when not in the form. */
   name(words: string, note: Note): Promise<number | undefined>;
+  /** One answer to "do the words go on with that line" (spoken-model.ts afterModel): how sure, undefined when not in the form. */
+  after(line: string, words: string, note: Note): Promise<number | undefined>;
 }
 
 /** The time in the model's answer as it stands there: only a time's own signs, anything else is named and not passed on. */
@@ -200,6 +211,7 @@ export function planServices(home: string): Services {
       return readingOf(text, ask);
     },
     name: async (words, note) => nameSure(await lean({ system: NAME_SYSTEM, input: nameInput(words), schema: NAME_SCHEMA }, NAME_MS, note)),
+    after: async (said, words, note) => afterSure(await lean({ system: AFTER_SYSTEM, input: afterInput(said, words), schema: AFTER_SCHEMA }, NAME_MS, note)),
   };
 }
 
@@ -221,7 +233,7 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
       const url = new URL(request.url ?? '/', 'http://reader');
       const why = await refusal(request.headers.authorization, rules);
       if (why) { log(`refused: ${why}`); end(401, { error: 'refused' }); return; }
-      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read', '/name': 'name' }[url.pathname] : undefined;
+      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read', '/name': 'name', '/after': 'after' }[url.pathname] : undefined;
       if (!what) { log('refused: no such thing here'); end(404, { error: 'nothing here' }); return; }
       const language = url.searchParams.get('lang') ?? '';
       if (what === 'hear' && !/^[a-z]{2}$/.test(language)) { log('refused: language'); end(400, { error: 'language' }); return; }
@@ -252,6 +264,13 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
           const ms = Date.now() - started;
           log(`name: ${sure === undefined ? 'not the form' : sure} in ${ms} ms`);
           end(200, { sure: sure ?? null, ...note, ms });
+        } else if (what === 'after') {
+          const asked = afterOf(body.toString('utf8'));
+          if (!asked) { log('refused: not such words'); end(400, { error: 'question' }); return; }
+          const sure = await services.after(asked.line, asked.words, note);
+          const ms = Date.now() - started;
+          log(`after: ${sure === undefined ? 'not the form' : sure} in ${ms} ms`);
+          end(200, { sure: sure ?? null, ...note, ms });
         } else {
           const ask = askOf(body.toString('utf8'));
           if (!ask) { log('refused: not such a question'); end(400, { error: 'question' }); return; }
@@ -278,11 +297,18 @@ if (import.meta.main) {
   const arg = (name: string, fallback = ''): string => { const at = process.argv.indexOf(`--${name}`); return at >= 0 ? process.argv[at + 1] ?? fallback : fallback; };
   const audience = arg('audience'), ref = arg('ref'), home = arg('home', path.join(homedir(), '.codex')), port = Number(arg('port', '8130')), hours = Number(arg('hours', '5'));
   const log = (text: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
-  if (!/^[\w-]{12,80}$/.test(audience) || !/^refs\/heads\/ci\/hey-understands-\d+$/.test(ref)) { console.error('--audience and --ref are needed'); process.exit(2); }
+  if (!/^[\w-]{12,80}$/.test(audience) || !/^refs\/heads\/ci\/hey-(understands|listen-again)-\d+$/.test(ref)) { console.error('--audience and --ref are needed'); process.exit(2); }
   const expiry = tokenExpiry(readLoginToken({ provider: 'codex', home } as never).token);
   if (expiry !== undefined && expiry < Date.now() + 60_000) { console.error('this login has run out: use Codex once with it, or name another --home'); process.exit(3); }
   if (expiry !== undefined && expiry < Date.now() + hours * 3_600_000) log(`the login's token runs out in ${((expiry - Date.now()) / 3_600_000).toFixed(1)} h; Codex renews it only when it is used`);
-  const server = door({ audience, ref, keys: githubKeys() }, planServices(home), { requests: 1_500, atOnce: 12 }, log);
+  const plan = planServices(home), hidden = arg('hide'); // a file on this PC with one pattern: names of the login's owner, which the hearing makes up for a mumble and which have no place in a public log
+  const pattern = hidden ? new RegExp(readFileSync(hidden, 'utf8').trim(), 'gi') : undefined;
+  const services: Services = !pattern ? plan : { ...plan, hear: async (...asked) => {
+    const heard = await plan.hear(...asked), text = heard.text.replace(pattern, 'Somewhere');
+    if (text !== heard.text) log('hear: a name of the owner was made up, and hidden');
+    return { ...heard, text };
+  } };
+  const server = door({ audience, ref, keys: githubKeys() }, services, { requests: 1_500, atOnce: 12 }, log);
   server.listen(port, '127.0.0.1', () => log(`the reader stands on 127.0.0.1:${port} for ${ref}, pid ${process.pid}, for at most ${hours} h`));
   setTimeout(() => { log('its time is over'); process.exit(0); }, hours * 3_600_000);
 }

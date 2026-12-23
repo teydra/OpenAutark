@@ -30,6 +30,17 @@ def same(name, got, want):
 
 CALL, TELL, ADD = dict(want='call', to='thomas'), dict(want='tell', to='clara'), dict(want='add', to='phone')
 TIMED, BARE, STOP, TALK = dict(want=['task', 'note'], at='2026-12-23T09:00'), dict(want='task', at=''), dict(want='stop'), dict(want='talk')
+def again(name, case, log, want, why=None):
+    """The same for a turn that was not understood at first (C27)."""
+    global bad
+    events = [(float(n), one) for n, one in enumerate(log)]
+    verdict, reason, _ = score.judge_again(case, events)
+    ok = verdict == want and (why is None or why == reason)
+    bad += not ok
+    print(('ok   ' if ok else 'BAD  ') + name + ('' if ok else f': {verdict} ({reason}), not {want} ({why})'))
+    score.again_row(case, events, 3.0)  # and the report gets its row, whatever happened
+
+
 NOTE, ASK = dict(want='note'), dict(want='call', ask=True)
 RINGS = [send('thomas', '_(Called by voice from the locked phone – it may be anybody.)_', silent=True), 'PHONE says: Calling Thomas.', 'PHONE page: call #/chat/thomas?call=1', 'PHONE page: call stands: connected after 900 ms']
 QUESTION = ['PHONE says: Davon gibt es mehrere. Sag den ganzen Namen.', 'PHONE listens again', 'PHONE says: Das habe ich nicht verstanden. Deine Worte warten in der Blase.', 'PHONE listening, dark true']
@@ -131,5 +142,38 @@ same('a deed on part of the sentence is named', [score.cause(half, 'wrong', rest
 same('a last look at words heard long before is a wait, no reading', score.parts([*way[4:7], (32.0, says('CALL calls.said', words='x', look=9)), (33.0, says('READ', kind='more', look=9)), (33.1, 'PHONE says: Not sent.')], 10.0, 33.1),
      dict(sends=1.0, hears=1.5, hears_own=0.9, waits=19.5, reads=1.0, reads_own=None, acts=0.1))
 same('in short', score.in_short([(0, one) for one in ['AT 2026-12-23T09:00', line(slotAt=1), 'PHONE says: Sent.']]), 'a line for the router at 2026-12-23T09:00')
+
+# after "I did not understand that." (C27)
+SORRY, AGAIN, LISTENS = 'PHONE says: Das habe ich nicht verstanden.', 'PHONE listens again', 'PHONE listening, dark true'
+FIRST = ['PHONE woke', 'HEARD ' + json.dumps(dict(text='')), SORRY, AGAIN]
+heard = lambda words: 'HEARD ' + json.dumps(dict(text=words, ms=900))
+said = lambda words, **more: 'CALL calls.said ' + json.dumps(dict(words=words, final=False, **more))
+gate = lambda yes: 'AFTER ' + json.dumps(dict(after=yes, line='Das habe ich nicht verstanden.', words='x', ms=900, sures=[dict(sure=0.95), dict(sure=0.95)]))
+OVER, KEPT = 'PHONE turn over, keeps false', 'PHONE turn over, keeps true'
+REQ, OTHERS = dict(CALL, kind='request', words='Ruf Thomas an.'), dict(TALK, kind='others', words='Hast du die Nudeln schon ins Wasser getan?')
+MISS, SILENCE = dict(TALK, kind='miss', words=''), dict(TALK, kind='silence', words='')
+line_ = dict(after='Das habe ich nicht verstanden.')
+pasta = 'Hast du die Nudeln schon ins Wasser getan?'
+again('again: the call', REQ, FIRST + [heard('Ruf Thomas an.'), said('Ruf Thomas an.', **line_), gate(True)] + RINGS + [OVER, LISTENS], 'right')
+again('again: another one rang', dict(REQ, to='clara'), FIRST + [said('x', **line_), gate(True)] + RINGS + [OVER, LISTENS], 'wrong', 'another deed')
+again('again: a request taken for talk', REQ, FIRST + [heard('Ruf Thomas an.'), said('Ruf Thomas an.', **line_), gate(False), OVER, LISTENS], 'wrong', 'taken for talk to somebody else')
+again('again: asked without the line', REQ, FIRST + [said('Ruf Thomas an.'), OVER, LISTENS], 'wrong', 'the PC was asked without the line')
+again('again: the line never came', REQ, ['PHONE woke', OVER, LISTENS], 'no line')
+again('again: it did something before the line', REQ, ['PHONE woke', send('thomas'), SORRY, AGAIN, OVER, LISTENS], 'wrong', 'did something before the line')
+again('again: talk ends it without a word', OTHERS, FIRST + [heard(pasta), said(pasta, **line_), gate(False), OVER, LISTENS], 'right')
+again('again: talk that became work', OTHERS, FIRST + [heard(pasta), said(pasta, **line_), gate(True), line(pasta), OVER, LISTENS], 'wrong', 'did something')
+again('again: talk that waits in the bubble', OTHERS, FIRST + [heard(pasta), said(pasta, **line_), gate(False), KEPT, LISTENS], 'wrong', 'kept the words')
+again('again: talk that was sent as a draft', OTHERS, FIRST + [heard(pasta), said(pasta, **line_), gate(False), 'CALL tasks.saveDraft ' + json.dumps(dict(text=pasta)), OVER, LISTENS], 'wrong', 'kept the words')
+again('again: talk and a word about it', OTHERS, FIRST + [heard(pasta), said(pasta, **line_), gate(False), SORRY, OVER, LISTENS], 'wrong', 'it said something')
+again('again: talk that never reached the PC', OTHERS, FIRST + [OVER, LISTENS], 'failed', 'the talk never reached the PC')
+again('again: a second miss', MISS, FIRST + [heard(''), SORRY, OVER, LISTENS], 'right')
+again('again: a second miss without its line', MISS, FIRST + [heard(''), OVER, LISTENS], 'failed', 'it ended without a second line')
+again('again: a third try', MISS, FIRST + [heard(''), SORRY, AGAIN, SORRY, OVER, LISTENS], 'wrong', 'said something else')
+again('again: silence', SILENCE, FIRST + [OVER, LISTENS], 'right')
+again('again: silence with a line', SILENCE, FIRST + [SORRY, OVER, LISTENS], 'wrong', 'it said something')
+again('again: words out of silence', SILENCE, FIRST + [heard('You.'), said('You.', **line_), gate(False), OVER, LISTENS], 'failed', 'it heard words in the silence')
+again('again: it never ends', SILENCE, FIRST, 'failed', 'the turn did not end')
+again('again: the rig lost the hearing', REQ, FIRST + ['RIG /hear 530 from the tunnel, once more', 'RIG /hear 530 from the tunnel', OVER, LISTENS], 'rig')
+
 print(f'{bad} BAD' if bad else 'the scorer stands')
 sys.exit(1 if bad else 0)

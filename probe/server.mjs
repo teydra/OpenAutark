@@ -10,6 +10,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spokenCommand } from '../apps/desktop/src/runtime/calls/spoken-command.ts';
+import { AFTER_SURE, PLACE_SURE, saidAfter } from '../apps/desktop/src/runtime/calls/spoken-after.ts';
 import { isNamed, NAME_CHARS } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { TOTAL_MS } from '../apps/desktop/src/runtime/calls/spoken-model.ts';
 import { HUMAN_ID } from '../apps/desktop/src/shared/ids.ts';
@@ -124,6 +125,30 @@ async function named(words, look) {
   return said;
 }
 
+/** What the words after the line the phone said last ask for, answered as calls.ts answers it (C27): the reading, and side by side
+ *  two answers to whether they go on with that line. A place the reading is sure of lets them through before those two are there, so
+ *  the line in the log waits for them: `after` is what the phone got, `gate` what the two alone would have said. */
+async function afterwards(line, words, look, read) {
+  const start = Date.now(), by = start + 4_700, sures = [], asked = [], model = modelBy(start + TOTAL_MS, look);
+  let place;
+  const ask = async () => {
+    try {
+      const { sure, ms, refused, waited } = await reader('/after', JSON.stringify({ line, words: words.trim().slice(0, NAME_CHARS) }), 'application/json', 4_700, by);
+      sures.push({ sure, ms, refused, waited });
+      return sure ?? undefined;
+    } catch { return undefined; } // the RIG line says why
+  };
+  const said = await saidAfter(line, words, () => { const one = ask(); asked.push(one); return one; }, async (one) => {
+    const reading = await model(one);
+    place = reading?.place && { id: reading.place.id, sure: reading.sure };
+    return reading;
+  }, read);
+  const ms = Date.now() - start;
+  void Promise.all(asked).then((two) => log('AFTER ' + JSON.stringify({ after: said.kind !== 'other', gate: two.length === 2 && two.every((one) => (one ?? 0) >= AFTER_SURE), known: place && place.sure >= PLACE_SURE ? place.id : undefined,
+    place, line, words, ms, refused: sures.reduce((sum, one) => sum + (one.refused ?? 0), 0), sures, look })));
+  return said;
+}
+
 const seconds = (wav, digits = 1) => +((wav.length - 44) / 32000).toFixed(digits);
 let next = 0;
 /** made-up voices: what the phone sent, to listen to when a take is in doubt */
@@ -222,7 +247,10 @@ async function answer(method, params, look) {
       if (deaf === 'said') throw new Error('no reading now');
       if (deaf === 'late') return new Promise(() => {});
       if (params.unsure === true) return { kind: 'named', named: await named(String(params.words ?? ''), look) };
-      return spokenCommand(services, params, chats, new Set(), modelBy(Date.now() + TOTAL_MS, look));
+      { // as in rpc/handlers/calls.ts
+        const after = String(params.after ?? ''), read = (model) => spokenCommand(services, params, chats, new Set(), model);
+        return after ? afterwards(after, String(params.words ?? ''), look, read) : read(modelBy(Date.now() + TOTAL_MS, look));
+      }
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
     default: return {};

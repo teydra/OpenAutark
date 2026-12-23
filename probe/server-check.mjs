@@ -1,7 +1,8 @@
 // THROWAWAY: does the PC's side of the rig (server.mjs) stand on its own? A made-up GitHub that signs with a key made here, the real door
 // (reader.ts) in front of made-up services, and a made-up phone on the socket. No emulator, nothing leaves this PC.
 //   node --no-warnings probe/server-check.mjs                       with a made-up model and hearing
-//   node --no-warnings probe/server-check.mjs --live <codex home>   the five sentences of the smoke set through the real reading
+//   node --no-warnings probe/server-check.mjs --live <codex home> [set.json]   the sentences of a set (default: smoke) through the real reading,
+//                                                                               those said after "I did not understand that." with that line
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -14,7 +15,7 @@ import { door, ISSUER, planServices, REPOSITORY, WORKFLOW } from './reader.ts';
 const live = process.argv.indexOf('--live');
 const out = mkdtempSync(path.join(tmpdir(), 'vb-server-'));
 const ours = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const ref = 'refs/heads/ci/hey-understands-1', audience = 'autark-server-check';
+const ref = 'refs/heads/ci/hey-listen-again-1', audience = 'autark-server-check';
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const stand = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 let bad = 0;
@@ -35,15 +36,16 @@ const github = http.createServer((request, response) => {
   response.end(JSON.stringify({ value: `${text}.${sign('RSA-SHA256', Buffer.from(text), ours.privateKey).toString('base64url')}` }));
 });
 const asks = [];
-let lose = 0, slow = 0, reads, sure = 0.9;
-const heard = [], names = [];
+let lose = 0, slow = 0, reads, sure = 0.9, goesOn = 0.95;
+const heard = [], names = [], afters = [];
 const made = {
   hear: async (wav, language, _note, soon) => { heard.push(soon); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return { text: `heard ${wav.length}`, hint: language }; },
   name: async (words) => { names.push(words); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return sure; },
+  after: async (line, words) => { afters.push([line, words]); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return goesOn; },
   read: async (ask) => { asks.push(ask); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return reads; },
 };
 const doorLog = [];
-const reader = door({ audience, ref, keys: async () => ours.publicKey.export({ format: 'jwk' }) }, live > 0 ? planServices(process.argv[live + 1]) : made, { requests: 100, atOnce: 4 }, (line) => doorLog.push(line));
+const reader = door({ audience, ref, keys: async () => ours.publicKey.export({ format: 'jwk' }) }, live > 0 ? planServices(process.argv[live + 1]) : made, { requests: 600, atOnce: 12 }, (line) => doorLog.push(line));
 // the tunnel in front of it, which can lose a request
 const tunnel = http.createServer((request, response) => {
   if (lose > 0) { lose--; request.resume(); response.writeHead(530, { 'Content-Type': 'text/html' }).end('<html>tunnel</html>'); return; }
@@ -73,7 +75,14 @@ const ask = (method, params) => new Promise((resolve) => { const mine = ++id; wa
 const said = (words, more = {}) => ask('calls.said', { words, final: false, places: true, ...more });
 
 if (live > 0) {
-  for (const { words } of JSON.parse(readFileSync(new URL('sets/smoke.json', import.meta.url), 'utf8'))) console.log(words, '\n    ', JSON.stringify(await said(words)));
+  const rows = JSON.parse(readFileSync(process.argv[live + 2] ?? new URL('sets/smoke.json', import.meta.url), 'utf8')).filter((row) => row.words);
+  for (const { words, kind, lang, want, to } of rows) {
+    const from = log().length - 1, start = Date.now(), got = await said(words, kind ? { after: lang === 'de' ? 'Das habe ich nicht verstanden.' : 'I did not understand that.' } : {}), ms = Date.now() - start;
+    for (let i = 0; kind && i < 50 && !log().slice(from).some((line) => line.startsWith('AFTER ')); i++) await new Promise((resolve) => setTimeout(resolve, 100)); // the line waits for both answers
+    const gate = log().slice(from).filter((line) => line.startsWith('AFTER ')).map((line) => JSON.parse(line.slice(6))).map((one) => `${one.after} ${one.known ? 'names ' + one.known : one.place ? `(${one.place.id} ${one.place.sure})` : ''} ${one.sures.map((s) => s.sure).join('/')} ${one.ms}`);
+    const odd = kind === 'request' ? got.kind === 'other' : kind === 'others' ? got.kind !== 'other' : false;
+    console.log(`${odd ? '!! ' : '   '}${lang} ${kind ?? ''} [${[want].flat().join('/')}${to ? ' ' + to : ''}] ${words}\n       ${ms} ms, after ${gate.join(' ') || '-'} -> ${JSON.stringify(got)}`);
+  }
   console.log(log().filter((line) => /^(MODEL|RIG|WARN)/.test(line)).join('\n'));
 } else {
   same('an exact name rings without the model', await said('Ruf Thomas an.'), { kind: 'call', conversationId: 'thomas', name: 'Thomas' });
@@ -126,6 +135,7 @@ if (live > 0) {
   same('a token about to run out is renewed', signed > before, true);
   await ask('tasks.addLine', { text: 'x', slotAt: Date.UTC(2026, 11, 23, 8) });
   same('a time stands in the log as Vienna reads it', log().filter((line) => line.startsWith('AT')), ['AT 2026-12-23T09:00']);
+  await again();
   await plan();
   same('nothing was refused at the door', doorLog.filter((line) => line.startsWith('refused')), []);
 }
@@ -135,6 +145,33 @@ await new Promise((resolve) => setTimeout(resolve, 300));
 rmSync(out, { recursive: true, force: true });
 console.log(bad ? `${bad} BAD` : 'the server stands');
 process.exit(bad ? 1 : 0);
+
+/** After "I did not understand that." (C27): the same reading, and side by side the question whether the words are for the phone. */
+async function again() {
+  const line = 'Das habe ich nicht verstanden.', from = log().length - 1, gate = () => log().slice(from).filter((one) => one.startsWith('AFTER ')).map((one) => JSON.parse(one.slice(6)));
+  same('words that go on with the line are read as ever', await said('Ruf Thomas an.', { after: line }), { kind: 'call', conversationId: 'thomas', name: 'Thomas' });
+  same('two were asked, with the line', afters, [[line, 'Ruf Thomas an.'], [line, 'Ruf Thomas an.']]);
+  same('and it stands in the log', gate().map(({ after, line, words, sures }) => [after, line, words, sures.map((one) => one.sure)]), [[true, line, 'Ruf Thomas an.', [0.95, 0.95]]]);
+  goesOn = 0.5;
+  same('words that do not are none of its business', await said('Ruf Thomas an.', { after: line }), { kind: 'other' });
+  goesOn = undefined;
+  same('nor are they without an answer in the form', await said('Ruf Thomas an.', { after: line }), { kind: 'other' });
+  goesOn = 0.95; slow = 9_000; const start = Date.now();
+  same('nor when the answer never comes', await said('Ruf Thomas an.', { after: line }), { kind: 'other' });
+  same('and the phone has it within 5 s', Date.now() - start < 5_000, true);
+  slow = 0; const count = afters.length;
+  same('without the line nobody asks', [(await said('Ruf Thomas an.')).kind, afters.length], ['call', count]);
+  same('every question stands in the log', gate().map((one) => one.after), [true, false, false, false]);
+  // a chat or task the reading is sure of lets them through, whatever the question says
+  const clara = { kind: 'chat', id: 'clara', name: 'Clara', label: 'Clara' }, tell = 'Clara soll wissen, dass das Video fertig ist.';
+  const now = async (words, reading, more) => { const start = log().length - 1; reads = reading; const got = await said(words, { after: line, ...more }); await new Promise((resolve) => setTimeout(resolve, 100)); return [got.kind, log().slice(start).filter((one) => one.startsWith('AFTER ')).map((one) => JSON.parse(one.slice(6))).map((one) => [one.after, one.gate, one.known])]; };
+  goesOn = 0;
+  same('a chat it names surely', await now(tell, { want: 'tell', place: clara, sure: 0.95 }), ['note', [[true, false, 'clara']]]);
+  same('a doubt about it', await now(tell, { want: 'tell', place: clara, sure: 0.94 }), ['other', [[false, false, undefined]]]);
+  same('nobody named', await now('Jemand soll Papier bestellen.', { want: 'task', sure: 1 }), ['other', [[false, false, undefined]]]);
+  goesOn = 0.95;
+  same('nobody named, but the question is sure', await now('Jemand soll Papier bestellen.', { want: 'task', sure: 1 }), ['note', [[true, true, undefined]]]);
+}
 
 /** The phone's own way to the plan (PlanHearing), and the question whether a take begins with the name. */
 async function plan() {

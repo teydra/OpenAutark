@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { askOf, atWritten, door, patient, githubKeys, ISSUER, MAX_ASK, MAX_WAV, planServices, REPOSITORY, WORKFLOW, type Note, type Rules, type Services } from './reader.ts';
 
 const ours = generateKeyPairSync('rsa', { modulusLength: 2048 }), theirs = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const ref = 'refs/heads/ci/hey-understands-1', audience = 'autark-spoken-check';
+const ref = 'refs/heads/ci/hey-listen-again-1', audience = 'autark-spoken-check';
 const rules: Rules = { audience, ref, keys: async (kid) => (kid === 'k1' ? ours.publicKey.export({ format: 'jwk' }) : undefined) };
 const now = Math.floor(Date.now() / 1000);
 const right = { iss: ISSUER, aud: audience, exp: now + 300, nbf: now - 10, repository: REPOSITORY, ref, event_name: 'push', workflow_ref: `${REPOSITORY}/${WORKFLOW}@${ref}` };
@@ -28,8 +28,8 @@ function wav(seconds: number, rate = 16_000): Buffer {
 const question = { words: 'Ruf bitte Thomas an.', final: false, places: [{ kind: 'chat', id: 'thomas', name: 'Thomas', label: 'Thomas (1:1, sales and offers)' }, { kind: 'chat', id: 'clara', name: 'Clara', label: 'Clara (1:1, social media and videos)' }], now: Date.UTC(2026, 11, 22, 20, 40), zone: 'Europe/Vienna' };
 
 let asked = 0, bad = 0, soon: boolean | undefined, sure: number | undefined = 0.9;
-const names: string[] = [];
-const fake: Services = { name: async (words) => { names.push(words); return sure; }, hear: async (_wav, _language, _note, now) => { asked++; soon = now; return { text: 'heard', hint: 'de' }; }, read: async (_, note) => { asked++; note.wrote = '2026-12-22T09:00'; return { want: 'call', sure: 1 }; } };
+const names: string[] = [], afters: string[][] = [];
+const fake: Services = { after: async (line, words) => { afters.push([line, words]); return sure; }, name: async (words) => { names.push(words); return sure; }, hear: async (_wav, _language, _note, now) => { asked++; soon = now; return { text: 'heard', hint: 'de' }; }, read: async (_, note) => { asked++; note.wrote = '2026-12-22T09:00'; return { want: 'call', sure: 1 }; } };
 const lines: string[] = [];
 async function stand(services: Services, limits = { requests: 100, atOnce: 4 }, use = rules) {
   const server = door(use, services, limits, (line) => lines.push(line));
@@ -95,6 +95,8 @@ for (const [name, where, sent, status] of [
   ['too many places', '/read', JSON.stringify({ ...question, places: Array(61).fill(question.places[0]) }), 400], ['words too long', '/read', JSON.stringify({ ...question, words: 'a'.repeat(1_601) }), 400],
   ['a question too large', '/read', 'x'.repeat(MAX_ASK + 1), 413], ['no language', '/hear', wav(1), 400], ['no recording', '/hear?lang=de', 'hello', 400], ['a recording too long', '/hear?lang=de', wav(40.02), 400],
   ['a name question that is none', '/name', body.slice(1), 400], ['no words for the name', '/name', '{"words":""}', 400], ['more words than the app asks about', '/name', JSON.stringify({ words: 'a'.repeat(201) }), 400],
+  ['a line without words', '/after', '{"line":"Das habe ich nicht verstanden."}', 400], ['words without a line', '/after', '{"words":"Ruf Thomas an."}', 400],
+  ['a line longer than any the phone says', '/after', JSON.stringify({ line: 'a'.repeat(201), words: 'x' }), 400], ['more words after it than the app asks about', '/after', JSON.stringify({ line: 'x', words: 'a'.repeat(201) }), 400],
   ['a file too large', '/hear?lang=de', Buffer.alloc(MAX_WAV + 1), 413], ['another rate', '/hear?lang=de', wav(1, 48_000), 400],
 ] as const) {
   let got: number;
@@ -102,7 +104,12 @@ for (const [name, where, sent, status] of [
   same(`turned away, ${name}`, got, status);
 }
 same('GET is nothing', (await go('/read', good, undefined, 'GET')).status, 404);
-same('still only two reached the plan', [asked, names.length], [2, 0]);
+same('still only two reached the plan', [asked, names.length, afters.length], [2, 0, 0]);
+{
+  const { status, body: said } = await go('/after', good, JSON.stringify({ line: 'Das habe ich nicht verstanden.', words: 'Ruf Thomas an.', system: 'x' }));
+  same('the question for what comes after a line', [status, said.sure, typeof said.ms, afters], [200, 0.9, 'number', [['Das habe ich nicht verstanden.', 'Ruf Thomas an.']]]);
+  same('and no stranger asks it', [(await go('/after', undefined, '{"line":"x","words":"x"}')).status, afters.length], [401, 1]);
+}
 const asks = async () => { const { status, body: said } = await go('/name', good, JSON.stringify({ words: 'Hey Autarkie, ruf Thomas an.', system: 'x' })); return [status, said.sure, typeof said.ms]; };
 same('the question for the name', [await asks(), names], [[200, 0.9, 'number'], ['Hey Autarkie, ruf Thomas an.']]);
 sure = 0;

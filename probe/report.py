@@ -7,6 +7,12 @@ langs = list(dict.fromkeys(row['lang'] for row in rows))
 cell = lambda text: str(text).replace('|', '/').replace('\n', ' ')
 
 
+if any(row.get('kind') for row in rows):
+    import report_again
+    report_again.page(rows)
+    sys.exit(0)
+
+
 def at(share, values):
     values = sorted(values)
     return f'{values[min(len(values) - 1, int(share * len(values)))]:.1f} s' if values else '–'

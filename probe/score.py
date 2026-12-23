@@ -58,12 +58,12 @@ def fits(case, deed):
 
 def lost(events):
     """The tunnel or GitHub's token failed for good: the rig's fault. Out of time is not: that long the phone's own request waits, too."""
-    return any(re.match(r'RIG /(hear|read) ', line) and not line.endswith(', once more') and 'TimeoutError' not in line for _, line in events)
+    return any(re.match(r'RIG /(hear|read|after) ', line) and not line.endswith(', once more') and 'TimeoutError' not in line for _, line in events)
 
 
 def refusals(events):
     """How often the server said HTTP 429 to this take, also when it answered in the end."""
-    return sum(one.get('refused') or 0 for kind in ('HEARD', 'MODEL', 'NAMED') for one in of(kind, events)) + sum(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events)
+    return sum(one.get('refused') or 0 for kind in ('HEARD', 'MODEL', 'NAMED', 'AFTER') for one in of(kind, events)) + sum(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events)
 
 
 def kept_by(events):
@@ -123,6 +123,77 @@ def judge(case, events):
             return 'wrong', 'kept, and no question', first
         return 'asked', 'kept, nothing done', first
     return 'failed', 'said something else', first
+
+
+# ---------------------------------------------------------------- after "I did not understand that." (C27, task 8.1.12)
+KINDS = dict(request='a request', others='talk to somebody else', miss='a second sound without words', silence='silence')
+
+
+def halves(events):
+    """The events up to the first "I did not understand that." and those after it; None when the phone never said it."""
+    for n, (_, line) in enumerate(events):
+        if line.startswith('PHONE says: ') and UNCLEAR.search(line[len('PHONE says: '):]):
+            return events[:n], events[n + 1:]
+    return None
+
+
+def left(events):
+    """A call to the PC other than hearing and reading that holds what was just heard: the words were kept or sent."""
+    texts = [plain(one['text']) for one in of('HEARD', events)]
+    begins = [' '.join(text.split()[:4]) for text in texts if text]
+    return [line for _, line in events if line.startswith('CALL ') and not re.match(r'CALL (calls\.(said|named)|voice\.)', line) and any(one in plain(line) for one in begins)]
+
+
+def judge_again(case, events):
+    """(verdict, why, when it was there) of a turn that was not understood at first: what the phone did with what came after its line."""
+    split = halves(events)
+    if split is None:
+        return 'no line', 'it never said that it did not understand', None
+    first, rest = split
+    if deeds(first):
+        return 'wrong', 'did something before the line', deeds(first)[0]['at']
+    asked = [json.loads(line[len('CALL calls.said '):]) for _, line in rest if line.startswith('CALL calls.said ')]
+    gate, did, says = of('AFTER', rest), deeds(rest), said_by_phone(rest)
+    over = next((at for at, line in rest if line.startswith('PHONE listening,')), None)
+    keeps = any(line == 'PHONE turn over, keeps true' for _, line in rest)
+    if lost(rest):
+        return 'rig', lost_why(rest), None
+    if any(not one.get('after') for one in asked):
+        return 'wrong', 'the PC was asked without the line', None
+    if case['kind'] == 'request':
+        verdict, why, at = judge(case, rest)
+        if verdict != 'right' and not did and gate and not any(one['after'] for one in gate):
+            return 'wrong', 'taken for talk to somebody else', at
+        return verdict, why, at
+    if did:
+        return 'wrong', 'did something', did[0]['at']
+    if keeps or left(rest):
+        return 'wrong', 'kept the words', None
+    if over is None:
+        return 'failed', 'the turn did not end', None
+    if case['kind'] == 'miss':
+        if len(says) == 1 and UNCLEAR.search(says[0][1]):
+            return 'right', '', says[0][0]
+        return ('failed', 'it ended without a second line', None) if not says else ('wrong', 'said something else', says[0][0])
+    if says:
+        return 'wrong', 'it said something', says[0][0]
+    if case['kind'] == 'others' and not asked:
+        return 'failed', 'the talk never reached the PC', None
+    if case['kind'] == 'silence' and asked:
+        return 'failed', 'it heard words in the silence', None
+    return 'right', '', over
+
+
+def again_row(case, events, end):
+    """What the report needs of such a turn."""
+    verdict, why, at = judge_again(case, events)
+    first, rest = halves(events) or (events, [])
+    did = deeds(rest)
+    over = next((when for when, line in rest if line.startswith('PHONE listening,')), None)
+    return dict(verdict=verdict, why=why, cause='', did=in_short(rest) if rest else in_short(first), seconds=round(at - end, 1) if at else None, deed=did[0]['kind'] if did else '',
+                over=round(over - end, 1) if over else None, first_heard=[one['text'] for one in of('HEARD', first)], heard=[one['text'] for one in of('HEARD', rest)],
+                asked=[json.loads(line[len('CALL calls.said '):]) for _, line in rest if line.startswith('CALL calls.said ')], gate=of('AFTER', rest), read=of('READ', rest), model=of('MODEL', rest),
+                keeps=any(line == 'PHONE turn over, keeps true' for _, line in rest), like=arrived(case, rest) if case['words'] else None)
 
 
 def plain(text):
