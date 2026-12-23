@@ -7,7 +7,8 @@ import base, score
 from base import *
 
 SET, LANGS = sys.argv[4], sys.argv[5:]
-CASES = [dict(case, n=n) for n, case in enumerate(json.load(open(SET, encoding='utf8'))) if case['lang'] in LANGS]
+ALL = json.load(open(SET, encoding='utf8'))
+CASES = [dict(case, n=n) for n, case in enumerate(ALL) if case['lang'] in LANGS] if isinstance(ALL, list) else []  # ear.py's set is sorted by language and read there
 KEEP = re.compile(r'^(PHONE (woke|wake wrong|says|shown|aloud|listen|tells|ready|kept|name in|turn over|page: call)|AT |SOUND |HEARD |ALONE |MODEL |NAMED |AFTER |READ |RIG |WARN |REFUSED |CALL (tasks\.\w+|messages\.send|chats\.thread|voice\.transcribe|voice\.planLogin|calls\.said|calls\.named) )')
 DEED = r'CALL (tasks\.addLine|messages\.send) |PHONE page: call #'
 RIG = 'the rig: '  # begins the outcome of a take that counts for nothing
