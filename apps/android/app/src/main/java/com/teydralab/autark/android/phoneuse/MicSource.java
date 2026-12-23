@@ -11,6 +11,9 @@ public interface MicSource {
     boolean start(Sink sink, Runnable lost);
     void stop();
 
+    /** A listener's microphone, read seldom to spare the battery, hands its sound on at once from now on (the words were heard). */
+    default void quick() { }
+
     /** Why it could not start or was lost, a few words for the log; null: not known. */
     default String why() { return null; }
 

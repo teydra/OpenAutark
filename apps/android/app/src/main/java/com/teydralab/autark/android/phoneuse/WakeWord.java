@@ -11,9 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public interface WakeWord {
-    /** Starts listening; `heard` runs once at the words, `lost` once when the microphone went and stays gone (both on the
-     *  microphone's thread). False: it cannot listen now. */
-    boolean start(Runnable heard, Runnable lost);
+    /** Starts listening; `heard` runs once at the words, `lost` once when the microphone went and stays gone, `turned` each time sounds()
+     *  or mute() gives another answer while it listens (all on the microphone's thread). False: it cannot listen now. */
+    boolean start(Runnable heard, Runnable lost, Runnable turned);
+
+    default boolean start(Runnable heard, Runnable lost) { return start(heard, lost, () -> { }); }
 
     /** After `heard`: the microphone, still open, as a take's source from just before the words on; null when there is none. */
     MicSource take();
@@ -23,6 +25,9 @@ public interface WakeWord {
 
     /** After `lost`, or a start that said false: why the microphone could not be had, a few words for the log; null: not known. */
     default String why() { return null; }
+
+    /** What it did since the start, a few words for the phone's log (never speech); empty: nothing to say. */
+    default String tally() { return ""; }
 
     /** For half a minute its microphone gave only digital silence: it is open, and deaf. */
     boolean mute();

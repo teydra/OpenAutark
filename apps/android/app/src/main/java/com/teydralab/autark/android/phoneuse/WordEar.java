@@ -95,6 +95,8 @@ final class WordEar implements WakeEar.Spotter {
         return out;
     }
 
+    /** So many of the latest rows decide what next() answers; whatever came before them is forgotten. */
+    final int reach;
     private final float limit;
     private final Layer first, last;
     private final Layer[] depth, point;
@@ -126,6 +128,9 @@ final class WordEar implements WakeEar.Spotter {
             point[i] = new Layer(file, channels, 1, 1, false);
         }
         last = new Layer(file, channels, 1, 1, false);
+        int back = first.past.length + lately.length - 1;
+        for (Layer layer : depth) back += layer.past.length - 1;
+        reach = back;
     }
 
     /** The next samples; true when the words just ended in them. */
@@ -153,13 +158,18 @@ final class WordEar implements WakeEar.Spotter {
      * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.5 s.
      */
     float next(float[] numbers) {
-        if (rows == 0) {
-            int back = first.past.length;
-            for (Layer layer : depth) back += layer.past.length - 1;
-            for (int i = 0; i < back; i++) likely(numbers);
-        }
+        if (rows == 0) for (int i = 0; i < reach; i++) likely(numbers);
         lately[rows++ % lately.length] = likely(numbers);
         return (lately[0] + lately[1] + lately[2]) / 3;
+    }
+
+    /**
+     * SoundGate's: whether the words just ended in row `at` of a ring, the newest, when next() was spared the `missed` rows
+     * before it. It is given those of them its answer hangs on first, so the answer is the one it would have had all along.
+     */
+    boolean heard(float[][] ring, int at, int missed) {
+        for (int back = Math.min(missed, reach - 1); back > 0; back--) next(ring[(at + ring.length - back) % ring.length]);
+        return next(ring[at]) >= limit;
     }
 
     private float likely(float[] numbers) {

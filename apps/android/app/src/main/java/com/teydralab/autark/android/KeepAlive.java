@@ -140,6 +140,15 @@ public final class KeepAlive extends Service {
     /** A voice of the app is live or about to be, whether or not Android gave the microphone type: "Hey Autark" waits for its end. */
     public static boolean voiceLive() { return pageVoice || nativeCall || phoneEnd != null; }
 
+    /** What voiceLive() said when "Hey Autark" was last told of it (main thread). */
+    private static boolean told;
+
+    private static void tellVoice() {
+        if (told == voiceLive()) return;
+        told = !told;
+        com.teydralab.autark.android.phoneuse.UseService.voiceChanged();
+    }
+
     /** What "Hey Autark" does now, as its notice says it (main thread; TodoButton). One the person swiped away stays away. */
     public static void hears(String title) {
         if (title.equals(hears)) return;
@@ -174,7 +183,7 @@ public final class KeepAlive extends Service {
     public static boolean phoneAudio(Context context, Runnable end) {
         phoneEnd = end;
         KeepAlive created = service;
-        if (created == null) { phoneEnd = null; return end == null; } // a projection needs the running service now
+        if (created == null) { phoneEnd = null; tellVoice(); return end == null; } // a projection needs the running service now
         created.apply();
         if (end == null || created.projecting) return true;
         phoneEnd = null;
@@ -203,6 +212,7 @@ public final class KeepAlive extends Service {
     }
 
     private static void follow(Context context) {
+        tellVoice();
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
         if (!pageVoice && !nativeCall && !hotword) return;
@@ -256,6 +266,7 @@ public final class KeepAlive extends Service {
 
     /** Follows the page's voice, an accepted call or a take with phone sound. */
     private void apply() {
+        tellVoice();
         boolean on = pageVoice || phoneEnd != null || nativeCall;
         boolean share = phoneEnd != null && phoneEnd == screenEnd;
         String what = pageVoice ? pageKind : nativeCall || share ? "call" : on ? "dictation" : null;
