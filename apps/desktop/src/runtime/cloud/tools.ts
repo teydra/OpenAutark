@@ -15,7 +15,7 @@ import { CLOUD_FACTS, OPEN_JOB, replaced, shown, type CloudFile, type CloudJob, 
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText, startOverText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
-import { ALL_STOPPED, workStopSignal } from '../agents/work-stop.ts';
+import { ALL_STOPPED, stopWords, workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
 import type { CloudService } from '../contracts/cloud.ts';
 import { zoneRefusal } from '../files/delete-zones.ts';
@@ -218,8 +218,9 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       };
       try { for (const file of files) await cloud.files.keep(job.id, file.name, file.bytes); } catch (error) { await cloud.files.drop(job.id); throw error; }
       const over = ended(); // no list held the job until here, so the drop itself did not reach it
-      const why = stopAll?.aborted ? 'The person stopped all agent work' : over ? `The task of this job was ${over}` : ctx.signal.aborted ? 'The turn that gives this job ended' : undefined;
-      if (stopAll?.aborted) cloud.jobs.addStopped(job, ALL_STOPPED); // the turn that would read this answer ended with that stop
+      const stopped = stopAll?.aborted ? stopWords((stopAll.reason as Error).message) : undefined; // by the person, or this device left its company
+      const why = stopped ? (stopped === ALL_STOPPED ? 'The person stopped all agent work' : 'All agent work here ended') : over ? `The task of this job was ${over}` : ctx.signal.aborted ? 'The turn that gives this job ended' : undefined;
+      if (stopped) cloud.jobs.addStopped(job, stopped); // the turn that would read this answer ended with that stop
       else if (why) await cloud.files.drop(job.id);
       if (why) refuse(`${why} while its files were read. Nothing was sent.`);
       const there = args.after === undefined ? cloud.jobs.line.first() : cloud.machines.get(machine.id);

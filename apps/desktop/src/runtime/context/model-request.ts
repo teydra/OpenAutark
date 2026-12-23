@@ -1,5 +1,7 @@
 // Owns: the latest request and its feed adapter. Never: reads a session log or stores a credential.
-// One last main-lane request per agent. Only the redacted snapshot enters storage and the normal owner-PC feed.
+// One last main-lane request per agent. Only the redacted snapshot enters storage. The company's other PCs get which request it
+// was and which PC holds it, not its text (CEO 23.12.2026: "nicht immer zu allen Geräten streamen"): they ask for that when a
+// person opens the view (context/context-ask.ts).
 // No provider headers, attachment bytes or guesses from an engine transcript. Phones read via the secure owner RPC.
 // A provider request ('http') is kept as sent: the app's own API calls, and Claude Code's, which it writes down itself
 // (engines/claude/bodies.ts). An engine that doesn't hand out its request ('engine': Codex, ACP agents, a Claude Code that
@@ -10,7 +12,9 @@ import { readFileSync } from 'node:fs';
 import type { ContextPart } from '../../shared/api/methods.ts';
 import { engineInput, isEngineContext, type ContextTurn, type ContextWork, type EngineContext } from '../../shared/text/context-text.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
+import { isSecretName } from '../../shared/secrets/secret-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { selfId } from '../devices/sync/home.ts';
 import { Refused, type Kind } from '../devices/sync/kinds/kind.ts';
 import { isScriptCall } from '../engines/code-mode.ts';
 import { HUB_SERVER, toWireName } from '../engines/shared.ts';
@@ -27,8 +31,18 @@ const SHARES = [20_000, 5_000, 1_000, 200]; // a single text's share once droppi
  */
 export interface EngineOffer { tools: ReadonlyArray<{ name: string; description?: string; inputSchema?: unknown }>; session?: string; resumed: boolean; seq: number }
 type Capture = { agentId: string; runId: string; model: string; modelName?: string; engine: string; at: number; boundary: 'engine' | 'http'; body: unknown; offer?: EngineOffer };
-/** The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay in the runtime. */
+/** The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay on this PC. */
 type Row = ContextPart & { session?: string; seq?: number; open?: boolean };
+
+/**
+ * What stands in the text's place on every other PC: which one has it. It is the text itself, no field of its own, so a PC with an
+ * older app keeps it, passes it on, shows its sentence to a person – and knows the PC once it is up to date.
+ */
+const pointer = (pc: string): string => JSON.stringify({ on_pc: pc, note: 'This context is on another PC. It shows here once Autark on this PC is up to date.' });
+function pointsTo(text: string): string | undefined {
+  if (text.length > 500 || !text.startsWith('{"on_pc":')) return undefined;
+  try { const { on_pc } = JSON.parse(text) as { on_pc?: unknown }; return typeof on_pc === 'string' ? on_pc : undefined; } catch { return undefined; }
+}
 
 const bytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 
@@ -40,7 +54,8 @@ function redacted(s: RuntimeServices, body: unknown): string {
   // Redact before JSON escaping (including newlines and quotes in secret values), and before any clipping.
   return JSON.stringify(body, function (this: Record<string, unknown>, key, value: unknown) {
     if (typeof value !== 'string') return value;
-    if (/^(file_data|encrypted_content|dataBase64|authorization|api_key|access_token)$/i.test(key) || (key === 'data' && holdsBytes(this)) || /^data:.*?;base64,/i.test(value)) return '[redacted]';
+    // By its name also what Autark's own list of secrets doesn't know, as an MCP server's token in a person's Claude settings.
+    if (/^(file_data|encrypted_content|dataBase64)$/i.test(key) || (isSecretName(key, 'app') && !value.startsWith('secret://')) || (key === 'data' && holdsBytes(this)) || /^data:.*?;base64,/i.test(value)) return '[redacted]';
     return s.secrets.redact(value);
   });
 }
@@ -233,11 +248,17 @@ export function finishModelRequest(s: RuntimeServices, { agentId, runId, session
   save(s, agentId, { ...rest, ...(cut && { cut }), ...fit(redacted(s, { ...context, work })), ...(session ? { session } : {}), at: Math.max(at, row.at) });
 }
 
+/** The PC that recorded the agent's last request, where only that is known here; none: its text is here, or there is no request. */
+export function recordedOn(s: RuntimeServices, id: string): string | undefined {
+  return pointsTo(new KvRepo(s.db).get<Row>(NS, id)?.text ?? '');
+}
+
+/** The last request as this PC has it: without its text for a `summary`, and where another PC has that. */
 export function modelRequest(s: RuntimeServices, id: string, summary = false): ContextPart[] {
   const row = new KvRepo(s.db).get<Row>(NS, id);
   if (!row) return [];
   const { session: _session, seq: _seq, open, ...part } = row;
-  if (summary) return [{ ...part, text: '' }];
+  if (summary || pointsTo(part.text)) return [{ ...part, text: '' }];
   // A running turn's work so far, from this PC's journal (its own masked copy).
   const context = open ? parsed(part.text) : undefined;
   const work = context ? rowWork(s, row, context) : [];
@@ -254,12 +275,13 @@ export function modelRequestKind(s: RuntimeServices): Kind {
       const row = kv.get<Row>(NS, id);
       if (!row) return undefined;
       const { session: _session, seq: _seq, open: _open, ...part } = row;
-      return part;
+      return { ...part, text: pointsTo(row.text) ? row.text : pointer(selfId(s.db)) };
     },
+    compared: ({ text: _text, ...rest }) => rest, // where its text lies is no change of it
     write(id, row) {
       if (typeof row.text !== 'string' || typeof row.runId !== 'string' || typeof row.model !== 'string' || typeof row.engine !== 'string'
         || typeof row.at !== 'number' || (row.boundary !== 'http' && row.boundary !== 'engine')) throw new Refused('Invalid model request');
-      const { text, runId, model, modelName, engine, at, boundary, cut } = row;
+      const { text, runId, model, modelName, engine, at, boundary, cut } = row; // a PC with an older app still sends the text itself
       kv.set(NS, id, { text, runId, model, ...(typeof modelName === 'string' && { modelName }), engine, at, boundary, ...(cut === true && { cut }) }, row.at);
     },
     drop: id => { kv.delete(NS, id); },

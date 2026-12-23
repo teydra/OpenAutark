@@ -8,6 +8,7 @@
 //     The latch is kept before anything ends and counts as finished only once `stoppedRuns` is kept too: when Autark ends in
 //     between, the next start ends the rest (turn-wakes.ts recoverTurns, compose/cloud.ts) before any agent works again.
 //   resume(): the latch goes off and what waited runs; the paused tasks wait for the person (task Resume, or a message).
+//   endWork(): this device was removed from its company (23.12.2026): the same ends once, without the latch.
 //   `working` (not stored): agent turns run here or calls held for linked PCs run – announced with 'work.state' when it
 //   flips, so main offers the global shortcut only then.
 // Owns: the latch and the 'work.state' event. Never: lifts the latch for anything but the person's Resume, or stops
@@ -20,11 +21,14 @@ import '../contracts/cloud.ts';
 import type { Engine } from '../engines/types.ts';
 import { computerActivityOf } from '../computer/activity.ts';
 import { KvRepo } from '../store/kv.ts';
+import { stopBackgroundIn } from '../tools/builtin/background.ts';
 
 const KV = { ns: 'work', key: 'stop' };
 export const WORK_STOP_REASON = 'All agent work was stopped by the person.';
 /** Why a background command or a cloud job ended with that stop, as its agent reads it after the Resume. */
 export const ALL_STOPPED = 'the person had stopped all agent work';
+/** A stop's reason as an agent reads it inside a sentence: the person's, or why this company's work ended here (endWork). */
+export const stopWords = (reason: string): string => (reason === WORK_STOP_REASON ? ALL_STOPPED : reason.replace(/^This /, 'this ').replace(/\.$/, ''));
 
 export interface WorkStopDeps {
   services: () => RuntimeServices;
@@ -115,12 +119,12 @@ export class WorkStop {
     }
     dispatcher.setHalted(true);
     this.state = { stopped: true, at: services.clock.now(), ...(from ? { stoppedFrom: from } : {}) };
-    try { if (computerActivityOf(services).cutInput()) services.log.info('agent work stop: running computer input cut'); } catch { /* no computer use here */ }
+    cutInput(services);
     this.save();
     this.stopper.abort(new WorkforceError('cancelled', WORK_STOP_REASON)); // calls run here for linked PCs
     const halted = dispatcher.haltAll(WORK_STOP_REASON);
-    this.stopBackground(services);
-    try { services.cloud?.jobs.stopAll(ALL_STOPPED); } catch (error) { services.log.warn('agent work stop: cloud jobs not ended', { error: String(error) }); }
+    stopEngines(services);
+    stopJobs(services, ALL_STOPPED);
     halted.endWork?.(); // after the jobs: each has told its agent why by then, and the pause keeps that word (tasks/stop-notices.ts)
     services.log.warn('all agent work stopped by the person', { runs: halted.runIds.length, from: from ?? 'this PC' });
     this.finish(halted.runIds.length);
@@ -134,18 +138,12 @@ export class WorkStop {
     this.save();
   }
 
-  /** Every engine ends the background commands its sessions left running (returns at once; a failure is logged). */
-  private stopBackground(services: RuntimeServices): void {
-    if (!services.engines) return;
-    let engines: Engine[] = [];
-    try { engines = services.engines.all(); } catch (error) {
-      services.log.warn('agent work stop: engines not reached for their background commands', { error: String(error) });
-      return;
-    }
-    for (const engine of engines) {
-      const failed = (error: unknown) => services.log.warn('agent work stop: background commands not ended', { engine: engine.id, error: String(error) });
-      try { engine.stopBackground?.().catch(failed); } catch (error) { failed(error); }
-    }
+  /** The calls that run here for linked PCs end now; a later one runs again unless the person's stop holds (endWork). */
+  endCalls(reason: string): void {
+    if (this.stopped) return; // ended already
+    const ended = this.stopper;
+    this.stopper = new AbortController();
+    ended.abort(new WorkforceError('cancelled', reason));
   }
 
   /** The person's Resume: agents work again; what waited runs. */
@@ -189,6 +187,46 @@ export class WorkStop {
       services.log.warn('stop state not stored', { error: String(error) });
     }
   }
+}
+
+/** A computer drag or typing in progress is cut. */
+function cutInput(services: RuntimeServices): void {
+  try { if (computerActivityOf(services).cutInput()) services.log.info('agent work stop: running computer input cut'); } catch { /* no computer use here */ }
+}
+
+/** Every engine ends the background commands its sessions left running (returns at once; a failure is logged). */
+function stopEngines(services: RuntimeServices): void {
+  if (!services.engines) return;
+  let engines: Engine[] = [];
+  try { engines = services.engines.all(); } catch (error) {
+    services.log.warn('agent work stop: engines not reached for their background commands', { error: String(error) });
+    return;
+  }
+  for (const engine of engines) {
+    const failed = (error: unknown) => services.log.warn('agent work stop: background commands not ended', { engine: engine.id, error: String(error) });
+    try { engine.stopBackground?.().catch(failed); } catch (error) { failed(error); }
+  }
+}
+
+/** Every open cloud job ends, and its agent is told `why`. */
+function stopJobs(services: RuntimeServices, why: string): void {
+  try { services.cloud?.jobs.stopAll(why); } catch (error) { services.log.warn('agent work stop: cloud jobs not ended', { error: String(error) }); }
+}
+
+/**
+ * This company's work here ends because this device left it (company/removed.ts): what the person's stop ends, and the
+ * background and held commands of its agents and of linked PCs too. No latch: that no turn starts again is the dispatcher's
+ * own look at the removal, and another company of this process works on.
+ */
+export function endWork(services: RuntimeServices, reason: string): void {
+  cutInput(services);
+  const commands = stopBackgroundIn(services.db, stopWords(reason)); // first: a command keeps the first reason it gets, and the signal below would name the person's stop
+  latches.get(services)?.endCalls(reason);
+  const halted = services.dispatcher?.haltAll?.(reason);
+  stopEngines(services);
+  stopJobs(services, stopWords(reason));
+  halted?.endWork?.();
+  if (commands) services.log.info('the commands running for this company ended', { commands });
 }
 
 // ------------------------------------------------------------------ per runtime

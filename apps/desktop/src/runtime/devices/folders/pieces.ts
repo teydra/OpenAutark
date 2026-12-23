@@ -68,7 +68,7 @@ export class Pieces {
     return over(from, async () => {
       const [mine] = phone && from !== me ? [...this.d.store.members(folder)].filter(([, one]) => one.device === me && !one.through) : [];
       const own = mine && this.d.engine(folder, mine[0]);
-      const near = await own?.piece(sha, offset);
+      const near = await own?.piece(sha, offset).catch(() => undefined); // it rests: the phone still has it
       if (near) return near;
       if (own?.brings(sha)) return 'later';
       return over(phone, async () => this.d.engine(folder, member)?.piece(sha, offset));

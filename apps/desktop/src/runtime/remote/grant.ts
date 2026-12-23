@@ -10,12 +10,13 @@
 // another key.
 
 import type { Db } from '../db/database.ts';
-import type { Logger } from '../contracts.ts';
+import type { Logger, RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/company/index.ts';
 import type { Company } from '../company/index.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
+import { clearRemovedHere, removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
 import type { TermsRecord } from '../../shared/model/terms.ts';
@@ -23,6 +24,7 @@ import { termsRecord } from '../root/terms.ts';
 
 export interface GrantDeps {
   db: Db;
+  bus: Pick<RuntimeServices['bus'], 'emit'>;
   log: Logger;
   company: Pick<Company, 'keys' | 'state' | 'selfKey' | 'changed'>;
   numbers(): Numbers | undefined;
@@ -68,6 +70,9 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   if (!(await deps.company.keys.take(grant.company?.key, true)) && deps.company.keys.pub() !== companyPub) throw fail('the company key does not open');
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
   numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
+  const wasOut = removedHere(deps.db);
+  clearRemovedHere(deps.db); // in the company again: an old mark is over, and only now – a join that failed leaves it
+  if (wasOut) deps.bus.emit('numbers.changed', { list: 'devices', n: me.device }); // the join told it while the mark still stood: what waited for the agents here runs only now (dispatcher.ts)
   settleRows(deps.db, numbers, valid.map((device) => ({
     key: device.key,
     addresses: device.key === holder.pub ? holder.addresses : Array.isArray(device.addresses) ? device.addresses.filter((item): item is string => typeof item === 'string') : [],

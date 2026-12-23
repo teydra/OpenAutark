@@ -1,0 +1,68 @@
+package com.teydralab.autark.android.shell;
+
+/** The page "Full access" says only what is true at that moment, and what to do next (3.1.62). */
+public final class ShellWordsTest {
+    private static int checks;
+
+    public static void main(String[] args) {
+        // Switched off, and the app still owes its right to settings: days later wireless debugging went on for seconds without a word
+        String owed = ShellWords.off(null, null, ShellGiveBack.WAIT);
+        has(owed, "gives it back by itself", "owed, away from a known Wi-Fi");
+        has(owed, "Wireless debugging may go on", "the person hears beforehand what they will see");
+        equal(owed, ShellWords.off(null, null, ShellGiveBack.TRY), "on that Wi-Fi it is the same sentence until it is done");
+        has(ShellWords.off(null, null, ShellGiveBack.LATE), "few minutes", "a helper may still come");
+        hasNot(ShellWords.off(null, null, ShellGiveBack.LATE), "Wireless debugging", "nothing is switched on while it is waited for");
+        has(ShellWords.off(null, null, ShellGiveBack.DONE), "cannot give it back by itself", "no way is left without the person");
+        equal("", ShellWords.off(null, null, null), "nothing held, nothing said");
+        // Off and no link: the page closed without a word
+        equal(ShellWords.AWAY, ShellWords.off(null, ShellWords.AWAY, null), "no link: what to do stands there from the first second");
+        equal(ShellWords.AWAY, ShellWords.off("Too many attempts.", ShellWords.AWAY, null), "no link comes before what a finger ended with");
+        equal(ShellWords.AWAY + "\n\n" + owed, ShellWords.off(null, ShellWords.AWAY, ShellGiveBack.WAIT), "both are true");
+        equal("Too many attempts.\n\n" + owed, ShellWords.off("Too many attempts.", null, ShellGiveBack.WAIT), "why the tap did not go through comes first");
+
+        // Linked with another company, waiting for the link does not help: the person opens this company
+        equal(ShellWords.OTHER, ShellWords.off("Too many attempts.", ShellWords.OTHER, null), "another company is open");
+        hasNot(ShellWords.OTHER, "wait", "nothing to wait for");
+        has(ShellWords.OTHER, "Open this one there", "and what to do instead");
+
+        // "Android lets only you" is a sentence about the version, not about a phone that has no right yet
+        has(ShellWords.hand(true), "Android lets only you", "this version refuses every app");
+        hasNot(ShellWords.hand(false), "Android lets only you", "a phone whose app just holds no right");
+        for (boolean by : new boolean[] { true, false }) has(ShellWords.hand(by), "open it, switch it on, come back here and tap Connect", "both name the taps");
+        String refused = ShellWords.failed(new AdbFailure(AdbFailure.Kind.NOT_THERE, "refused", new SecurityException()));
+        hasNot(refused, "still off", "the search may only have missed it");
+        has(refused, "switched on", "and it names what to look at");
+
+        // No sentence knows why the helper ended
+        for (int sdk : new int[] { 31, 32, 33, 34, 36, 37, 38 }) for (ShellWhy why : ShellWhy.values()) hasNot(ShellWords.idle(sdk, why), "ended with the restart", sdk + " " + why);
+        for (ShellWhy why : ShellWhy.values()) {
+            has(ShellWords.idle(32, why), "If Android asks, tap Allow", "Android 12 " + why);
+            hasNot(ShellWords.idle(32, why), "by itself", "Android 12 never comes back alone " + why);
+        }
+        has(ShellWords.idle(33, ShellWhy.WIFI), "comes back by itself", "Android 13 does");
+        has(ShellWords.idle(37, ShellWhy.SETUP), "Debugging is off", "known to be off");
+        hasNot(ShellWords.idle(37, ShellWhy.SILENT), "is off", "Android 17: no answer is not \"off\"");
+        has(ShellWords.idle(37, ShellWhy.SILENT), "tap Connect", "and the way on is named");
+        hasNot(ShellWords.failed(new AdbFailure(AdbFailure.Kind.SILENT, "test")), "did not come on", "the person's own Connect on Android 17");
+        // On Android 17 the switch may just as well be off: the app cannot read it, so the person looks
+        has(ShellWords.failed(new AdbFailure(AdbFailure.Kind.SILENT, "test")), "Check that Wireless debugging is switched on", "after their own Connect");
+        has(ShellWords.idle(37, ShellWhy.SILENT), "check that Wireless debugging is switched on", "and before it");
+        for (AdbFailure.Kind kind : AdbFailure.Kind.values()) has(ShellWords.failed(new AdbFailure(kind, "test")), ".", kind + " has a sentence");
+        System.out.println("ShellWordsTest: " + checks + " checks passed");
+    }
+
+    private static void has(String all, String part, String what) {
+        if (!all.contains(part)) throw new AssertionError(what + ": \"" + part + "\" is missing in: " + all);
+        checks += 1;
+    }
+
+    private static void hasNot(String all, String part, String what) {
+        if (all.contains(part)) throw new AssertionError(what + ": \"" + part + "\" stands in: " + all);
+        checks += 1;
+    }
+
+    private static void equal(Object expected, Object got, String what) {
+        if (!expected.equals(got)) throw new AssertionError(what + ": expected " + expected + ", got " + got);
+        checks += 1;
+    }
+}

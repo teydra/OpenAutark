@@ -21,7 +21,7 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { sameName, storedKey, storedPerson } from './company-keys.ts';
+import { heldKey, sameName, storedPerson } from './company-keys.ts';
 import { startCompany } from './follow-lock.ts';
 import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
@@ -175,7 +175,7 @@ export class AccountOffers {
   /** The other companies of this local profile here, each as it stands with that device; one that does not run is offered when it is the same person's, and looks at the tap. */
   private async local(device: Asking): Promise<Offer[]> {
     const { app, numbers } = this.deps.here();
-    const { read = storedKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
+    const { read = heldKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
     const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
     const mine = person ? siblings(app) : undefined;
     if (!mine || !person) return [];
@@ -201,7 +201,7 @@ export class AccountOffers {
 
   private siblingWith(company: string): CompanyEntry | undefined {
     const { app } = this.deps.here();
-    const { read = storedKey } = this.deps;
+    const { read = heldKey } = this.deps;
     return siblings(app)?.others.find((entry) => read(dirOf(app, entry)) === company);
   }
 

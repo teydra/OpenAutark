@@ -94,7 +94,7 @@ test('an install for all users beside this one keeps the broker; the all-users u
 
 test('the uninstaller asks the plan for every broker that is not absent, and only its 10 removes the broker', () => {
   const text = readFileSync('assets/installer.nsh', 'utf8');
-  const macro = text.slice(text.indexOf('!macro customUnInstall'), text.indexOf('!macroend', text.indexOf('!macro customUnInstall')));
+  const macro = text.slice(text.indexOf('!macro customUnInstall\n'), text.indexOf('!macroend', text.indexOf('!macro customUnInstall\n')));
   const query = macro.indexOf('sc.exe" query AutarkDesktopBroker');
   const planned = macro.indexOf('uninstall-plan.ps1" -Query $0 -InstallDir "$INSTDIR"');
   const removal = macro.indexOf('install.ps1" -Uninstall');
