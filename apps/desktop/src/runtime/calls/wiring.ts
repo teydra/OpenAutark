@@ -2,7 +2,7 @@
 // sessions over `ws`, an agent's rings (ring.ts), the lookups the RPC handlers and chat.call use (callLogOf, realtimeOf,
 // ringsOf) and the mesh method between people's PCs (call-peer.ts). createCalls hands its objects (CallParts) to the live,
 // gate, voice and audio-port wirings; stopCalls stops them first.
-// Shutdown: stopCalls; start-up: endCallsLeftOpen and finishRecordings (after the sync listens).
+// Shutdown: stopCalls; start-up: endCallsLeftOpen and finishRecordings (after the sync listens); this device was removed: endCallsHere.
 // Owns: that wiring. Never: provider protocol.
 
 import WebSocket from 'ws';
@@ -77,6 +77,17 @@ export const finishRecordings = async (services: object): Promise<number> => (aw
 /** Start-up reconciliation: the calls this PC left open end now, so their end travels to the other PCs. Returns how many. */
 export function endCallsLeftOpen(services: object): number {
   return logs.get(services)?.endLeftOpen() ?? 0;
+}
+
+/**
+ * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice. The voice
+ * goes first, so it takes no silent last turn: that would hand work to an agent that does not run here any more.
+ */
+export function endCallsHere(services: RuntimeServices, why: string): void {
+  const log = logs.get(services);
+  for (const callId of log?.here() ?? []) {
+    try { voiceCallsOf(services)?.end(callId, why); log!.end(callId); } catch (error) { services.log.warn('call did not end', { callId, error: String(error) }); }
+  }
 }
 
 export function realtimeOf(services: object): RealtimeCalls {

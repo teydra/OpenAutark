@@ -269,6 +269,8 @@ export class CallLog {
 
   /** The calls running on this PC right now (the fold asks whether its agent is in one). */
   running(): RunningCall[] { return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId })); }
+  /** Every call a device of this PC is in: the ones held here and the ones another PC holds (wiring.ts endCallsHere). */
+  here(): string[] { return [...this.calls.keys(), ...this.guests.keys()]; }
   /** A device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
   live(conversationId: string, callId: string, deviceKey: string): boolean { return liveLeg(this.calls.get(callId), this.guests.get(callId), this.record(conversationId, callId)?.holderOut === true, deviceKey); }
 

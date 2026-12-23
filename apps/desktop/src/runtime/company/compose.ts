@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import '../contracts/people.ts'; // RuntimeServices.people
 import { endWork } from '../agents/work-stop.ts';
+import { endCallsHere } from '../calls/wiring.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
@@ -58,7 +59,7 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     },
     removedHere: (removal) => removed.here(removal),
   });
-  const removed: Removed = new Removed({ s, company, mesh, endWork: (reason) => endWork(s, reason), ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
+  const removed: Removed = new Removed({ s, company, mesh, endWork: (reason) => { endWork(s, reason); endCallsHere(s, reason); }, ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
   mesh.setCompany({
     rows: () => company.state.rows(),
     admit: async (rows, key, claimedId) => {
