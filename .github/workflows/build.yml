@@ -1,7 +1,7 @@
 # Owns: checking every pull request and every push to main (and release tags) from the sources of this repository – the
-# desktop app's typecheck per layer, its import boundaries, its unit tests and all its window tests on Linux; real RTC on
-# Linux, real TCP binds and the real Recycle Bin on Windows. A branch without a pull request: run it by hand
-# (workflow_dispatch).
+# desktop app's typecheck per layer, its import boundaries, its unit tests and all its window tests on Linux, the meeting
+# server's types and tests; real RTC on Linux, real TCP binds and the real Recycle Bin on Windows. A branch without a pull
+# request: run it by hand (workflow_dispatch).
 # Never: uses a secret, writes to the repository, builds or publishes a release package.
 name: Build from source
 
@@ -77,6 +77,12 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --no-fund --no-audit
+      - name: Meeting server (its types and tests; the compiler is the desktop app's)
+        working-directory: services/remote-relay
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm run check
+          npm test
       - run: npm run check # typecheck, boundaries and the unit tests
       - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc

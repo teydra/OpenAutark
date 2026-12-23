@@ -57,23 +57,31 @@ export class Gones {
     const row = numbers.deviceByRef(gone.ref);
     if (!row || row.key !== gone.key) return undefined;
     if (row.removedAt !== undefined) {
-      return by === 'pc' && row.removedAt === gone.at && this.keep(gone) ? 'ended' : 'known';
+      return by === 'pc' && row.removedAt === gone.at && this.keep(numbers, gone) ? 'ended' : 'known';
     }
     // a clock that is far off dates it now: the row then says when this company heard of it
     const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : this.deps.now();
-    const fresh = this.keep(gone);
+    const fresh = this.keep(numbers, gone);
     this.deps.removeHere(gone.key, at, by === 'itself');
     return fresh || numbers.deviceByRef(gone.ref)?.removedAt !== undefined ? 'ended' : 'known';
   }
 
   /**
    * Keeps a goodbye; whether it is new here and stays. Every PC keeps the same ones, the newest by their own time: two with a full list
-   * that each let the oldest arrival go would bring each other the missing ones back without end.
+   * that each let the oldest arrival go would bring each other the missing ones back without end. In a full list one whose row is still
+   * live here goes before all others, however old: its end may fail, and the next start ends the row by it. One dated ahead of this clock
+   * counts as the oldest; by its own time it would hold its place for good.
    */
-  private keep(gone: Gone): boolean {
+  private keep(numbers: Numbers, gone: Gone): boolean {
     const before = this.list();
     if (before.some((entry) => entry.ref === gone.ref)) return false;
-    const kept = [gone, ...before].sort((a, b) => b.at - a.at || (a.ref < b.ref ? 1 : -1)).slice(0, MAX_GONE);
+    const full = before.length >= MAX_GONE;
+    const latest = this.deps.now() + SKEW_MS;
+    const rank = (one: Gone) => {
+      const row = full ? numbers.deviceByRef(one.ref) : undefined;
+      return { one, live: row !== undefined && row.removedAt === undefined ? 1 : 0, at: one.at > latest ? 0 : one.at };
+    };
+    const kept = [gone, ...before].map(rank).sort((a, b) => b.live - a.live || b.at - a.at || (a.one.ref < b.one.ref ? 1 : -1)).slice(0, MAX_GONE).map(({ one }) => one);
     if (!kept.includes(gone)) return false;
     new KvRepo(this.deps.db).set(NS, 'gone', kept, this.deps.now());
     return true;

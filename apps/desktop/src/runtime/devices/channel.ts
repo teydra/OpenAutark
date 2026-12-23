@@ -12,7 +12,7 @@
 // `trust`), interprets payloads, or frames anything itself.
 
 import type { WebSocket } from 'ws';
-import { answer, dial, REFUSED_CLOSE, SecureChannel, type CloseWhy, type Signer, type Wire } from '../../shared/link/index.ts';
+import { answer, dial, REFUSED_CLOSE, SecureChannel, type CloseWhy, type PeerVersion, type Signer, type Wire } from '../../shared/link/index.ts';
 import { fingerprintOf } from './keys.ts';
 import { localGone } from './net-change.ts';
 
@@ -46,9 +46,9 @@ export function connectSecure(socket: SocketLike, self: Signer, expectFingerprin
   return dial(socket, self, { expect: (pub) => fingerprintOf(pub) === expectFingerprint, signal: AbortSignal.timeout(timeoutMs) });
 }
 
-/** Listening side. `trust` maps the peer's public key to a known device id (or rejects); `rows`: its hello's signed rows (P5). */
-export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string, rows: unknown[]) => string | undefined | Promise<string | undefined>, timeoutMs = HANDSHAKE_MS): Promise<SecureChannel> {
-  return answer(socket, self, { trust, signal: AbortSignal.timeout(timeoutMs) });
+/** Listening side. `trust` maps the peer's public key to a known device id (or rejects); `rows`: its hello's signed rows (P5); `refusal`: what a rejected one is told. */
+export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string, rows: unknown[]) => string | undefined | Promise<string | undefined>, timeoutMs = HANDSHAKE_MS, refusal?: (peerPub: Uint8Array, peer: PeerVersion) => object | undefined): Promise<SecureChannel> {
+  return answer(socket, self, { trust, ...(refusal ? { refusal } : {}), signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** A socket error's cause: its code and syscall, whether this PC still has the address the socket ran on, age, bytes waiting (no address is logged). */

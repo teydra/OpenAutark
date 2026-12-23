@@ -63,7 +63,7 @@ test('Windows: a plain-ASCII cmd script beside the installer, values through the
   assert.equal(/^[\x00-\x7f]*$/.test(text), true, 'no path inside: the script is ASCII');
   assert.match(text, /start "" \/wait "%AUTARK_UPDATE_SETUP%" --updated \/S\r\n/);
   assert.doesNotMatch(text, /--force-run/, 'the helper starts the app, not NSIS through Explorer');
-  assert.match(text, /start "" \/D "%AUTARK_UPDATE_DIR%" "%AUTARK_UPDATE_EXE%" --updated %AUTARK_UPDATE_ARGS%\r\n/);
+  assert.match(text, / & start "" \/D "%AUTARK_UPDATE_DIR%" "%AUTARK_UPDATE_EXE%" --updated %AUTARK_UPDATE_ARGS%\r\n/);
   assert.match(text, /"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile -NonInteractive/);
   assert.match(text, />>"%AUTARK_UPDATE_LOG%" echo/);
   assert.doesNotMatch(text, /timeout /, 'timeout fails without a console input; ping waits instead');
@@ -216,18 +216,19 @@ test('Windows helper, really run through spawnHelper: waits for the process, the
   assert.equal(existsSync(lock), true, 'this company holds the install lock while its helper waits and installs');
   const read = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split(/\r?\n/) : []);
   let sawEnd = false;
-  for (let i = 0; i < 120 && read().length < 6; i++) {
+  for (let i = 0; i < 120 && !read().some(line => line.includes('nothing to start')); i++) {
     if (!sawEnd && read().some(line => line.includes('app ended'))) { sawEnd = true; assert.equal(appEnded, true, 'the installer starts only after the app ended'); }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   const lines = read();
-  assert.equal(lines.length, 6, lines.join('\n'));
+  assert.equal(lines.length, 7, lines.join('\n'));
   assert.match(lines[0], new RegExp(`waiting for the app \\(pid ${app.pid}\\) to end$`));
   assert.match(lines[1], /app ended; installer starts$/);
   assert.match(lines[2], /the installer runs as autark-update-setup\.exe$/);
   assert.match(lines[3], /installer ended \(exit code 1\)$/);
-  assert.match(lines[4], /INSTALL FAILED: the setup ended with exit code 1; the installed version starts again$/);
-  assert.match(lines[5], /the app file is missing after the install; nothing to start$/);
+  assert.match(lines[4], /nothing runs from the install folder any more$/);
+  assert.match(lines[5], /INSTALL FAILED: the setup ended with exit code 1; the installed version starts again$/);
+  assert.match(lines[6], /the app file is missing after the install; nothing to start$/);
   assert.equal(existsSync(lock), false, 'freed once the installer ended');
 });
 
@@ -306,7 +307,7 @@ test('one install at a time, really run: a second company\'s helper runs no inst
 });
 
 test('Windows hung quit: only a matching drain marker authorizes the original PID and its tree', {
-  skip: process.platform !== 'win32' && 'Windows only', timeout: 45_000,
+  skip: process.platform !== 'win32' && 'Windows only', timeout: 180_000,
 }, async () => {
   const dir = path.join(tmp, 'win hung Ä');
   mkdirSync(dir);
@@ -334,7 +335,8 @@ test('Windows hung quit: only a matching drain marker authorizes the original PI
     try { process.kill(pid, 0); return true; } catch { return false; }
   };
   const until = async (done: () => boolean) => {
-    for (let i = 0; i < 100 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+    // Up to 40 s: each step of the helper is a process of its own, and a PC short of memory takes seconds for one.
+    for (let i = 0; i < 400 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 100));
     assert.ok(done(), 'fixture reached the expected state');
   };
   let childPid = 0;

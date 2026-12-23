@@ -66,7 +66,7 @@ export const settle = async (rounds = 12): Promise<void> => { for (let i = 0; i 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
 
 /** A device on services of its own (chat/harness.ts): its company island is the runtime's (company/compose.ts), its phones a real PwaService's. */
-export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
+export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; mergedAway?(key: string): boolean; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
 
 export class World {
   readonly devs = new Map<string, Dev>();
@@ -90,7 +90,7 @@ export class World {
     const setUp = options.setUp ?? true;
     const on = options.on;
     if (on) Object.assign(on.s, { numbers: dev.numbers, devices: dev.mesh });
-    dev.company = on ? createCompany({ s: on.s, identity, mesh: dev.mesh, setUp: () => setUp, removePhone: on.removePhone }) : new Company({
+    dev.company = on ? createCompany({ s: on.s, identity, mesh: dev.mesh, setUp: () => setUp, removePhone: on.removePhone, ...(on.mergedAway ? { mergedAway: on.mergedAway } : {}) }) : new Company({
       db, host: options.companyHost ?? fakeHost(), clock, log: silentLog, bus, identity, numbers: () => dev.numbers, setUp: () => setUp,
       mesh: { register: (method, handler, kinds) => dev.mesh.register(method, handler, kinds), call: (id, method, params) => dev.mesh.call(id, method, params), online: (id) => dev.mesh.online(id) },
       removeHere: (key, at) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id, at); },

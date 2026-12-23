@@ -9,6 +9,7 @@
 import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { signal } from '@preact/signals';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 import { LOST_TEXT, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError, connectionFailure } from '../../../src/ui/lib/rpc-error.ts';
@@ -102,6 +103,28 @@ test('a failure that only says the connection was away is never a toast; "not se
     assert.equal(toasts.value.at(-1)!.tone, 'error', 'any other failure is a toast as before');
     assert.equal(unsentToast([]), null);
     assert.match(unsentToast(['a', 'b'])!.title, /^2 things not sent/);
+  } finally {
+    stop();
+    reset();
+  }
+});
+
+test('the phone app\'s own words for a link that is away count as "not sent"; a page that still counts its link as up says it at once', () => {
+  reset();
+  const words = ['android/app/src/main/java/com/teydralab/autark/android/relay/PageLink.java', 'ios/Autark/Core/PageLink.swift']
+    .map((file) => new URL(`../../../../${file}`, import.meta.url)).filter((file) => existsSync(file)) // a sparse worktree has no iOS app
+    .map((file) => /unlinked = "([^"]+)"/i.exec(readFileSync(file, 'utf8'))?.[1]);
+  assert.ok(words.length);
+  const status = signal<ConnectionStatus>('open');
+  const stop = watchConnection(status);
+  try {
+    for (const message of words) {
+      const error = new RpcError({ code: 'unavailable', message: message ?? '' });
+      assert.equal(connectionFailure(error), 'unsent', message);
+      toasts.value = [];
+      toastError(error, 'Message not sent');
+      assert.deepEqual(toasts.value.map((toast) => [toast.tone, toast.body]), [['info', 'Message not sent']], 'the person hears that it did not go out');
+    }
   } finally {
     stop();
     reset();

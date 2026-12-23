@@ -34,6 +34,7 @@ export function chatsWith<C extends Chat>(chats: readonly C[], memberId: string)
 /** The first three sentences of a text, its Markdown headings and rules left out. */
 export function preview(raw: string): string {
   const text = raw.replace(/^\s{0,3}(?:#{1,6}\s+.*|---+|\*\*\*+)\s*$/gm, '').trim();
+  if (!('Segmenter' in Intl)) return (/^(?:[\s\S]*?[.!?](?=\s|$)){1,3}/.exec(text)?.[0] ?? text).trim() || raw.trim(); // a phone's WebView before Chrome 87
   let end = 0;
   let count = 0;
   for (const { index, segment } of new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)) {

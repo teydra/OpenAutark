@@ -205,6 +205,7 @@ export class OutsideSeats {
     const limits: MeetingSeat = {
       soon: () => { if (!seat.over) this.tell(seat, `In ${PAID_SOON_MS / 60_000} minutes I leave ${service}: ${PAID_END}. Then I can join again.`); },
       ended: (limit) => { void this.drop(seat, LIMIT_ENDS[limit]); },
+      goodbye: () => { void this.drop(seat, 'my voice said goodbye there and hung up'); },
     };
     const connect = async (callId: string, renew: boolean) => {
       const { sdp } = await this.deps.meeting({ seat: seat.id, do: 'offer' });

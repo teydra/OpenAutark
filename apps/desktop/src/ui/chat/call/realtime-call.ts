@@ -33,6 +33,7 @@ import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
+import { cancelStart, sameTurn, startsNow } from './start-turn.ts';
 import { silentTrack } from './quiet-line.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
@@ -106,9 +107,11 @@ export class RealtimeCall {
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
     this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
-    this.mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
-    microphoneIn(this.mic.stream, true);
-    if (!this.closed) realtimePhase.value = 'listening';
+    const mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
+    if (this.closed) { mic.close(); return; } // hung up while it opened: stop() had no microphone to close yet
+    this.mic = mic;
+    microphoneIn(mic.stream, true);
+    realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
   }
 
@@ -290,6 +293,15 @@ export function reportMiss(conversationId: string, miss: LiveMiss, callId?: stri
     .catch(() => { liveMiss.value = { conversationId, line: fallbackLine(miss.engine) }; }); // an older PC: the plain line
 }
 
+/** A start nobody waits for any more had the PC open or take `callId`: this device leaves it, unless it talks there or is about to. */
+export function leaveUnheld(call: typeof rpc.call, conversationId: string, callId: string): void {
+  const talks = (current && realtimeChat.peek() === conversationId) || voiceSessions.peek().some((chat) => chat.conversationId === conversationId);
+  if (!talks && !startsNow(conversationId)) void leaveCall(call, callId).catch(() => undefined);
+}
+
+/** Live starts whose call the PC still opens. */
+let opening = 0;
+
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */
 export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
   return {
@@ -315,23 +327,28 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
 /**
  * Starts the chat's call on a WebRTC voice engine (from a tap): opens or takes the call, then this device's media leg.
  * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it; CALL_LOST: its PC is gone). Throws
- * LiveFailed (with the call it opened) when the voice cannot connect.
+ * LiveFailed (with the call it opened) when the voice cannot connect. Hung up or overtaken by a newer start while the PC opened
+ * the call (start-turn.ts): it opens nothing here and returns quietly.
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   const before = current;
+  const still = sameTurn();
   before?.stop();
   current = null;
   const open = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
   let started: Awaited<ReturnType<typeof open>>;
   const failed = (message: string) => new LiveFailed(message, started.callId);
+  // the call before is over, and shown until the last start answered: a phone's app pauses a page without a voice.
+  // Hung up meanwhile: nothing is shown any more, and Mute may belong to another voice by now.
+  const clearBefore = () => { if (!current && !opening && realtimeChat.peek() !== null) clear(); };
   try {
-    started = await open();
+    opening++;
+    try { started = await open(); } finally { opening--; }
+    if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
     if (started.joined) throw failed('This device is in the call beside another one.');
   } catch (error) {
-    // the call before is over, and shown until here: a phone's app pauses a page without a voice.
-    // Hung up meanwhile: nothing is shown any more, and Mute may belong to another voice by now.
-    if (!current && realtimeChat.peek() !== null) stopRealtime();
+    clearBefore();
     throw error;
   }
   let ended = false;
@@ -360,10 +377,18 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   }
 }
 
-export function stopRealtime(): void {
-  const call = current;
+/** No live or realtime voice is shown here any more. */
+function clear(): void {
   current = null;
   realtimeChat.value = null;
   setCallMuted(false);
+}
+
+/** The person hangs up: this device's live or realtime voice ends, and a start still on its way no longer counts. With `conversationId` only that chat's. */
+export function stopRealtime(conversationId?: string): void {
+  cancelStart(conversationId); // the chat shown may be the last call's, while another chat's start is on its way
+  if (conversationId !== undefined && realtimeChat.peek() !== conversationId) return;
+  const call = current;
+  clear();
   call?.stop();
 }

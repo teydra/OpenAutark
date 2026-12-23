@@ -35,6 +35,10 @@ final class SpokenRead {
         }
     }
 
+    /** Whether these words wait for the person: the PC says so, or something that is no answer to it. Only false, or nothing at all,
+     *  lets them out (a PC too old to say it never comes this far: `held`, Outbox.holds). */
+    static boolean holds(Map<?, ?> read) { return read.containsKey("hold") && !Boolean.FALSE.equals(read.get("hold")); }
+
     private static Map<Object, Object> held(Map<?, ?> read) {
         Map<Object, Object> out = new HashMap<>(read);
         out.put("hold", true);

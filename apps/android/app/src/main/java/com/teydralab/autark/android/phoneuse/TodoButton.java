@@ -4456,9 +4456,9 @@ final class TodoButton {
      *  phone may be unlocked. */
     private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {
         if (busy || shooting || asking || words() == null) return;
-        boolean dark = wasDark || locked();
+        boolean dark = wasDark || locked(); // asked once: a second look may already see the phone unlocked
         // as the person sends it; a take that was on the locked phone stays one, whoever taps Send
-        List<String> marks = Outbox.stricter(before, Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake));
+        List<String> marks = Outbox.stricter(before, Outbox.marks(lockChoiceNow(), dark || dictation != null && dictation == darkTake));
         if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage, said, dark, marks), 100); return; }
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
