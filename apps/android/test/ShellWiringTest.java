@@ -245,6 +245,9 @@ public final class ShellWiringTest {
         check(state.contains("putBoolean(OURS, now).commit()"), "and on disk by then");
         check(look.contains("if (ShellState.wirelessOurs(context)) wireless(false);") && look.indexOf("ShellState.wirelessOurs(context)") < look.indexOf("ShellState.any(context)") && back.contains("if (ShellState.wirelessOurs(context)) later(Cause.JOINED, 0);"), "the next start switches it off first, also when full access is off by then");
         check(back.substring(through, reach).contains("boolean stays = was && !ours && ") && give.contains("!ShellState.wirelessOurs(app) && wireless("), "and nobody takes it for the person's own");
+        String helps = shell("ShellHelper.java"), stay = helps.substring(helps.indexOf("private void stay("), helps.indexOf("private void wirelessOff("));
+        check(back.contains("ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name, !stays)") && helps.contains("helper.stay(context); helper.wirelessOff(); System.exit(0);")
+                && stay.contains("began > LENT_MS) wirelessOff();") && stay.indexOf("lent = false") > stay.indexOf("gone.await()") && helps.contains("if (!lent) return;"), "without the app the helper does it, but never where the person has it on");
         // 14.1.6: the tap on the notification connects, but only the person's
         String tapped = setup.substring(setup.indexOf("private void tapped(Intent intent) {"), setup.indexOf("private boolean current() {"));
         check(tapped.contains("UseService.touched(AGENT_MS)") && tapped.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && tapped.contains("ShellState.granted(this, device)") && setup.contains("if (saved == null) tapped(getIntent());"), "not an agent's touch, not the list of recent apps, not a turned page");

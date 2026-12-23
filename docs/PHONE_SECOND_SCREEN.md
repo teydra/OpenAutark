@@ -244,7 +244,8 @@ Without the restart the helper is still there and renews the pairing itself, how
 Autark needs it for seconds: at the set-up, after a restart, and up to Android 16 when it tells Android a further access point. It
 goes off again right after, unless the person had it on for themselves. The app can end in just these seconds. It therefore notes on
 disk that the switch is its own before it touches it (`ShellState.wirelessOurs`), and its next start switches it off first. Where this
-Android refuses the app the switch, the helper does it as soon as it is there.
+Android refuses the app the switch, the helper does it as soon as it is there. The helper also does it when the app does not come
+back: at once after "Force stop", and after 90 s when nothing reaches the app, as behind Android's window "keeps stopping".
 
 ### Who may use it
 

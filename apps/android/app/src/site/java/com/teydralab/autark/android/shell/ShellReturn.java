@@ -42,7 +42,8 @@ import java.util.regex.Pattern;
 final class ShellReturn {
     private enum Cause { JOINED, GONE, ASKED }
 
-    private static final String TAG = "AutarkFullAccess", WIRELESS = "adb_wifi_enabled", USB = "adb_enabled";
+    static final String WIRELESS = "adb_wifi_enabled";
+    private static final String TAG = "AutarkFullAccess", USB = "adb_enabled";
     /** A helper that lives comes to a new app process within its own rounds of five seconds. */
     private static final long COMES_MS = 12_000, SHORT_LIFE_MS = 10 * 60_000, LATER_MS = 30 * 60_000, AGAIN_MS = 60_000, RENEW_MS = 24 * 3_600_000L, KEEP_MS = 3_600_000L;
     /** How long a search for the port may take to tell that the person has wireless debugging on, where nobody waits for it: from Android 17 on it alone tells,
@@ -273,7 +274,7 @@ final class ShellReturn {
                 String name = context.getPackageName();
                 if (!mayWrite(context))
                     adb.run("pm grant " + name + " " + Manifest.permission.WRITE_SECURE_SETTINGS, 10_000);
-                adb.run(ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name), 10_000);
+                adb.run(ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name, !stays), 10_000);
             } finally { adb.close(); }
             if (!ShellDoor.await(20_000)) throw new AdbFailure(AdbFailure.Kind.TIMEOUT, "the helper did not come");
         } finally { if (!stays) wireless(false); }
