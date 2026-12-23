@@ -13,7 +13,8 @@
 // 2.1.189: a step that waits is its own kind, 'wait', and says what it waits for (wait-words.ts).
 // Owns: this wording (unit-tested in test/unit/ui/step-label.test.ts). Never: reads files, runs anything.
 
-import { onlyWaits, waitPieces, waitWords } from './wait-words.ts';
+import { onlyWaits } from './command-thing.ts';
+import { waitPieces, waitWords } from './wait-words.ts';
 
 export type StepKind =
   | 'command' | 'read' | 'edit' | 'search' | 'list' | 'web' | 'browser' | 'computer' | 'chat' | 'task'

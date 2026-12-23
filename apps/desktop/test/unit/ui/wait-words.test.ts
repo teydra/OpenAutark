@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commandThing, onlyWaits, waitPieces, waitWords } from '../../../src/shared/text/wait-words.ts';
+import { commandThing, onlyWaits } from '../../../src/shared/text/command-thing.ts';
+import { waitPieces, waitWords } from '../../../src/shared/text/wait-words.ts';
 import { stepLabel, stepText } from '../../../src/shared/text/step-label.ts';
 
 const line = (args: unknown, hints = {}) => {
@@ -32,6 +33,42 @@ test('a command is read kindly: checks and runs on GitHub, tests, a type check, 
   assert.ok(commandThing(`robocopy ${'x'.repeat(300)}`).length < 80, 'never more than a short line');
 });
 
+test('work is never shown as a mere wait: a sleep before it, a loop that works, a package script called watch', () => {
+  for (const command of [
+    'Start-Sleep 2; git push', 'sleep 5 && ./deploy.sh', 'sleep 3; npm run build', 'for f in *.png; do convert $f; sleep 1; done',
+    'npm run watch', 'pnpm run watch', 'npm run view', 'while ($true) { git push; Start-Sleep 5 }', 'sleep 5\ngit push',
+    '$p = Get-Process node; $p.Kill(); Start-Sleep 5', 'sleep 5; . ./deploy.sh', 'cd C:\\work\\; git push; sleep 5', 'sleep 5; "unfinished',
+    'while true; do gh api -X POST repos/o/r/merges; sleep 9; done', 'timeout 60 ./deploy.sh', 'nice -n 10 ./deploy.sh; sleep 5',
+  ]) {
+    assert.equal(onlyWaits(command), false, command);
+    assert.equal(line({ command })[0], 'command', command);
+  }
+  for (const command of ['Start-Sleep 5', 'sleep 5 && sleep 6', 'sleep 60; gh pr checks 975', 'Start-Sleep 240; Get-Content out.log -Tail 5', 'timeout 600 gh run watch 1',
+    'until curl -s http://localhost:3000/; do sleep 1; done', 'for i in $(seq 1 30); do [ -f out.txt ] && break; sleep 2; done', '1..30 | ForEach-Object { Start-Sleep 5 }',
+    'while($true){ if((Get-Process -Id 5 -ErrorAction SilentlyContinue).HasExited){ break } else { Start-Sleep 5 } }',
+    'gh.exe -R o/r run watch 5', '& "C:\\ws\\scripts\\merge-when-green.ps1" -Pr 986']) assert.equal(onlyWaits(command), true, command);
+});
+
+test('two things are both named, a mention is no command, and what is not known for sure stands as itself', () => {
+  for (const [command, thing] of [
+    ['npm run build && npm test', 'a build and tests'], ['npm run typecheck && npm run build', 'a type check and a build'],
+    ['gh pr checks 975; gh pr checks 976', 'the checks of PR 975 and PR 976 on GitHub'], ['gh pr checks 1; gh pr checks 2; gh pr checks 3', 'checks on GitHub'],
+    ['gh pr checks 975; gh pr checks $other', 'checks on GitHub'], ['gh -R o/r pr checks 975 --watch', 'the checks of PR 975 on GitHub'],
+    ['npm run build -- --test', 'a build'], ['cd app && npm test 2>&1 | tail -5', 'tests'], ['pwsh -Command "npm test"', 'tests'], ['bash -lc "cd x && npm run build"', 'a build'],
+    ['$h = "C:\\ws\\heavy.ps1"; & $h -Kind test -Run "node a.mjs"', 'tests'], ['sleep 3; npm run build', 'a build'], ['node --import tsx tools/seed.ts --test-data x', 'the script seed.ts'],
+    ['1..30 | ForEach-Object { Start-Sleep 5 }', 'something else to finish'], ['sleep 40; sleep 80', 'a pause of 2 min'],
+    ['until [ -f out/result.json ]; do sleep 5; done', 'the file result.json'],
+    ['while($true){ Get-Content C:\\logs\\bg_0a1b2c3d.log -Tail 1; Start-Sleep 5 }', 'a background command'],
+  ] as const) assert.equal(commandThing(command), thing, command);
+  for (const command of ['npm run watch', './report.ps1 -Pr 975 | sh', 'rg "pr checks" src', 'git commit -m "fix the pr checks view"', 'gh pr merge 975 --squash', 'npm install && npm start',
+    'sleep 5 && git push', 'npm test && git push', 'npm ci && npm run build && npm test', 'Get-Content notes/build.ps1', 'echo "npm test"', 'git add src/a.ts',
+    'npx tsc --watch', 'git commit -m "say \\"npm test\\" twice"']) assert.equal(commandThing(command), `a command: ${command.length > 60 ? `${command.slice(0, 59)}…` : command}`, command);
+  assert.equal(commandThing('./report.ps1 -Pr 975'), 'the script report.ps1', 'a number behind -Pr is a pull request only for our own scripts');
+  assert.equal(commandThing('git commit -F - <<\'EOF\'\nnpm test\nEOF'), "a command: git commit -F - <<'EOF' npm test EOF", 'a text handed over is no command');
+  assert.equal(commandThing(`$env:PATH = 'C:/tools'; Set-Location C:/work/${'d'.repeat(300)}; gh pr checks 975 --watch`), 'the checks of PR 975 on GitHub');
+  const long = `sleep 5; ${'echo x; '.repeat(4000)}`;
+  assert.deepEqual([onlyWaits(long), commandThing(long).length < 80], [false, true], 'nobody reads that much for three words');
+});
 test('the agent\'s own sentence for the person comes first, in the person\'s language', () => {
   assert.equal(waitWords('gh run watch 1', 'Waits for the checks of the login fix.'), 'Waiting for the checks of the login fix');
   assert.equal(waitWords('gh run watch 1', 'Wait until the build is on GitHub'), 'Waiting until the build is on GitHub');
