@@ -32,7 +32,8 @@ await run(async () => {
   const list = path.join(out, 'takes.tsv'), results = path.join(out, 'results.jsonl');
   writeFileSync(list, rows.map((row) => [Number(row.n), row.kind, row.group, row.how ?? '', Math.round(row.begin)].join('\t')).join('\n'));
   await step('the phone pairs with it and hears the takes over it', async () => {
-    const code = (await pc.call('remote.state')).self.myId;
+    const { self } = await until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs'); // as in join.mjs
+    const code = self.myId;
     const java = spawn(path.join(process.env.JAVA_HOME, 'bin', 'java'), ['-Xmx512m', '-cp', arg('classes'), 'com.teydralab.autark.android.phoneuse.RealPcProbe', url, code, list, takes, results, String(COLD)], { stdio: ['pipe', 'pipe', 'inherit'] });
     cleanup.push(() => java.kill());
     let paired = false, done = false, seen = 0;
