@@ -74,6 +74,10 @@ So about 1,296 of the 1,445 heard calls are kept instead of 1,178 (90 % instead 
 eighteen, with 95 % certainty. The answer takes 1.0 s (the slower of the two; one in twenty over 1.5 s), and only a text near
 the words waits for it. These are computer voices again. Text in other than Latin letters has no distance and is never asked about.
 
+How much this helps hangs on who writes the text down: the table is Parakeet's. Of 40 other test calls that the text check took
+back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
+hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
+
 ## Made from
 
 | What | Used for | Licence |
