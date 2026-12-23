@@ -3,6 +3,10 @@ package com.teydralab.autark.android.shell;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -16,6 +20,8 @@ public final class AdbWireTest {
     public static void main(String[] args) throws Exception {
         packet();
         refused();
+        asksForTls();
+        hungUp();
         command();
         leftovers();
         capped();
@@ -45,6 +51,34 @@ public final class AdbWireTest {
             AdbFailure.Kind kind = null;
             try { new AdbWire(new ByteArrayInputStream(bytes), new ByteArrayOutputStream()).read(); } catch (AdbFailure no) { kind = no.kind; }
             check(kind == AdbFailure.Kind.PROTOCOL, "something that is no adb packet was taken");
+        }
+    }
+
+    private static void asksForTls() throws Exception {
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        ByteArrayInputStream in = new ByteArrayInputStream(join(packet(AdbWire.STLS, AdbWire.STLS_VERSION, 0, new byte[0]), new byte[] {22, 3}));
+        check(new AdbWire(in, sent).asksForTls() && in.available() == 2, "adbd asks for TLS and it is not taken, or bytes of TLS are gone");
+        byte[] agreed = packet(AdbWire.STLS, AdbWire.STLS_VERSION, 0, new byte[0]), said = sent.toByteArray();
+        check(said.length > agreed.length && Arrays.equals(Arrays.copyOfRange(said, said.length - agreed.length, said.length), agreed), "the client does not agree on TLS");
+        AdbFailure.Kind kind = null;
+        try { new AdbWire(new ByteArrayInputStream(packet(AdbWire.CNXN, 1, 1, new byte[0])), sent).asksForTls(); } catch (AdbFailure no) { kind = no.kind; }
+        check(kind == AdbFailure.Kind.PROTOCOL, "adbd without TLS was taken");
+    }
+
+    /** A connection that adbd drops at once: closed with our hello read, or unread (a reset). Silence is neither. */
+    private static void hungUp() throws Exception {
+        check(!new AdbWire(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream()).asksForTls(), "a closed connection counts as an answer");
+        try (ServerSocket adbd = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); Socket client = new Socket(adbd.getInetAddress(), adbd.getLocalPort())) {
+            Socket theirs = adbd.accept();
+            theirs.setSoLinger(true, 0);
+            theirs.close();
+            check(!new AdbWire(client.getInputStream(), client.getOutputStream()).asksForTls(), "a reset connection counts as an answer");
+        }
+        try (ServerSocket adbd = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); Socket client = new Socket(adbd.getInetAddress(), adbd.getLocalPort()); Socket theirs = adbd.accept()) {
+            client.setSoTimeout(50);
+            boolean waited = false;
+            try { new AdbWire(client.getInputStream(), client.getOutputStream()).asksForTls(); } catch (SocketTimeoutException silent) { waited = true; }
+            check(waited, "an adbd that says nothing counts as one that hung up");
         }
     }
 

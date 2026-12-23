@@ -19,6 +19,8 @@ import javax.net.ssl.SSLSocket;
  */
 final class AdbClient implements Closeable {
     private static final int WAIT_MS = 10_000;
+    /** Android 14's adbd can drop a new connection together with the one that closed just before it (AdbPort looks whether the port answers). */
+    private static final int AGAIN_MS = 300;
 
     private final SSLSocket socket;
     private final AdbWire wire;
@@ -35,11 +37,12 @@ final class AdbClient implements Closeable {
         Socket plain = null;
         try {
             plain = AdbTls.reach(port, WAIT_MS);
-            AdbWire open = new AdbWire(plain.getInputStream(), plain.getOutputStream());
-            open.hello();
-            AdbWire.Packet asked = open.read();
-            if (asked.command != AdbWire.STLS) throw new AdbFailure(AdbFailure.Kind.PROTOCOL, "adbd answered " + asked.name() + " instead of asking for TLS");
-            open.send(AdbWire.STLS, AdbWire.STLS_VERSION, 0, new byte[0]);
+            if (!asksForTls(plain)) {
+                plain.close();
+                SystemClock.sleep(AGAIN_MS);
+                plain = AdbTls.reach(port, WAIT_MS);
+                if (!asksForTls(plain)) throw new AdbFailure(AdbFailure.Kind.PROTOCOL, "adbd hung up twice before its first word");
+            }
             AdbWire.Packet hello;
             SSLSocket tls;
             AdbWire wire;
@@ -57,6 +60,8 @@ final class AdbClient implements Closeable {
             throw AdbTls.failure(broken, "connecting");
         }
     }
+
+    private static boolean asksForTls(Socket plain) throws IOException { return new AdbWire(plain.getInputStream(), plain.getOutputStream()).asksForTls(); }
 
     /**
      * Runs a command and waits for its end, at most ms. After a failure the connection is closed: connect again.

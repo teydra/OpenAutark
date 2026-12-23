@@ -106,6 +106,7 @@ public final class WakeEarTest {
 
     public static void main(String[] args) throws Exception {
         nothingLost();
+        justBegun();
         endedAtOnce();
         oneAtATime();
         lateStop();
@@ -136,9 +137,28 @@ public final class WakeEarTest {
         check(phone.openNow() == 0, "the take's stop releases it");
         check(take.whole(), "every sample once and in order across the handover");
         int before = Math.floorMod(at[0] - take.first(), Phone.TURN) + 1;
-        check(before == back, "it begins just before the words were known: " + before + " samples");
+        check(before == back && source.words() == back, "it begins just before the words were known, and says so: " + before + " samples, " + source.words());
         check(take.samples() > back + 180 * Phone.PER_MS, "and has what was said while the panel opened: " + take.samples());
         check(phone.opens() == 1 && phone.most() == 1 && times.get() == 1, "one recorder from the listening to the take's end");
+    }
+
+    /** The words are the first thing it hears after it began: less lies before them than a take keeps, and the take knows how much. */
+    private static void justBegun() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        int[] at = { 0 };
+        WakeEar ear = new WakeEar(phone.mic(), after(6, at), 10 * LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        sleep(60); // the panel opens
+        MicSource source = ear.take();
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        sleep(30);
+        source.stop();
+        int before = Math.floorMod(at[0] - take.first(), Phone.TURN) + 1;
+        check(take.whole() && before < 10 * LiveMic.BLOCK && source.words() == before, "the words end " + before + " samples into the take, it says " + source.words());
+        check(new MicRun(phone::open, phone::open, CLOCK).words() == -1, "a microphone without the words says that it knows none");
     }
 
     /** A take that ends before the microphone gave another block still has what was said until then. */
@@ -239,30 +259,45 @@ public final class WakeEarTest {
             @Override public String name() { return null; }
         };
         WakeEar ear = new WakeEar(mic, (block, count) -> false, LiveMic.BLOCK);
-        ear.start(() -> { }, () -> { });
+        int[] turned = { 0 };
+        ear.start(() -> { }, () -> { }, () -> turned[0]++);
         short[] silence = new short[LiveMic.BLOCK], quiet = new short[LiveMic.BLOCK];
         quiet[LiveMic.BLOCK - 1] = -1;
         int blocks = WakeEar.MUTE / LiveMic.BLOCK;
         check(!ear.sounds() && !ear.mute(), "just opened: nothing known yet");
         to[0].heard(quiet, LiveMic.BLOCK);
         check(ear.sounds() && !ear.mute(), "it hears");
+        check(turned[0] == 1, "and says so: on a dark phone nobody asks"); // WakeLook
         for (int i = 0; i < blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
         check(ear.sounds() && !ear.mute() && ear.why() == null, "not yet half a minute of zeros");
         to[0].heard(quiet, LiveMic.BLOCK);
         for (int i = 0; i < blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
         check(ear.sounds() && !ear.mute(), "the quietest room is never all zeros: it counts anew");
+        check(turned[0] == 1, "nothing changed, nothing is said");
         to[0].heard(silence, LiveMic.BLOCK);
         check(ear.mute() && !ear.sounds() && "fell silent".equals(ear.why()), "half a minute of zeros: open, and deaf");
+        for (int i = 0; i < 20; i++) to[0].heard(silence, LiveMic.BLOCK);
+        check(turned[0] == 2, "said once, not with every block: " + turned[0]);
         to[0].heard(quiet, LiveMic.BLOCK);
         check(!ear.mute() && ear.sounds() && ear.why() == null, "sound again: it hears");
+        check(turned[0] == 3, "and says that too");
         for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        int said = turned[0];
         ear.stop();
+        to[0].heard(quiet, LiveMic.BLOCK);
+        check(said == 4 && turned[0] == 4, "a stopped one has nothing more to say");
         ear.start(() -> { }, () -> { });
         check(!ear.mute() && !ear.sounds(), "a new start knows nothing of the old one");
         for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
         check(ear.mute() && "gave only silence".equals(ear.why()), "zeros from the start on: the log tells the two apart");
         to[0].heard(quiet, LiveMic.BLOCK);
         check(ear.sounds() && !ear.mute(), "and still open: it hears once there is sound");
+        WakeEar hit = new WakeEar(mic, (block, count) -> true, LiveMic.BLOCK);
+        int[] order = { 0, 0, 0 };
+        hit.start(() -> order[1] = ++order[0], () -> { }, () -> order[2] = ++order[0]);
+        to[0].heard(quiet, LiveMic.BLOCK);
+        for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        check(order[2] == 1 && order[1] == 2 && order[0] == 2, "from the words on it is the take's");
     }
 
     private static void goesAway() throws Exception {

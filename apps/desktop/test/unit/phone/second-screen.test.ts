@@ -330,8 +330,8 @@ test('a name the phone cannot place: in front of the person when they look, and 
 test('wake and lock are the phone\'s own: they go to it from the second screen too, and that screen goes on', async () => {
   const h = rig();
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
-  for (const key of ['wake', 'lock', 'wakeup']) await h.phone.key(undefined, key, CLARA);
-  assert.deepEqual(h.person, ['key wake', 'key lock', 'key wakeup']);
+  for (const key of ['wake', 'lock', 'wakeup', 'show']) await h.phone.key(undefined, key, CLARA);
+  assert.deepEqual(h.person, ['key wake', 'key lock', 'key wakeup', 'key show']);
   await h.phone.tap(undefined, 540, 200, CLARA);
   assert.deepEqual(h.asked(), ['start', 'open', 'tap']);
 });

@@ -1,6 +1,6 @@
 // B-084 (decision 7) the Android app's companies on the page (ui/pwa/phone-companies.ts): the 'companies' list is
-// parsed defensively (rows without an id skipped, a picture only as a small image data URL), the status line reads
-// "<company> · <PC>" or "Connecting…", and a pick / "Add a company" are one port message each (no PC picker, 27.11.2026).
+// parsed defensively (rows without an id skipped, a picture only as a small image data URL), the link's status is read as
+// strictly, and a pick / "Add a company" are one port message each (no PC picker, 27.11.2026).
 // Owns: these assertions with a fake port. Never: a WebView or a runtime.
 
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { appCard } from '../../../src/ui/lib/app-card.ts';
-import { addCompany, keepCompanyCard, parseCompanies, phoneCompanies, takeCompanies, parseStatus, statusLine, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
+import { addCompany, keepCompanyCard, parseCompanies, phoneCompanies, takeCompanies, parseStatus, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
 
@@ -58,13 +58,17 @@ test('a card whose pictures did not load carries the ones the app holds: a lost 
   assert.deepEqual(JSON.parse(sent[1]!), { t: 'card', name: 'Studio', person: 'Sam' }, 'a picture that was removed goes from the phone too');
 });
 
-test('status and the one status line', () => {
+test('the status of the link', () => {
   assert.deepEqual(parseStatus({ t: 'status', connected: true, pc: ' Office PC ' }), { connected: true, pc: 'Office PC' });
   assert.deepEqual(parseStatus({ t: 'status', connected: 'true' }), { connected: false });
-  assert.equal(statusLine('Teydra Lab', { connected: true, pc: 'Office PC' }), 'Teydra Lab · Office PC');
-  assert.equal(statusLine('Teydra Lab', { connected: true }), 'Teydra Lab');
-  assert.equal(statusLine('Teydra Lab', { connected: false, pc: 'Office PC' }), 'Connecting…');
-  assert.equal(statusLine('Teydra Lab', null), 'Connecting…');
+});
+
+test('Konrad #1425: the app\'s daily-limit end comes through as a whole positive ms time, anything else is dropped', () => {
+  const until = Date.UTC(2026, 11, 3);
+  assert.equal(parseStatus({ t: 'status', connected: false, pc: 'Desk', limit: until }).limit, until);
+  for (const bad of [0, -5, 1.5, '1', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal('limit' in parseStatus({ t: 'status', connected: false, limit: bad }), false, String(bad));
+  }
 });
 
 test('switch and add are one message each, there is no PC picker; nothing without the port', () => {

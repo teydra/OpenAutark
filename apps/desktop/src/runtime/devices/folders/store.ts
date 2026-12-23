@@ -145,6 +145,12 @@ export class FolderStore {
     return this.db.all<{ id: string }>("SELECT folder || '/' || member || '/' || rel AS id FROM folder_files").map(({ id }) => id);
   }
 
+  /** The rowKeys without a line in the change list; asked in one query, for a folder can hold hundreds of thousands of files. */
+  unlisted(): string[] {
+    return this.db.all<{ id: string }>(`SELECT id FROM (SELECT folder || '/' || member || '/' || rel AS id FROM folder_files) f
+      WHERE NOT EXISTS (SELECT 1 FROM feed WHERE feed.kind = '${FILES}' AND feed.id = f.id)`).map(({ id }) => id);
+  }
+
   /** The rows of a path, of the present members only. */
   rows(folder: string, rel: string): Rows {
     const members = this.members(folder);

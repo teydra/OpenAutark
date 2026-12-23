@@ -21,7 +21,7 @@ import { computed, effect, signal, untracked, type ReadonlySignal } from '@preac
 import { callSignal, type CallMember, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
-import { keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
+import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -174,6 +174,7 @@ export async function startGuests(conversationId: string): Promise<void> {
         else wiresOf(conversationId, own.callId).find((wire) => wire.seat === to)?.send(JSON.stringify({ signal: data, from }));
       },
       relay(login) { keepMediaRelay(login); bump(); },
+      relays: (guests) => guestRelays(guests),
       line(line) {
         addLine(conversationId, line, line.from === own.me);
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));

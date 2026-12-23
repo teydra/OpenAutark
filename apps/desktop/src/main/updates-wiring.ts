@@ -46,7 +46,7 @@ export interface DesktopUpdatesDeps extends TimerHooks {
   renderer: { readonly rendererReady: boolean; prepareRestart(timeoutMs: number): Promise<boolean> };
   idleSeconds(): number;
   runtime: {
-    readiness(): Promise<{ ready: boolean }>;
+    readiness(): Promise<{ ready: boolean; personBusy: boolean }>;
     /** system.prepareRestart; B-080: `to` – the version being installed. */
     prepareRestart(cancel: boolean, to?: string): Promise<void>;
     stop(reason: 'update'): Promise<void>;
@@ -359,8 +359,8 @@ export class DesktopUpdates {
       idleSeconds: this.deps.idleSeconds(),
     };
     // After the drain the runtime is intentionally gone: its work is checkpointed, so it is ready.
-    if (this.current === 'drained') return { ...base, runtimeReady: true };
-    return { ...base, runtimeReady: (await this.deps.runtime.readiness()).ready };
+    if (this.current === 'drained') return { ...base, runtimeReady: true, personBusy: false };
+    return { ...base, ...(await this.deps.runtime.readiness().then(({ ready, personBusy }) => ({ runtimeReady: ready, personBusy }))) };
   }
 
   /**

@@ -91,6 +91,8 @@ export interface AgentActivity {
   step?: string;
   /** b1 G3 (20.12.2026): when `step` became its step – the live bar says how long this one step runs beside the whole run. */
   stepSince?: number;
+  /** 2.1.189: its `step` is a wait – for tests, for checks on GitHub, for memory; the step's own words say for what. */
+  waiting?: true;
   /** The chats it works for – where it shows as working (runtime/chat/live.ts decides); absent or empty: none. */
   chats?: string[];
   // B-048 E4.5 (ACTIVITY-UI): what the run runs on right now – set at route time and again after a

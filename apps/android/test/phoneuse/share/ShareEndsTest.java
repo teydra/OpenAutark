@@ -1,6 +1,6 @@
 // Owns: what ends a shared phone screen and what does not, played through with the production classes (run.py; 19.12.2026): the
 // page's link and voice, the notice's buttons, the screen going off, Android's stop and its refusals, and a dictation take with the
-// phone's sound beside the share. Every case runs, the failed ones are named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
+// phone's sound beside the share. Also that "Hey Autark" is told of every voice's start and end. Every case runs, the failed ones are named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
 package com.teydralab.autark.android;
 
 import android.app.Service;
@@ -16,6 +16,7 @@ import android.os.PowerManager;
 import android.util.Log;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
+import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -279,6 +280,27 @@ public final class ShareEndsTest {
             phone.port.screen().stop("s");
             Handler.pass(0);
             check(MediaProjectionManager.given.stopped, "and ends");
+        });
+        in("\"Hey Autark\" is told once when a voice begins and once when the last one is over", (phone) -> {
+            UseService.voices.clear();
+            phone.share("s");
+            phone.port.live(false);
+            Handler.pass(3_900);
+            check(UseService.voices.isEmpty(), "nothing while the share still holds the service: " + UseService.voices);
+            Handler.pass(100);
+            check(UseService.voices.equals(List.of(false)), "the share's end was the last one's: " + UseService.voices);
+            KeepAlive.nativeCall(phone.service, true); // an accepted ring; the page's own voice comes and goes inside it
+            phone.port.live(true);
+            phone.port.live(false);
+            check(UseService.voices.equals(List.of(false, true)), "an accepted call began: " + UseService.voices);
+            KeepAlive.nativeCall(phone.service, false);
+            check(UseService.voices.equals(List.of(false, true, false)), "and ended: " + UseService.voices);
+            MediaProjection take = phone.take();
+            phone.service.onDestroy();
+            take.stop(); // the take ends after its service
+            Handler.pass(0);
+            phone.port.live(true);
+            check(UseService.voices.equals(List.of(false, true, false, true, false, true)), "a take that outlived the service, then a call: " + UseService.voices);
         });
         for (String line : failed) System.out.println("FAILED " + line);
         if (!failed.isEmpty()) { System.out.println("ShareEndsTest: " + failed.size() + " of " + cases + " cases failed"); System.exit(1); }

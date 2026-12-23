@@ -23,7 +23,8 @@ import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
 import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
-import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD } from '../../../src/runtime/splits/bounded.ts';
+import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';

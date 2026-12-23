@@ -10,7 +10,7 @@
 // stored once (ledger.ringedAt), and a repeat is one word (shared/model/repeat.ts).
 // 04.12.2026 (A3/A4): a to-do made by tasks.add {ask} points to its line in its room too (`messageId`, `conversationId`); a
 // task given on keeps the chain of its givers (`ledger.givers`).
-// Owns: shapes for tasks, results/evidence, watches, the pause (pausedWait, isPaused) and the repeat presets (TODO_REPEATS).
+// Owns: shapes for tasks, results/evidence, watches, the pause (pausedWait, isPaused), the drop (dropOf) and the repeat presets (TODO_REPEATS).
 // Never: a second task world – the Tasks page, the PWA and the phone are queries over these rows.
 
 import type { UiBlock } from '../blocks/catalog.ts';
@@ -224,6 +224,11 @@ export function pausedWait(who: string, since: number): TaskWait {
 /** A paused task: a wait on 'paused'. */
 export function isPaused(task: Pick<Task, 'status' | 'waitingOn'>): boolean {
   return task.status === 'waiting' && task.waitingOn?.on === 'paused';
+}
+
+/** The drop a task stands under, told from an earlier or later one by its time; undefined while it is not dropped. */
+export function dropOf(task: Pick<Task, 'status' | 'completedAt'> | undefined): number | undefined {
+  return task?.status === 'dropped' ? task.completedAt : undefined;
 }
 
 // ---------------------------------------------------------------- watches

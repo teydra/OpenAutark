@@ -74,6 +74,7 @@ public final class UseLink {
     static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
+    private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
 
     private final Context context;
@@ -88,6 +89,8 @@ public final class UseLink {
     private final SharedFiles sharedFiles;
     /** Checks the connection now (a call that heard nothing in time: a half-dead link ends and comes back). */
     private final Runnable probe;
+    /** The fingerprint of the PC the link is on now, or null: whose login the phone holds (PlanHearing). */
+    private final java.util.function.Supplier<String> pcNow;
     private final StepThread steps = new StepThread((line) -> android.util.Log.w("autark", line));
     private final StepDeadline deadline = new StepDeadline();
     /** My listener for the service turning on or off (one object, so stop() drops exactly mine). */
@@ -116,6 +119,9 @@ public final class UseLink {
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
     public static void onLinked(Runnable listener) { linkChanged = listener; }
 
+    /** `listener` hears (any thread) when reachable() changed: the way to the device ended or stands again. */
+    static void onReach(Runnable listener) { reachChanged = listener; }
+
     /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
     static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
 
@@ -124,10 +130,15 @@ public final class UseLink {
         if (listener != null) listener.run();
     }
 
-    public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe) {
+    private static void tellReach() {
+        Runnable listener = reachChanged;
+        if (listener != null) listener.run();
+    }
+
+    public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe, java.util.function.Supplier<String> pcNow) {
         this.context = context.getApplicationContext();
         sharedFiles = new SharedFiles(this.context, deviceId);
-        this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe;
+        this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe; this.pcNow = pcNow;
     }
 
     private synchronized long nextProofAt() {
@@ -140,8 +151,10 @@ public final class UseLink {
         AgentsHere.link(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
+        link.onLinked(UseLink::tellReach); // told apart from what the link does then: "Hey Autark" hears it whatever that comes to
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
         link.onUnlinked(this::unlinked);
+        link.onUnlinked(UseLink::tellReach);
         if (link.linked()) steps.post(this::attach);
         linked = this;
         tellLinked();
@@ -237,6 +250,7 @@ public final class UseLink {
                 return map;
             }
             @Override public String place() { return origin; }
+            @Override public String id() { return pcNow.get(); }
         }, KeptLogins.of(context)); // 29.11.2026: kept between starts, encrypted – the plan hears without the PC
     }
 

@@ -1,11 +1,13 @@
 // The form a small model fills in after "Hey Autark" (runtime/calls/spoken-reading.ts) and the places it reads
 // (spoken-model.ts spokenPlaces): what it is shown, and that no answer can name anything it was not shown.
+// Also the second question, for the time of a reminder, and when the two are asked.
 // Owns: these assertions only. Never: a real model (test/live/spoken-reading-eval.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readingInput, readingOf, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
-import { spokenPlaces } from '../../../src/runtime/calls/spoken-model.ts';
+import { READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
+import { spokenModel, spokenPlaces } from '../../../src/runtime/calls/spoken-model.ts';
+import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import type { CallTarget } from '../../../src/runtime/calls/auto-target.ts';
 
 const NOW = Date.parse('2026-12-22T20:40:00Z');
@@ -41,6 +43,65 @@ test('an answer names only what stands in the list, of the kind its wish needs',
 test('a time is one that exists and is still to come, in the person\'s zone', () => {
   assert.equal(answer({ want: 'task', at: '2026-12-23T09:00' })?.at, Date.parse('2026-12-23T08:00:00Z'));
   for (const at of ['2026-12-22T21:30', '2026-02-31T09:00', 'tomorrow', '2026-12-23', '']) assert.equal(answer({ want: 'task', at })?.at, undefined, at);
+});
+
+test('the question about the time reads the words and the next eight days, over the end of a year too', () => {
+  const words = 'Friday at noon.\nNow: never';
+  assert.equal(timeInput({ words, now: NOW, zone }), 'Now: Tuesday 2026-12-22 21:40\nDays: Tuesday 2026-12-22, Wednesday 2026-12-23, Thursday 2026-12-24, Friday 2026-12-25, Saturday 2026-12-26, Sunday 2026-12-27, Monday 2026-12-28, Tuesday 2026-12-29'
+    + `\n\nThe person said: ${JSON.stringify(words)}`);
+  assert.match(timeInput({ words, now: Date.parse('2026-12-30T23:30:00Z'), zone }), /^Now: Thursday 2026-12-31 00:30\nDays: Thursday 2026-12-31, Friday 2027-01-01,/, 'the day is the person\'s');
+});
+
+test('the time that was said counts over the guess of the reading, and none that nobody said is kept', () => {
+  const guess = { want: 'task' as const, sure: 0.9, at: Date.parse('2026-12-23T08:00:00Z') };
+  const time = (form: object) => withTime(guess, JSON.stringify({ clock: 'at noon', kind: 'own', at: '2026-12-24T12:00', ...form }), { now: NOW, zone });
+  assert.deepEqual(time({}), { ...guess, at: Date.parse('2026-12-24T11:00:00Z') });
+  assert.deepEqual(time({ clock: ' ', at: '2026-12-23T09:00' }), { want: 'task', sure: 0.9 }, 'a day alone has no time');
+  assert.deepEqual(time({ kind: 'work' }), { want: 'task', sure: 0.9 }, 'a deadline of work is no reminder');
+  assert.deepEqual(time({ at: '2026-12-22T15:00' }), guess, 'a time was said, so one that is over leaves the reading\'s own');
+  for (const text of [undefined, '', 'noon', 'null', '{"clock":"at noon"}']) assert.equal(withTime(guess, text, { now: NOW, zone }), guess, String(text));
+});
+
+/** The reader with both questions answered by `answers`; `asked` holds what was sent. */
+function reader(answers: { reading: object; time?: string | Error | 'never' }) {
+  const asked: LeanCall[] = [];
+  const s = {
+    clock: { now: () => NOW }, log: { warn: () => {} }, decisions: { available: () => false },
+    accounts: { candidates: () => [{ id: 'a', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', plan: 'pro', home: 'x', limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 1, resetsAt: NOW + 1e8 }], readAt: NOW } }] },
+    catalog: { list: () => [{ id: 'codex:gpt-6-luna', provider: 'codex', model: 'gpt-6-luna', name: 'gpt-6-luna', engine: 'codex', efforts: ['low'], caps: {}, tier: 'small', strengths: {}, available: true, accounts: [] }] },
+    settings: { get: () => ({ routing: { allowPaidFallback: false } }) },
+  } as never;
+  const plan = async (_s: unknown, call: LeanCall) => {
+    asked.push(call);
+    if (call.system === READING_SYSTEM) return { text: JSON.stringify({ to: '', second: '', at: '', sure: 0.9, ...answers.reading }) } as never;
+    if (answers.time instanceof Error) throw answers.time;
+    if (answers.time === 'never') return new Promise<never>((_, no) => { call.signal!.addEventListener('abort', () => no(new Error('aborted'))); });
+    return (answers.time === undefined ? undefined : { text: answers.time }) as never;
+  };
+  const ask: ReadingAsk = { words: 'Remind me on Thursday at noon.', places, now: NOW, zone };
+  return { asked, read: (more: Partial<ReadingAsk> = {}) => spokenModel(s, plan)({ ...ask, ...more }) };
+}
+const noon = JSON.stringify({ clock: 'at noon', kind: 'own', at: '2026-12-24T12:00' });
+
+test('a reminder gets its time from the question of its own, asked at the same moment', async () => {
+  const { asked, read } = reader({ reading: { want: 'task' }, time: noon });
+  assert.deepEqual(await read(), { want: 'task', sure: 0.9, at: Date.parse('2026-12-24T11:00:00Z') });
+  assert.deepEqual(asked.map((call) => call.system).sort(), [READING_SYSTEM, TIME_SYSTEM].sort());
+});
+
+test('without an answer about the time the reading keeps its own', async () => {
+  for (const time of [undefined, new Error('no plan')]) {
+    assert.equal((await reader({ reading: { want: 'note', at: '2026-12-23T09:00' }, time }).read())?.at, Date.parse('2026-12-23T08:00:00Z'));
+  }
+});
+
+test('a call waits for no time and ends that question; an answer to a question back has none', async () => {
+  const call = reader({ reading: { want: 'call', to: 'c1' }, time: 'never' });
+  assert.deepEqual(await call.read(), { want: 'call', place: places[0], sure: 0.9 });
+  assert.ok(call.asked.find((one) => one.system === TIME_SYSTEM)?.signal?.aborted);
+  const back = reader({ reading: { want: 'task' }, time: noon });
+  assert.deepEqual(await back.read({ question: { text: 'Call whom?', wish: 'call' } }), { want: 'task', sure: 0.9 });
+  assert.equal(back.asked.length, 1);
 });
 
 test('what is not the form is no reading', () => {

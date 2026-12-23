@@ -16,7 +16,7 @@
 import WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
+import type { RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
@@ -27,17 +27,7 @@ import { localGone } from '../net-change.ts';
 import { proxied } from '../../http/env-proxy.ts';
 import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
 
-export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
-
-export interface RelayClientDeps {
-  identity: { publicKey: Buffer; sign(data: Uint8Array): Buffer };
-  log: Logger;
-  events: RelayEvents;
-  timers?: Timers;
-  random?: () => number;
-  socket?: (url: string) => WebSocket;
-  now?: () => number;
-}
+export type { RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
 /** 2.1.87: through the environment's HTTP CONNECT proxy (HTTPS_PROXY, NO_PROXY – a cloud VM's only way out); none: direct as before. */
 const openSocket = (url: string, log?: Logger) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false, ...proxied(url, (line, fields) => log?.warn(line, fields)) });
@@ -143,6 +133,9 @@ export class RelayClient {
   /** This PC's addresses changed: a socket on an address that left this PC ends now (a reconnect ~1 s later), else a probe. */
   networkChanged(): void { if (this.ws && localGone(this.ws)) this.ws.terminate(); else this.nudge(); }
 
+  /** Ends the connection for a new one: the server keeps what it was told (a certificate, the removed list) as long as it lasts. */
+  renew(): void { if (this.ready) this.ws?.terminate(); }
+
   /** A tunnel to a pinned PC online here; its text frames are sealed to that PC's box key. */
   async open(fp: string): Promise<Tunnel> {
     const box = this.present.get(fp)?.box;
@@ -227,6 +220,10 @@ export class RelayClient {
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
         if (this.ws !== ws) return;
+        if (this.deps.events.hello) { // what it was told before counts no more: only what the owner sets now
+          this.peers = new Map(); this.findable = false; this.company = undefined;
+          try { this.deps.events.hello(); } catch (error) { this.deps.log.warn('meeting server: what holds now could not be read whole', { error: String(error) }); }
+        }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
         this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
