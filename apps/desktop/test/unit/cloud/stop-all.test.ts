@@ -6,9 +6,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { CloudError } from '../../../src/runtime/cloud/channel.ts';
+import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
-import { app, jobWakes, rowsOf, statusOf, textOf, tick, type App } from './part-world.ts';
+import { app, jobWakes, rowsOf, statusOf, textOf, tick, times, type App } from './part-world.ts';
 
 const modes = (a: App) => a.machine.sent.flatMap((message) => message.modes);
 /** Only a job that still waited here is known to be stopped at that moment. */
@@ -67,16 +69,20 @@ test('the job of a part that had ended: its line says it is told to stop, not th
   assert.doesNotMatch(read, /still runs/);
 });
 
-test('a job that is still being prepared at that moment is not given; after the Resume the next one runs', async (t) => {
+test('a job that is still being prepared at that moment is not given, and its agent reads so; after the Resume the next one runs', async (t) => {
   const { a, stop } = stage(t);
   const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
   stop.stop();
   assert.equal(textOf(await given as never), 'The person stopped all agent work while its files were read. Nothing was sent.');
   await tick();
-  assert.deepEqual([a.jobs().list(), modes(a)], [[], []]);
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [told('Job', job.id, 'was stopped')]], 'the turn that would read the answer ended with that stop');
   stop.resume();
   const { id } = await a.start();
   assert.equal(a.jobs().get(id)!.state, 'running');
+  a.restart('jobs first');
+  await a.end();
+  assert.equal(notes(a).filter((note) => note.includes(job.id)).length, 1);
 });
 
 test('a Resume that comes while it is still being prepared does not give it either', async (t) => {
@@ -86,5 +92,57 @@ test('a Resume that comes while it is still being prepared does not give it eith
   stop.resume();
   await given;
   await tick();
-  assert.deepEqual([a.jobs().list(), modes(a)], [[], []]);
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [told('Job', job.id, 'was stopped')]]);
+});
+
+test('the one a stopped part was preparing is told to nobody: that part is stopped, and its origin sees that', async (t) => {
+  const { a, stop } = stage(t);
+  splitAndEnd(a.w, [part('A')]);
+  const [one] = a.w.lanes.started;
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx(one));
+  stop.stop();
+  a.w.splits.stop({ splitId: one }, 'ag_ava');
+  await given;
+  await tick();
+  assert.deepEqual([a.jobs().list().map((job) => job.state), modes(a), jobWakes(a), rowsOf(a)], [['stopped'], [], [], []]);
+});
+
+/** The job of a main turn on a machine whose plan has been signed out for so long that its agent was told: "stands still … its end still comes". */
+async function standsStill(t: TestContext) {
+  const { a, stop } = stage(t);
+  const { id } = await a.start();
+  a.clock.held = () => true;
+  a.machine.faults.push(new CloudError('signed_out', 'signed out'));
+  for (const ms of [0, HELD_MS]) { a.clock.at += ms; a.jobs().poke('cm_one'); for (let i = 0; i < 20; i++) await tick(); }
+  assert.match(jobWakes(a).join(), /stands still/);
+  return { a, stop, id };
+}
+
+test('a job that stood still for a sign-in and is stopped: the word that its end still comes goes, read by a cut turn or not', async (t) => {
+  for (const taken of [false, true]) {
+    const { a, stop, id } = await standsStill(t);
+    if (taken) assert.equal(a.w.wakes.claim('ag_ava').length, 1);
+    stop.stop();
+    a.w.wakes.reconcile(); // a turn that took it was cut
+    assert.deepEqual(notes(a), [told('Tests', id)]);
+    a.restart('jobs first');
+    assert.deepEqual(notes(a), [told('Tests', id)]);
+  }
+  const { a, id } = await standsStill(t);
+  await a.stop(id);
+  assert.deepEqual(jobWakes(a), [], 'its agent stopped it: nothing is left to say');
+});
+
+test('its end takes the place of that word, also for a turn that took it and is cut', async (t) => {
+  for (const taken of [false, true]) {
+    const { a } = await standsStill(t);
+    if (taken) assert.equal(a.w.wakes.claim('ag_ava').length, 1);
+    await a.w.services.cloud!.machines.check('cm_one');
+    await a.end();
+    a.w.wakes.reconcile();
+    const left = jobWakes(a).join('\n\n');
+    assert.equal(times(left), 1, left);
+    assert.doesNotMatch(left, /stands still/);
+  }
 });

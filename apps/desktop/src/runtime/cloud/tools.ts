@@ -13,7 +13,7 @@ import { OPEN_JOB, shown, type CloudFile, type CloudJob } from '../../shared/mod
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, jobReport, jobText, machineText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
-import { workStopSignal } from '../agents/work-stop.ts';
+import { ALL_STOPPED, workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
 import '../contracts/cloud.ts';
 import { zoneRefusal } from '../files/delete-zones.ts';
@@ -160,7 +160,9 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       try { for (const file of files) await cloud.files.keep(job.id, file.name, file.bytes); } catch (error) { await cloud.files.drop(job.id); throw error; }
       const over = ended(); // no list held the job until here, so the drop itself did not reach it
       const why = stopAll?.aborted ? 'The person stopped all agent work' : over ? `The task of this job was ${over}` : ctx.signal.aborted ? 'The turn that gives this job ended' : undefined;
-      if (why) { await cloud.files.drop(job.id); refuse(`${why} while its files were read. Nothing was sent.`); }
+      if (stopAll?.aborted) cloud.jobs.addStopped(job, ALL_STOPPED); // the turn that would read this answer ended with that stop
+      else if (why) await cloud.files.drop(job.id);
+      if (why) refuse(`${why} while its files were read. Nothing was sent.`);
       cloud.jobs.add(job);
       let ours = false; // the part that started it has its end
       if (splitId) try { ours = ctx.services.splits?.commandStarted?.(splitId, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true }) ?? false; } catch (error) { ctx.services.log?.warn('cloud job not handed to its part', { splitId, error: String(error) }); }

@@ -231,7 +231,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
       // reads it once that work goes on (tasks/stop-notices.ts).
       const note = `${name} ${run.stopped ? `was stopped: ${run.stopped}.` : `ended – ${tail}`}`;
       if (run.part && splits?.commandEnded?.(run.part.splitId, id, run.part.byItself || read ? undefined : note)) return;
-      wakes.cancelKey?.(agentId, coalesceKey);
+      wakes.outdateKey?.(agentId, coalesceKey, run.stopped === ALL_STOPPED ? undefined : note); // that it still runs, read or not
       if (run.stopped === ALL_STOPPED && !read) tellStopped(ctx.services, { id, agentId, ...target }, note);
       else if (!run.stopped && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
       kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start

@@ -88,6 +88,44 @@ test('an agent that waits for its command when "Stop all" comes reads after the 
   await h.dispatcher.stop();
 });
 
+const silent = (id: string) => ({ agentId: 'ag_tom', reason: 'schedule' as const, coalesceKey: `command:${id}`, note: `${id} shows no sign of work` });
+
+test('a turn that took the word that a command is silent and is cut after its end starts again with the end alone', async (t) => {
+  const { h, start, children, notes } = stage(t);
+  Object.assign(h.services.runs, { items: () => [] }); // the cut turn had done nothing: it gets one more try
+  const id = await start();
+  h.services.wakes.wake(silent(id));
+  await flush(20);
+  assert.deepEqual(notes().map((note) => note.text), [`${id} shows no sign of work`]);
+  children[0].close(0);
+  await flush(20);
+  h.executor.last().finish({ status: 'interrupted' });
+  await flush(20);
+  assert.equal(h.executor.calls.length, 2);
+  const again = h.executor.last().request.notes.map((note) => note.text).join('\n\n');
+  assert.equal(again.split(`(${id}) ended`).length, 2, again);
+  assert.doesNotMatch(again, /no sign of work/);
+  h.executor.last().finish();
+  await flush();
+});
+
+test('the same when Autark itself ended in that turn, after the end of the command or after "Stop all"', async (t) => {
+  for (const how of ['ended', 'stopped'] as const) {
+    const { h, stop, start, children, wakes } = stage(t);
+    h.dispatcher.setHalted!(true);
+    const id = await start();
+    h.services.wakes.wake(silent(id));
+    assert.equal(h.services.wakes.claim('ag_tom').length, 1, 'a turn takes it');
+    if (how === 'ended') children[0].close(0); else stop.stop();
+    await flush(20);
+    h.services.wakes.reconcile(); // the next start
+    const left = wakes().map((wake) => wake.note ?? '').join('\n\n');
+    assert.equal(left.split(`(${id}) ${how === 'ended' ? 'ended' : 'was stopped'}`).length, 2, left);
+    assert.doesNotMatch(left, /no sign of work/);
+    await h.dispatcher.stop();
+  }
+});
+
 test('after a restart the unread word that a command is silent gives way to the one that its outcome is unknown', async (t) => {
   const { h, start, children, wakes } = stage(t);
   h.dispatcher.setHalted!(true); // nobody reads

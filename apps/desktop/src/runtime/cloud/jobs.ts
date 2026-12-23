@@ -46,6 +46,8 @@ export interface JobDeps {
   /** Its end cannot come before the person signs the plan in again: its agent, or the part that started it, hears so once and
    *  waits no longer. The job stays, and its end is told as ever. */
   held?(job: CloudJob): void;
+  /** It is to stop, so what `held` told its agent, that its end still comes, no longer holds. */
+  unheld?(job: CloudJob): void;
   /** Whether this job's end brings its agent back; what a finished part left running wakes nobody. */
   comesBack?(job: CloudJob): boolean;
   changed(machine: string): void;
@@ -105,6 +107,7 @@ export class CloudJobs {
   }
   /** `notice`: why, for whoever started it. It is written with the stop itself, so no crash in between loses it. */
   private halt(job: CloudJob, notice?: string): CloudJob | undefined {
+    if (job.held !== undefined) this.deps.unheld?.(job); // first: after a crash in between, a stopped job would not come here again
     if (job.state === 'queued') this.finish(job, { state: 'stopped', notice });
     else this.save({ ...job, stopping: true, notice });
     this.poke(job.machine);
@@ -115,6 +118,8 @@ export class CloudJobs {
   /** The person stopped all agent work: every job ends, also one without a task, and whoever started it reads `why` once. A part
    *  that still works is stopped with it, and what stood there for it goes then (splits/commands.ts drop). */
   stopAll(why: string): void { for (const job of this.open()) if (!job.stopping) this.halt(job, why); }
+  /** That stop came while the files of this job were read: it never goes to its machine, and is told like the others. */
+  addStopped(job: CloudJob, why: string): void { this.save(job); this.halt(job, why); }
   private say(id: string): void {
     const job = this.get(id);
     if (!job?.notice || this.closed) return;

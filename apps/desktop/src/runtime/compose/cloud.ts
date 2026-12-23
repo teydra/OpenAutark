@@ -61,14 +61,18 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
     },
   });
   // 'schedule': automatic, as a background command's wake – it counts against the task's brake
+  const keyOf = (job: CloudJob) => `cloud:${job.id}`;
+  /** Its end takes the place of the word that it stands still, also for a turn that took that word and is cut. */
   const wakeAgent = (job: CloudJob, note: string) => {
-    s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), note });
+    s.wakes.outdateKey?.(job.agentId, keyOf(job), note);
+    s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), coalesceKey: keyOf(job), note });
   };
   const jobs = new CloudJobs({
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },
+    unheld: (job) => s.wakes.outdateKey?.(job.agentId, keyOf(job)),
     stopped: (job, why) => {
       const note = jobStoppedNote(job, why);
       if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, note)) tellStopped(s, job, note);
