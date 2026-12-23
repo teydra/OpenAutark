@@ -4,12 +4,12 @@ Never: a voice that trained a net or that belongs to the final test (split.py), 
 
 ways.py names                                                   the ways, one a line
 ways.py speak <way> <voice folder> <first speaker> <after the last> <count> <out folder>   way-<way>-yes.pcm and .npy, as speak.py does
-ways.py table <work> <out folder> <results of measure.py>...    from work/clips.tsv and work/scores/<net>.tsv: ways.md and ways.tsv
+ways.py table <work> <out folder> <results of tally.py>...    from work/about/*.tsv and work/scores/<net>.tsv: ways.md and ways.tsv
 
 All ways, the German ones too, are said by English voices: no German voice is left for the choice that says given signs. So they
 use only signs that English has, and the German r before the k is swallowed, as most Germans do.
 """
-import collections, json, os, sys
+import collections, glob, json, os, sys
 import numpy as np
 
 EVEN, RATE = (.85, 1.15), 16000
@@ -92,9 +92,9 @@ def spread(missed, said):
 
 
 def table(work, out, *results):
-    from measure import EARLY, LATE, NAMES, lines
-    about = {l[0]: l for l in lines(f"{work}/clips.tsv")}
-    wrong = {}  # net@limit's name: (limit, wrong ones, hours), over all talk and music that measure.py chose the limits by
+    from tally import EARLY, LATE, NAMES, lines
+    about = {l[0]: l for path in sorted(glob.glob(f"{work}/about/*.tsv")) for l in lines(path)}
+    wrong = {}  # net@limit's name: (limit, wrong ones, hours), over all talk and music the limits were chosen by
     for path in results:
         found = collections.defaultdict(lambda: [0., 0])
         for by in json.load(open(path))["talk"].values():
@@ -122,7 +122,7 @@ def table(work, out, *results):
         for limit in ("lit", "locked"):
             value = wrong[f"{net}@{limit}"][0]
             for clip, (_, name, who, _, how, end, *_) in about.items():
-                first = next((at for at, score in hits[clip] if score >= value), None)  # as in measure.py: the first hit counts
+                first = next((at for at, score in hits[clip] if score >= value), None)  # as in tally.py: the first hit counts
                 if first is None or not -EARLY * RATE <= first - int(end) <= LATE * RATE:
                     missed[limit, net, name[4:], how][who] += 1
     hows, text = [h for h in NAMES if any(k[1] == h for k in said)], []

@@ -8,6 +8,7 @@ A test voice comes from another speech engine than the training voices, or is at
 split.py piper <part> <de|en>   one line a voice: name, folder on the server, first speaker, after the last
 split.py foreign                the same for the voices of other languages, all for the training
 split.py talk <part>            one line an archive: name, address
+split.py sentence <part>        name TAB address of its voice TAB text
 """
 import os
 import sys
@@ -70,6 +71,14 @@ TALK = dict(
 )
 
 
+# One whole sentence that is not the words, as a row of its own: name, Piper voice, text. Today's net took the final one for the call several
+# times (Voice Builder, December 2026). Neither its voice nor its words come up before the final test, so the choice has another sentence.
+SENTENCE = dict(
+    choose=("de-sentence.thorsten", "thorsten", "Meine Nachbarin wartet heute auf ein Paket und hört dabei ein wenig Musik."),
+    final=("de-balkon.kerstin", "kerstin", "Meine Schwester sucht gerade eine Wohnung mit Balkon und findet einfach nichts."),
+)
+
+
 def musan(name):
     """The part a MUSAN file belongs to, by its number: music-fma-0042 and noise-free-sound-0042 alike. None: a song whose own
     licence does not clearly allow a net to be made from it and given away (musan-left-out.txt). The test only listens to such songs."""
@@ -98,6 +107,10 @@ if __name__ == "__main__":
         for name, many in FOREIGN.items():
             place, who = name.split("-")
             print(f"xx-{place[:2]}.{who.replace('_', '')}", f"{PIPER}{place[:2]}/{place}/{who}/medium/{name}-medium", 0, many)
+    elif sys.argv[1] == "sentence":
+        name, who, text = SENTENCE[sys.argv[2]]
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        print(name, PIPER + PIPERS[who][0], text, sep="\t")
     else:
         for url in TALK[sys.argv[2]]:
             source = "fleurs" if "fleurs" in url else "yodas" if "yodas" in url else "vox"

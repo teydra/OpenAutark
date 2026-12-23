@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 10
       matrix:
         stage: ${{ fromJSON(needs.plan.outputs.r1) }}
     env:
@@ -90,7 +90,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 10
       matrix:
         stage: ${{ fromJSON(needs.plan.outputs.r2) }}
     env:
@@ -120,7 +120,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 10
       matrix:
         stage: ${{ fromJSON(needs.plan.outputs.r3) }}
     env:
@@ -150,7 +150,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 10
       matrix:
         stage: ${{ fromJSON(needs.plan.outputs.r4) }}
     env:

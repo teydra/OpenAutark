@@ -1,15 +1,13 @@
 // Owns: the wake word measurement on a computer (README.md, "Making it again") – sound through the app's own WordEar, a hit's
-// first seconds cut by the app's own WakeCheck/SpokenAudio, a recognizer's text judged by the app's own WakeWord.heard. In the
-// app's package because those classes are package-private. Never: part of the app; no build compiles this folder.
+// first seconds judged by the app's own WakeCheck, the name heard alone among it, from texts a recognizer read (measure.py read).
+// In the app's package because those classes are package-private. Never: part of the app; no build compiles this folder.
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.BufferedReader;
-import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
-import java.io.RandomAccessFile;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -19,8 +17,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class Ear {
     private static final int RATE = SpokenAudio.RATE;
@@ -51,40 +53,24 @@ public final class Ear {
         @Override public void close() throws IOException { file.close(); }
     }
 
-    /** The first CHECK_MS of the take that begins at `begin`, cut as the app cuts them, into `wav`; "voice" or "novoice". */
-    private static String cut(Sound sound, long begin, Path wav) throws Exception {
-        short[] first = new short[SpokenAudio.samples(WakeCheck.CHECK_MS)]; // what the sound no longer has stays silent
-        sound.read(begin, first, first.length);
-        boolean[] asked = new boolean[1];
-        WakeCheck.words(first, (bytes, before) -> {
-            asked[0] = true;
-            try { Files.write(wav, bytes); } catch (IOException e) { throw new IllegalStateException(e); }
-            return "";
-        });
-        return asked[0] ? "voice" : "novoice";
-    }
-
-    /** One long sound. Lines: raw <sample> for every hit of an ear that never pauses; app <sample> <begin> voice|novoice <wav>
-     *  for the hits of the app's cycle: a hit, the take's first seconds, `pause` ms for the answer and the next look, a new ear. */
-    private static void stream(byte[] net, int back, int pause, Path pcm, Path wavs, PrintStream out) throws Exception {
-        Files.createDirectories(wavs);
+    /** One long sound. Lines: app <sample> <begin> for the hits of the app's cycle: a hit, the take's first seconds, `pause` ms
+     *  for the answer and the next look, a new ear; with `raw` also raw <sample> for every hit of an ear that never pauses. */
+    private static void stream(byte[] net, int back, int pause, Path pcm, boolean raw, PrintStream out) throws Exception {
         try (Sound sound = new Sound(pcm)) {
-            WordEar always = new WordEar(net), app = new WordEar(net);
+            WordEar always = raw ? new WordEar(net) : null, app = new WordEar(net);
             short[] block = new short[BLOCK];
             long last = -SAME - 1, listens = 0;
-            int n = 0;
             for (long at = 0; at < sound.length; at += BLOCK) {
                 int count = sound.read(at, block, BLOCK);
                 long now = at + count;
-                if (always.heard(block, count)) {
+                if (raw && always.heard(block, count)) {
                     if (now - last > SAME) out.println("raw\t" + now);
                     last = now;
                 }
                 if (at < listens) continue;
                 if (!app.heard(block, count)) continue;
                 long begin = Math.max(listens, now - SpokenAudio.samples(back)); // WakeEar keeps `back`, never from before it listened
-                Path wav = wavs.resolve(String.format("%05d.wav", n++));
-                out.println("app\t" + now + "\t" + begin + "\t" + cut(sound, begin, wav) + "\t" + wav);
+                out.println("app\t" + now + "\t" + begin);
                 listens = begin + SpokenAudio.samples(WakeCheck.CHECK_MS) + SpokenAudio.samples(pause);
                 listens = (listens + BLOCK - 1) / BLOCK * BLOCK;
                 app = new WordEar(net);
@@ -93,15 +79,18 @@ public final class Ear {
         }
     }
 
-    /** Many short sounds, each with an ear of its own. Line: name, all hits (samples, comma between), begin of the first one's
-     *  take, voice|novoice|-, wav. */
-    private static void clips(byte[] net, int back, Path folder, Path wavs, PrintStream out) throws Exception {
-        Files.createDirectories(wavs);
+    private static File[] sounds(Path folder) {
         File[] files = folder.toFile().listFiles((dir, name) -> name.endsWith(".raw"));
-        java.util.Arrays.sort(files);
+        Arrays.sort(files);
+        return files;
+    }
+
+    private static String name(File file) { return file.getName().substring(0, file.getName().length() - 4); }
+
+    /** Many short sounds, each with an ear of its own. Line: name, all hits (samples, comma between), begin of the first one's take. */
+    private static void clips(byte[] net, int back, Path folder, PrintStream out) throws Exception {
         short[] block = new short[BLOCK];
-        for (File file : files) {
-            String name = file.getName().substring(0, file.getName().length() - 4);
+        for (File file : sounds(folder)) {
             try (Sound sound = new Sound(file.toPath())) {
                 WordEar ear = new WordEar(net);
                 List<String> hits = new ArrayList<>();
@@ -114,22 +103,91 @@ public final class Ear {
                     if (first < 0) first = now;
                     last = now;
                 }
-                long begin = first < 0 ? -1 : Math.max(0, first - SpokenAudio.samples(back));
-                Path wav = wavs.resolve(name + ".wav");
-                out.println(name + "\t" + String.join(",", hits) + "\t" + begin + "\t" + (first < 0 ? "-" : cut(sound, begin, wav)) + "\t" + wav);
+                out.println(name(file) + "\t" + String.join(",", hits) + "\t" + (first < 0 ? -1 : Math.max(0, first - SpokenAudio.samples(back))));
             }
         }
+    }
+
+    /** What the app does with each take of <hits>/<net>/<file>.tsv (clips.tsv, set-<name of the long sound>.tsv): the same lines
+     *  in `to`, three columns more behind a hit:
+     *  1. text: the take's text held the words | alone: the name heard alone did | near: neither, but the PC's model would be
+     *     asked | no | novoice: nobody speaks in it | unread
+     *  2. the take's text  3. the texts of the name alone, " | " between.
+     *  A piece nobody has read yet goes to `todo` as <key>.wav: read those and run it again until none comes. Without `todo`
+     *  nothing is read. */
+    private static void check(Path clips, Path hours, Path hits, Path to, Path texts, Path todo) throws Exception {
+        Map<String, String> read = new HashMap<>();
+        for (String line : Files.readAllLines(texts, StandardCharsets.UTF_8)) {
+            int tab = line.indexOf('\t');
+            if (tab > 0) read.put(line.substring(0, tab), line.substring(tab + 1));
+        }
+        for (File net : hits.toFile().listFiles(File::isDirectory)) for (File file : net.listFiles((dir, name) -> name.endsWith(".tsv"))) {
+            boolean own = file.getName().equals("clips.tsv");
+            Path done = to.resolve(net.getName()).resolve(file.getName());
+            Files.createDirectories(done.getParent());
+            Sound one = own ? null : new Sound(hours.resolve(name(file).replaceFirst("^set-", "") + ".raw"));
+            try (PrintStream out = new PrintStream(done.toFile(), "UTF-8")) {
+                for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                    String[] row = line.split("\t", -1);
+                    if (own ? row[1].isEmpty() : !row[0].equals("app")) {
+                        out.println(own ? line + "\t-\t\t" : line);
+                        continue;
+                    }
+                    long now = Long.parseLong(row[1].split(",")[0]), begin = Long.parseLong(row[2]);
+                    Sound sound = own ? new Sound(clips.resolve(row[0] + ".raw")) : one;
+                    try { out.println(line + "\t" + judged(sound, begin, (int) (now - begin), read, todo)); }
+                    finally { if (own) sound.close(); }
+                }
+            } finally { if (one != null) one.close(); }
+        }
+    }
+
+    /** One take through the app's WakeCheck as Dictation leads it: its first seconds, where in them the net heard the name. */
+    private static String judged(Sound sound, long begin, int hit, Map<String, String> read, Path todo) throws Exception {
+        short[] take = new short[SpokenAudio.samples(WakeCheck.CHECK_MS)]; // what the sound no longer has stays silent
+        sound.read(begin, take, take.length);
+        WakeCheck check = new WakeCheck();
+        check.words(hit);
+        boolean[] asked = new boolean[1], near = new boolean[1];
+        String[] text = new String[1];
+        List<String> alone = new ArrayList<>();
+        check.near((said) -> { near[0] = true; return false; });
+        check.again((wav, before) -> {
+            String said = text(wav, read, todo);
+            alone.add(said == null ? "?" : said);
+            return said == null ? "" : said; // not read yet: so that the next cut is asked for in the same pass
+        });
+        short[] first = check.heard(take, take.length);
+        check.cuttable();
+        Boolean held = check.words(first, (wav, before) -> {
+            asked[0] = true;
+            text[0] = text(wav, read, todo);
+            if (text[0] == null) throw new HeldAudio.Unheard("not read yet");
+            return text[0];
+        });
+        String how = !asked[0] ? "novoice" : held == null || alone.contains("?") ? "unread" : !held ? near[0] ? "near" : "no"
+                : WakeWord.heard(text[0]) ? "text" : "alone";
+        return how + "\t" + (text[0] == null ? "" : text[0]) + "\t" + String.join(" | ", alone);
+    }
+
+    /** What the recognizer read in this piece; null when it has not heard it yet. */
+    private static String text(byte[] wav, Map<String, String> read, Path todo) {
+        try {
+            StringBuilder key = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(wav)) key.append(String.format("%02x", b));
+            key.setLength(32);
+            String said = read.get(key.toString());
+            if (said == null && todo != null) Files.write(todo.resolve(key + ".wav"), wav);
+            return said;
+        } catch (IOException | java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
     /** Every score of at least `least`, so that all limits above it can be counted from one pass: name, the sample at the end of
      *  the microphone's block it fell in (what heard() would report), score; then name, length, samples. `from`: a sound or a
      *  folder of them, each with an ear of its own. */
     private static void scores(byte[] net, Path from, float least, PrintStream out) throws IOException {
-        File[] files = Files.isDirectory(from) ? from.toFile().listFiles((dir, name) -> name.endsWith(".raw")) : new File[] { from.toFile() };
-        java.util.Arrays.sort(files);
         short[] block = new short[BLOCK];
-        for (File file : files) {
-            String name = file.getName().substring(0, file.getName().length() - 4);
+        for (File file : Files.isDirectory(from) ? sounds(from) : new File[] { from.toFile() }) {
             try (Sound sound = new Sound(file.toPath())) {
                 WordEar ear = new WordEar(net);
                 for (long at = 0; at < sound.length; at += BLOCK) {
@@ -139,9 +197,9 @@ public final class Ear {
                         float[] row = ear.add(block[i]);
                         if (row != null) best = Math.max(best, ear.next(row));
                     }
-                    if (best >= least) out.println(name + "\t" + (at + count) + "\t" + best);
+                    if (best >= least) out.println(name(file) + "\t" + (at + count) + "\t" + best);
                 }
-                out.println(name + "\tlength\t" + sound.length);
+                out.println(name(file) + "\tlength\t" + sound.length);
             }
         }
     }
@@ -176,10 +234,14 @@ public final class Ear {
     public static void main(String[] a) throws Exception {
         PrintStream out = new PrintStream(System.out, true, "UTF-8");
         if (a[0].equals("words")) { words(out); return; }
+        if (a[0].equals("check")) {
+            check(Paths.get(a[1]), Paths.get(a[2]), Paths.get(a[3]), Paths.get(a[4]), Paths.get(a[5]), a.length > 6 ? Paths.get(a[6]) : null);
+            return;
+        }
         byte[] net = Files.readAllBytes(Paths.get(a[1]));
         switch (a[0]) {
-            case "stream": stream(net, Integer.parseInt(a[2]), Integer.parseInt(a[3]), Paths.get(a[4]), Paths.get(a[5]), out); break;
-            case "clips": clips(net, Integer.parseInt(a[2]), Paths.get(a[3]), Paths.get(a[4]), out); break;
+            case "stream": stream(net, Integer.parseInt(a[2]), Integer.parseInt(a[3]), Paths.get(a[4]), a.length > 5, out); break;
+            case "clips": clips(net, Integer.parseInt(a[2]), Paths.get(a[3]), out); break;
             case "scores": scores(net, Paths.get(a[2]), Float.parseFloat(a[3]), out); break;
             case "cpu": cpu(net, Paths.get(a[2]), out); break;
             default: throw new IllegalArgumentException(a[0]);
