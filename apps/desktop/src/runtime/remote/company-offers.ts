@@ -1,8 +1,9 @@
 // "Add to this device" (CEO 23.12.2026): a company the person has on one of their devices is offered on their others and
 // lands there only when they tap it. An offer names the company – its public key, name and picture – and the device that has
 // it: no key, no sign-in, no data. This PC offers what its other company folders of the same local profile hold, to a live
-// device of this company's own person only (their number in the list, never a name alone), and asks that person's other PCs
-// for theirs (account.offers), whose last answer is kept: a PC that is off stays named with its companies.
+// device of this company's own person only: their number in the list, and – where another person's device could have put it
+// there – a proof kept here (profile-pc.ts proven). It asks that person's other PCs for theirs (account.offers), whose last
+// answer is kept: a PC that is off stays named with its companies.
 // The tap brings the device in as that person's, by the company's own rules (service.ts standing): one that left by itself
 // or was never there comes in at once; one that was taken out on another device needs one Accept there, and the offer
 // carries the Company ID for that request. A phone linked to one PC gets a company of another one through the first
@@ -22,7 +23,7 @@ import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { sameName, storedKey, storedPerson } from './company-keys.ts';
 import { startCompany } from './follow-lock.ts';
-import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
+import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -238,8 +239,7 @@ export class AccountOffers {
   /** account.offers: one of this person's own PCs asks, for itself or for a phone of theirs linked to it. */
   private async asked(params: unknown, from: string): Promise<{ offers: Offer[] }> {
     const { phone, mark } = (params ?? {}) as { phone?: unknown; mark?: unknown };
-    const record = this.record(from);
-    const pc = ownPc(this.deps.here(), record);
+    const pc = provenPc(this.deps.here(), this.record(from));
     if (!pc) return { offers: [] };
     const device = phone === undefined ? { kind: 'pc' as const, name: pc.name, key: pc.pub, ...this.known(pc.pub, mark) } : this.phoneBy(phone, mark);
     return { offers: device ? await this.local(device) : [] };
@@ -248,7 +248,7 @@ export class AccountOffers {
   /** account.grant: the person tapped a company of this PC on their other one, and its new folder asks for its place. */
   private async grant(params: unknown, from: string): Promise<PcGrant> {
     const { company } = (params ?? {}) as { company?: unknown };
-    const entry = isKey(company) && ownPc(this.deps.here(), this.record(from)) ? this.siblingWith(company) : undefined;
+    const entry = isKey(company) && provenPc(this.deps.here(), this.record(from)) ? this.siblingWith(company) : undefined;
     if (entry) await this.started(entry);
     return grantForPc(this.deps.here(), this.record(from), params, this.deps);
   }
@@ -257,7 +257,7 @@ export class AccountOffers {
   private async phoneThrough(params: unknown, from: string): Promise<Added> {
     const { company, phone: key, device, mark, sig } = (params ?? {}) as Record<string, unknown>;
     const pub = (device as { pub?: unknown } | null)?.pub;
-    const now = () => (ownPc(this.deps.here(), this.record(from)) ? this.phoneBy(key, mark) : undefined);
+    const now = () => (provenPc(this.deps.here(), this.record(from)) ? this.phoneBy(key, mark) : undefined);
     const phone = now();
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: NOT_ADDED };
     const entry = this.siblingWith(company);
@@ -295,7 +295,11 @@ export class AccountOffers {
 
   // ---------------------------------------------------------------- the person's phones
 
-  private phone(deviceId: string, mark: unknown): Asking | undefined { return this.phoneBy(this.record(deviceId)?.publicKey, mark); }
+  /** A phone on its own link here; one that asks through a PC is vouched for by that PC (provenPc). */
+  private phone(deviceId: string, mark: unknown): Asking | undefined {
+    const key = this.record(deviceId)?.publicKey;
+    return key && proven(this.deps.here(), 'phone', key) ? this.phoneBy(key, mark) : undefined;
+  }
   /** A live phone of this company's own person, by its key: its name is the list's, its mark what it says – or said on its link. */
   private phoneBy(key: unknown, said: unknown): Asking | undefined {
     const { numbers } = this.deps.here();

@@ -267,6 +267,32 @@ export async function twoPcs(label: string, input: { as?: string; ceo?: string; 
   return { world, one, two, a1, b1, a2, a1Dir, b1Dir, c1Dir, a2Dir, b: b1.company.keys.pub()!, c };
 }
 
+/**
+ * A member of another person's company with two PCs in it, both let in on that CEO's PC under the member's name. On Desk is a
+ * company of the member's own too (company-2). `own`: the Laptop asked with the member's My ID instead, and they pressed Accept on Desk.
+ */
+export async function memberPcs(label: string, input: { own?: boolean } = {}) {
+  const world = new World({ realNumbers: true });
+  const [office, desk, laptop] = ['Office', 'Desk', 'Laptop'].map((name, i) => new Pc(world, `${label}-${i}`, name, `http://10.0.1.${i + 1}`)) as [Pc, Pc, Pc];
+  const ceoDir = office.folder(null);
+  const ceo = await office.run(ceoDir, { owner: 'Bea' });
+  const [firstDir, shopDir, lapDir] = [desk.folder(null), desk.folder('company-2', SHOP), laptop.folder(null)];
+  for (const [pc, dir] of [[desk, firstDir], [laptop, lapDir]] as const) profileLogins(pc.app(dir));
+  const first = await desk.run(firstDir, { setUp: false });
+  const shop = await desk.run(shopDir);
+  await settle();
+  await world.ask(first, ceo.company.ids().companyId!, OWNER);
+  await accept(office, ceoDir);
+  const lap = await laptop.run(lapDir, { setUp: false });
+  await settle();
+  if (input.own) await world.ask(lap, first.company.ids().myId!); else await world.ask(lap, ceo.company.ids().companyId!, OWNER);
+  await accept(...(input.own ? [desk, firstDir] as const : [office, ceoDir] as const));
+  assert.equal(lap.remote.state().outgoing?.status, 'accepted');
+  share(ceo, first);
+  await settle(20);
+  return { world, office, desk, laptop, ceo, first, shop, lap, firstDir, shopDir, lapDir, b: shop.company.keys.pub()! };
+}
+
 /** The live devices of `kind` in a company's list, by name. */
 export const listed = (dev: Dev, kind: 'pc' | 'phone'): string[] => dev.numbers.devices().filter((row) => row.kind === kind).map((row) => row.name).sort();
 export const hasMark = (pc: Pc, id: string): boolean => existsSync(path.join(pc.dir(id), REMOVED_FILE));
