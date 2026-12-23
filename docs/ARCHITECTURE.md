@@ -1595,7 +1595,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. Between two PCs that were apart
   the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
   about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
-  0.3.76-beta.4 counts nothing, so its newer row still brings them whole.
+  0.3.76-beta.5 counts nothing, so its newer row still brings them whole.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",

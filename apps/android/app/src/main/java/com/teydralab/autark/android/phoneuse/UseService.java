@@ -338,6 +338,7 @@ public final class UseService extends AccessibilityService {
         }
         if (todo != null) { todo.close(); todo = null; }
         Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
+        com.teydralab.autark.android.shell.FullAccess.stopped(); // here, not in a company's link: it holds for every company, linked now or not
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();

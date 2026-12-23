@@ -1,7 +1,7 @@
 // Owns: "May agents work on this phone?" (Stanislaus, 22.12.2026: one switch, on the phone itself, in one place with phone use): the
 // stored choice, the one beneath it for the phone's screen and apps, and what follows from them. The phone refuses by itself (UseLink
 // asks here before every step), so off holds with the PC gone or older; each company's PC is told and shows it (UseLink, phoneUse.agents).
-// Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc). What was on beneath it stays
+// Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc), what full access runs. What was on beneath it stays
 // remembered and comes back with it. Only in the full version from the website: the Lite app and the Play builds have no such
 // switch and go on as they were. Rules and words: AgentsRule.
 // Never: turns anything on by itself (an update leaves the choice open and every part as it was), or stands in for Android's own rights.
@@ -20,6 +20,7 @@ import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseDisclosure;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.shell.FullAccess;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -74,7 +75,7 @@ public final class AgentsHere {
     static void setScreen(Activity activity, boolean on) {
         if (!built(activity) || !allowed(activity)) return;
         prefs(activity).edit().putBoolean(SCREEN, on).commit();
-        if (!on) { UseService.halt(); PhoneUseAsk.cancel(activity); }
+        if (!on) { UseService.halt(); PhoneUseAsk.cancel(activity); FullAccess.stopped(); }
         else if (!usable(activity)) activity.startActivity(new Intent(activity, UseDisclosure.class));
         changed();
     }
@@ -110,6 +111,7 @@ public final class AgentsHere {
         SharedFiles.cancel(context);
         PhoneUseAsk.cancel(context);
         PhonePc.halt(context);
+        FullAccess.stopped();
     }
 
     public static void link(Runnable listener) { LINKS.add(listener); }
