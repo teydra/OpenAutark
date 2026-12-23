@@ -3866,9 +3866,9 @@ final class TodoButton {
         boolean dark = guarded();
         WakeWord listener = Hotword.listener(service, dark);
         wakeDark = dark;
+        wakeAny = Hotword.anyVoice(service, dark);
         String speaks = language();
         if (!speaks.equals(earFor)) LiveEars.prepare(service, earFor = speaks); // switched on, or another language: the live ear's model may come
-        wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),
                 () -> main.post(() -> { if (wake == listener) followWake(); }))) wake = listener; // it gives sound now, or fell silent
