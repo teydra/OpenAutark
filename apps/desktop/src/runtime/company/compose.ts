@@ -12,13 +12,12 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { Company } from './index.ts';
+import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
-import { dropParcel, parcelsDir, writeParcel, type ParcelTarget } from './parcels.ts';
-import type { Leave } from '../../shared/company/index.ts';
+import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { listCompanies } from '../root/companies.ts';
-import { forgetRemoved, rememberRemoved, removedKeys } from '../remote/company-keys.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
 
 export interface CompanyInput {
@@ -63,19 +62,13 @@ export function createCompany(input: CompanyInput): Company {
   return company;
 }
 
-/** This company (its key `key`) off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */
-export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>, key?: string): Promise<LeftHere> {
+/** This company off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */
+export async function removeThisCompany(s: Pick<RuntimeServices, 'host'>): Promise<LeftHere> {
   const { host } = s;
   if (!host.removeCompany || !host.app.companies) return 'kept';
   const own = listCompanies(host.app).find((entry) => entry.current);
   if (!own) return 'kept';
-  // it stays off: a PC of the person that has not heard of the leave yet does not bring it back (remote/profile-pc.ts)
-  const fresh = key !== undefined && !removedKeys(host.app).includes(key);
-  if (fresh) rememberRemoved(host.app, key);
-  try { await host.removeCompany({ id: own.id, ...(own.label ? { name: own.label } : {}) }); } catch (error) {
-    if (fresh) forgetRemoved(host.app, key);
-    throw error;
-  }
+  await host.removeCompany({ id: own.id, ...(own.label ? { name: own.label } : {}) });
   return 'removed';
 }
 
@@ -92,18 +85,18 @@ export interface LeavingInput {
 }
 
 /** Writes down whom this PC still has to tell: a certificate for the parcel's own key, and what makes the leave's signer known. */
-function sendLater(input: LeavingInput, dir: string | undefined, leave: Leave, to: ParcelTarget[]): void {
+function sendLater(input: LeavingInput, dir: string | undefined, leave: Parting, to: ParcelTarget[]): void {
   const { s, company } = input;
   const relay = relayAddress(input.relay() ?? '');
   const self = company.self();
-  const user = s.numbers?.userOf(leave.user);
+  const user = isGone(leave) ? self && s.numbers?.user(self.user) : s.numbers?.userOf(leave.user);
   if (!dir || !relay || !self || !user) {
     s.log.info('the devices that are off hear this leave only from a linked PC that keeps it', { server: Boolean(relay), devices: to.length });
     return;
   }
-  const signer = company.rowFor(leave.by);
-  const rows = leave.by === company.selfKey ? company.state.rows() : signer ? [signer] : [];
-  writeParcel(dir, { leave, rows, relay, to, told: company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key));
+  const signer = isGone(leave) ? undefined : company.rowFor(leave.by);
+  const rows = isGone(leave) ? [] : leave.by === company.selfKey ? company.state.rows() : signer ? [signer] : [];
+  writeParcel(dir, { leave, rows, relay, to, told: isGone(leave) ? [] : company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key));
 }
 
 /** What a leave does on this PC (leaving.ts), started: a kept one that names this PC goes a little after the start. */
@@ -117,7 +110,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     rows: () => repo.list().filter((record) => !record.self).map((record) => ({ id: record.id, kind: record.kind, ...(record.publicKey ? { key: record.publicKey } : {}) })),
     lists: input.lists,
     tellPhones: input.tellPhones,
-    removeHere: () => removeThisCompany(s, company.keys.pub()),
+    removeHere: () => removeThisCompany(s),
     inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),
     revoke: (ref) => {
       const person = s.people?.get(ref);
@@ -126,6 +119,8 @@ export function createLeaving(input: LeavingInput): Leaving {
     notify: (note) => s.notifications.notify({ kind: 'important', ...note }),
     name: () => explicitCompanyName(s.settings.get().profile?.company) || 'this company',
   });
+  // this device said goodbye and the company runs: it was put back, so nobody hears that goodbye from here any more
+  if (dir) for (const { leave } of readParcels(dir, 0)) if (isGone(leave) && leave.key === company.selfKey) dropParcel(dir, leave);
   leaving.start();
   return leaving;
 }

@@ -107,6 +107,14 @@ export class DeviceMarks {
     for (const off of this.offs.splice(0)) off();
   }
 
+  /** The mark the device with this key said to this PC since it started, as said; without a key: this PC's own. */
+  saidBy(key = this.deps.selfKey): string | undefined { return this.said.get(key); }
+
+  /** Whether the row with this key is the device that says this mark. */
+  isDevice(key: string, mark: string): boolean { return isMark(mark) && this.deps.keys.has() && this.of(key).mark === this.hash(mark); }
+
+  private hash(mark: string): string { return createHash('sha256').update(this.deps.keys.sign(`wf-mark-v1|${mark}`)).digest('base64url'); }
+
   of(key: string): MarkEntry { return new KvRepo(this.deps.db).get<MarkEntry>(MARKS_NS, key) ?? {}; }
 
   /** The device with this key says its mark: at its pairing, or on its own link. */
@@ -195,7 +203,7 @@ export class DeviceMarks {
   /** Keeps a mark as this company knows it; without the company key it waits for it (keys.onChange). */
   private keep(key: string, mark: string): void {
     if (!this.deps.keys.has()) return;
-    const kept = createHash('sha256').update(this.deps.keys.sign(`wf-mark-v1|${mark}`)).digest('base64url');
+    const kept = this.hash(mark);
     const before = this.of(key);
     if (before.mark !== kept) {
       this.put(key, { ...before, mark: kept, at: this.deps.clock.now() });

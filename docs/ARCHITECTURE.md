@@ -129,7 +129,10 @@ company quits on a loopback request, and the sweep – after its runtime ended �
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
 removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
 and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+typed. **Delete from this device** also takes the device off the company's list (2.1.181, `runtime/company/gone.ts`): it signs a
+goodbye for its own row, hands it to a linked PC, and with none online leaves it as a parcel beside the companies; a goodbye
+ends only the row it names, never a person, and one that comes late never meets the row of a device added again.
+**Remove <person> from <company>** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
 devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
 so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
 leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
@@ -2120,6 +2123,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off).
+* **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
+  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
+  Companies lists what the person's other PCs hold and this device does not: `companies.offers` asks the linked PCs of the same
+  person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
+  (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
+  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
+  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
@@ -2943,8 +2954,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       `phoneuse/BubblePull.java`). One bubble at a time.
     * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
       and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
-      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder), else by the
-      PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
+      at a link to a PC while it has less than five of its ten days left, `upToDate`), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's

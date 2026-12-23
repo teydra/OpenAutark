@@ -18,7 +18,6 @@ import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts'
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { forgetWord, heardFrom, PlanOffers } from '../../../src/runtime/remote/plan-offers.ts';
-import { keepPcScope } from '../../../src/runtime/remote/profile-pc.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { LOCAL_PROFILE_FILE } from '../../../src/shared/model/companies.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -209,19 +208,18 @@ test('with another CEO no question about a PC waits; it comes with the offers', 
   role('member');
   assert.deepEqual([(await desk.words())?.waits, (await laptop.words())?.asks.length], [['laptop'], 1]);
 });
-test('a PC accepted for the account needs no further word; a company left out there stays out, "Not mine" wins', async (t) => {
+test('the list alone brings no plan and no use of one: only "It is mine" does, and "Not mine" ends it at once', async (t) => {
   const { laptop, desk } = world(t);
   laptop.studioPlan('plan-1', 'r1');
-  keepPcScope(laptop.h.db, 'key_desk', [], 1);
-  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY]);
-  keepPcScope(laptop.h.db, 'key_desk', ['company-3'], 2);
-  assert.deepEqual((await desk.others()).map((found) => found.company), ['Studio'], 'another company left out hides nothing of Studio');
-  keepPcScope(laptop.h.db, 'key_desk', ['company-2'], 2);
-  assert.deepEqual(await desk.others(), [], 'Studio was left out for this PC');
-  await assert.rejects(async () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk'), code('forbidden'));
-  keepPcScope(laptop.h.db, 'key_desk', [], 3);
+  const use = async () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk');
+  assert.deepEqual(await desk.others(), []);
+  await assert.rejects(use, code('forbidden'));
+  assert.deepEqual((await laptop.words())?.asks.map((pc) => pc.device), ['desk']);
+  laptop.service.planPc('desk', true);
+  assert.deepEqual((await desk.others()).map((found) => [found.key, found.company]), [[KEY, 'Studio']]);
   laptop.service.planPc('desk', false);
   assert.deepEqual(await desk.others(), []);
+  await assert.rejects(use, code('forbidden'));
 });
 
 test('a PC that is off is named and its plan cannot be used; the same login on a PC that is on is offered instead', async (t) => {
