@@ -1,5 +1,5 @@
-# the call in 600 more German and 600 more English people
-1 into a1 .5 de:3000 9500 de:2:600:0/4 as:into-a1-de
-1 into a1 .5 en:3000 9500 en:2:600:0/4 as:into-a1-en
-2 clean into-a1-de as:clean-a1-de
-2 clean into-a1-en as:clean-a1-en
+# German Pocket voices, then into 600 other people
+1 pockets german_24l p1 1000 9000 as:pocket-p1-de
+2 clean pocket-p1-de as:clean-p1-de
+2 into a2 .5 pocket-p1-de 9500 de:3:600:1/4 as:into-a2-de
+3 clean into-a2-de as:clean-a2-de
