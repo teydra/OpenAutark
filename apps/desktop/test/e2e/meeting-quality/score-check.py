@@ -32,6 +32,10 @@ delays = sound_delay(mic, heard[shift:], shift)
 expect('sound delay, first half', spread([delay for at, delay in delays if at < half / RATE - 1])['middle'], 179, 181)
 expect('sound delay, second half', spread([delay for at, delay in delays if at > half / RATE + 1])['middle'], 319, 321)
 expect('nothing found in noise', len(sound_delay(mic, noise, 0)), 0, 0)
+# a line that passes nothing while nobody speaks: the recording is complete silence there
+clean = [delay for _, delay in sound_delay(mic, (heard - noise)[shift:] * (np.abs(heard - noise)[shift:] > 1e-4), shift)]
+expect('sound delay beside complete silence, least', min(clean), 179, 181)
+expect('sound delay beside complete silence, most', max(clean), 319, 321)
 
 # words
 truth = words('The meeting starts at 5, and thirty-two people come.')
@@ -45,6 +49,7 @@ seen, _ = picture(shown, given, 1)
 expect('picture delay', seen['delay_ms']['middle'], 89, 91)
 expect('longest standstill', seen['longest_ms'], 660, 672)
 expect('pictures a second', seen['fps'], 13.5, 15.1)
+expect('width shown', seen['tile'][0], 640, 640)
 
 # the bar code in a kept picture, also when it arrives at half the size
 for size in (1, 2):

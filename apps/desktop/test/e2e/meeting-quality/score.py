@@ -53,9 +53,10 @@ def sound_delay(mic, heard, shift):
         room[low - begin:high - begin] = heard[low:high]
         size = 1 << (len(room) + width).bit_length()
         fit = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)[:reach]
-        energy = np.concatenate([[0], np.cumsum(room ** 2)])
-        level = np.sqrt((energy[width:width + reach] - energy[:reach]) * (piece ** 2).sum()) + 1e-6
-        near = fit / level
+        energy = np.concatenate([[0], np.cumsum(room.astype(np.float64) ** 2)])
+        there, own = energy[width:width + reach] - energy[:reach], float((piece.astype(np.float64) ** 2).sum())
+        # complete silence fits everything once it is divided by next to nothing: only what is loud enough to be the voice counts
+        near = np.where(there > 0.0025 * own, fit / np.sqrt(np.maximum(there, 1e-9) * own), 0)
         best = int(near.argmax())
         if near[best] > 0.45:
             found.append(((start + width / 2) / RATE, best / RATE * 1000))
@@ -120,10 +121,13 @@ def number_in(luma):
     return value if fields(bits[2] * 4 + bits[3] * 2 + bits[4], value) == bits else None
 
 
-def quality(work, folder, speaker, listener):
+def quality(work, folder, speaker, listener, window):
+    """Against the original as the listener sees both, in the size of their window's tile, and against all 720 lines of it."""
     from PIL import Image
     clip = np.memmap(os.path.join(work, f'camera-{speaker}.yuv'), np.uint8, 'r').reshape(-1, W * H * 3 // 2)
-    found, wrong = {name: [] for name in REGIONS}, 0
+    found, wrong = {name: [] for name in ('shown', *REGIONS)}, 0
+    tile = (window[0], round(window[0] * H / W))
+    top = -(-STRIP * tile[1] // H)
     pictures = os.path.join(folder, 'pictures')
     for name in sorted(os.listdir(pictures)):
         if not name.startswith(f'{speaker}-{listener}-'):
@@ -135,6 +139,8 @@ def quality(work, folder, speaker, listener):
             continue
         shown = bright(image.resize((W, H), Image.BICUBIC))
         truth = clip[number % len(clip)][:W * H].reshape(H, W)
+        small = np.asarray(Image.fromarray(truth.astype(np.float32), 'F').resize(tile, Image.BICUBIC))
+        found['shown'].append(likeness(small[top:], bright(image.resize(tile, Image.BICUBIC))[top:]))
         for region, (x, y, wide, high) in REGIONS.items():
             found[region].append(likeness(truth[y:y + high, x:x + wide], shown[y:y + high, x:x + wide]))
     return {name: round(float(np.median(values)), 1) if values else None for name, values in found.items()} | {'pictures': len(found['all']), 'unread': wrong}
@@ -143,23 +149,22 @@ def quality(work, folder, speaker, listener):
 def picture(shown, given, who):
     """What of one camera appeared in the other's window: delay, pace and standstills."""
     times = {}
-    for _, owner, number, at, wide, high, *_ in shown:
+    for _, owner, number, at, wide, high, *tile in shown:
         if owner == who and number in given and number not in times:
-            times[number] = (at, wide, high)
+            times[number] = (at, wide, high, tile)
     order = sorted(times.items(), key=lambda one: one[1][0])
     if len(order) < 2:
         return None, []
-    moments = np.array([at for _, (at, _, _) in order])
+    moments = np.array([at for _, (at, *_) in order])
     gaps = np.diff(moments)
     long = moments[-1] - moments[0]
-    sizes = {}
-    for _, (_, wide, high) in order:
-        sizes[f'{wide}x{high}'] = sizes.get(f'{wide}x{high}', 0) + 1
-    delays = [(at, at - given[number] * 1000) for number, (at, _, _) in order]
+    most = lambda values: max(set(values), key=values.count)
+    delays = [(at, at - given[number] * 1000) for number, (at, *_) in order]
     return {
         'delay_ms': spread([delay for _, delay in delays]), 'fps': round(1000 * len(order) / long, 1),
         'still_per_minute': round(float((gaps > STILL).sum() / long * 60000), 1), 'still_percent': round(float(100 * gaps[gaps > STILL].sum() / long), 1),
-        'longest_ms': round(float(gaps.max())), 'size': max(sizes, key=sizes.get),
+        'longest_ms': round(float(gaps.max())), 'size': most([f'{wide}x{high}' for _, (_, wide, high, _) in order]),
+        'tile': most([tuple(tile) for _, (*_, tile) in order]),
     }, delays
 
 
@@ -187,7 +192,7 @@ def inside(stats, kind):
                 entry['hurried_percent'] = round(100 * step('removedSamplesForAcceleration') / max(1, step('totalSamplesReceived')), 2)
         elif media == 'video':
             limits = [one.get('qualityLimitationReason') for one in all_]
-            entry['limited'] = {name: round(100 * limits.count(name) / len(limits)) for name in sorted({name for name in limits if name})}
+            entry['limited'] = {name: round(100 * limits.count(name) / len(limits)) for name in ('none', 'bandwidth', 'cpu', 'other')}
             entry['encoder'] = last.get('encoderImplementation')
             entry['encode_ms'] = round(1000 * step('totalEncodeTime') / max(1, step('framesEncoded')), 1)
         result.setdefault(media, []).append(entry | {'mid': mid})
@@ -225,7 +230,7 @@ def main(work, out):
             truth = words(' '.join(turn['text'] for turn in turns if turn['person'] == speaker))
             row = {
                 'sound_delay_ms': spread([delay for _, delay in sound]), 'picture': watched, 'picture_minus_sound_ms': spread(lips),
-                'likeness_db': quality(work, folder, speaker, listener), 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
+                'likeness_db': quality(work, folder, speaker, listener, watched['tile']) if watched else None, 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
                 'offer_characters': seen[speaker]['sdp'],
             }
             if listen:
@@ -243,9 +248,9 @@ def main(work, out):
 COLUMNS = {
     'Words %': ('words_percent',), 'of (as spoken)': ('words_control_percent',), 'Sound delay ms': ('sound_delay_ms', 'middle'), '95 %': ('sound_delay_ms', 'p95'),
     'Picture delay ms': ('picture', 'delay_ms', 'middle'), '95 % ': ('picture', 'delay_ms', 'p95'), 'Picture minus sound ms': ('picture_minus_sound_ms', 'middle'),
-    'Likeness dB': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'),
+    'Likeness as shown dB': ('likeness_db', 'shown'), 'against 720p': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'),
     'Standing still %': ('picture', 'still_percent'), 'Longest still ms': ('picture', 'longest_ms'), 'Made-up sound %': ('got', 'audio', 0, 'made_up_percent'),
-    'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Size': ('picture', 'size'), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
+    'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Size': ('picture', 'size'), 'Shown': ('picture', 'tile', 0), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
 }
 
 
