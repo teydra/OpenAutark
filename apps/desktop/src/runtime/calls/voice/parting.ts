@@ -61,7 +61,7 @@ export class Parting {
     if (held.lastTurn?.at !== undefined) this.deps.end(callId);
   }
 
-  /** Another call wants a voice now: the last turns still running give it their place, and none begins. Last words still come in. */
+  /** Another call wants a voice now: the last turns still running give it their place, and none begins. A voice not asked yet still gets its last words. */
   makeRoom(callId: string): void {
     for (const one of this.deps.voices()) {
       if (!one.leaving || one.callId === callId) continue;

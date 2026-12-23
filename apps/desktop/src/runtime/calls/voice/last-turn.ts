@@ -58,7 +58,15 @@ export class LastTurn {
   get on(): boolean { return this.done !== null; }
 
   /** The voice would be asked if the last words' wait ended now. */
-  get due(): boolean { return !this.on && !this.closed && Boolean(this.ask?.()); }
+  private get due(): boolean { return !this.on && !this.closed && Boolean(this.ask?.()); }
+
+  /**
+   * The person's turn is over: the wait for their last `words` ends if the voice is asked next, because its last turn catches what
+   * still comes. Judged only after all that came in with the same packet: a hand-over right behind leaves nothing to ask for.
+   */
+  follows(words: { readonly on: boolean; end(): void }): void {
+    if (words.on) queueMicrotask(() => { if (this.due) words.end(); });
+  }
 
   /** One is wanted (whoever says so first); without this there is none. */
   want(ask: LastAsk | undefined): void { this.ask ??= ask; }

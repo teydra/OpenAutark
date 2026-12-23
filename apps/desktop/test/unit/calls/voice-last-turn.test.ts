@@ -191,6 +191,10 @@ test('a sentence that comes in late, after a hand-over, is never lost: whatever 
     { name: 'the voice speaks after the hand-over', steps: [[800, hands], [1_000, (socket) => speaks(socket, 'Ich gebe')]], late: 1_100 },
     { name: 'a turn of the voice begins after the hand-over', steps: [[800, hands], [1_000, begins]], late: 1_100 },
     { name: 'the turn of the hand-over ends', steps: [[300, hands], [900, (socket) => done(socket, first)]], late: 1_100 },
+    // the line to the provider may bring two events at once
+    { name: 'the end of the turn and its hand-over come together', steps: [[800, (socket) => { says(socket, first); handsOver(socket, first); }]], late: 1_600 },
+    { name: 'the voice\'s first word and the hand-over come together', steps: [[800, (socket) => { piece(socket, first); speaks(socket, 'Ich gebe'); handsOver(socket, first); }]], late: 1_600 },
+    { name: 'the begin of the voice\'s turn and the hand-over come together', steps: [[800, (socket) => { piece(socket, first); begins(socket); handsOver(socket, first); }]], late: 1_600 },
   ];
   for (const { name, inCall, steps, late } of cases) {
     const w = world('Ava: no');

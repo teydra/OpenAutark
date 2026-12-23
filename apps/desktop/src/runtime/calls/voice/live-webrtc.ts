@@ -201,7 +201,7 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         this.flushHeard();
-        if (this.last.on) { if (this.turn.due) this.last.end(); this.turn.sign('speaks'); return; } // hung up: the person's turn is over and no one hears the answer
+        if (this.last.on) { this.turn.follows(this.last); this.turn.sign('speaks'); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer(); else if (this.made.over) this.uncut();
         this.saidText += text;
         this.made.says(text);
@@ -212,7 +212,7 @@ export class LiveSideband implements LiveVoiceSession {
       case 'turn.created': {
         this.turns = true;
         const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
-        if (role === 'assistant') { this.flushHeard(); if (this.last.on) { if (this.turn.due) this.last.end(); this.turn.sign('begins'); } else if (!this.answering) this.startAnswer(); }
+        if (role === 'assistant') { this.flushHeard(); if (this.last.on) { this.turn.follows(this.last); this.turn.sign('begins'); } else if (!this.answering) this.startAnswer(); }
         return;
       }
       case 'turn.done': {
@@ -230,7 +230,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
-          if (this.turn.due) this.last.end();
+          this.turn.follows(this.last);
           return;
         }
         if (turn?.role === 'assistant') { if (this.last.on) this.turn.sign('over'); else this.finishAnswer(transcript); }
