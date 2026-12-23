@@ -248,6 +248,9 @@ cuts) # cuts <artifact of takes> <shard>/<of> <groups> <most wrong ones of each 
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
   export CALL=$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav; lap ready
   ear/bin/python -I "$HERE/textcheck.py" read "$W/parakeet" "$W/takes" "$W/out" "$3" "$4" "$5" "$6"; lap read ;;
+wavs) # wavs <artifact of takes> <group,...> <calls of each surrounding> <wrong ones>: textcheck.py wavs
+  space; venv ear numpy soundfile; fetch "$2" takes
+  ear/bin/python -I "$HERE/textcheck.py" wavs "$W/takes" "$W/out" "$3" "$4" "$5" ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"

@@ -155,5 +155,27 @@ def read(engine, takes, out, shard, groups, most, cuts):
         print(cut, "mean", round(sum(s) / len(s), 2), "s on one core")
 
 
+def wavs(takes, out, groups, calls, talk):
+    """A few takes as WAV files for a recognizer elsewhere: of each group so many calls of each surrounding, so many wrong ones."""
+    import soundfile
+    sound = soundfile.read(f"{takes}/sound.flac", dtype="int16")[0]
+    rows = [r for r in map(json.loads, open(f"{takes}/index.jsonl", encoding="utf-8")) if r["group"] in groups.split(",") and "0.66" in r["limits"]]
+    rows.sort(key=lambda r: hashlib.sha256(f"plan {r['of']} {r['hit']}".encode()).digest())
+    left, got = {}, []
+    for r in rows:
+        if r["kind"] == "yes" and not -RATE // 2 <= r["end"] <= RATE // 5:
+            continue
+        key = r["group"], r["how"] if r["kind"] == "yes" else r["kind"]
+        left.setdefault(key, int(calls) if r["kind"] == "yes" else int(talk))
+        if left[key] > 0:
+            left[key] -= 1
+            got.append(r)
+    with open(f"{out}/index.jsonl", "w", encoding="utf-8") as to:
+        for r in got:
+            soundfile.write(f"{out}/{r['n']}.wav", sound[r["n"] * (BEFORE + AFTER):(r["n"] + 1) * (BEFORE + AFTER)], RATE, "PCM_16")
+            to.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(len(got), "takes as WAV", flush=True)
+
+
 if __name__ == "__main__":
-    dict(keep=keep, read=read)[sys.argv[1]](*sys.argv[2:])
+    dict(keep=keep, read=read, wavs=wavs)[sys.argv[1]](*sys.argv[2:])
