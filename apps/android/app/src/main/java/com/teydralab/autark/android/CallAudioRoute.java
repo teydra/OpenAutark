@@ -57,6 +57,8 @@ final class CallAudioRoute {
     private static Runnable moved;
     /** The web view has closed the call's sound this long after the end (0.74 s was the slowest of 36 recorded calls). */
     private static final long LEAVE_MS = 1_000;
+    /** During somebody else's long call: looked at this often at least, so the route goes soon after it. */
+    private static final long LEAVE_MAX_MS = 30_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable leaving;
 
@@ -289,7 +291,7 @@ final class CallAudioRoute {
             boolean over = audio.getMode() == AudioManager.MODE_NORMAL;
             if (over) leave(audio);
             if (over) CallLoudness.owed(app);
-            if (!over || ms == LEAVE_MS) leaveIn(2 * ms, app, audio);
+            if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 
