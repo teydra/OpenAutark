@@ -36,6 +36,10 @@ export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 
   }
 }
 
+/** Why no machine starts on a plan that is itself held back. `why`: the provider refused it, and so it switched itself off. */
+export const planOffText = (why?: string): string => `This Claude plan is switched off in Settings › Models${why ? ` (${why})` : ''}`;
+export const planPauseText = (until: string): string => `This Claude plan pauses after an error – goes on at ${until}`;
+
 const JOB_WHY: Record<JobWhy, (job: Pick<CloudJob, 'exit' | 'minutes'>) => string> = {
   exit: (job) => `ended with exit code ${job.exit}`,
   timeout: (job) => `took longer than ${job.minutes} min and was stopped`,

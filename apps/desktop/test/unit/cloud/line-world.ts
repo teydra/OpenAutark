@@ -8,8 +8,9 @@ import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
 import { CloudMachines } from '../../../src/runtime/cloud/machines.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
 import { memoryDb } from '../store/helpers.ts';
-import { FakeClock, FakeFiles, FakeMachine, jobRow, machineRow, quiet, T0, type Plan } from './fake.ts';
+import { FakeClock, FakeFiles, FakeMachine, jobRow, machineRow, planRow, quiet, T0, type Plan } from './fake.ts';
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -47,20 +48,23 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
   const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
   const files = new FakeFiles();
   let windows = 0; let most = 0;
-  /** `stopped`: "Stop all" is on. `dies`: Autark ends before it can tell of a stop. */
-  const on = { stopped: false, dies: false };
+  /** `stopped`: "Stop all" is on. `dies`: Autark ends before it can tell of a stop. `plan`: the plan's row now. */
+  const on: { stopped: boolean; dies: boolean; plan: Account | undefined } = { stopped: false, dies: false, plan: planRow() };
+  /** What happens while a machine's folder is packed. */
+  const packing: { then?: () => void } = {};
   const put = (id: string): FakeMachine => {
     const made = new FakeMachine(clock); made.plan = more.plan ?? (() => ({ ms: 25 * MIN }));
     there.set(id, made); every.push([id, made]); return made;
   };
   const at = (id: string): FakeMachine => there.get(id) ?? put(id);
   const channel: MachineChannel = {
-    start: (machine, _folder, _first, small = false) => {
-      windows += 1; most = Math.max(most, windows);
+    start: (machine, _folder, _first, small = false, still) => {
+      if (still?.() === false) return Promise.resolve(undefined);
+      windows += 1; const session = `session_${machine.id}_${starts.length + 1}`; // each start makes a new one most = Math.max(most, windows);
       return new Promise<string>((resolve, reject) => {
         starts.push({
           id: machine.id, quiet: small, account: machine.account,
-          ready: () => { windows -= 1; put(machine.id); resolve(`session_${machine.id}`); },
+          ready: () => { windows -= 1; put(machine.id); resolve(session); },
           fail: (error) => { windows -= 1; reject(error); },
         });
       });
@@ -72,19 +76,19 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
   const app = () => {
     const parts: { jobs?: CloudJobs; further?: FurtherMachines } = {};
     const machines = new CloudMachines({
-      kv, channel, clock, log: quiet, bundle: async () => '/bundle', account: () => 'acc_other',
+      kv, channel, clock, log: quiet, bundle: async () => { packing.then?.(); return '/bundle'; }, account: () => 'acc_other',
       changed: (id) => { parts.further?.look(); if (!machines.get(id)) parts.jobs?.drop(id); parts.jobs?.poke(id); parts.jobs?.spread(); },
     });
     const jobs = new CloudJobs({
       kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
       wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
-    const further = new FurtherMachines({ machines, jobs, clock, halted: () => on.stopped, log: { info: (_message, fields) => { letGo.push(fields); } } });
+    const further = new FurtherMachines({ machines, jobs, clock, account: () => on.plan, halted: () => on.stopped, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };
   const w = {
-    kv, clock, starts, wakes, held, told, letGo, on, at, ...app(), most: () => most,
+    kv, clock, starts, wakes, held, told, letGo, on, packing, at, ...app(), most: () => most,
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
     ask: (id: string): string => { const start = w.further.start(1, String); w.add(id); return 'none' in start ? start.none : start.machine.name; },

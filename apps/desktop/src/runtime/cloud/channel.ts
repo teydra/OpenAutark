@@ -8,8 +8,9 @@ import type { Transcript } from './claude/transcript.ts';
 
 export interface MachineChannel {
   /** Opens a machine from the repository in `folder` and answers with its session once it exists. The person may have to answer questions meanwhile.
-   *  `quiet`: nobody asked for it just now, so it keeps out of the person's way until it needs them. */
-  start(machine: CloudMachine, folder: string, first: string, quiet?: boolean): Promise<string>;
+   *  `quiet`: nobody asked for it just now, so it keeps out of the person's way until it needs them. `still`: whether it is wanted yet,
+   *  asked as the last thing before anything opens; if not, nothing was started and the answer is undefined. */
+  start(machine: CloudMachine, folder: string, first: string, quiet?: boolean, still?: () => boolean): Promise<string | undefined>;
   /** Hands over one message; it is queued there when this resolves. */
   send(machine: CloudMachine, text: string): Promise<void>;
   /** What the machine has proved so far. Wakes nothing and costs nothing. */

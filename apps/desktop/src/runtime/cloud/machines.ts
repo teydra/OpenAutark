@@ -90,8 +90,8 @@ export class CloudMachines {
     return this.begin(account, before);
   }
 
-  /** One more on this plan, with its window out of the way; one whose start failed before is taken anew. `needed` is asked right
-   *  before the window opens: if not, it is as if nobody had asked. */
+  /** One more on this plan, with its window out of the way; one whose start failed before is taken anew. `needed` is asked when its
+   *  turn comes and right before the window opens: if not, it is as if nobody had asked. */
   further(account: string, needed: (machine: CloudMachine) => boolean): CloudMachine {
     const spent = this.list().slice(1).find((machine) => machine.state === 'failed' && (!machine.session || machine.why === 'gone'));
     return this.begin(account, spent, needed);
@@ -117,7 +117,7 @@ export class CloudMachines {
   /** One look now, on the person's word: the state it finds stands. */
   async check(id: string): Promise<CloudMachine> {
     const machine = this.known(id);
-    if (machine.state === 'starting' && !machine.session) return machine;
+    if (!machine.session && (machine.state === 'starting' || machine.state === 'limit')) return machine; // no session to look at; a limit stands until its time
     try {
       if (!machine.session) throw new CloudError('other', '', { why: 'no_session' });
       if (!this.seen(machine, await this.deps.channel.look(machine))) throw new CloudError('other', '', { why: 'no_answer' });
@@ -180,9 +180,12 @@ export class CloudMachines {
 
   /** The window of one start, once those before it are closed; its session, or undefined when nothing was started. */
   private window(machine: CloudMachine, go?: () => boolean): Promise<string | undefined> {
+    // The key first: a start that was removed or withdrawn is not asked about again, which would bring its row back.
+    const still = () => !this.closing.signal.aborted && this.get(machine.id)?.key === machine.key && go?.() !== false;
     const run = this.windows.then(async () => {
-      if (this.closing.signal.aborted || this.get(machine.id)?.key !== machine.key || go?.() === false) return undefined;
-      return this.deps.channel.start(machine, await this.deps.bundle(machine.key), hello(), go !== undefined);
+      if (!still()) return undefined;
+      const folder = await this.deps.bundle(machine.key);
+      return this.deps.channel.start(machine, folder, hello(), go !== undefined, still);
     }).finally(() => { this.opening -= 1; });
     this.windows = run.catch(() => undefined);
     return run;

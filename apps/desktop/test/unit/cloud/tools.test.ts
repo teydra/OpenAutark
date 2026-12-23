@@ -19,7 +19,7 @@ import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.t
 import { CLOUD_FACTS, type CloudJob, type CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
 import { jobNote } from '../../../src/shared/text/cloud-text.ts';
 import { memoryDb } from '../store/helpers.ts';
-import { FakeClock, FakeMachine, jobRow, machineRow, quiet, T0 } from './fake.ts';
+import { FakeClock, FakeMachine, jobRow, machineRow, planRow, quiet, T0 } from './fake.ts';
 
 const STORED = 'correct horse battery';
 const KEY = `ghp_${'a1B2c3D4e5'.repeat(3)}`; // a key by its shape, of nobody
@@ -37,7 +37,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
   const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
-  const further = new FurtherMachines({ machines, jobs, clock, halted: () => false, log: { info: () => {} } });
+  const further = new FurtherMachines({ machines, jobs, clock, account: () => planRow(), halted: () => false, log: { info: () => {} } });
   const ctx = {
     agent: { id: 'ag_one', name: 'Mira' }, taskId: 'task_one', signal: new AbortController().signal,
     services: { cloud: { machines, jobs, further, files }, clock, paths, secrets: { redact }, settings: { get: () => ({ profile: { timezone: 'UTC' } }) }, org: { get: () => ({ name: 'Otto' }) } },
@@ -274,6 +274,21 @@ test('after: a job that builds on an earlier one goes to that one\'s machine, or
   w.kv.delete('cloud.machines', 'cm_two');
   assert.match((await w.call('cloud.run', { script: 'true', after: 'cj_ran' })).said, /^The files of cj_ran are out of reach/);
   assert.equal(w.cloud.sent.length, sent);
+});
+
+test('a job\'s files and output belong to the session it ran in, whatever the clock says', async (t) => {
+  const w = world(t);
+  const machine = (session: string, startedAt: number) => w.kv.set('cloud.machines', 'cm_one', machineRow({ session, startedAt }), T0);
+  w.kv.set('cloud.jobs', 'cj_ran', jobRow('cj_ran', { state: 'done', told: true, sentAt: T0 + 5, session: 'session_ran' }), T0);
+  machine('session_ran', T0 + 60_000); // the clock was set back between the two
+  assert.equal((await w.call('cloud.run', { script: 'true', name: 'Child', after: 'cj_ran' })).failed, false);
+  assert.equal(w.jobs.list().find((job) => job.name === 'Child')!.session, 'session_ran');
+  await w.jobs.idle();
+  const sent = w.cloud.sent.length;
+  machine('session_new', T0 - 60_000);
+  assert.match((await w.call('cloud.run', { script: 'true', after: 'cj_ran' })).said, /^The files of cj_ran are out of reach/);
+  assert.match((await w.call('cloud.job', { id: 'cj_ran', from: 0 })).said, /^The machine that ran cj_ran was started anew since, so this part of its output is out of reach\. The end of it is kept/);
+  assert.equal(w.cloud.sent.length, sent, 'the new session was asked nothing');
 });
 
 test('cloud.job: the list, another part of the output with its secrets masked, and all of it only for the agent whose job it is', async (t) => {

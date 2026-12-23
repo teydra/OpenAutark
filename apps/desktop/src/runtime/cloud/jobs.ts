@@ -14,7 +14,8 @@
 // model's text or on the clock alone, keeps a script once the machine has it, runs or reads what came back.
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import { limitUntil, OPEN_JOB, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
+import { limitUntil, OPEN_JOB, replaced, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
+import { whyText } from '../../shared/text/cloud-text.ts';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
 import { about, answerFor, ending } from './answers.ts';
@@ -234,7 +235,8 @@ export class CloudJobs {
       if (state.kind === 'end') return state;
       if (state.kind === 'lost') throw new JobOver(state.fields.why === 'asleep' ? 'asleep' : 'lost');
       if (state.kind === 'refused') throw new JobOver(state.fields.why === 'changed' ? 'changed' : 'refused', bytesOf(state.fields.text).toString('utf8'));
-      const now = this.deps.clock.now(); let current = this.get(job.id) ?? job;
+      const now = this.deps.clock.now(); let current = this.get(job.id);
+      if (!current || !OPEN_JOB.has(current.state)) throw new CloudError('gone', ''); // it ended while we looked (its machine was removed): its row stays as it is
       // Its time counts from here: until it was handed over it may have waited hours for the plan.
       if (current.state !== 'running') { current = { ...current, state: 'running', script: undefined, sentAt: now }; this.save(current); }
       if (current.stopping && !stopped) {
@@ -264,13 +266,13 @@ export class CloudJobs {
     // Until its machine is usable nothing is handed over, so that another one can still take it.
     for (let ms: number | undefined = 0; ms !== undefined;) {
       may();
-      const now = this.machine(job); ms = this.waits(now);
+      machine = this.machine(job); ms = this.waits(machine);
       if (ms !== undefined) await this.nap(machine.id, ms);
-      else if (job.after && now.startedAt > job.at) throw new JobOver('lost'); // started anew: the files it builds on are gone
     }
+    if (machine.state === 'failed' && !machine.session) throw new JobOver('not_sent', whyText(machine)); // its start failed, and no other machine is left: whoever gave the job can act
     const run = runMessage(job.id, job.script ?? '', { minutes: job.minutes, files: files.map(({ name, bytes }) => ({ name, sha256: sha256(bytes) })), results: job.results.map(({ name }) => name) });
     const messages = inMessages([...putMessages(job.id, files), run]);
-    this.save({ ...(this.get(job.id) ?? job), state: 'sent', sentAt: this.deps.clock.now() }); // before the send: a crash in between looks first
+    this.save({ ...(this.get(job.id) ?? job), state: 'sent', sentAt: this.deps.clock.now(), session: machine.session }); // before the send: a crash in between looks first, and only in that session
     let want = 0;
     for (const message of messages.slice(0, -1)) {
       want += message.split('<autark-job ').length - 1;
@@ -371,9 +373,11 @@ export class CloudJobs {
     if (this.closed) throw new Closed();
   }
 
+  /** The job's machine as it stands now. Started anew it knows nothing of the job, so it is neither asked nor handed anything. */
   private machine(job: CloudJob): CloudMachine {
-    const machine = this.deps.machines.get(job.machine);
+    const machine = this.deps.machines.get(job.machine); const now = this.get(job.id) ?? job;
     if (!machine) throw new CloudError('gone', '');
+    if (now.machine === job.machine && replaced(now, machine, now.after === undefined ? undefined : this.get(now.after))) throw new JobOver(now.stopping ? 'not_stopped' : 'lost');
     return machine;
   }
 

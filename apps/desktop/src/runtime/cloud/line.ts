@@ -24,7 +24,7 @@ export interface LineCounts { free: number; busy: number; starting: number; wait
  *  step, and that step stays while a job waits. The pause was up to 120 s, and a machine stood free for 88 s a job (23.12.2026). */
 const LOOK_PACE = { first: 15_000, max: 60_000 };
 
-/** How soon a machine will do a job: 0 now. */
+/** How soon a machine will do a job: 0 now. One whose start failed (no session) comes after one that is only out of reach. */
 const RANK: Record<CloudMachine['state'], number> = { ready: 0, starting: 1, limit: 2, signed_out: 3, failed: 4 };
 /** Waits in the line: no machine has it, or one only holds it. */
 const shared = (job: CloudJob): boolean => job.state === 'queued' && !job.after;
@@ -40,7 +40,10 @@ export class CloudLine {
 
   /** Whether a machine does a job now; a limit that is over is tried again. */
   usable(machine: CloudMachine): boolean { return this.rank(machine) === 0; }
-  private rank(machine: CloudMachine): number { return machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine) ? 0 : RANK[machine.state]; }
+  private rank(machine: CloudMachine): number {
+    if (machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine)) return 0;
+    return RANK[machine.state] + (machine.state === 'failed' && !machine.session ? 1 : 0);
+  }
 
   /** The machines that take jobs now: every usable one, else the one that is usable soonest. */
   private takers(): CloudMachine[] {

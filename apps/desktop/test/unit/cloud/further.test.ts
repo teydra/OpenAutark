@@ -218,7 +218,7 @@ test('a machine is not let go while it works, while a job waits for its files or
     clock.sleep = () => new Promise(() => {});
     const left: string[] = [];
     const machines = { list: TWO, get: () => undefined, views: () => [], further: () => assert.fail('a start'), remove: (id: string) => { left.push(id); } };
-    new FurtherMachines({ machines, clock, halted: () => false, log: { info: () => {} }, jobs: { line: new CloudLine({ machines, clock }), open: () => open, works: (id) => id === working } }).look();
+    new FurtherMachines({ machines, clock, account: () => undefined, halted: () => false, log: { info: () => {} }, jobs: { line: new CloudLine({ machines, clock }), open: () => open, works: (id) => id === working } }).look();
     return left;
   };
   assert.deepEqual(gone([jobRow('cj_child', { machine: 'cm_two', after: 'cj_b' })]), [], 'its files are needed');

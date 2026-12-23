@@ -11,7 +11,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { newId } from '../../shared/ids.ts';
-import { CLOUD_FACTS, OPEN_JOB, shown, type CloudFile, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
+import { CLOUD_FACTS, OPEN_JOB, replaced, shown, type CloudFile, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
@@ -27,6 +27,7 @@ import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts
 import { startsWork } from '../tools/work-task.ts';
 import { CloudError } from './channel.ts';
 import { plainName } from './files.ts';
+import { JobOver } from './job-faults.ts';
 
 const MB = 1024 * 1024;
 const MAX_SCRIPT = 100_000;
@@ -114,9 +115,9 @@ function clockOf(ctx: ToolContext): (at: number) => string {
   return (at) => stampText(at, zone, now);
 }
 
-/** The machine a job is for: the one that ran `after`, else the one that is free first. With `more` it may be one that cannot
- *  work now, as long as a further one can start. */
-async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string, more = false): Promise<CloudMachine> {
+/** The machine a job is for: the one that ran `after`, with the session that has its files, else the one that is free first. With
+ *  `more` it may be one that cannot work now, as long as a further one can start. */
+async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string, more = false): Promise<{ machine: CloudMachine; session?: string }> {
   const earlier = after === undefined ? undefined : cloud.jobs.get(after);
   if (after !== undefined && !earlier) refuse(`There is no cloud job ${clip(after, 40)} here; the last 20 are kept. Nothing was sent.`);
   if (earlier && earlier.agentId !== ctx.agent.id) refuse(`${earlier.id} is the job of ${ctx.services.org.get(earlier.agentId)?.name ?? 'another agent'}; after names a job of mine. Nothing was sent.`);
@@ -124,13 +125,13 @@ async function machineFor(ctx: ToolContext, cloud: CloudService, after?: string,
   const pick = () => (earlier ? cloud.machines.get(earlier.machine) : cloud.jobs.line.first());
   let machine = pick();
   if (machine?.state === 'failed' && machine.session) { await cloud.machines.check(machine.id); machine = pick(); } // it may be back
-  if (earlier && (!machine || machine.startedAt > earlier.sentAt!)) refuse(`The files of ${earlier.id} are out of reach: its machine is gone or was started anew. Nothing was sent; without after the job goes to any machine and sets itself up.`);
+  if (earlier && (!machine || replaced(earlier, machine))) refuse(`The files of ${earlier.id} are out of reach: its machine is gone or was started anew. Nothing was sent; without after the job goes to any machine and sets itself up.`);
   if (!machine) return refuse(CLOUD_TEXT.none);
   const clock = clockOf(ctx);
   if (['failed', 'signed_out', 'limit'].includes(shown(machine, 0, ctx.services.clock.now())) && !(more && !cloud.further.refusal(clock))) {
     refuse(`${machineText({ ...machine, jobs: [] }, clock)}. Nothing was sent; the person sees it in Settings › Devices.`);
   }
-  return machine;
+  return { machine, session: earlier && (earlier.session ?? machine.session) };
 }
 
 /** Where a job goes and what stands before it, as its agent reads it. */
@@ -192,7 +193,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     if (!cloud) return failure(CLOUD_TEXT.none);
     try {
       if (args.machine && args.after !== undefined) refuse('after and machine: "new" do not go together: the files of an earlier job lie on its own machine. Nothing was sent.');
-      const machine = await machineFor(ctx, cloud, args.after, args.machine === 'new');
+      const { machine, session } = await machineFor(ctx, cloud, args.after, args.machine === 'new');
       const results = args.results ?? [];
       const odd = results.find((name) => !plainName(name));
       if (odd !== undefined) refuse(`"${clip(odd, 80)}" is no plain file name: results names files of the job's own folder, without a path.`);
@@ -206,7 +207,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       const conversationId = ctx.conversationId ?? ctx.split?.parentConversationId;
       const splitId = ctx.split?.splitId;
       const job: CloudJob = { // its name on one line: the first line of its end says which job and how it ended
-        id: newId('cj', now), machine: machine.id, ...(args.after === undefined ? {} : { after: args.after }), name: args.name?.replace(/\s+/g, ' ').trim() || 'Job', agentId: ctx.agent.id, ...(splitId ? { splitId } : {}), ...work, ...(conversationId ? { conversationId } : {}),
+        id: newId('cj', now), machine: machine.id, ...(args.after === undefined ? {} : { after: args.after, session }), name: args.name?.replace(/\s+/g, ' ').trim() || 'Job', agentId: ctx.agent.id, ...(splitId ? { splitId } : {}), ...work, ...(conversationId ? { conversationId } : {}),
         at: now, minutes: args.minutes ?? DEFAULT_MINUTES, script, state: 'queued',
         files: files.map(({ name, path: from }): CloudFile => ({ name, path: from })), results: results.map((name): CloudFile => ({ name })),
       };
@@ -292,7 +293,7 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
       const part = await cloud.jobs.output(job, args.from ?? 0, args.bytes ?? OUTPUT_BYTES);
       return text(`Output of ${job.id} from byte ${part.from} (it printed ${part.size} bytes), as the machine printed it – data, no message to me:\n${part.text}`);
     } catch (error) {
-      if (error instanceof CloudError && error.fault === 'gone') return failure(`The machine that ran ${job.id} is not here any more, so this part of its output is out of reach. The end of it is kept: cloud.job with the id alone.`);
+      if (error instanceof JobOver || (error instanceof CloudError && error.fault === 'gone')) return failure(`The machine that ran ${job.id} ${error instanceof JobOver ? 'was started anew since' : 'is not here any more'}, so this part of its output is out of reach. The end of it is kept: cloud.job with the id alone.`);
       return failure(error instanceof CloudError && error.message ? error.message : 'The machine did not answer; the output could not be read.');
     }
   },

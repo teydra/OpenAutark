@@ -6,7 +6,7 @@ import type { CloudFile, CloudJob } from '../../shared/model/cloud-machine.ts';
 import { about, plain } from './answers.ts';
 import type { Transcript } from './claude/transcript.ts';
 import type { JobFiles } from './files.ts';
-import { Closed, ignoreSilence, Silent } from './job-faults.ts';
+import { Closed, ignoreSilence, JobOver, Silent } from './job-faults.ts';
 import { bytesOf, type Marker } from './marker.ts';
 import { getMessage, PIECE_OUT, sha256 } from './messages.ts';
 
@@ -36,7 +36,7 @@ export async function resultsOf(back: Back, job: CloudJob, end: Marker): Promise
       out.push({ name, bytes: bytes.length, path: await back.files.save(job.id, name, bytes) });
     } catch (error) {
       if (error instanceof Closed || back.closed()) throw new Closed();
-      out.push({ name, bytes: file.bytes, problem: error instanceof Silent ? 'the machine did not send it' : error instanceof Error ? error.message : String(error) });
+      out.push({ name, bytes: file.bytes, problem: error instanceof Silent ? 'the machine did not send it' : error instanceof JobOver ? 'the machine was started anew' : error instanceof Error ? error.message : String(error) });
     }
   }
   return out;

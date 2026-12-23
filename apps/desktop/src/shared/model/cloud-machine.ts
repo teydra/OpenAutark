@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, and shown() – what a reader sees. Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -44,6 +44,8 @@ export interface CloudJob {
   machine: string;
   /** The job whose files it builds on: it runs on that one's machine (`machine`) and on no other. */
   after?: string;
+  /** The session its work is tied to: the one it was handed to, or that of the job it builds on. Absent in a row from before 0.3.76-beta.8. */
+  session?: string;
   name: string;
   agentId: string;
   /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
@@ -78,6 +80,14 @@ export interface CloudJob {
 }
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+
+/** Whether the session a job's work is tied to is no longer its machine's: started anew, a machine keeps its id and has an empty
+ *  disk. A row without a session is judged by its times. `earlier`: the job it builds on. */
+export function replaced(job: Pick<CloudJob, 'session' | 'state' | 'after' | 'sentAt' | 'at'>, machine: Pick<CloudMachine, 'session' | 'startedAt'>, earlier?: Pick<CloudJob, 'sentAt'>): boolean {
+  if (job.session !== undefined) return machine.session !== job.session;
+  if (job.state === 'queued' && !job.after) return false; // tied to none yet
+  return machine.startedAt > (job.sentAt ?? earlier?.sentAt ?? job.at);
+}
 
 /** A machine with nothing to do is paused by Claude about this long after its last activity (measured 22.12.2026). */
 export const ASLEEP_AFTER_MS = 5 * 60_000;
