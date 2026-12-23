@@ -18,10 +18,11 @@ enum ShellGiveBack {
     /** The helper looks for the app's process every five seconds; a phone that has just started, or is busy, takes its time. */
     static final long LATE_MS = 2 * 60_000;
 
-    /** `held`: the app has the right; `age`: ms since the pairing; `known`: on a Wi-Fi the person allowed; `up`: ms this process runs awake. */
-    static ShellGiveBack of(boolean held, int sdk, boolean byHand, ShellWhy why, long age, boolean known, long up) {
+    /** `held`: the app has the right; `age`: ms since the pairing; `known`: on a Wi-Fi the person allowed; `up`: ms this process runs awake;
+     *  `lives`: a helper came in since the phone started, so one may still run (a restart ends it). */
+    static ShellGiveBack of(boolean held, int sdk, boolean byHand, ShellWhy why, long age, boolean known, long up, boolean lives) {
         if (!held) return DONE;
-        if (sdk < 33 || byHand || why == ShellWhy.PAIR || age > FORGOTTEN_MS) return up < LATE_MS ? LATE : DONE;
+        if (sdk < 33 || byHand || why == ShellWhy.PAIR || age > FORGOTTEN_MS) return lives && up < LATE_MS ? LATE : DONE;
         return known ? TRY : WAIT;
     }
 }

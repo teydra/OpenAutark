@@ -89,10 +89,11 @@ final class ShellReturn {
 
     static ShellWhy why() { return why; }
 
-    /** Off for every company, and the app still holds its right to settings: how that goes on (DONE: only with the person). null: nothing is held, or the helper takes it now. */
+    /** Off for every company, and the app still holds its right to settings: how that goes on (DONE: only with the person). null: nothing is held. */
     static ShellGiveBack owed(Context of) {
-        if (ShellState.any(of) || ShellDoor.here() || !mayWrite(of)) return null;
-        return ShellState.owes(of) ? giveBack(of) : ShellGiveBack.DONE;
+        if (ShellState.any(of) || !mayWrite(of)) return null;
+        if (!ShellState.owes(of)) return ShellGiveBack.DONE;
+        return ShellDoor.here() ? ShellGiveBack.LATE : giveBack(of); // the helper takes it now, or tries again in a minute
     }
 
     /** The person has just paired it: what Android forgot before no longer counts. */
@@ -103,6 +104,7 @@ final class ShellReturn {
 
     static void here(Context of) {
         came = SystemClock.elapsedRealtime();
+        ShellState.cameNow(of);
         why = ShellWhy.NOTHING;
         FullAccess.settled(of);
         later(Cause.JOINED, 5_000);
@@ -148,7 +150,7 @@ final class ShellReturn {
 
     /** What it cannot do now stays owed (ShellState.owes): each look tries again. */
     private static void clear(Context app) {
-        boolean here = ShellDoor.await(COMES_MS);
+        boolean here = ShellDoor.await(began + COMES_MS - SystemClock.elapsedRealtime()); // one that comes later brings a look of its own (here)
         if (ShellState.any(app)) return; // switched on again meanwhile
         boolean usb = ShellState.switchedUsb(app);
         if (here) {
@@ -156,13 +158,14 @@ final class ShellReturn {
             // the right goes first: until the pairing goes too, a switch-on in between needs no new one (care() takes the right again)
             try { ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS); } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
             if (ShellState.any(app)) return;
-            if (mayWrite(app)) { later(Cause.JOINED, LATER_MS); return; } // still owed, and the pairing is the way to it
+            if (mayWrite(app)) { later(Cause.JOINED, AGAIN_MS); return; } // still owed, and the pairing is the way to it
             try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
             if (usb) try { ShellDoor.run("settings put global " + USB + " 0"); } catch (IOException ended) { /* debugging as the person had it; that also ends the helper */ }
             ShellDoor.exit();
         } else {
             if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; } // USB debugging stays until then, because the helper would end with it
-            if (usb) try { Settings.Global.putInt(app.getContentResolver(), USB, 0); ShellState.switchedUsb(app, false); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
+            if (usb) try { Settings.Global.putInt(app.getContentResolver(), USB, 0); ShellState.switchedUsb(app, false); }
+            catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); return; } // still owed: forgotten, nobody would switch it off any more
             if (!givenBack(app) || ShellState.any(app)) return; // not yet, or switched on again meanwhile
         }
         why = ShellWhy.NOTHING; // the next set-up is a first one again
@@ -192,7 +195,7 @@ final class ShellReturn {
 
     private static ShellGiveBack giveBack(Context app) {
         return ShellGiveBack.of(mayWrite(app), Build.VERSION.SDK_INT, ShellState.byHand(app), why, System.currentTimeMillis() - ShellState.paired(app),
-            ShellState.known(app, wifi), SystemClock.uptimeMillis() - Process.getStartUptimeMillis());
+            ShellState.known(app, wifi), SystemClock.uptimeMillis() - Process.getStartUptimeMillis(), ShellState.mayLive(app));
     }
 
     private static boolean mayWrite(Context app) { return app.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED; }
@@ -228,6 +231,13 @@ final class ShellReturn {
     /** Wireless debugging is on. From Android 17 on an app always reads 0, there counts what answers within the time. */
     private static boolean wireless(Context of, long ms) {
         return Settings.Global.getInt(of.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(of, AdbPort.CONNECT, ms) != 0;
+    }
+
+    /** The same asked of the helper: it reads the real value on every Android. */
+    private static boolean wirelessOn() throws IOException {
+        String on = ShellDoor.run("settings get global " + WIRELESS).trim();
+        if (on.isEmpty()) throw new IOException("the helper did not say whether wireless debugging is on");
+        return on.equals("1");
     }
 
     /** The person goes to Android's page for the pairing and switches wireless debugging on there: how it was before (not on the main thread). */
@@ -295,7 +305,7 @@ final class ShellReturn {
     private static void renew() throws IOException {
         SecureRandom random = new SecureRandom();
         String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
-        boolean was = AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0;
+        boolean was = wirelessOn();
         if (!was) wireless(true);
         try {
             ShellDoor.pairing("autark-" + Long.toHexString(random.nextLong()), code);
@@ -319,7 +329,7 @@ final class ShellReturn {
         String name = status.group(1), point = status.group(2);
         if (!person && !ShellState.allowedName(context, name)) return;
         if (person || !ShellState.told(context, point)) {
-            boolean on = stays != null ? stays : wireless(context, QUIET_MS);
+            boolean on = stays != null ? stays : wirelessOn();
             ShellDoor.trust(point, name);
             SystemClock.sleep(2_000);
             if (!on) wireless(false); // up to 16 the word of trust also switches it on

@@ -6,6 +6,7 @@ package com.teydralab.autark.android.shell;
  */
 final class ShellWords {
     static final String AWAY = "Autark is not connected with this company right now. Open Autark, wait until it is, then come back and tap Turn on.";
+    static final String OTHER = "Another company is open in Autark right now. Open this one there, then come back and tap Turn on.";
 
     private ShellWords() { }
 
@@ -15,7 +16,7 @@ final class ShellWords {
             case TOO_OLD: return "This needs Android 12 or newer.";
             case NOT_THERE: return broken.getCause() instanceof SecurityException ? "Autark did not find Wireless debugging. Check that it is switched on and that the phone is on Wi-Fi."
                 : "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
-            case SILENT: return "The phone's debugging did not answer. Connect the phone to Wi-Fi and try again.";
+            case SILENT: return "The phone's debugging did not answer. Check that Wireless debugging is switched on and that the phone is on Wi-Fi, then try again.";
             case NOT_PAIRED: return "Android does not know Autark any more. Please pair it again.";
             case KEY: return "The phone's key store did not answer. Restart the phone and try again.";
             default: break;
@@ -27,7 +28,7 @@ final class ShellWords {
     static String idle(int sdk, ShellWhy why) {
         if (sdk < 33) return "A restart ends it. On Wi-Fi, tap Connect. If Android asks, tap Allow.";
         if (why == ShellWhy.SETUP) return "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again.";
-        if (why == ShellWhy.SILENT) return "The phone's debugging does not answer. On Wi-Fi, tap Connect to try again.";
+        if (why == ShellWhy.SILENT) return "The phone's debugging does not answer. On Wi-Fi, check that Wireless debugging is switched on, then tap Connect.";
         return "A restart ends it. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.";
     }
 
@@ -37,9 +38,9 @@ final class ShellWords {
             + " On Wi-Fi: open it, switch it on, come back here and tap Connect.";
     }
 
-    /** Under "Turn on": why it did not go through or cannot now, and what Autark still holds. `owed`: ShellReturn.owed. Empty when there is nothing to say. */
-    static String off(String refusal, boolean linked, ShellGiveBack owed) {
-        String first = linked ? refusal : AWAY, then = owed == null ? null : owed(owed);
+    /** Under "Turn on": why it did not go through or cannot now, and what Autark still holds. `away`: AWAY, OTHER or null; `owed`: ShellReturn.owed. Empty when there is nothing to say. */
+    static String off(String refusal, String away, ShellGiveBack owed) {
+        String first = away == null ? refusal : away, then = owed == null ? null : owed(owed);
         return first == null ? then == null ? "" : then : then == null ? first : first + "\n\n" + then;
     }
 

@@ -2,12 +2,13 @@ package com.teydralab.autark.android.shell;
 
 // What the app remembers about full access, in its private storage (no backup: allowBackup is false).
 // Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
-// whether it was Autark that switched USB debugging on, how the person had wireless debugging before the pairing, and whether
-// only the person can switch that on here.
+// whether it was Autark that switched USB debugging on, how the person had wireless debugging before the pairing, whether
+// only the person can switch that on here, and in which start of the phone a helper last came in.
 // Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.provider.Settings;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.Set;
 
 final class ShellState {
     private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
-        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by";
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by", BOOT = "helper_boot";
 
     private ShellState() { }
 
@@ -104,6 +105,14 @@ final class ShellState {
     static long paired(Context context) { return prefs(context).getLong(PAIRED, 0); }
 
     static void pairedNow(Context context) { prefs(context).edit().putLong(PAIRED, System.currentTimeMillis()).apply(); }
+
+    /** A helper came in. It does not outlive a restart of the phone. */
+    static void cameNow(Context context) { prefs(context).edit().putInt(BOOT, boot(context)).apply(); }
+
+    /** One came in since the phone started, so it may still run; true also where nothing is noted (set up before 3.1.62). */
+    static boolean mayLive(Context context) { return prefs(context).getInt(BOOT, boot(context)) == boot(context); }
+
+    private static int boot(Context context) { return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, 0); }
 
     static long used(Context context) { return prefs(context).getLong(USED, 0); }
 

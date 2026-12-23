@@ -82,9 +82,12 @@ public final class ShellSetup extends Activity {
     }
 
     /** The company the phone is linked with now is the only one that can be switched on. */
-    private boolean current() {
+    private boolean current() { return away() == null; }
+
+    /** Why it cannot be switched on now: no link, or one of another company, which waiting would not change. null: it can. */
+    private String away() {
         UseLink link = UseLink.linked();
-        return device != null && link != null && device.equals(link.deviceId());
+        return link == null ? ShellWords.AWAY : link.deviceId().equals(device) ? null : ShellWords.OTHER;
     }
 
     @Override protected void onResume() { super.onResume(); UseService.appFront(true); watch(); }
@@ -107,7 +110,7 @@ public final class ShellSetup extends Activity {
     /** The line under "Turn on" changes in place, so the button above it stays where it is. */
     private void under() {
         if (under == null) return;
-        String line = ShellWords.off(refusal, current(), ShellReturn.owed(this));
+        String line = ShellWords.off(refusal, away(), ShellReturn.owed(this));
         if (!line.contentEquals(under.getText())) under.setText(line);
     }
 
