@@ -342,7 +342,8 @@ test('the mode is asked at every step, also when nobody told of the change', asy
 });
 
 test('switched to Secure mode while the second screen starts: it never opens', async () => {
-  const h = rig({ answer: (op) => { if (op === 'start') h.mode.trust = false; return undefined; } });
+  let switched = false;
+  const h = rig({ answer: (op) => { if (op === 'start' && !switched) { switched = true; h.mode.trust = false; } return undefined; } });
   const opened = await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened;
   assert.match(opened.why!, /^In Secure mode/);
   assert.deepEqual([h.asked(), h.helpers[0].stdin.writableEnded, h.person], [['start'], true, ['open com.maps']]);

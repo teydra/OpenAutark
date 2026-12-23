@@ -298,13 +298,13 @@ final class NativePort {
         if (agentsHere != null) send(new JSONObject(agentsHere));
     }
 
-    /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
     /** This phone's runtime is the shown company's, or nobody's yet. */
     private boolean phonePcHere() {
         java.util.Map<String, Object> now = PhonePc.state(activity, listener.company());
         return now != null && Boolean.TRUE.equals(now.get("here"));
     }
 
+    /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
     private void sendPhonePc() {
         java.util.Map<String, Object> pc = PhonePc.state(activity, listener.company());
         if (pc != null) send(new JSONObject(pc));
