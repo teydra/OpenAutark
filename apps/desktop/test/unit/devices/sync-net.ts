@@ -203,15 +203,15 @@ export function link(a: Pc, b: Pc, person?: string): void {
 }
 
 /**
- * `pc` joins `a`'s company as `person`'s, as a PC does today (remote/grant.ts): the company's lists come in through the real
- * numbers door, each PC of the company dated when the company added it – here long before `pc` had anything. `by`: the PC
- * that accepted it, when that is another one of the person's (`mine`: those the company knows already). The links are the
- * test's to bring up (relink).
+ * `pc` joins `a`'s company as `person`'s – left out: as the owner's own –, as a PC does today (remote/grant.ts): the
+ * company's lists come in through the real numbers door, each PC of the company dated when the company added it – here long
+ * before `pc` had anything. `by`: the PC that accepted it, when that is another one of the person's (`mine`: those the
+ * company knows already). The links are the test's to bring up (relink).
  */
-export function joinToday(a: Pc, pc: Pc, person: string, options: { by?: Pc; mine?: Pc[] } = {}): void {
+export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mine?: Pc[] } = {}): void {
   const net = nets.get(a)!;
   const { db, clock, services } = pc.h;
-  const user = net.member(person);
+  const user = person ? net.member(person) : OWNER;
   const hers = (options.mine ?? []).map((other) => {
     const own = other.h.db.get<{ at: number; by: number | null }>('SELECT added_at AS at, added_by AS by FROM devices WHERE self = 1')!;
     return { ...other.device, user: user.n, ref: other.id, addedAt: Number(own.at), addedBy: Number(own.by ?? a.device.n) };
@@ -221,12 +221,13 @@ export function joinToday(a: Pc, pc: Pc, person: string, options: { by?: Pc; min
   const numbers = createNumbers({ db, clock, stampIds: true });
   numbers.join({ users: [...net.users.values()], devices: [...theirs, me] }, { user: user.n, device: me.n });
   settleRows(db, numbers, theirs, services.log);
-  const rows = (): string[] => db.all<{ id: string; at: number }>("SELECT id, paired_at AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') = 'employee' ORDER BY id").map((row) => `${row.id} ${row.at}`);
+  const rows = (): string[] => db.all<{ id: string; at: number }>(`SELECT id, paired_at AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') IS ${person ? '' : 'NOT '}'employee' ORDER BY id`).map((row) => `${row.id} ${row.at}`);
   const joined = rows();
   if (joined.join() !== 'dev_a 1000,dev_office 2000') throw new Error(`the company's PCs came in otherwise: ${joined.join()}`);
   net.part(a, pc);
   link(a, pc, person); // the rig's link dates the row now; a join leaves the company's date
   db.run('UPDATE devices SET paired_at = 1000 WHERE id = ?', [a.id]);
+  a.h.db.run('UPDATE devices SET added_by = ? WHERE id = ?', [(options.by ?? a).device.n, pc.id]); // the list there names who accepted it
   if (rows().join() !== joined.join()) throw new Error('the rig changed what the join wrote');
   net.together(a, pc);
 }

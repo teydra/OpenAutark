@@ -14,6 +14,8 @@ import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
+import { joinedAt } from './own-room.ts';
+import { seatAt } from './seat.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -87,7 +89,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   }
   for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
-  if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, new DevicesRepo(s.db).get(from.id)?.pairedAt ?? s.clock.now());
+  if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, from.id);
   if (applied.length || again) sync.poke();
   return failed;
 }
@@ -160,12 +162,28 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
   }
 }
 
-/** This device joined the company: its own untouched first-run Manager goes, so the company keeps one chief of staff. */
-function retireSeed(s: RuntimeServices, linkedAt: number): void {
+/**
+ * This device joined the company of `from`: its own untouched first-run Manager goes, so the company keeps one chief of
+ * staff. On a member's PC only when that is their seat; a company of their own keeps its Manager. The PC that founded the
+ * company joined nobody: `from` joined it, and its Manager is the company's, written with or not. The seed was made before
+ * the join, and this device's own row says when that was: the row of `from` came with the company's list and is dated when
+ * the company added that PC, often long before this one had anything. Only a link from before there were lists says itself
+ * who joined whom, and when.
+ */
+function retireSeed(s: RuntimeServices, from: string): void {
+  const link = new DevicesRepo(s.db).get(from);
+  const member = link?.joinedAs === 'employee';
+  if (member && !seatAt(s.db, s.clock.now())) return;
+  const row = s.db.get<{ at: number | null; founder: number }>(
+    `SELECT CASE WHEN me.added_by IS NOT NULL THEN me.added_at END AS at, me.added_by IS NULL AND it.added_by IS NOT NULL AS founder
+       FROM devices me LEFT JOIN devices it ON it.id = ? WHERE me.self = 1`, [from]);
+  if (link?.joinedAs === undefined && row?.founder) return;
+  const joined = (member ? joinedAt(s.db) : row?.at) ?? link?.pairedAt ?? s.clock.now();
   const seed = s.db.get<{ id: string }>(
     `SELECT a.id FROM agents a WHERE a.device_id IS NULL AND a.archived_at IS NULL AND a.template = 'manager' AND a.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
        AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id WHERE x.member_id = a.id AND m.author_kind = 'human')
-     ORDER BY a.created_at LIMIT 1`, [linkedAt])?.id;
+     ORDER BY a.created_at LIMIT 1`, [joined])?.id;
   if (!seed || !s.db.get('SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?', [seed])) return;
   try {
     const chats = s.db.all<{ id: string }>(

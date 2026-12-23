@@ -13,7 +13,7 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { fromEmployer } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere, homesOf } from '../../../src/runtime/devices/sync/home.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { link, makePc, Net, settle, unitsIn } from './sync-net.ts';
+import { joinToday, link, makePc, Net, relink, settle, unitsIn } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -70,6 +70,47 @@ test('the seat\'s untouched first-run Manager retires once the company\'s agents
   assert.ok(await a.sync.catchUp('dev_e', undefined));
   await settle();
   assert.deepEqual(archived, ['ag_seed'], 'the company\'s manager is hers');
+});
+
+/** Lena's PC with a company folder of its own: its first-run Manager, nobody wrote with it. The company has its Manager too. */
+function withSeed() {
+  const { net, a, e, now } = company();
+  const boss = agent('ag_boss', 'Manager', { template: 'manager', createdAt: now - 20_000 });
+  const seed = agent('ag_seed', 'Manager', { template: 'manager', createdAt: now - 5_000 });
+  for (const [pc, one] of [[a, boss], [e, seed]] as const) { new AgentRepo(pc.h.db).save(one); pc.h.org.add(one); }
+  const archived: string[] = [];
+  Object.assign(e.h.org, { archive: (id: string) => { archived.push(id); e.h.db.run('UPDATE agents SET archived_at = ? WHERE id = ?', [now, id]); } });
+  return { net, a, e, archived };
+}
+
+test('a seat that joins today has one Manager, the company\'s, although the company\'s PCs are older than its own', async () => {
+  const { net, a, e, archived } = withSeed();
+  joinToday(a, e, LENA);
+  relink(net);
+  await settle();
+  assert.ok(row(e, 'ag_boss'), 'the company\'s Manager came');
+  assert.deepEqual(archived, ['ag_seed']);
+});
+
+test('the company\'s Manager is never the one that goes, also when it runs on her PC', async () => {
+  const { net, a, e, archived } = withSeed();
+  a.h.db.run("UPDATE agents SET device_id = 'dev_e' WHERE id = 'ag_boss'");
+  joinToday(a, e, LENA);
+  relink(net);
+  await settle();
+  assert.equal(row(e, 'ag_boss')?.device_id, null, 'it runs here');
+  assert.deepEqual(archived, ['ag_seed']);
+});
+
+test('a PC with a company of her own keeps its Manager: that company is not the employer\'s', async () => {
+  const { net, a, e, archived } = withSeed();
+  e.h.tasks.create({ title: 'Pick up the prescription', assigneeKind: 'human', createdBy: 'human' });
+  e.h.clock.advance(60_000);
+  joinToday(a, e, LENA);
+  relink(net);
+  await settle();
+  assert.ok(row(e, 'ag_boss'), 'the company\'s Manager came');
+  assert.deepEqual(archived, []);
 });
 
 test('a company agent never runs on her PC; a chat she starts there with one goes to the company and her line is delivered there', async () => {
