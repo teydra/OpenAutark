@@ -7,7 +7,7 @@
 //   node probe/server.mjs <language of the profile> <out> [run.json]      – run.json: { address, audience }
 import net from 'node:net';
 import http from 'node:http';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spokenCommand } from '../apps/desktop/src/runtime/calls/spoken-command.ts';
 import { TOTAL_MS } from '../apps/desktop/src/runtime/calls/spoken-model.ts';
 import { HUMAN_ID } from '../apps/desktop/src/shared/ids.ts';
@@ -130,7 +130,14 @@ async function answer(method, params) {
       draft = { store: draft.store, rev: draft.rev + 1, text: params.text, attachments: params.attachments, save: params.save };
       return { saved: true, store: draft.store, rev: draft.rev };
     case 'voice.planLogin': throw new Error('no plan login in the test');
-    case 'files.upload': { const id = 'file_' + ++next; files.set(id, Buffer.from(params.dataBase64, 'base64')); return { file: { id } }; }
+    case 'files.upload': {
+      const id = 'file_' + ++next, wav = Buffer.from(params.dataBase64, 'base64');
+      files.set(id, wav);
+      log('SOUND ' + JSON.stringify({ fileId: id, seconds: +((wav.length - 44) / 32000).toFixed(1) }));
+      mkdirSync(out + '/sound', { recursive: true });
+      writeFileSync(out + '/sound/' + id + '.wav', wav); // made-up voices: what the phone sent, to listen to when a take is in doubt
+      return { file: { id } };
+    }
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
       const wav = files.get(params.fileId);

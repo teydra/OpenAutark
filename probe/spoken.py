@@ -1,14 +1,17 @@
 # THROWAWAY: a locked phone, a voice says "Hey Autark" and one sentence, and the rig looks at what the phone then DOES (task 2.1.169).
 #   python probe/spoken.py de <voice folder> <out> <set.json> <language> [<language> …]      – from the repository's root
 # The voice folder holds v.onnx (Kerstin, who also says the name where another accent is not heard) and <language>.onnx for the others.
-# Hearing the name is not what is measured here: it is said up to three times and counted apart. Everything after it is.
+# Hearing the name is not what is measured here: it is said up to five times and counted apart. Everything after it is.
+# A take whose sound never got into the phone is the rig's own fault: it is said again and counted for nothing.
 import base, score
 from base import *
 
 SET, LANGS = sys.argv[4], sys.argv[5:]
 CASES = [dict(case, n=n) for n, case in enumerate(json.load(open(SET, encoding='utf8'))) if case['lang'] in LANGS]
-KEEP = re.compile(r'^(PHONE (woke|wake wrong|says|shown|aloud|listen|tells|ready|page: call)|AT |HEARD |MODEL |READ |RIG |WARN |REFUSED (?!voice\.planLogin)|CALL (tasks\.addLine|messages\.send|chats\.thread|voice\.transcribe) )')
+KEEP = re.compile(r'^(PHONE (woke|wake wrong|says|shown|aloud|listen|tells|ready|page: call)|AT |SOUND |HEARD |MODEL |READ |RIG |WARN |REFUSED (?!voice\.planLogin)|CALL (tasks\.addLine|messages\.send|chats\.thread|voice\.transcribe|calls\.said) )')
 DEED = r'CALL (tasks\.addLine|messages\.send) |PHONE page: call #'
+RIG = 'the rig: '  # begins the outcome of a take that counts for nothing
+TAKES = 5
 
 GERMAN = HEY  # base's three forms for Kerstin
 NAME = dict(  # as somebody of that language would say it; a form is another spelling, because the voices read what is written
@@ -43,25 +46,51 @@ SPEAKERS_EN = [99, 101, 103, 105, 107]  # the wake net never heard them
 
 
 def clip(case, take):
-    """(how the name was said, the sound): two forms in the sentence's own voice, then Kerstin says the name before it."""
+    """(how the name was said, the sound): two forms in the sentence's own voice, then Kerstin says the name before it, in her three."""
     lang, own = case['lang'], mouth(case['lang'])
     if take < 2 or lang in ('de', 'mixed', 'en'):
-        form = NAME[lang][take]
-        return form, spoken(own, f'{form} {case["words"]}', case['n'] + take, 1.05 + 0.05 * take)
-    return 'Kerstin: ' + GERMAN[0], np.concatenate([spoken(voice, GERMAN[0]), np.zeros(int(0.15 * RATE)), spoken(own, case['words'], case['n'])])
+        form = NAME[lang][take % 3]
+        return form, spoken(own, f'{form} {case["words"]}', case['n'] + take, 1.05 + 0.05 * (take % 3))
+    form = GERMAN[take - 2]
+    return 'Kerstin: ' + form, np.concatenate([spoken(voice, form), np.zeros(int(0.15 * RATE)), spoken(own, case['words'], case['n'])])
 
 
 # ---------------------------------------------------------------- the phone before a sentence
+def clock():
+    """The phone's own time, for its log."""
+    said = adb('date +%s.%N').strip()
+    return said if re.fullmatch(r'\d+\.\d+', said) else '0.0'
+
+
+def broken(since):
+    """How often the emulator's own sound device failed since then (pcm_readi: I/O error). While it does, nothing said reaches the phone:
+    so in the first run at Italian 1 and 2 and at Polish 1 to 3, for 45 and 32 seconds, until the phone let go of the microphone."""
+    said = adb(f"logcat -d -v epoch -T {since} | grep -c 'pcmRead.*failure'").strip()
+    return int(said) if said.isdigit() else 0
+
+
 def ready():
-    """Locked, dark, listening, and quiet for five seconds."""
-    if not listening(time.time() - 1, 40):
-        note('nothing listens')
-    now = state()
-    if now['keyguard'] != 'true' or now['screen'] == 'Awake':
-        now = lock()
-        listening(time.time() - 1, 20)
-    time.sleep(5)
-    return now
+    """Locked, dark, quiet for five seconds, and listening all that time through a microphone that works."""
+    for pause in (3, 8, 16, 0):
+        if not listening(time.time() - 1, 40):
+            note('nothing listens')
+        now = state()
+        if now['keyguard'] != 'true' or now['screen'] == 'Awake':
+            now = lock()
+            listening(time.time() - 1, 20)
+        began = clock()
+        time.sleep(5)
+        fails, up = broken(began), listening(time.time(), 0)
+        if (not fails and up) or not pause:
+            return dict(now, microphone=f'failed {fails} times' if fails else 'works')
+        note(f'the microphone failed {fails} times, {"listening" if up else "not listening"}: the phone lets go of it for {pause} s')
+        since = time.time()
+        tell(cmd='locked', on=False)
+        wait('PHONE listener stopped', since, 5)
+        time.sleep(pause)
+        since = time.time()
+        tell(cmd='locked', on=True)
+        wait('PHONE listening', since, 20)
 
 
 def control():
@@ -112,14 +141,18 @@ def speaks(lang):
 # ---------------------------------------------------------------- a sentence
 def attempt(case, take):
     """Says it once. Without 'woke' or with 'wake wrong' the name was not heard, else the events until the phone listens again."""
+    form, sound = clip(case, take)  # before ready(): a voice loads and speaks for seconds
     before = ready()
-    form, sound = clip(case, take)
-    began = time.time()
+    there, began = clock(), time.time()
     end = base.room.play(sound)
     got = dict(take=take + 1, name=form, seconds=round(len(sound) / RATE, 1), before=before, host=base.room.host, end=end, events=[])
     woke = wait('PHONE woke', began, max(0.5, end + 6 - time.time()))
     if not woke:
-        return dict(got, outcome='not heard')
+        fails = broken(there)
+        fault = base.room.trouble() or (f'the emulator\'s microphone failed {fails} times' if fails else 'the phone\'s listener had stopped' if any('listener stopped' in line for _, line in lines(began)) else '')
+        base.room.close()
+        return dict(got, late=base.room.late(), outcome=RIG + fault if fault else 'not heard')
+    got['late'] = base.room.late() if not base.room.trouble() else None
     if not wait('PHONE listening,', woke[0], 100):  # the turn is over, a call that opened too
         note('100 s later it still does not listen again')
     time.sleep(2.5)
@@ -131,29 +164,38 @@ def attempt(case, take):
 
 
 def sentence(case):
-    takes, take, again, other = [], 0, 0, False
-    while take < 3:
+    takes, take, again, stuck, other = [], 0, 0, 0, False
+    while take < TAKES:
         got = attempt(case, take)
         takes.append(got)
+        if got['outcome'].startswith(RIG):  # it never got in: said again, and no take is used up
+            note(f'[{case["lang"]}] said again, {got["outcome"]}')
+            stuck += 1
+            if stuck % 3 == 0 and (stuck == 6 or ears() is None):
+                break
+            continue
         if got['outcome'] != 'heard':
             take += 1
-            if take == 3 and not other and got['outcome'] == 'not heard':  # is it the accent, or did the microphone die?
+            if take == TAKES and not other and got['outcome'] == 'not heard':  # is it the accent, or did the microphone die?
                 way = ears()
                 other = True
-                if way == 'switched':
+                if way == 'switched':  # then none of them counted
                     take = 0
+                    for one in takes:
+                        one['outcome'] = RIG + 'this way into the microphone brings no sound' if one['outcome'] == 'not heard' else one['outcome']
                 elif way is None:
-                    got['outcome'] = 'the microphone is dead'
+                    got['outcome'] = RIG + 'the microphone is dead'
             continue
-        if score.lost(got['events']) and not again:  # the tunnel's fault, not the phone's: once more
+        if score.lost(got['events']) and again < 2:  # the tunnel's fault, not the phone's: once more
             again += 1
-            got['outcome'] = 'the rig lost a request'
+            got['outcome'] = RIG + 'it lost a request'
             continue
         break
     last = takes[-1]
     row = dict(case, profile=PROFILE.get(case['lang'], case['lang']), again=again)
     if last['outcome'] != 'heard':
-        row.update(verdict='not heard', why=last['outcome'], cause='', did='')
+        rig = last['outcome'].startswith(RIG)
+        row.update(verdict='rig' if rig else 'not heard', why=last['outcome'].removeprefix(RIG), cause='', did='')
     else:
         events, end = last['events'], last['end']
         verdict, why, at = score.judge(case, events)
@@ -161,16 +203,17 @@ def sentence(case):
         did = score.deeds(events)
         stands = next((when for when, line in events if line.startswith('PHONE page: call stands: connected')), None)
         row.update(verdict=verdict, why=why, cause=score.cause(case, verdict, events), did=score.in_short(events),
-                   seconds=round(at - end, 1) if at else None, deed=did[0]['kind'] if did else '', stands=round(stands - end, 1) if stands else None,
+                   seconds=round(at - end, 1) if at else None, parts=score.parts(events, end, at) if at else None, deed=did[0]['kind'] if did else '', stands=round(stands - end, 1) if stands else None,
                    heard=[one['text'] for one in heard], hint=sorted({str(one['hint']) for one in heard}), like=max([score.likeness(case['words'], one['text']) for one in heard], default=0),
                    model=model, model_fits=score.model_fits(case, model[-1] if model else None), read=read[-1] if read else None, after=state())
-    row['takes'] = [dict(one, events=[(round(at - one['end'], 2), line[:1500]) for at, line in one['events']], end=round(one['end'], 2)) for one in takes]
+    row['takes'] = [dict(one, heard=[what['text'] for what in score.of('HEARD', one['events'])], events=[(round(at - one['end'], 2), line[:1500]) for at, line in one['events']], end=round(one['end'], 2)) for one in takes]
     results.append(row)
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     note(f'{len(results)}/{len(CASES)} {row["verdict"].upper()} [{case["lang"]}] "{case["words"]}" -> {row["did"]} | {row.get("seconds")} s | {row["why"]} {row["cause"]} | heard {row.get("heard")}')
     if row['verdict'] != 'right':
         for one in row['takes']:
+            note(f'      take {one["take"]} {one["outcome"]}, {one["name"]}')
             for at, line in one['events']:
                 note(f'      take {one["take"]} {at:6.2f} {line[:300]}')
 
@@ -195,8 +238,8 @@ for lang in LANGS:
         try:
             sentence(case)
         except Exception as error:  # a broken step is a result too, and the next sentence still comes
-            results.append(dict(case, verdict='failed', why=f'the rig broke: {type(error).__name__}: {error}'[:300], cause='', did='', takes=[], again=0))
+            results.append(dict(case, verdict='rig', why=f'it broke: {type(error).__name__}: {error}'[:300], cause='', did='', takes=[], again=0))
             note(f'the rig broke: {type(error).__name__}: {error}')
 with open(OUT + '/results.json', 'w', encoding='utf8') as file:
     json.dump(results, file, indent=1, ensure_ascii=False)
-note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in score.VERDICTS + ['not heard']}))
+note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in score.VERDICTS + ['not heard', 'rig']}))

@@ -2,11 +2,11 @@
 # base.py (states.py drives) <de|en> <voice folder> <out> – voices the net was never trained on: Kerstin (de), VCTK speakers from 99 on (en).
 import glob, json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
 import numpy as np
+from room import RATE, Room
 from scipy.signal import resample_poly
 
 LANG, VOICE, OUT = sys.argv[1:4]
 PKG = 'com.teydralab.autark.android.preview'
-RATE, STEP = 16000, 320
 T0 = time.time()
 
 home = os.environ['ANDROID_HOME']
@@ -27,43 +27,21 @@ HEY = {'de': ['[[ hˈɛɪ ˈaʊtaɾk ]]', '[[ hˈeɪ aʊtˈaɾk ]]', '[[ hˈɛɪ
 channel = grpc.insecure_channel('localhost:8554')
 
 
-class Room:
-    """What the microphone hears: silence, and each clip through a stream of its own. One stream for the whole run queued what nobody
-    recorded, so a sentence came a minute late; the emulator's real-time mode brought no sound at all (run 51005775898)."""
-    def __init__(self):
-        self.noise, self.live, self.host = np.random.default_rng(1), None, False
+def inject(packets):
+    return rpc.EmulatorControllerStub(channel).injectAudio.future(packets)
 
-    def play(self, sound):
-        """Plays now, returns when its last sample was taken (or nobody recorded for 15 s more than it lasts)."""
-        if self.live:
-            self.live.cancel()
-        done = threading.Event()
-        quiet = np.zeros(int(0.3 * RATE))
-        whole = np.concatenate([quiet, sound, quiet, quiet])
-        whole = np.clip(whole + self.noise.normal(0, 12, len(whole)), -32768, 32767).astype('<i2')
-        if self.host:  # the null sink 'room', whose monitor is the emulator's microphone
-            subprocess.run(['paplay', '--raw', '--device=room', f'--rate={RATE}', '--channels=1', '--format=s16le', '--latency-msec=60'], input=whole.tobytes(), timeout=len(whole) / RATE + 20)
-            return time.time() - 2 * len(quiet) / RATE
-        fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16)
 
-        def packets():
-            began = time.time()
-            for at in range(0, len(whole), STEP):
-                yield pb.AudioPacket(format=fmt, audio=whole[at:at + STEP].tobytes())
-                ahead = (at + STEP) / RATE - (time.time() - began) - 0.1
-                if ahead > 0:
-                    time.sleep(ahead)
-            done.set()
+def packet(sound):
+    return pb.AudioPacket(format=pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16), audio=sound)
 
-        for _ in range(20):
-            self.live = rpc.EmulatorControllerStub(channel).injectAudio.future(packets())
-            time.sleep(0.2)
-            if not self.live.done() or done.is_set():
-                break
-            note('room: ' + str(self.live.exception())[:200])
-        if not done.wait(len(whole) / RATE + 15):
-            note('room: nobody took the sound')
-        return time.time() - 2 * len(quiet) / RATE
+
+NOISE = np.random.default_rng(1)
+
+
+def samples(sound, before, after):
+    """The clip with quiet around it, in a room that is never digitally silent."""
+    whole = np.concatenate([np.zeros(int(before * RATE)), sound, np.zeros(int(after * RATE))])
+    return np.clip(whole + NOISE.normal(0, 12, len(whole)), -32768, 32767).astype('<i2').tobytes()
 
 
 def speech(text, take=0, slow=1.05):
@@ -484,7 +462,7 @@ def start():
         shot('no-page')
         note('the app did not come up')
         sys.exit(1)
-    room = Room()
+    room = Room(inject, packet, samples, note)
     time.sleep(3)
     adb('input keyevent 3')
     time.sleep(4)

@@ -11,7 +11,8 @@ UNCLEAR = re.compile(r'^(I did not understand that|Das habe ich nicht verstanden
 SILENT = re.compile(r'^(Autark does not answer|Autark antwortet nicht)')
 CALLING = re.compile(r'^(Calling|Joining|Ich rufe|Ich gehe in) ')
 SENT = re.compile(r'^(Sent|Gesendet)\.')
-VERDICTS = ['right', 'asked', 'no place', 'wrong', 'failed']  # beside them: 'not heard', where the phone never woke
+VERDICTS = ['right', 'asked', 'no place', 'wrong', 'failed']  # beside them, for no count of the app: 'not heard', where the phone never woke, and 'rig', where the rig itself failed
+PARTS = ['sends', 'hears', 'hears_own', 'reads', 'reads_own', 'acts']  # where the seconds after the last word go; sends + hears + reads + acts are all of them
 
 
 def said_by_phone(events):
@@ -79,13 +80,13 @@ def judge(case, events):
         if len(did) == 1 and did[0]['kind'] == 'line' and want & {'tell', 'add'}:
             return 'no place', 'sent for the router to place', first
         if lost(events):
-            return 'failed', 'the rig lost a request', first
+            return 'rig', 'it lost a request', first
         return 'wrong', 'more than one deed' if len(did) > 1 else 'another deed', first
     elif question is not None:
         return ('wrong', 'asked back about something nobody wanted done', question) if want <= {'talk', 'stop', 'unfinished'} else ('asked', 'asked back', question)
 
     if lost(events):
-        return 'failed', 'the rig lost a request', first
+        return 'rig', 'it lost a request', first
     if not says:
         # over without a word: right only for talk, and only when the turn really ended
         done = any(re.match('PHONE listening', line) for _, line in events)
@@ -123,6 +124,30 @@ def of(kind, events):
     return [json.loads(line[len(kind) + 1:]) for _, line in events if line.startswith(kind + ' ')]
 
 
+def parts(events, end, at):
+    """Where the seconds between the last word and the deed (at) went, back along the way that led to it: until the phone had sent the sound,
+    the hearing (from there until its words were on the PC) and the reading (from there until the PC answered the phone), each with the
+    reader's own part of it, and what came after. What was over before the last word costs nothing. A step that did not happen is None."""
+    def last(pattern, before):
+        return next(((when, line) for when, line in reversed(events) if when <= before and re.match(pattern, line)), None)
+
+    own = lambda line: json.loads(line.partition(' ')[2]).get('ms', 0) / 1000
+    read = last('READ ', at)
+    said = read and last(r'CALL calls\.said ', read[0])
+    heard = last('HEARD ', said[0] if said else read[0] if read else at)
+    asked = heard and last(r'CALL voice\.transcribe ', heard[0])
+    file = asked and json.loads(asked[1].partition('transcribe ')[2]).get('fileId')
+    sound = asked and (next((one for one in events if one[1].startswith('SOUND ') and json.loads(one[1][6:]).get('fileId') == file), None) or asked)
+    if not heard or not sound:
+        return None
+    clip = lambda when: min(max(when, end), at)
+    models = [own(line) for when, line in events if read and line.startswith('MODEL ') and heard[0] <= when <= read[0]]
+    done = clip(read[0]) if read else None
+    cut = lambda value: None if value is None else round(value, 2)
+    return dict(sends=cut(clip(sound[0]) - end), hears=cut(clip(heard[0]) - clip(sound[0])), hears_own=cut(own(heard[1])),
+                reads=cut(done - clip(heard[0])) if read else None, reads_own=cut(sum(models)) if models else None, acts=cut(at - (done if read else clip(heard[0]))))
+
+
 def model_fits(case, reading):
     """The eval's own rule, on the model's answer behind this sentence."""
     if not reading or not reading.get('want'):
@@ -137,7 +162,7 @@ def model_fits(case, reading):
 
 def cause(case, verdict, events):
     """Where a sentence that did not come out right went off: in the hearing, in the model's reading, or after it."""
-    if verdict in ('right', 'not heard'):
+    if verdict in ('right', 'not heard', 'rig'):
         return ''
     heard, readings = of('HEARD', events), of('MODEL', events)
     if not heard:

@@ -101,6 +101,8 @@ if (live > 0) {
   same('no reading, kept as words', (await said('Irgendwas mit morgen.')).kind, 'more');
   const { file } = await ask('files.upload', { name: 'a.wav', dataBase64: wav(1.5).toString('base64') });
   same('a recording is heard, by the language it came with', await ask('voice.transcribe', { fileId: file.id, language: 'pl' }), { text: 'heard 48044' });
+  same('the moment the phone has sent it is in the log', log().filter((line) => line.startsWith('SOUND')).map((line) => JSON.parse(line.slice(6))), [{ fileId: file.id, seconds: 1.5 }]);
+  same('and it is kept to listen to', readFileSync(path.join(out, 'sound', file.id + '.wav')).length, 48044);
   same('the log names it', log().filter((line) => line.startsWith('HEARD')).map((line) => { const { ms, ...more } = JSON.parse(line.slice(6)); return typeof ms === 'number' && more; }), [{ seconds: 1.5, hint: 'pl', text: 'heard 48044' }]);
   reads = { want: 'stop', sure: 0.99 }; lose = 1;
   same('one lost request is asked again', (await said('Ach vergiss das wieder.')).kind, 'stop');
