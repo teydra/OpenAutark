@@ -2,7 +2,7 @@
 // folder the caller resolved, with a time limit, an output cap and the run's abort. B-080: the shell is
 // the caller's ShellSpawn – files.ts defaultShell: PowerShell on Windows (7 where found, else 5.1), sh on macOS and Linux.
 // B-080 wave 3: output is decoded as UTF-8 per stream across reads.
-// Time limit: the call's `timeoutSeconds`, else DEFAULT_COMMAND_SECONDS; then the app ends the command's own process tree
+// Time limit: the call's `timeoutSeconds`, else DEFAULT_COMMAND_SECONDS (a background command's are longer: 6.1.5); then the app ends the command's own process tree
 // by PID – never by program name, other runs use the same executables (feedback 0B998EAF: a dev server held the pipes 4.8 h).
 // B-044: `env` adds variables; a value may hold secret://<id> handles, resolved at spawn by the vault
 // (secrets/handles.ts – owner 29.10.2026: every stored secret works in a command, any length – card data, CVCs and
@@ -36,12 +36,15 @@ import { HEAVY_MAX_MS, type HeavyQueue } from '../../agents/heavy-queue.ts';
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
 export const MAX_COMMAND_SECONDS = 3600;
+/** The same for a background command (6.1.5): no turn waits on it, and what it waits for – a queue of checks, a training run – takes hours. */
+export const DEFAULT_BACKGROUND_SECONDS = 3600;
+export const MAX_BACKGROUND_SECONDS = 24 * 3600;
 /** A background log line longer than this is written in parts (each masked as a whole). */
 const LOG_LINE = 64 * 1024;
 
 /** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
-function commandCapNote(seconds: number): string {
-  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. What it did until then stays done: I check that before running it again. A longer job: a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or start it detached, write its log to a file and read that.`;
+function commandCapNote(seconds: number, background: boolean): string {
+  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. What it did until then stays done: I check that before running it again. A longer job: ${background ? `a larger timeoutSeconds (up to ${MAX_BACKGROUND_SECONDS})` : `a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or background: true (up to ${MAX_BACKGROUND_SECONDS})`}.`;
 }
 
 /** The `env` argument of a command tool. */
@@ -142,7 +145,8 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
  *  commands pass none. */
 export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean }): Promise<ToolOutput> {
   const env = checkEnv(input.env);
-  const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS));
+  const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
+  const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
   const start = async (): Promise<Run | undefined> => {
     const { values: extra, mask } = await resolveMasked(ctx, env); // at spawn, never earlier
     return ctx.signal.aborted ? undefined : startCommand(shell, ctx, input, seconds, extra, mask);
@@ -255,7 +259,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const stopped = timedOut && !secretEnv;
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
-    const note = timedOut ? `${commandCapNote(seconds)}\n` : '';
+    const note = timedOut ? `${commandCapNote(seconds, input.log !== undefined)}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };

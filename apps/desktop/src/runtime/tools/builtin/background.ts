@@ -92,7 +92,7 @@ export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Par
 }
 
 /** Starts the command without waiting; when it ends, its agent is woken on the task it came from with the exit code and
- *  last lines; a part's reports to that part (splits/commands.ts). Same limits as a waited command, not ended with the turn. No polling. */
+ *  last lines; a part's reports to that part (splits/commands.ts). Not ended with the turn; its time limit is its own, up to a day (command.ts). No polling. */
 export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): ToolOutput {
   const agentId = ctx.agent.id;
   const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
