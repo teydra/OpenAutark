@@ -13,9 +13,9 @@
 // workspace's media folder (recording-media.ts, owner 20.12.2026), a step of its own in the log: a crash right after the
 // message still gets them. Then the folder goes. A step that fails is tried once more a minute later; what that, a stop or a
 // crash left here is finished at the next start (finishLeftOver).
-// Owns: that folder, the order of these steps and the message. Never: the microphone, the sign's rules, who may read a chat.
+// Owns: that folder, the order of these steps and the message. Never: the log's lines (recording-log.ts), the microphone, the sign's rules, who may read a chat.
 
-import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
@@ -34,6 +34,7 @@ import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
+import { append, blank, load, SOUND, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
 import { keepRecording } from './recording-media.ts';
 import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
@@ -56,49 +57,9 @@ const BETTER_WORDS = 4;
 const AGAIN_MS = 60_000;
 /** A recording that could not be brought into its chat in so many runs of the app is left where it is, sound and all. */
 const FINISH_TRIES = 5;
-const LOG = 'log.jsonl';
-const SOUND = 'sound.webm';
 const RATE = 16_000;
 
-interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
-interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
-/** One line of the log; together they are the recording as far as it is known. */
-type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
-interface Recording {
-  start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
-  /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
-  kept?: true;
-  /** Its summary once a model wrote it (summarise): a second try puts it in its place and asks no model again. */
-  summary?: string;
-  /** In how many runs of the app it could not be finished. */
-  failed: number;
-  /** Bytes of sound, and when the last of it came. */
-  bytes: number; lastAt: number;
-  writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
-  /** The turns a model that hears is hearing once more just now, and how many in a row it could not (better). */
-  again: Set<Promise<void>>; missedInARow: number;
-}
-
 export interface RecordingPart { turn: number; name: string; at: number; data: Uint8Array; done: boolean }
-
-/** For a file that is not there; one that cannot be read just now is no missing one, so its error stays an error. */
-function absent(error: NodeJS.ErrnoException): undefined {
-  if (error.code !== 'ENOENT') throw error;
-}
-
-/** What a line of the log adds. */
-function take(rec: Recording, line: Line): void {
-  if ('start' in line) rec.start = line.start;
-  else if ('turn' in line) rec.turns.set(line.turn, { turn: line.turn, name: line.name, at: line.at });
-  else if ('done' in line) { const turn = rec.turns.get(line.done); if (turn) turn.done = true; } else if ('heard' in line) {
-    const turn = rec.turns.get(line.heard);
-    if (turn && line.text !== undefined) turn.text = line.text;
-    else if (turn) turn.lost = true;
-  } else if ('end' in line) rec.end = { why: line.end, at: line.at, ...(line.who ? { who: line.who } : {}) };
-  else if ('failed' in line) rec.failed++;
-  else if ('kept' in line) rec.kept = true;
-  else rec.posted = line.posted;
-}
 
 export interface RecordingsOptions {
   services: () => RuntimeServices;
@@ -140,8 +101,8 @@ export class Recordings {
       log.tellRecording(conversationId, callId, device, { id, startedAt: this.s.clock.now() });
       await this.shown(conversationId, callId, id);
       const start: Start = { id, conversationId, callId, device, startedAt: this.s.clock.now(), title: plain(this.s.chats.get(conversationId)?.title ?? '') || 'Meeting', ...(wish?.trim() ? { wish: wish.trim() } : {}) };
-      const rec = this.blank(start, dir);
-      await this.append(rec, { start });
+      const rec = blank(start, dir);
+      await append(rec, { start });
       this.all.set(id, rec);
       this.watch(rec);
     } catch (error) {
@@ -169,10 +130,10 @@ export class Recordings {
     return this.write(rec, async () => {
       const known = rec.turns.get(part.turn);
       if (known?.done) return;
-      if (!known) await this.append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
+      if (!known) await append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
       if (part.data.byteLength) await appendFile(this.turnFile(rec, part.turn), part.data);
       if (!part.done) return;
-      await this.append(rec, { done: part.turn });
+      await append(rec, { done: part.turn });
       this.hearSoon(rec, part.turn);
     });
   }
@@ -192,7 +153,7 @@ export class Recordings {
     for (const name of names) {
       if (this.all.has(name)) continue;
       let rec: Recording | undefined;
-      try { rec = await this.load(path.join(this.root, name)); } catch (error) {
+      try { rec = await load(path.join(this.root, name)); } catch (error) {
         this.s.log.warn('call recording left in its folder: it cannot be read now; the next start tries again', { recording: name, error: String(error) });
         continue;
       }
@@ -217,10 +178,6 @@ export class Recordings {
 
   /** Resolves when every recording that has ended is in its chat (tests). */
   async settled(): Promise<void> { while (this.ending.size) await Promise.all(this.ending); }
-
-  private blank(start: Start, dir: string): Recording {
-    return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0, again: new Set(), missedInARow: 0 };
-  }
 
   private running(id: string, deviceKey: string): Recording {
     const rec = this.all.get(id);
@@ -282,27 +239,9 @@ export class Recordings {
     return mine;
   }
 
-  private async append(rec: Recording, line: Line): Promise<void> {
-    take(rec, line);
-    await appendFile(path.join(rec.dir, LOG), `${JSON.stringify(line)}\n`, { flush: true }); // also after a power loss: the sound means nothing without it
-  }
-
   /** As append, for a line that may be missing: the step it names is then done again after a restart. */
   private async jot(rec: Recording, line: Line): Promise<void> {
-    try { await this.append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
-  }
-
-  /** The recording in `dir`; undefined when none was begun there. Throws when it is there and cannot be read just now. */
-  private async load(dir: string): Promise<Recording | undefined> {
-    const text = await readFile(path.join(dir, LOG), 'utf8').catch(absent) ?? '';
-    const rec = this.blank({ startedAt: 0 } as Start, dir);
-    for (const line of text.split('\n')) { if (line) try { take(rec, JSON.parse(line) as Line); } catch { /* the line a crash cut off */ } }
-    if (!rec.start.id) return undefined;
-    if (!text.endsWith('\n')) await appendFile(path.join(dir, LOG), '\n').catch(() => undefined);
-    rec.lastAt = rec.start.startedAt;
-    const sound = await stat(path.join(dir, SOUND)).catch(absent);
-    if (sound) { rec.bytes = sound.size; rec.lastAt = Math.max(rec.lastAt, Math.round(sound.mtimeMs)); }
-    return rec;
+    try { await append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
   private finish(rec: Recording, why: Why, who?: string): void {
