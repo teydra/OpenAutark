@@ -405,8 +405,10 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
 
 await step('10b more than a week away, then a restart', async () => {
   if (SDK < 33) { say('not on Android 12: it asks the person after every restart anyway'); return; }
+  // A userdebug image's adbd takes every key (run 51236373370). Joining the Wi-Fi brings back the helper step 10 ended.
+  if (sh('getprop ro.build.type') !== 'user') { say('CANNOT BE SHOWN on this image: its build is', sh('getprop ro.build.type'), 'and takes every key; the user images of Android 13, 14, 16 and 17 show it'); endOther(); await wifi(true); await until(() => helper() !== '', 90_000, 1000); return; }
   await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(80_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
-  say('the build is', sh('getprop ro.build.type'), '(a userdebug one takes every key, so it can forget none) | left over:', other() || 'nothing');
+  say('left over after the restart:', other() || 'nothing');
   say('notices:', sh('dumpsys notification --noredact | grep -o "Android has forgotten Autark[^)]*" | sort -u') || 'none', '| helper:', helper() || 'none'); check(/forgotten/.test(sh('dumpsys notification --noredact')), 'the phone says that Android has forgotten Autark');
   sh('cmd statusbar expand-notifications'); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); check(await appAgain(), 'linked again');
   const row = await phoneRow(); const run = await doing('forgotten', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 500)); check(/pair/i.test(await run.said(0, 500)), 'the agent hears that the person has to pair again');
