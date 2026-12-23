@@ -2232,8 +2232,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `DEFAULT_RELAY` = `wss://telecoding-relay.onrender.com/autark`, Autark's own, mounted under `/autark` in the
   TeleCoding relay process on Render behind Cloudflare, `AUTARK_IP_HEADER=cf-connecting-ip`; a test profile –
   `WORKFORCE_TEST_DATA` or the demo engine – skips the default, `devices/connect.ts` `meetingAddress`; the copy in the
-  TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and peer port; the server shares the address it sees only between two
-  PCs that pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
+  TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and the port it is dialed at from
+  outside (the one its router opened, else its own); the server shares the address it sees only between two PCs that
+  pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
   cannot read or alter the traffic. **Protocol 2** (P5, `services/remote-relay/src/company.ts`; v1 stays served until the
   version floor): a device registers with its company certificate, the server derives the Company ID and groups presence by
   company, finds devices under the Company ID and under the Personal IDs a device answers for (its user's; on a CEO user's

@@ -44,6 +44,8 @@ export interface PortMapDeps {
   title?: string;
   /** Outside ports tried beyond the first when a router says no to it, as with a second PC in the same home (UPnP; default none). */
   spare?: number;
+  /** How far above the first port the spare ones begin (default 1: the next one). */
+  spareAt?: number;
 }
 
 /** NAT-PMP's and PCP's UDP port at the router. */
@@ -51,6 +53,8 @@ export const PMP_PORT = 5351;
 export const SSDP = { host: '239.255.255.250', port: 1900 };
 const WAN = /urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:\d/;
 export const TIMEOUT_MS = 2_000;
+/** No further outside port is tried this long after the first: a router that has gone silent holds up no stop. */
+const TRIES_MS = 2 * TIMEOUT_MS;
 
 /** An outside IPv4 address nobody outside can reach (private, carrier-grade NAT, loopback, link-local, unset). */
 export function unreachableIp(ip: string): boolean {
@@ -133,6 +137,8 @@ export class PortMap {
   /** How the last written try ended, and how many tries since ended the same. */
   private ended?: string;
   private quiet = 0;
+  /** The outside port the router gave last, until it is taken back (UPnP): a renewal asks for it first, so others keep a port that works. */
+  private kept?: number;
   constructor(deps: PortMapDeps) { this.deps = deps; }
 
   /** Maps `port` on the router; undefined when no router maps it or its outside address reaches nobody. */
@@ -236,21 +242,30 @@ export class PortMap {
     if (unreachableIp(outside)) { say({ result: 'router behind another NAT' }); return undefined; }
     const lease = this.deps.lease ?? 3600;
     const protocol = this.deps.protocol ?? 'TCP';
+    const spares = Array.from({ length: this.deps.spare ?? 0 }, (_, index) => port + (this.deps.spareAt ?? 1) + index).filter((spare) => spare <= 65_535);
+    const until = Date.now() + TRIES_MS;
     let open = port;
     let added: string | undefined;
-    for (; open <= port + (this.deps.spare ?? 0); open++) {
+    for (open of new Set([this.kept ?? port, port, ...spares])) {
       added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
         NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol, NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
         NewPortMappingDescription: this.deps.title ?? 'Autark peer', NewLeaseDuration: lease,
       });
-      if (added !== undefined) break;
+      if (added !== undefined || Date.now() > until) break;
     }
     if (added === undefined) { say({ result: 'mapping refused' }); return undefined; }
     say({ result: 'mapped' });
-    const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
+    this.kept = open;
+    const remove = async () => { this.kept = undefined; await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
     return { url: `http://${outside}:${open}`, via: 'upnp', lease, remove };
   }
 }
+
+/**
+ * The peer listener's: a second PC in the same home finds 47812 taken at the router and gets an outside port of its own,
+ * clear of those the meeting relay asks for (calls/relay/relay-host.ts: 47814 and the few after it).
+ */
+export function peerPortMap(deps: PortMapDeps): PortMap { return new PortMap({ spare: 8, spareAt: 20, ...deps }); }
 
 /** The host of an http(s) URL ('' when it is none). */
 export function hostOf(url: string): string {

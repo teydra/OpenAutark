@@ -39,6 +39,12 @@ export function localGone(ws: unknown, interfaces?: Interfaces): boolean | undef
   } catch { return undefined; }
 }
 
+/** True when a socket goes out over IPv6, where a router translates no port; false over IPv4 and when it does not tell. */
+export function overIpv6(ws: unknown): boolean {
+  const address = (ws as { _socket?: { remoteAddress?: string } } | undefined)?._socket?.remoteAddress;
+  return Boolean(address && plain(address).includes(':'));
+}
+
 /** Calls `changed` each time the print moved since the last check (every `every` ms); returns the stop. */
 export function watchNetwork(changed: () => void, options: { every?: number; print?: () => string } = {}): () => void {
   const read = () => { try { return (options.print ?? addressPrint)(); } catch { return last; } };

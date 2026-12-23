@@ -23,7 +23,7 @@ import { realTimers } from '../../flow/timers.ts';
 import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from '../../../shared/link/index.ts';
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
-import { localGone } from '../net-change.ts';
+import { localGone, overIpv6 } from '../net-change.ts';
 import { proxied } from '../../http/env-proxy.ts';
 import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
 
@@ -57,7 +57,7 @@ export class RelayClient {
   private probe?: unknown;
   private peers = new Map<string, string>();
   private findable = false;
-  private port?: number;
+  private port?: number; private outside?: number;
   /** P5: the certificate, users and removed fingerprints for protocol 2 (none: protocol 1 only). */
   private company?: RelayCompany;
   /** The server speaks protocol 2 (its challenge said `max: 2`). */
@@ -96,15 +96,15 @@ export class RelayClient {
     if (next) this.connect();
   }
 
-  /** The linked devices this PC pins (fingerprint + key), whether it accepts requests here, its peer port and (P5) its company registration. */
-  setPeers(peers: RelayPeer[], findable: boolean, port?: number, company?: RelayCompany): void {
+  /** The linked devices this PC pins (fingerprint + key), whether it accepts requests here, its peer port, (P5) its company registration and the port its router opened. */
+  setPeers(peers: RelayPeer[], findable: boolean, port?: number, company?: RelayCompany, outside?: number): void {
     const next = new Map(peers.map((peer) => [peer.fp, peer.pub]));
-    const same = findable === this.findable && port === this.port && JSON.stringify(company ?? null) === JSON.stringify(this.company ?? null)
+    const same = findable === this.findable && port === this.port && outside === this.outside && JSON.stringify(company ?? null) === JSON.stringify(this.company ?? null)
       && next.size === this.peers.size && [...next].every(([fp, pub]) => this.peers.get(fp) === pub);
     if (same) return; // device events fire often; the server hears only real changes
     this.peers = next;
     this.findable = findable;
-    this.port = port;
+    this.port = port; this.outside = outside;
     this.company = company;
     const removed = new Set(company?.removed ?? []);
     const kept = (fp: string) => this.peers.has(fp) || (this.present.get(fp)?.mate === true && !removed.has(fp));
@@ -226,7 +226,7 @@ export class RelayClient {
         }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
+        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...this.portFrame(), ...this.companyFrame() });
         return;
       }
       case 'ready':
@@ -351,7 +351,10 @@ export class RelayClient {
     };
   }
 
-  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.port ?? 0, this.v2 ? this.company ?? null : null]); }
+  /** The port that goes with the address the server sees this connection come from: the router's over IPv4, over IPv6 this PC's own. */
+  private portFrame(): { port?: number } { const port = overIpv6(this.ws) ? this.port : this.outside ?? this.port; return port ? { port } : {}; }
+
+  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.portFrame().port ?? 0, this.v2 ? this.company ?? null : null]); }
 
   /** P5: the certificate, the users answered for and the removed fingerprints – to a server of protocol 2 only. */
   private companyFrame(): Record<string, unknown> {
@@ -364,7 +367,7 @@ export class RelayClient {
     const now = this.pins();
     if (now === this.announced) return;
     this.announced = now;
-    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
+    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...this.portFrame(), ...this.companyFrame() });
   }
 
   private ask(frame: Record<string, unknown>, expect: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {

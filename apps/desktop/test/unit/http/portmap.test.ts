@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
 import { parseGateways, subnetAddress } from '../../../src/runtime/http/gateway.ts';
-import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { guessGateways, peerPortMap, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { silentLog } from '../devices/fakes.ts';
 
@@ -320,6 +320,22 @@ test('a second PC in the same home: the next outside port when it is allowed one
   await second!.remove();
   assert.deepEqual(calls.map((call) => call.split(' ').slice(0, 4).join(' ')), ['AddPortMapping UDP 47814 47814', 'AddPortMapping UDP 47815 47814', 'AddPortMapping UDP 47816 47814', 'DeletePortMapping UDP 47816']);
   assert.equal(await new PortMap({ ...upnpRouter([47812], []) }).map(47812), undefined);
+});
+
+test('a renewal asks for the outside port it already has first; once taken back, a new start begins at the first one again', async () => {
+  const taken = [47812];
+  const calls: string[] = [];
+  const map = peerPortMap(upnpRouter(taken, calls));
+  const ports = () => calls.splice(0).map((call) => call.split(' ')).map(([action, , outside, inner]) => (action === 'AddPortMapping' ? [outside, inner].join(' > ') : 'removed ' + outside));
+  const first = await map.map(47812);
+  assert.equal(first?.url, 'http://198.51.100.7:47832', 'clear of 47814 and up, which the meeting relay asks for');
+  assert.deepEqual(ports(), ['47812 > 47812', '47832 > 47812']);
+  taken.length = 0; // the PC that held it is off
+  assert.equal((await map.map(47812))?.url, first!.url, 'whoever knows the address keeps it');
+  assert.deepEqual(ports(), ['47832 > 47812']);
+  await first!.remove();
+  assert.equal((await map.map(47812))?.url, 'http://198.51.100.7:47812');
+  assert.deepEqual(ports(), ['removed 47832', '47812 > 47812']);
 });
 
 test('what the router still holds is removed although its last renewal got no answer: at a stop and at another port, not once its lease has ended', async (t) => {
