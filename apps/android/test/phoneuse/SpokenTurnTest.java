@@ -445,6 +445,7 @@ public final class SpokenTurnTest {
         f.turn.stop();
         check(f.told().equals("over") && f.spoken().quiet(5_000).told().isEmpty(), "a stop from outside: nothing more is said or started");
 
+        goesOn();
         hints();
         doubt();
         lockedPhone();
@@ -463,42 +464,46 @@ public final class SpokenTurnTest {
         return f;
     }
 
-    /** The live ear's word for an order (23.12.2026): a look before the pause, and never more than that. */
+    /** The live ear's word for an order (23.12.2026): a look before the pause, and never more than that. What it finds goes by goesOn(). */
     private static void hints() {
         // speech that does not stop: the look comes HINT_MS after the word, the order is read twice, and then it is done
         Fake f = hint(talking(false));
         check(f.speak(2_800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "the order is said first, then it is looked at, as words cut out of running talk");
         Map<String, Object> kept = said("call", "conversationId", "c1", "name", "Thomas", "text", "The offer is ready.");
-        check(f.speak(2_000).answer(kept).told().isEmpty() && f.speak(800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "it may go on: read once more with what was said since");
+        check(f.speak(2_000).answer(kept).told().isEmpty() && f.speak(1_000).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "it may go on: read once more with what was said since");
         check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "it still stands: it rings, and what was said before it is kept");
         check(hint(f).quiet(1_000).told().isEmpty() && hint(f.spoken()).quiet(1_000).told().isEmpty(), "a hint while the phone speaks or the call starts asks for nothing");
         check(f.quiet(1_000).told().equals("over") && hint(f).speak(20_000).told().isEmpty(), "nor one after the end");
 
         // "call Thomas … back tomorrow", and a sentence that only has the word in it
-        f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000);
+        f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_200);
         check(f.told().equals("look | look") && f.speak(2_000).answer(said("note", "text", "Call Thomas back tomorrow")).told().isEmpty(), "the second reading knows better: nobody is called");
         check(f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "and the turn goes on as without the hint");
         f = hint(talking(false)).speak(3_000).speak(2_000).answer(said("more"));
         check(f.told().equals("look") && f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && f.answer(said("send", "text", "All of it")).told().startsWith("send All of it"), "no order: nothing is lost, and nothing else happens");
-        f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000).speak(2_000).answer(said("call", "conversationId", "c2", "name", "Clara")).speak(1_000);
-        check(f.told().equals("look | look | look") && f.speak(2_000).answer(said("call", "conversationId", "c2", "name", "Clara")).told().endsWith("call c2"), "\"no, call Clara\": only the same order twice counts");
+        f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).speak(1_200).speak(2_000).answer(clara()).speak(1_200);
+        check(f.told().equals("look | look | look") && f.speak(2_000).answer(clara()).told().endsWith("call c2"), "\"no, call Clara\": only the same order twice counts");
         for (Object read : new Object[] { said("stop"), said("other"), said("note", "text", "Milk"), said("ask", "action", "call"), said("request", "text", ""), null })
             check(hint(talking(false)).speak(3_000).speak(2_000).answer(read).speak(8_000).told().equals("look"), "nothing but an order acts while somebody speaks: " + read);
 
         // a breath after the order: looked at there, and it waits for the whole pause as any look
         f = hint(talking(false)).speak(600).quiet(600);
         check(f.told().equals("look") && !f.amid && f.answer(thomas()).told().isEmpty() && f.quiet(600).told().equals("say Calling Thomas. | call c1"), "at a breath already, and the call after the pause");
-        f = hint(talking(false)).speak(600).quiet(600).answer(thomas()).quiet(200).speak(1_800);
-        check(f.told().equals("look") && f.speak(1_000).told().equals("look") && f.answer(said("more")).speak(5_000).told().isEmpty(), "who goes on after the breath is heard for HINT_MS before anything rings");
+        f = hint(talking(false)).speak(600).quiet(600).answer(thomas()).quiet(200).speak(3_000);
+        check(f.told().equals("look") && f.speak(200).told().equals("look") && f.answer(said("more")).speak(5_000).told().isEmpty(), "who goes on after the breath is heard for AGAIN_MS before anything rings");
+        f = talking(false).quiet(1_200).speak(1_000).answer(thomas());
+        check(hint(f).quiet(600).told().equals("look") && f.speak(400).answer(thomas()).told().isEmpty(), "\"No,\" and a breath: the ear's word brings no second reading before AGAIN_MS of talk");
 
         // a hint during a look waits for its end; two in a row are one look; and the ear asks at most every HINT_GAP_MS
         f = hint(talking(false)).speak(3_000);
         check(hint(f).speak(4_000).told().equals("look"), "never a second look while one is out");
         check(f.answer(said("more")).speak(5_800).told().isEmpty() && f.speak(400).told().equals("look"), "it is asked for after it, once the gap is over");
         f = new Fake(false, false);
-        check(hint(f.speak(1_600).quiet(600)).speak(6_000).told().equals("look") && f.answer(thomas()).speak(200).told().equals("look"), "nor while the look of the first pause is out, and right after it");
+        check(hint(f.speak(1_600).quiet(600)).speak(6_000).told().equals("look") && f.answer(said("more")).speak(200).told().equals("look"), "nor while the look of the first pause is out, and right after it");
         f = hint(hint(talking(false)).speak(1_000)).speak(3_000).speak(1_000).answer(said("more"));
         check(f.told().equals("look") && f.speak(30_000).told().isEmpty(), "two words in a row, one look");
+        f = hint(talking(false).quiet(1_200).speak(200)).speak(800).answer(thomas()).quiet(600);
+        check(f.told().equals("look") && f.speak(3_000).told().equals("look"), "a word heard before the order was read waits for the second reading: no look of its own at the next breath");
         f = talking(false);
         int looks = 0;
         for (int i = 0; i < 120; i++) { hint(f).speak(1_000); if (i % 5 == 4) hint(f).speak(4_000); if (f.told().contains("look")) { looks++; f.answer(said("more")); } }
@@ -513,39 +518,78 @@ public final class SpokenTurnTest {
         f.turn.hint(CommandWords.Kind.STOP, f.now);
         check(f.speak(10_000).told().isEmpty(), "a note or a stop does nothing before the pause, so its word is no reason to look");
 
-        // an order that a usual pause had read, while somebody speaks on: no hint is needed (a television talks over the ear)
-        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(kept);
-        check(f.told().equals("look") && f.speak(1_800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "read at the pause, and once more HINT_MS after it in the talk that goes on");
-        check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "the same order twice: it rings under a television too");
-        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(thomas()).speak(2_000).speak(1_000).answer(said("note", "text", "Call Thomas back tomorrow"));
-        check(f.told().equals("look | look") && f.speak(20_000).told().isEmpty(), "\"call Thomas … back tomorrow\": nobody is called, and nothing more is asked before the pause");
-        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(thomas()).quiet(600);
-        check(f.told().equals("look | look") && f.answer(thomas()).quiet(600).told().startsWith("say Calling Thomas."), "who stops is not kept waiting");
-
         // in doubt, after a question back, and at the second listen the rules there hold
         f = hint(talking(false)).doubted();
         check(f.speak(10_000).told().isEmpty() && hint(f).speak(10_000).told().isEmpty(), "in doubt a hint asks for nothing, neither one from before");
-        f = hint(talking(false)).speak(3_000).speak(2_000).answer(thomas()).doubted().speak(10_000);
-        check(f.told().equals("look"), "nor an order that was read once");
         f = new Fake(false, false);
         f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")))).spoken().told();
         check(hint(f.speak(400)).speak(8_000).told().isEmpty(), "\"Which Anna?\": the answer is read whole");
-        check(f.quiet(1_400).told().startsWith("look last call") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "and an order read in the middle of it is not asked for again");
         f = new Fake(false, false);
         f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")))).told();
         check(hint(f.speak(400)).spoken().speak(8_000).told().isEmpty(), "nor does a word said into the question count after it");
-        f = missed(false).spoken();
-        check(hint(f.speak(400)).speak(8_000).told().isEmpty(), "after \"I did not understand that.\" too");
-        check(f.quiet(1_400).told().startsWith("look") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "and there an order in the middle waits for the pause");
+        check(hint(missed(false).spoken().speak(400)).speak(8_000).told().isEmpty(), "after \"I did not understand that.\" too");
 
         // on the locked phone it waits for the unlocking as ever, also when the phone locks in between
-        f = hint(talking(true)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000).speak(2_000).answer(thomas());
+        f = hint(talking(true)).speak(3_000).speak(2_000).answer(thomas()).speak(1_200).speak(2_000).answer(thomas());
         check(f.told().equals("look | look | say Unlock the phone, then the call starts. | call c1"), "locked: it says that it has to be unlocked");
         f = hint(talking(false)).speak(3_000);
         int before = f.turn.looks();
         f.turn.lock(false, f.now, f.spokeAt);
-        check(f.answer(before, thomas()).speak(2_000).told().equals("look | look"), "locked meanwhile: read again, the old answer counts for nothing");
-        check(f.answer(thomas()).speak(1_000).told().equals("look") && f.speak(2_000).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
+        check(f.answer(before, thomas()).speak(2_000).told().equals("look | look") && f.amid, "locked meanwhile: read again, the old answer counts for nothing");
+        check(f.answer(thomas()).speak(1_200).told().equals("look") && f.speak(2_000).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
+    }
+
+    /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */
+    private static Fake readIn(Fake f, Object first) { return f.speak(1_600).quiet(600).speak(1_000).answer(first); }
+    private static Map<String, Object> clara() { return said("call", "conversationId", "c2", "name", "Clara"); }
+
+    /** An order counts while somebody speaks on (23.12.2026): only when it is read again with AGAIN_MS of talk behind it. */
+    private static void goesOn() {
+        Map<String, Object> kept = said("call", "conversationId", "c1", "name", "Thomas", "text", "The offer is ready.");
+        Fake f = readIn(new Fake(false, false), kept);
+        check(f.told().equals("look") && f.speak(2_000).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "read again once 3 s of talk followed, as words cut out of it");
+        check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "it still stands: it rings under a television too, and what was said before it is kept");
+        Object monday = said("join", "conversationId", "m1", "name", "Monday");
+        check(readIn(new Fake(false, false), thomas()).speak(2_200).speak(6_000).told().equals("look | look"), "never once more while that reading is out");
+        check(readIn(new Fake(false, false), monday).speak(2_200).speak(1_000).answer(monday).told().endsWith("call m1"), "a meeting too");
+
+        // "no, wait, call Clara": a breath after the "no" is too soon, the order still stands there
+        f = readIn(new Fake(false, false), thomas()).quiet(600);
+        check(f.told().equals("look | look") && !f.amid && f.speak(400).answer(thomas()).told().isEmpty(), "read at the breath after \"No\", and he speaks on: nobody is called");
+        check(f.speak(2_600).told().isEmpty() && f.speak(200).told().equals("look") && f.speak(1_000).answer(clara()).told().isEmpty(), "3 s of talk from there on, and now it is somebody else: once more");
+        check(f.speak(2_000).told().isEmpty() && f.speak(200).told().equals("look") && f.speak(400).answer(clara()).told().equals("say Calling Clara. | call c2"), "only the same order twice counts");
+        f = new Fake(false, false).speak(1_600).quiet(1_000).speak(200).answer(thomas());
+        check(f.speak(2_800).told().equals("look") && f.speak(200).told().equals("look"), "the 3 s begin with the talk, not with the look");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200).speak(2_000).answer(said("note", "text", "Call Thomas back tomorrow"));
+        check(f.told().equals("look | look") && f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "\"... back tomorrow\": nobody is called, and the next pause looks as ever");
+        for (Object read : new Object[] { said("stop"), said("other"), said("note", "text", "Milk"), said("ask", "action", "call", "conversationId", "c1"), said("more"), said("call"), null })
+            check(readIn(new Fake(false, false), read).speak(20_000).told().equals("look"), "nothing but an order is read again: " + read);
+
+        // who stops is not kept waiting
+        f = readIn(new Fake(false, false), thomas()).quiet(600);
+        check(f.told().equals("look | look") && f.answer(thomas()).quiet(600).told().startsWith("say Calling Thomas."), "a pause ends it as ever");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200);
+        check(f.amid && f.quiet(1_000).answer(thomas()).told().equals("look | look") && f.quiet(200).told().startsWith("say Calling Thomas."), "also one that falls into the second reading");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more"));
+        check(f.told().equals("look | look") && f.quiet(400).told().equals("look") && !f.amid && f.quiet(1_000).answer(thomas()).told().startsWith("say Calling Thomas."), "cut-off words that were no order are read whole once it is quiet");
+        check(readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more")).quiet(400).quiet(1_000).answer(said("more")).quiet(5_000).told().equals("look | look | look"), "and once is enough");
+
+        // in doubt, after a question back, and at the second listen the rules there hold
+        check(readIn(new Fake(false, false), thomas()).doubted().speak(10_000).told().equals("look"), "in doubt nothing is read again");
+        Object anna = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));
+        f = new Fake(false, false).speak(1_600).quiet(1_400).answer(anna).spoken().speak(400).quiet(1_400);
+        check(f.told().endsWith("look last call[a, b]") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "\"Which Anna?\": the answer is read whole");
+        f = missed(false).spoken().speak(400).quiet(1_400);
+        check(f.told().startsWith("look") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "after \"I did not understand that.\" too");
+
+        // on the locked phone it waits for the unlocking as ever, also when the phone locks in between
+        f = readIn(new Fake(false, true), thomas()).speak(2_200).speak(1_000).answer(thomas());
+        check(f.told().equals("look | look | say Unlock the phone, then the call starts. | call c1"), "locked: it says that it has to be unlocked");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200);
+        int before = f.turn.looks();
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.answer(before, thomas()).speak(1_000).told().equals("look | look | look"), "locked meanwhile: the old answer counts for nothing");
+        check(f.answer(thomas()).told().isEmpty() && f.speak(2_200).told().equals("look") && f.speak(400).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
     }
 
     /** The hearing found no "Hey Autark" (23.12.2026): the take goes on while somebody speaks, and the PC judges it. */

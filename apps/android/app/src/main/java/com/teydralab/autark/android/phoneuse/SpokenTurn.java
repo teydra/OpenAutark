@@ -26,13 +26,14 @@
 // usual; "no", the room's talk or a television, ends the take and nothing of it is kept; anything else listens on, and what was said
 // waits unsent once the person is finished – also when the PC gives no answer: a person never loses words without knowing it. A
 // television never pauses, so after DOUBT_MS it is judged as it stands. A tap on Send or on the mic is somebody meaning it (meant).
+// An order read while somebody still speaks – the person or a television behind him – may go on ("call Thomas … back tomorrow", "… no,
+// Clara"): once AGAIN_MS of talk have followed it the words are read again, all of them, and only the same order then acts. Until
+// 23.12.2026 such an answer was dropped: with a television on, the PC had the call 1 to 5 seconds after it was said, and the phone rang
+// only when the television stopped. A breath is too soon for that: after the single word "No" the order still stood there, and it would have rung.
+// Neither holds in doubt, after a question back or after "I did not understand that.": there the words are few and have rules of their own.
 // The live ear (hint; 23.12.2026) hears the word of a call or a meeting while somebody still speaks, or a television does: then the words
 // so far are looked at at the next breath, or HINT_MS after that word, and not only at a pause. It is a hint: the PC reads the real
-// words, and what it does not read as an order changes nothing.
-// An order read while somebody still speaks, whatever look read it, may go on ("call Thomas … back tomorrow"), so HINT_MS later the words
-// are read once more, and only the same order twice acts. Until 23.12.2026 such an answer was dropped: with a television on, the PC had
-// the call 1 to 5 seconds after it was said, and the phone rang only when the television stopped. Neither holds in doubt, after a
-// question back or after "I did not understand that.": there the words are few and have rules of their own.
+// words, what it does not read as an order changes nothing, and what it does read has to be read again like any order in running talk.
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
@@ -121,7 +122,9 @@ final class SpokenTurn {
     static final long DOUBT_MS = 60_000;
     /** … and this long an answer may take, there and anywhere: hearing a minute again, and the PC's reading. Then there is none. */
     static final long JUDGE_MS = 30_000;
-    /** After an order's first word it has been said ("call … Thomas Berger"), also when no breath follows it; so long, too, an order that was read may still go on. */
+    /** So much has to be said after an order that was read in running talk before it is read again: enough for a "no, wait, Clara instead" to show. */
+    static final long AGAIN_MS = 3_000;
+    /** After an order's first word it has been said ("call … Thomas Berger"), also when no breath follows it. */
     static final long HINT_MS = 3_000;
     /** Between two looks a hint asked for. A television says such a word up to twice a minute, and the PC hears a person 120 times in ten
      *  minutes (rpc-voice.ts): half of that at most is the ear's, the pauses need the rest. A hint in between waits, it is not lost. */
@@ -157,10 +160,12 @@ final class SpokenTurn {
     private boolean doubt, limit; // whether the words are for Autark is open; and it lasted so long that they are judged as they stand
     private long doubtAt;
     private boolean unsure; // the PC read words in doubt and did not say that they are none for Autark: they are kept
+    private String order; // the order the PC read while somebody still spoke: it acts when it is read again
+    private long went; // when talk first went on after the last look (0: not yet)
+    private boolean again; // the look that is out reads such an order again
+    private boolean amid; // … or was asked for by a hint, and falls into the middle of talk: the words are cut off there
     private long hinted, hintLooked = -HINT_GAP_MS; // when the live ear last heard an order's word that no look has read yet (0: none), and the last look for one
     private boolean hint; // the look that is out was asked for by it
-    private boolean amid; // … and falls into the middle of talk: the words are cut off there
-    private String order; // the order the PC read while somebody still spoke: it acts when it is read again
     private String unnamed; // what the last line is on a locked phone, when it has a name in it
 
     SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
@@ -261,6 +266,7 @@ final class SpokenTurn {
         }
         if (phase != Phase.LISTENING) return;
         talked |= spoke;
+        if (went == 0 && spokeAt > looked) went = now;
         if (limit) {
             if (now - looked >= JUDGE_MS) { unsure |= talked; finish(null, ""); } // no answer: as if the PC could not tell
             return;
@@ -274,20 +280,24 @@ final class SpokenTurn {
             if (now - looked >= JUDGE_MS) answer(looks, null, now, spokeAt); // it does not come back
             return;
         }
+        if (order != null && !looking && went > 0 && now - went >= AGAIN_MS) { look(now, spokeAt, false); return; }
         if (!looking && spokeAt <= looked) hinted = 0; // nobody near spoke since the last look: it read that word, or the word was the room's
-        if (hinted > 0 && !looking && (order != null || now - hintLooked >= HINT_GAP_MS) && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, spokeAt, false); return; }
+        if (hinted > 0 && !looking && now - hintLooked >= HINT_GAP_MS && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, spokeAt, false); return; }
+        boolean more = spokeAt > looked || amid && !looking; // words cut off in running talk are read whole once it stops
         long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
-        if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, spokeAt, action != null); // an answer to a question is short: read whole at once
+        if (more && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, spokeAt, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, spokeAt, false);
         else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
         else if (quiet >= end) look(now, spokeAt, true);
     }
 
     private void look(long now, long spokeAt, boolean end) {
+        again = order != null && !end && went > 0 && now - went >= AGAIN_MS;
         hint = hinted > 0;
         if (hint) hintLooked = now;
         hinted = 0;
-        amid = hint && !end && now - spokeAt < EARLY_MS;
+        amid = (again || hint) && !end && now - spokeAt < EARLY_MS;
+        went = 0;
         looks++;
         early = false;
         soon = null;
@@ -327,16 +337,16 @@ final class SpokenTurn {
             return;
         }
         looking = false;
-        String before = order;
+        String before = again ? order : null;
         order = null;
         boolean only = first;
         first = false;
         if (phase == Phase.LISTENING && spokeAt > looked && !end) { // the sentence was not finished: the next pause looks again
             String heard = open() && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
             if (heard == null) return;
-            if (!heard.equals(before)) { // … or HINT_MS after this one, for an order: does it still stand with what was said since?
+            if (!heard.equals(before)) { // … or for an order AGAIN_MS of talk do: does it still stand with what was said since?
                 order = heard;
-                hinted = looked;
+                hinted = 0; // that look reads everything, a word heard meanwhile too
                 return;
             }
         }
