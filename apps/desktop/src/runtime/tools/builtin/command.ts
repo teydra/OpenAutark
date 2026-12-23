@@ -208,12 +208,12 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
     const { values: extra, mask } = await resolveMasked(ctx, env); // at spawn, never earlier
     return ctx.signal.aborted || cut() ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
   };
-  const notStarted = () => { const why = cut(); return textResult(why ? `Stopped before the command started: its task was ${why}.${goesOn(why)}` : NOT_STARTED, true); };
+  const notStarted = (why = cut()) => textResult(why ? `Stopped before the command started: its task was ${why}.${goesOn(why)}` : NOT_STARTED, true);
   let answered = false; // the call's step is its own only until it answers
   const working = () => { if (input.soft && !answered) call.waiting?.(undefined); };
   const queue = ctx.services.heavyCommands;
-  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, notStarted, working) : await start();
-  if (!run) return notStarted();
+  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, () => notStarted(), working) : await start().catch((error: unknown) => { turn?.free(); throw error; });
+  if (!run) { turn?.free(); return notStarted(); }
   if (run.started() === undefined) {
     input.waits?.(run.started, run.turn);
     if (input.soft) call.waiting?.(commandWords(call, input.command).queued);
@@ -225,9 +225,9 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   if (early) { turn?.free(); return early as ToolOutput; }
   const over = ended(); // no list held it until here, so the drop itself did not reach it
   if (over) {
-    const sofar = run.sofar();
+    const [started, sofar] = [run.started(), run.sofar()];
     run.stop(); turn?.free();
-    return textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
+    return started === undefined ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };

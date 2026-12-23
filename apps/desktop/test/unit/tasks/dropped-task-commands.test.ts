@@ -3,7 +3,7 @@
 // ends what ran when it came (tools/work-task.ts): what starts later goes on, until a later drop. A pause ends all of it.
 // Owns: these assertions, for background commands, held ones and cloud jobs. Never: a real shell, a real cloud machine.
 
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,9 +51,10 @@ function world(t: TestContext) {
     ...(byPart ? { split: { splitId: 'spl_one', parentTaskId: task.id } } : { taskId: task.id }),
   }) as unknown as ToolContext;
   const run = async (args: Record<string, unknown>, byPart?: boolean) => {
-    const pending = exec.run(args as never, ctx(byPart));
+    const call = ctx(byPart);
+    const pending = exec.run(args as never, call);
     await ticks();
-    return { child: children.at(-1)!, pending };
+    return { child: children.at(-1)!, pending, tied: () => getEventListeners(call.signal, 'abort').length };
   };
   const background = async (byPart?: boolean) => { const one = await run({ command: 'npm test', background: true }, byPart); await one.pending; return one.child; };
   let turns = 0;
@@ -183,6 +184,35 @@ for (const [how, word, end] of MEANWHILE) {
     assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
   });
 
+  test(`a command that still waits for memory at the end of its first wait when its task is ${how} says that it never started`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const w = world(t);
+    const free = memory(w);
+    const one = await w.run({ command: 'npm test' });
+    await end(w);
+    t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+    const out = await one.pending;
+    assert.equal(out.isError, true);
+    assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+    await free();
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
+  });
+
+  test(`a command whose secret is still read when its task is ${how} never starts, and nothing of it stays tied to the turn`, async (t) => {
+    const w = world(t);
+    let read = () => {};
+    const secrets = { list: () => [{ id: 'sec_one', name: 'Key' }], use: () => new Promise<string>((resolve) => { read = () => resolve('a-long-value'); }), redact: (text: string) => text };
+    Object.assign(w.ctx().services, { secrets });
+    const one = await w.run({ command: 'rg -n needle src', env: { KEY: 'secret://sec_one' } });
+    assert.equal(one.tied(), 1);
+    await end(w);
+    read();
+    assert.match(said(await one.pending), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
+  });
+
   test(`a cloud job whose task is ${how} while its files are read is not given to the machine`, async (t) => {
     const w = world(t);
     const { jobs, kept, call } = cloud(w, () => end(w));
@@ -223,6 +253,20 @@ test('the person\'s Stop of a turn on a task that is done by now ends what its a
   assert.deepEqual([after.ended(), jobs.list()[0].state], [true, 'stopped']);
   assert.equal(w.h.tasks.get(w.task.id)!.status, 'done');
 });
+
+for (const by of ['human', 'ag_two']) {
+  test(`a turn that is cut because ${by === 'human' ? 'the person' : 'a colleague'} marked its task done leaves its server and its cloud job running`, async (t) => {
+    const w = world(t);
+    const { jobs, call } = cloud(w);
+    const server = await w.background();
+    assert.notEqual((await call()).isError, true);
+    w.h.tasks.finish(w.task.id, { status: 'done', summary: 'Built' }, by);
+    await ticks();
+    w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome: 'stopped', progressed: true });
+    await ticks();
+    assert.deepEqual([server.ended(), jobs.list()[0].state], [false, 'queued']);
+  });
+}
 
 test('a command given while its task is stopped already still starts after its wait for memory and gives its result', async (t) => {
   const w = world(t);
