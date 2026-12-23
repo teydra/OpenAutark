@@ -287,11 +287,16 @@ test('a phone a CEO took out is paired again at a member\'s PC, its clock behind
   assert.ok(b.dev.numbers.device(back)!.addedAt > at, 'dated after the removal');
   await level(a, b);
   everywhere([a, b], [back], 'by the member');
+  // in use it is Bea's, and Accept gives it to nobody else (remote/accept.ts): the CEO takes it out first
   b.clock.advance(3_600_000);
   later([a, b]);
+  a.dev.company.remove(a.dev.numbers.device(back)!.key);
+  await level(a, b);
+  everywhere([a, b], [], 'taken out again');
   const own = await pair(a, { keys });
   await level(a, b);
-  everywhere([a, b], [own], 'once more');
+  everywhere([a, b], [own], 'by the CEO');
+  for (const pc of [a, b]) assert.equal(pc.dev.numbers.device(own)!.user, a.dev.numbers.self()!.user, `the CEO's at ${pc.dev.name}`);
 });
 
 test('a phone that left before a CEO took it out, that PC\'s clock behind: paired again later than the removal', async () => {
