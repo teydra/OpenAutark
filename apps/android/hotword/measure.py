@@ -31,7 +31,8 @@ def calls(voices, sounds, part, work, most):
     from sounds import Place, loud
     from speak import clips
     os.makedirs(f"{work}/clips", exist_ok=True)
-    rng, place = np.random.default_rng(20261223), Place(sounds, part)
+    rng, place = np.random.default_rng(int(os.environ.get("SEED", 20261223))), Place(sounds, part)
+    taken = {l[6] for l in lines(os.environ.get("NOT", ""))}
     with open(f"{work}/clips.tsv", "w", encoding="utf-8") as to:
         for path in sorted(glob.glob(f"{voices}/*-yes.npy")):
             name = os.path.basename(path)[:-8]
@@ -39,7 +40,8 @@ def calls(voices, sounds, part, work, most):
             for kind in ("yes", "near"):
                 sound, about = clips(f"{voices}/{name}-{kind}")
                 read = dict((int(l[0]), l[1] if len(l) > 1 else "") for l in lines(f"{voices}/{name}-{kind}.txt"))
-                for k in np.sort(rng.permutation(len(about))[:int(most)]):
+                free = [int(k) for k in rng.permutation(len(about)) if f"{name}-{kind}-{k}" not in taken]
+                for k in sorted(free[:int(most)]):
                     a, n, end, who = (int(v) for v in about[k])
                     said, begin = n if end < 0 else end, int(rng.uniform(1.6, 2.6) * RATE)
                     clean = np.zeros(begin + n + int(4.2 * RATE), np.float32)

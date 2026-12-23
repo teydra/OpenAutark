@@ -218,6 +218,36 @@ train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise ove
   # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
   timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
   lap trained; ls -la out ;;
+takes) # takes: the sound around every hit of wide1, in the calls and hours of Builder's measurement (test) and in others to choose by
+  space; venv ear sherpa-onnx numpy scipy soundfile pyarrow; ears; fetch base sound; fetch wide1 trained; R=$W/root; mkdir -p "$R/hours" nets said more
+  BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK R
+  fetch others-supertonic-de said/de; for l in en xx; do fetch "others-supertonic-$l" "said/$l"; done
+  one() { d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); if get "$2" -o "$f" && go ear measure.py hours "$f" "$d/h.raw" "$3"; then mv "$d/h.raw" "$R/hours/$1.raw"; else echo "LEFT OUT $1"; fi; rm -rf "$d"; }; export -f one
+  Y=$HF/datasets/espnet/yodas/resolve/main/data
+  go ear split.py talk choose | grep -- '-de-' | awk '{ print $0, 3 }' | xargs -P 2 -L 1 bash -c 'one "$@"' _; ls "$R/hours"; [ "$(ls "$R/hours" | wc -l)" = 2 ]
+  for f in "$R"/hours/*.raw; do ln -s "$f" "sound/talk-$(basename "$f" .raw).pcm"; done
+  { go ear split.py talk choose | grep -- '-en-'; for n in 101 102 103 104 105 106; do echo "more-yodas-de-$n $Y/de000/audio/00000$n.tar.gz"; done; for n in 101 102; do echo "more-yodas-en-$n $Y/en000/audio/00000$n.tar.gz"; done; } | awk '{ print $0, 3 }' | xargs -P 3 -L 1 bash -c 'one "$@"' _
+  # the second set stands in other rooms, music and television than the first
+  ln -s "$W/sound/rooms-train.npy" more/rooms-choose.npy; ln -s "$W/sound/music-train.pcm" more/music-choose.pcm; ln -s "$W/sound/noise-train.pcm" more/noise-choose.pcm
+  for f in "$R"/hours/more-*.raw "$R"/hours/choose-*-en-*.raw; do ln -s "$f" "more/talk-choose-$(basename "$f" .raw).pcm"; done
+  ln -s "$W/sound/music-choose.pcm" "$R/hours/choose-music.raw"; ln -s "$W/sound/music-train.pcm" "$R/hours/more-music.raw"; ls -laL "$R/hours"; lap hours there
+  go ear measure.py calls "$W/said/de" "$W/sound" choose "$R/test" 60
+  SEED=20261224 NOT=$R/test/clips.tsv go ear measure.py calls "$W/said/de" "$W/more" choose "$R/de" 60
+  for l in en xx; do SEED=20261225 go ear measure.py calls "$W/said/$l" "$W/more" choose "$R/$l" 30; done; wc -l "$R"/*/clips.tsv; lap calls made
+  for v in 0.66 0.56 0.30; do go ear measure.py limit "$W/trained/hey_autark.bin" "$W/nets/$v.bin" $v; done
+  { for v in 0.66 0.56; do echo "test $v clips"; done; for g in de en xx; do echo "$g 0.66 clips"; done
+    for v in 0.66 0.56 0.30; do for f in "$R"/hours/choose-*.raw; do case $f in *-en-*) ;; *) echo "test $v $(basename "$f" .raw)" ;; esac; done; done
+    for f in "$R"/hours/more-*.raw "$R"/hours/choose-*-en-*.raw; do echo "de 0.30 $(basename "$f" .raw)"; done; } > jobs; cat jobs
+  xargs -P 4 -L 1 bash -c 'set -e; h=$R/$0/hits/$1; mkdir -p "$h"
+    if [ "$2" = clips ]; then ear clips "$W/nets/$1.bin" "$BACK" "$R/$0/clips" "$W/wavs/$0/$1/clips" > "$h/clips.tsv"
+    else ear stream "$W/nets/$1.bin" "$BACK" 2500 "$R/hours/$2.raw" "$W/wavs/$0/$1/$2" > "$h/set-$2.tsv"; fi' < jobs; lap listened
+  ear/bin/python -I "$HERE/textcheck.py" keep "$R" "$W/out"
+  for g in test de en xx; do mkdir -p "out/$g"; cp "$R/$g/clips.tsv" "out/$g/"; cp -r "$R/$g/hits" "out/$g/"; done; du -sh out ;;
+cuts) # cuts <artifact of takes> <shard>/<of> <groups> <most wrong ones of each group, 0 all> <cut,...>: textcheck.py read
+  space; venv ear sherpa-onnx numpy soundfile; fetch "$2" takes
+  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  export CALL=$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav; lap ready
+  ear/bin/python -I "$HERE/textcheck.py" read "$W/parakeet" "$W/takes" "$W/out" "$3" "$4" "$5" "$6"; lap read ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"
