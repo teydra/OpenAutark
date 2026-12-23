@@ -289,6 +289,37 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
 });
 
+test('startLive: a call that takes the place of a running one and cannot start leaves no call shown, and nothing muted', async () => {
+  const refused = harness();
+  const other = harness({ transport: 'socket' });
+  const none = { ...refused.deps, call: (async () => { throw new Error('This call has ended.'); }) as MediaLegDeps['call'] };
+  for (const [deps, why] of [[none, /has ended/], [other.deps, /another voice/]] as const) {
+    const first = harness();
+    await startLive(CHAT, () => undefined, null, undefined, first.deps);
+    setCallMuted(true);
+    const next = startLive('ch_next', () => undefined, null, undefined, deps);
+    assert.equal(realtimeChat.peek(), CHAT, 'no gap while the next one starts: a phone\'s app pauses a page without a voice');
+    await assert.rejects(next, why);
+    assert.deepEqual([realtimeChat.peek(), callMuted.peek()], [null, false]);
+    assert.deepEqual(first.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+  }
+});
+
+test('startLive: hung up while the next call was still asked for, its late failure touches nothing: another voice stays muted', async () => {
+  const first = harness();
+  await startLive(CHAT, () => undefined, null, undefined, first.deps);
+  let refuse: (error: Error) => void = () => undefined;
+  const asked = { ...harness().deps, call: (() => new Promise((_, reject) => { refuse = reject; })) as MediaLegDeps['call'] };
+  const next = startLive('ch_next', () => undefined, null, undefined, asked);
+  stopRealtime();
+  setCallMuted(true); // the person is in a meeting or a voice conversation by now, which share the one Mute
+  try {
+    refuse(new Error('This call has ended.'));
+    await assert.rejects(next, /has ended/);
+    assert.deepEqual([realtimeChat.peek(), callMuted.peek()], [null, true]);
+  } finally { setCallMuted(false); }
+});
+
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
   {
@@ -437,6 +468,70 @@ test('media leg: its open microphone stands ready for the meeting\'s recorder �
   assert.equal(callMicrophone.value, h.mics[1].stream);
   leg.stop();
   assert.equal(callMicrophone.value, null);
+});
+
+/** The leg's one sender, whose swaps end when the test says so. */
+function slowSender(peer: FakePeer) {
+  const swaps: Array<{ track: FakeTrack; done(): void; refuse(): void }> = [];
+  const sender = { track: peer.added[0], replaceTrack: (track: unknown) => new Promise<void>((resolve, reject) => { swaps.push({ track: track as FakeTrack, done: () => { sender.track = track; resolve(); }, refuse: () => reject(new Error('InvalidStateError')) }); }) };
+  peer.getSenders = () => [sender] as unknown as ReturnType<FakePeer['getSenders']>;
+  return { sender, swaps };
+}
+
+test('media leg: Mute while another microphone is swapped in holds for the new one too, and so does taking it back', async () => {
+  setCallMuted(false);
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const { swaps } = slowSender(h.peer);
+  try {
+    let swapped = leg.setInput('mic-2');
+    await settle();
+    setCallMuted(true);
+    swaps[0].done();
+    await swapped;
+    assert.deepEqual([h.mics[1].stream.tracks[0].enabled, h.mics[0].stream.tracks[0].stopped], [false, true]);
+    swapped = leg.setInput('mic-3');
+    await settle();
+    setCallMuted(false);
+    swaps[1].done();
+    await swapped;
+    assert.equal(h.mics[2].stream.tracks[0].enabled, true);
+  } finally { setCallMuted(false); leg.stop(); }
+});
+
+test('media leg: a new microphone that is not used closes again – the swap is refused, the call ends during it, or another was picked meanwhile', async () => {
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const { swaps } = slowSender(h.peer);
+  const track = (index: number) => h.mics[index].stream.tracks[0];
+  const refused = leg.setInput('mic-2');
+  await settle();
+  swaps[0].refuse();
+  await assert.rejects(refused);
+  assert.deepEqual([track(0).stopped, track(1).stopped], [false, true], 'the old one goes on');
+
+  const opening: Array<() => void> = [];
+  const open = h.deps.mic;
+  h.deps.mic = async (constraints) => { await new Promise<void>((resolve) => { opening.push(resolve); }); return open(constraints); };
+  const slow = leg.setInput('mic-3');
+  const last = leg.setInput('mic-4');
+  opening[1]();
+  await settle();
+  swaps[1].done();
+  await last;
+  opening[0]();
+  await slow;
+  assert.deepEqual([track(2).stopped, track(3).stopped, swaps.length], [false, true, 2], 'the last pick wins, whichever opens first');
+
+  h.deps.mic = open;
+  const late = leg.setInput('mic-5');
+  await settle();
+  leg.stop();
+  swaps[2].done();
+  await late;
+  assert.deepEqual([track(4).stopped, callMicrophone.peek()], [true, null], 'nothing stays open after the call');
 });
 
 test('mouth: a second connection offers with the agentId, hears nobody, and plays on the same speaker', async () => {

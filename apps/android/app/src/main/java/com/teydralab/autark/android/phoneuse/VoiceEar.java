@@ -17,6 +17,9 @@ final class VoiceEar {
     /** How much quieter than the person's loudest lately still counts as them (0.2: 14 dB). Measured 22.12.2026 on 200 takes per
      *  language: from 0.3 on a person's own soft words count as a pause, below 0.15 a television in the room never becomes one. */
     static final float NEAR = 0.2f;
+    /** After the hit the phone vibrates (WakeLine.woke): until the motor starts, runs and stands still again. The listener reads
+     *  its microphone seldom, so the hit is noticed up to REST_MS after its place in the sound. */
+    static final int HUM_MS = 400 + (int) LiveMic.REST_MS;
     /** The loudest fades, about 1 dB in 5 s: a person may turn away or walk off. */
     private static final float FADE = 0.99926f;
     private static final int CONTEXT = 64, WINDOW = 256, HOP = 128, BINS = WINDOW / 2 + 1, FRAMES = 4, CELLS = 128;
@@ -73,6 +76,7 @@ final class VoiceEar {
     private int filled = CONTEXT;
     private float[] state = new float[CELLS], cell = new float[CELLS];
     private float own;
+    private long at, humFrom, humTo;
 
     /** `net`: silero_vad.bin. */
     VoiceEar(byte[] net) {
@@ -95,18 +99,24 @@ final class VoiceEar {
         boolean heard = false;
         for (int i = 0; i < count; i++) {
             sound[filled++] = block[i] / 32768f;
+            at++;
             if (filled < CONTEXT + BLOCK) continue;
             heard |= near(likely());
         }
         return heard;
     }
 
+    /** From sample `from` to `to`, counted from the first, the phone itself vibrates (WakeLine.woke). In its own microphone that can
+     *  be louder than the person, and the net often takes it for a voice. A pause then begins a moment later, no more: how loud the
+     *  person is it does not say, else whoever speaks softly after it would be nobody. */
+    void humming(long from, long to) { humFrom = from; humTo = to; }
+
     /** A voice, and as near as the one that began. */
     private boolean near(float likely) {
         own *= FADE;
         if (likely < LIKELY) return false;
         float level = level();
-        own = Math.max(own, level);
+        if (at <= humFrom || at - BLOCK - CONTEXT >= humTo) own = Math.max(own, level);
         return level >= NEAR * own;
     }
 
@@ -175,5 +185,6 @@ final class VoiceEar {
         Arrays.fill(cell, 0);
         filled = CONTEXT;
         own = 0;
+        at = 0;
     }
 }

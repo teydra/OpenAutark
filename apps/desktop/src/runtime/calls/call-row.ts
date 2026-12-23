@@ -147,12 +147,12 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
 /**
  * What a join or leave note does to the row this PC holds. A note never says who has a sound: this PC, the one writer, gives it
  * to a person's first leg or to the leg whose handoff saw the sound where it still is. The existing sound is pinned first, so a newcomer never takes it.
- * A newcomer who could not see it ends a recording that runs.
+ * A newcomer who could not see it ends a recording that runs. `also`: further legs that leave with this one (phone-legs.ts).
  */
-export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }): CallRecord {
+export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }, also: readonly CallJoin[] = []): CallRecord {
   if (noted.recording) return recordingNoted(record, noted.device, noted.recording);
   const who = callHolder(noted.device), person = noted.device.personId;
-  if (noted.left) return withoutDevices(record, [who]);
+  if (noted.left) return withoutDevices(record, [who, ...also.map(callHolder)]);
   const had = person ? soundLeg(record, person) : undefined;
   const known = callMember(record, who);
   const all = known ? signsAs(record, who, noted.device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), noted.device] };

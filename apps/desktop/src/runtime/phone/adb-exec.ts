@@ -12,10 +12,15 @@ export interface ExecResult { code: number | null; stdout: Uint8Array; stderr: s
 export interface ExecOptions { timeoutMs: number; maxBytes: number; stdin?: string }
 export type AdbExec = (command: string, args: string[], options: ExecOptions) => Promise<ExecResult>;
 
-/** Whether adb's server runs on this PC already: its port answers. The first adb command would start one. */
-export function adbServerRuns(port = Number(process.env.ANDROID_ADB_SERVER_PORT) || 5037): Promise<boolean> {
+/** adb's word for a socket that is a file. On a phone every app reaches 127.0.0.1, so adb gets files there (adb-here.ts). */
+export const SOCKET_FILE = 'localfilesystem:';
+
+/** Whether adb's server runs here already: its port answers, on a phone its file. The first adb command would start one. */
+export function adbServerRuns(port?: number, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  const at = port === undefined && env.ADB_SERVER_SOCKET?.startsWith(SOCKET_FILE) ? { path: env.ADB_SERVER_SOCKET.slice(SOCKET_FILE.length) }
+    : { host: '127.0.0.1', port: port ?? (Number(env.ANDROID_ADB_SERVER_PORT) || 5037) };
   return new Promise((resolve) => {
-    const socket = net.connect({ host: '127.0.0.1', port });
+    const socket = net.connect(at);
     const end = (runs: boolean) => { socket.destroy(); resolve(runs); };
     socket.setTimeout(1000, () => end(false));
     socket.once('connect', () => end(true));
@@ -27,7 +32,7 @@ export function adbServerRuns(port = Number(process.env.ANDROID_ADB_SERVER_PORT)
 export function spawnAdb(supervisor: Pick<Supervisor, 'spawn'> | undefined, command: string, args: string[], options: ExecOptions): Promise<ExecResult> {
   if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
   return new Promise<ExecResult>((resolve, reject) => {
-    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs });
+    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs, leavesServer: true });
     lease.child.stdin?.on('error', () => undefined); // adb went before it read everything: its exit code says why
     if (options.stdin !== undefined) lease.child.stdin?.end(options.stdin);
     const chunks: Buffer[] = [];

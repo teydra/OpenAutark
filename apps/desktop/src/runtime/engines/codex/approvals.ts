@@ -17,7 +17,7 @@ import type { SecurityService } from '../../security/service.ts';
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import { isRecord, str } from '../shared.ts';
 import type { TurnAccess } from './isolation.ts';
-import { gateNative, nativeFingerprint, secureService, WaitedSteps, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
+import { gateNative, maskedSummary, nativeFingerprint, secureService, WaitedSteps, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
 
 export const APPROVAL_METHODS = new Set([
@@ -122,7 +122,7 @@ export class CodexGate {
     const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
     this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
     const steer = result.ok ? result.note : result.text;
-    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer, ...(step ? { summary: step.summary } : {}) } : {}) };
+    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer, ...(step ? { summary: maskedSummary(this.security, step.summary) } : {}) } : {}) };
   }
 
   /** The request as a step: which kind of the shared native table it is (security/native-needs.ts), its files, site and line. */

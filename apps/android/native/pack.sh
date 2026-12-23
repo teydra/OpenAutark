@@ -34,5 +34,5 @@ for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do
 done
 # Not .tar.gz: the packaging tool unpacks a .gz among the assets and drops the ending.
 cp "$runtime" "$to/assets/phonepc/autark-runtime.tgz"
-if [ -n "$test" ]; then mkdir "$to/assets/phonepc/tools"; cp "$android"/tools/phonepc/{turn,stand-in,dialects,plans,clis,speed}.mjs "$to/assets/phonepc/tools/"; fi
+if [ -n "$test" ]; then mkdir "$to/assets/phonepc/tools"; cp "$android"/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed}.mjs "$to/assets/phonepc/tools/"; fi
 find "$to" -type f -printf '%10s  %P\n' | sort -k2

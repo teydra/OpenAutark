@@ -68,7 +68,7 @@ public final class AddressedTest {
         check(!WakeCheck.spokenTo(first, (wav, before) -> "Ich war gestern im Kino."), "talk among people folds away");
         check(!WakeCheck.spokenTo(first, (wav, before) -> { throw new HeldAudio.Unheard("no link"); }), "nobody to hear it: no unchecked take");
         check(!WakeCheck.spokenTo(new short[first.length], (wav, before) -> "Autark"), "no voice: nothing goes out");
-        check(WakeCheck.words(first, (wav, before) -> { throw new HeldAudio.Unheard("no link"); }) == null, "with the words it stays as it was: unheard goes on");
+        check(new WakeCheck().words(first, (wav, before) -> { throw new HeldAudio.Unheard("no link"); }) == null, "with the words it stays as it was: unheard goes on");
 
         System.out.println("AddressedTest: " + assertions + " assertions passed");
     }
