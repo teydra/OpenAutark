@@ -161,7 +161,8 @@ service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LAD
 
 Tried on emulators only, on Android's "user" builds. The set-up (pairing, connecting, the helper's start) went through on Android
 13, 14, 16 and 17. On Android 12 the pairing went through; the connection after it is not shown on such a build. Android 11 cannot
-do it, and the page says so. Android 15 and every real phone are still to be tried.
+do it, and the page says so. On a real phone, a Samsung with Android 17, the set-up went through on 23 December 2026, at the second
+pairing (why not at the first: below). A restart on a real phone and Android 15 are still to be tried.
 
 ### Why a helper, not a tunnel to adbd
 
@@ -209,6 +210,10 @@ page (`AdbPort.awake`). Without it the pairing went through and the port was the
 Before it connects, the app tries the port and hangs up again (`AdbPort.answers`). On Android 14 `adbd` can drop the connection
 that follows at once together with that one. The app therefore tries a second time after 0.3 s (`AdbClient.connect`); before, it said
 "Please try again" right after a pairing that had worked (Android 14 on the emulator).
+
+Android writes a new key to its list a moment after the pairing has ended, and until then `adbd` refuses it (Android 14 and 17 on the
+emulator; a Samsung with Android 17 refused it the same way). For ten seconds after a pairing the app therefore tries again every second
+(`AdbFailure.tooSoon`) before it says that Android does not know the key.
 
 ### After a restart
 
