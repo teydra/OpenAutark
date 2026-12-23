@@ -62,7 +62,7 @@ final class WorkFolders {
         if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) return names; // only the top, which its company has not made yet
         if (!folder(folder)) throw none();
         try (DirectoryStream<Path> list = Files.newDirectoryStream(folder)) {
-            for (Path one : list) if (shown(one.getFileName().toString()) && plain(one)) names.add(one.getFileName().toString());
+            for (Path one : list) if (seen(one)) names.add(one.getFileName().toString());
         }
         return names;
     }
@@ -113,14 +113,14 @@ final class WorkFolders {
     /**
      * For good, a folder with all that is in it. To move one to another app, the Files app copies and deletes what it sees, file by file,
      * and each folder after what was in it (DocumentsUI, MoveJob.processDocument). What it does not see would be gone unseen, so two stay:
-     * a folder with a repository in it, whose history that is, and one that looks empty and is not (.env, a link). With its files still in
-     * it, it is the person who deletes it. An agent deletes those two. The top itself stays.
+     * a folder with a repository in it, whose history that is, and one that shows no file at any depth and is not empty (.env, a link).
+     * While it still shows a file, it is the person who deletes it. An agent deletes those two. The top itself stays.
      */
     void delete(String id) throws IOException {
         parent(id);
         Path gone = of(id);
         if (history(gone)) throw new IOException("a repository is in it");
-        if (onlyHidden(id, gone)) throw new IOException("it looks empty and is not");
+        if (onlyHidden(gone)) throw new IOException("it looks empty and is not");
         LinuxFiles.remove(gone);
     }
 
@@ -137,11 +137,24 @@ final class WorkFolders {
         return false;
     }
 
-    /** A folder that shows nothing and is not empty: what is left of one when all it showed was moved away. */
-    private boolean onlyHidden(String id, Path at) throws IOException {
-        if (!folder(at) || !within(id).isEmpty()) return false;
-        try (DirectoryStream<Path> list = Files.newDirectoryStream(at)) { return list.iterator().hasNext(); }
+    /** A folder that shows no file at any depth and hides something at one: what is left when all it showed was moved away. */
+    private static boolean onlyHidden(Path at) throws IOException { return folder(at) && !showsFile(at) && hides(at); }
+
+    private static boolean showsFile(Path folder) throws IOException {
+        try (DirectoryStream<Path> list = Files.newDirectoryStream(folder)) {
+            for (Path one : list) if (seen(one) && (!folder(one) || showsFile(one))) return true;
+        }
+        return false;
     }
+
+    private static boolean hides(Path folder) throws IOException {
+        try (DirectoryStream<Path> list = Files.newDirectoryStream(folder)) {
+            for (Path one : list) if (!seen(one) || (folder(one) && hides(one))) return true;
+        }
+        return false;
+    }
+
+    private static boolean seen(Path one) { return shown(one.getFileName().toString()) && plain(one); }
 
     static boolean isBelow(String parent, String id) { return id.startsWith(parent + "/"); }
 

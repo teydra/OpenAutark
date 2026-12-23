@@ -176,6 +176,8 @@ public final class WorkFoldersTest {
         refused(() -> moveOut(work, "work/App", app), "with something hidden the move ends at the folder that holds it");
         check(text(top.resolve("App/deep/.env")).equals("hidden") && text(app.resolve("App/deep/b.txt")).equals("two"), "what was shown went along, the rest is still here");
         refused(() -> work.delete("work/App/deep"), "a folder that looks empty and is not stays");
+        refused(() -> work.delete("work/App"), "and so does the one around it, which shows only empty folders");
+        check(text(top.resolve("App/deep/.env")).equals("hidden"), "at any depth");
         file(top.resolve("Code/repo/.git/config"), "history");
         file(top.resolve("Code/repo/main.ts"), "work");
         refused(() -> moveOut(work, "work/Code", app), "a repository in it ends it too");
