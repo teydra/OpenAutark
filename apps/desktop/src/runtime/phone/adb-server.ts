@@ -70,16 +70,27 @@ export async function serverHolder(at: AdbServerAt, platform: NodeJS.Platform = 
   } catch { return undefined; }
 }
 
-const LOOKUP_MS = 20_000;
+/** Far above the slowest look measured (11 s on a loaded PC): giving up leaves the hung server where it is. */
+const LOOKUP_MS = 30_000;
 function output(command: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
     execFile(command, args, { encoding: 'utf8', timeout: LOOKUP_MS, windowsHide: true }, (_error, stdout) => resolve(String(stdout ?? '')));
   });
 }
 
-/** One line per listener: pid, start (as supervisor.ts endListed compares it), address, name. */
+/** One line per listener: pid, start (as supervisor.ts endListed compares it; 0: not ours to see), address, name. Through netstat:
+ *  on a PC short of memory this takes about 4 s, Get-NetTCPConnection took 9 (medians of six in alternation, 23.12.2026). The word
+ *  for "listening" is in the system's language, so a listener is known by its other end, port 0. */
 function windowsHolder(port: number): string {
-  return `Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | ForEach-Object { $at = $_.LocalAddress; Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -Property ProcessId,CreationDate,Name | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $at, $_.Name } }`;
+  return `foreach ($line in (& (Join-Path $env:SystemRoot 'System32\\netstat.exe') -ano)) {
+  if ($line -notmatch '^\\s*TCP\\s+(\\S+):${port}\\s+\\S+:0\\s.*\\s(\\d+)\\s*$') { continue }
+  $at = $Matches[1].Trim('[', ']'); $made = 0
+  try {
+    $process = [Diagnostics.Process]::GetProcessById([int]$Matches[2])
+    try { $made = ([DateTimeOffset]$process.StartTime).ToUnixTimeMilliseconds() } catch { }
+    '{0} {1} {2} {3}' -f $process.Id, $made, $at, $process.ProcessName
+  } catch { }
+}`;
 }
 
 /** Two programs can hold one port at different addresses: 127.0.0.1, where adb is asked, goes to the one that names it. */

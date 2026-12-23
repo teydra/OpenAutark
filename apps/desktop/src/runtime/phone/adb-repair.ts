@@ -16,7 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import type { ExecResult } from './adb-exec.ts';
-import { isAdb, type AdbServer } from './adb-server.ts';
+import { isAdb, type AdbServer, type ServerHolder } from './adb-server.ts';
 
 /** `firstLook`, `nextLook`: how long a command runs before the server is asked, and asked again. `answer`: the time the server has for
  *  its answer; `lastAsk`: right before it is ended, where one that is well needs milliseconds. `gone`: it has ended.
@@ -59,6 +59,8 @@ export class AdbRepair {
   /** Why the last repair did not help; gone as soon as a command works again. */
   private trouble: WorkforceError | undefined;
   private asking: Promise<boolean> | undefined;
+  /** Who holds the port, looked up while the server has its second chance to answer: that takes seconds on Windows. */
+  private holder: Promise<ServerHolder | undefined> | undefined;
   private readonly renewals = new Map<string, Promise<boolean>>();
   private readonly renewedAt = new Map<string, number>();
 
@@ -96,6 +98,7 @@ export class AdbRepair {
     if (outcome !== 'hangs' && 'result' in outcome && outcome.result.code === 0) { this.trouble = undefined; return undefined; }
     const late = outcome !== 'hangs' && ('error' in outcome ? (outcome.error as { code?: string } | undefined)?.code === 'timeout' : outcome.result.code === null);
     const refused = outcome !== 'hangs' && 'result' in outcome && NO_DAEMON.test(outcome.result.stderr);
+    if (refused) this.holder = undefined; // nobody was asked just now: what is known is from an earlier time
     const hangs = outcome === 'hangs' || refused || (this.life === life && late && await this.hangs());
     if (this.life !== life) { await this.last; return 'server'; } // the server was replaced under it, for another command
     if (hangs) { await this.fix(); return 'server'; }
@@ -127,8 +130,11 @@ export class AdbRepair {
   /** Silent twice in a row; commands that ask at the same moment share the question. */
   private hangs(): Promise<boolean> {
     const { server } = this.deps;
-    return this.asking ??= (async () => await server.says(this.waits.answer) === 'silent' && await server.says(this.waits.answer) === 'silent')()
-      .catch(() => false).finally(() => { this.asking = undefined; });
+    return this.asking ??= (async () => {
+      if (await server.says(this.waits.answer) !== 'silent') return false;
+      this.holder = server.holder().catch(() => undefined);
+      return await server.says(this.waits.answer) === 'silent';
+    })().catch(() => false).finally(() => { this.asking = undefined; });
   }
 
   private async fix(): Promise<void> {
@@ -150,8 +156,9 @@ export class AdbRepair {
 
   private async freshServer(): Promise<void> {
     const { server, phones, log } = this.deps;
-    const holder = await server.holder();
-    // Looking that up takes a second or two, and another program may have replaced the server meanwhile.
+    const holder = await (this.holder ?? server.holder());
+    this.holder = undefined;
+    // Looking that up takes a few seconds, and another program may have replaced the server meanwhile.
     const says = await server.says(this.waits.lastAsk);
     if (says === 'answers') { this.life++; return; }
     if (says === 'silent' && !holder) throw this.told(`adb does not answer here, and I cannot see which program holds ${server.where}.`);

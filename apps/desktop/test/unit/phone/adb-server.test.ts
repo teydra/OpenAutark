@@ -119,9 +119,9 @@ test('real processes: a phone step meets a hung adb and comes through on a fresh
 });
 
 test('who holds the port, from the words of each system', () => {
-  assert.deepEqual(parseWindowsHolder('4711 1766500000000 127.0.0.1 adb.exe\r\n'), { pid: 4711, created: 1766500000000, name: 'adb.exe' });
-  assert.deepEqual(parseWindowsHolder('12 5 0.0.0.0 other.exe\r\n4711 6 127.0.0.1 adb.exe\r\n')?.pid, 4711, 'the one that names 127.0.0.1 is asked there');
-  assert.equal(parseWindowsHolder('12 5 192.168.1.4 other.exe\r\n'), undefined, 'at another address it is not the server adb asks');
+  assert.deepEqual(parseWindowsHolder('4711 1766500000000 127.0.0.1 adb\r\n'), { pid: 4711, created: 1766500000000, name: 'adb' });
+  assert.deepEqual(parseWindowsHolder('12 5 0.0.0.0 other\r\n4711 6 127.0.0.1 adb\r\n')?.pid, 4711, 'the one that names 127.0.0.1 is asked there');
+  assert.equal(parseWindowsHolder('12 5 192.0.2.4 other\r\n'), undefined, 'at another address it is not the server adb asks');
   assert.equal(parseWindowsHolder(''), undefined);
   assert.deepEqual(parseLsof('p4711\ncadb\n'), { pid: 4711, name: 'adb' });
   assert.equal(parseLsof(''), undefined);

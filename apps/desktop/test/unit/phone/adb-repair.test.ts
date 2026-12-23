@@ -149,9 +149,37 @@ test('a server that answers again before it is ended lives on, and the step runs
   const h = await adbBench(t);
   await h.phone.devices();
   h.hangs = true;
-  h.looked = () => { h.hangs = false; };
+  let asked = 0;
+  const { says } = h.server;
+  h.server.says = async (ms) => { const said = await says(ms); if (++asked === 2) h.hangs = false; return said; };
   assert.equal((await h.phone.state(CABLE)).serial, CABLE);
+  assert.equal(asked, 3, 'silent twice, and asked once more right before the end');
   assert.deepEqual([h.ended, h.starts], [[], 0]);
+});
+
+test('who holds the port is looked up while the server has its second chance, and never kept for a later hang', async (t) => {
+  const h = await adbBench(t);
+  let asked = 0;
+  let lookedAfter = -1;
+  const { says } = h.server;
+  h.looked = () => { lookedAfter = asked; };
+  h.server.says = async (ms) => { const first = asked++ === 0; return first ? 'silent' : await says(ms); };
+  let refuses = false;
+  const link = linkWith(h.server, async (args) => {
+    if (args[0] === 'start-server') { refuses = false; h.starts++; h.hangs = false; return DONE; }
+    if (refuses) return { code: 1, stdout: new Uint8Array(), stderr: '* cannot connect to daemon' };
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    return DONE;
+  });
+  const read = () => link.run(['-s', CABLE, 'shell', 'true'], { timeoutMs: 5_000, maxBytes: 1000 }, { again: true });
+  await read();
+  assert.ok(lookedAfter === 1 || lookedAfter === 2, 'looked up beside the second question, not after it');
+  assert.deepEqual([h.ended, h.starts], [[], 0], 'it answered the second time');
+  h.holder = { pid: 4343, name: 'adb.exe' }; // another server by now
+  h.server.end = async (holder) => { h.ended.push(holder.pid); h.hangs = false; h.server.says = async () => (h.starts ? 'answers' : 'none'); return true; };
+  h.hangs = refuses = true;
+  assert.equal((await read()).code, 0);
+  assert.deepEqual([h.ended, h.starts], [[4343], 1]);
 });
 
 test('one stuck phone while the server is well: only its own connection is renewed', async (t) => {
