@@ -34,7 +34,7 @@ import { splitThread, type SplitTurn } from '../../shared/model/splits.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
-import { FROM_HANDOVER, partEnd } from '../splits/ended.ts';
+import { FROM_HANDOVER, NOTHING_BACK, partEnd } from '../splits/ended.ts';
 import { endedItself, resultOf } from '../splits/results.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
@@ -150,8 +150,7 @@ export function splitTurnEnded(services: RuntimeServices, plan: TurnPlan, turn: 
   }
 }
 
-/** B-080: why a part whose run ended without bringing anything back failed (it runs once more – splits/runner.ts). */
-export const NOTHING_BACK = 'It ended without last words or a note to its origin – nothing came back.';
+export { NOTHING_BACK };
 
 /**
  * How a split's run ended: the person's Stop → stopped; a shutdown cut → retryable; a failure is retryable while no effect

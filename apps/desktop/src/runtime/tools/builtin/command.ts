@@ -13,10 +13,7 @@
 // PATH (on Windows never system32's WF.msc) and AUTARK_DATA names this data folder; B-080: Codex's rg last on PATH
 // (Windows) and PYTHONUTF8=1 come from the same env. B-085: AUTARK_AGENT = the calling agent (its `wf` writes as it),
 // never for a linked PC's call (that agent is not one of this runtime's).
-// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends;
-// one kv row per running one, so a restart before its end wakes the agent once with "outcome unknown" (recoverBackground).
-// Round 18: each has an id; its agent stops it by id, the person's Stop or a drop of its task stops it too (no wake then),
-// and its output, masked line by line, goes to a log file named in the start result.
+// `background: true` is background.ts, which runs its commands through runCommand here.
 // 20.12.2026 (owner: no agent hangs 40 min in one call): a waited command gets a soft wait by its kind (command-kinds.ts);
 // still running then, it is held under a run_ id and the call answers "Timeout reached" with its output so far – its
 // agent waits on (wait, seconds) or stops it; the hard limit above still ends it.
@@ -25,12 +22,7 @@
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import type { RuntimeServices } from '../../contracts.ts';
-import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput, ActionDescription } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
@@ -75,96 +67,6 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
   return withHandles(action, judged, 'in its environment', true);
 }
 
-/** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
-type Running = { agentId: string; taskId?: string; controller: AbortController; stopped?: string };
-const background = new Map<string, Running>();
-/** The turn-end check: something will still wake that task. */
-export function backgroundRunning(agentId: string, taskId?: string): boolean {
-  return [...background.values()].some((run) => run.agentId === agentId && run.taskId === taskId);
-}
-/** Whether any background command of this agent runs, on whatever task. */
-export function anyBackground(agentId: string): boolean {
-  return [...background.values()].some((run) => run.agentId === agentId);
-}
-/** Ends one background or held command of this agent by its id; false when none such runs. It wakes nobody when it ends. */
-export function stopBackground(id: string, agentId: string): boolean {
-  const one = held.get(id);
-  if (one && one.agentId === agentId && one.ended === undefined) { held.delete(id); one.stop(); return true; }
-  const run = background.get(id);
-  if (!run || run.agentId !== agentId) return false;
-  run.stopped = 'I stopped it';
-  run.controller.abort();
-  return true;
-}
-/** The person stopped the task or it was dropped (tasks/ownership.ts): its background and held commands end, waking nobody. */
-export function stopBackgroundOf(taskId: string, why: string): number {
-  const runs = [...background.values()].filter((run) => run.taskId === taskId);
-  for (const run of runs) { run.stopped = why; run.controller.abort(); }
-  const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined);
-  for (const [id, one] of holds) { held.delete(id); one.stop(); }
-  return runs.length + holds.length;
-}
-
-const BACKGROUND_NS = 'shell.background';
-type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
-
-/** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
- *  once – its outcome is unknown, never rerun blindly – and its row goes. Returns how many woke. */
-export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
-  const kv = new KvRepo(s.db);
-  let woken = 0;
-  for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
-    try {
-      if (value?.agentId) {
-        s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
-          note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
-        woken++;
-      }
-      kv.delete(BACKGROUND_NS, key);
-    } catch (error) { s.log?.warn('background command not recovered', { error: String(error) }); }
-  }
-  return woken;
-}
-
-/** Starts the command without waiting; when it ends, its agent is woken on the task it came from with the exit code and
- *  last lines. Same limits as a waited command, not ended with the turn. No polling. */
-export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): ToolOutput {
-  const agentId = ctx.agent.id;
-  const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
-  const id = `bg_${randomUUID().slice(0, 8)}`;
-  const run: Running = { agentId, ...(taskId ? { taskId } : {}), controller: new AbortController() };
-  background.set(id, run);
-  const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
-  const command = input.command.slice(0, 120);
-  // Round 18: its output, masked line by line before the write, goes to a log file files.read can follow while it runs.
-  const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
-  const file = path.join(dir, `${id}.log`);
-  let writing = mkdir(dir, { recursive: true }).then(() => writeFile(file, `$ ${command}\n`)).catch(() => {});
-  const log = (text: string) => { writing = writing.then(() => appendFile(file, text)).catch(() => {}); };
-  // One kv row while it runs: a restart before it ends wakes its agent once (recoverBackground) instead of never.
-  const row = `${agentId} ${taskId ?? ''} ${id}`;
-  const kv = ctx.services.db ? new KvRepo(ctx.services.db) : undefined;
-  try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
-  const ended = (text: string) => {
-    background.delete(id);
-    const lines = text.split('\n');
-    log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
-    const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
-    try {
-      // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:
-      // its agent or the person ended it on purpose, and a wake would restart work the person stopped.
-      if (!run.stopped) ctx.services.wakes.wake({ agentId, reason: 'schedule', ...target, note: `My background command "${command}" (${id}) ended – ${tail}` });
-      kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
-    } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
-  };
-  void runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, log })
-    .then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')), (error: unknown) => {
-      ctx.services.log?.warn('background command failed', { id, error: String(error) });
-      ended('Could not run the command.');
-    });
-  return { content: [{ type: 'text', text: `Started in the background as ${id}; its output goes to ${file} (files.read follows it). When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it. shell.exec with stop: "${id}" ends it.` }] };
-}
-
 /** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
  *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
  *  HELD_KEEP_MS to be read. */
@@ -174,6 +76,20 @@ type Held = Run & { agentId: string; taskId?: string; kind: CommandKind; soft: n
 type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined };
 const held = new Map<string, Held>();
 const HELD_KEEP_MS = 10 * 60_000;
+/** Ends one held command of this agent by its id; false when none such runs. */
+export function stopHeld(id: string, agentId: string): boolean {
+  const one = held.get(id);
+  if (!one || one.agentId !== agentId || one.ended !== undefined) return false;
+  held.delete(id);
+  one.stop();
+  return true;
+}
+/** Ends the held commands of a task; how many ran. */
+export function stopHeldOf(taskId: string): number {
+  const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined);
+  for (const [id, one] of holds) { held.delete(id); one.stop(); }
+  return holds.length;
+}
 const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 
 /** The promise's value, or undefined after ms, or 'aborted' when the signal ends the wait first. */

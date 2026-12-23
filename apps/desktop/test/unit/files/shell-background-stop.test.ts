@@ -1,4 +1,4 @@
-// Round 18 (16.12.2026, tools/builtin/command.ts): a background command has an id its agent stops it by; the person's Stop
+// Round 18 (16.12.2026, tools/builtin/background.ts): a background command has an id its agent stops it by; the person's Stop
 // (a pause) or a drop of its task ends it too, and a stopped one wakes nobody; its output, masked line by line, goes to a
 // log file the start result names; shell.exec says the agent ends only processes it started, by PID.
 // Owns: these assertions only. Never: starts a real shell.
@@ -11,7 +11,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
-import { backgroundRunning } from '../../../src/runtime/tools/builtin/command.ts';
+import { backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { WakeRequest } from '../../../src/runtime/contracts/wakes.ts';
 import { agent, harness } from '../chat/harness.ts';

@@ -27,7 +27,7 @@ import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
 import { CRASH_ERROR } from '../store/runs.ts';
-import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';
+import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';

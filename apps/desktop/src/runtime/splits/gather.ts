@@ -105,7 +105,7 @@ function arrive(core: SplitCore, group: SplitGroup, { id, error }: Split): void 
     const text = () => {
       const split = core.repo.getSplit(id);
       if (!split || !waiting(split) || core.shown.has(id) || core.read.get(runId)?.includes(id) || compacted(core, group, runId)) return '';
-      return `${ARRIVE_LEAD}\n${resultsBlock(core.deps.runs, [{ group, splits: core.repo.listSplits({ groupId: group.id }), shown: [split] }], arriveChars(group.parts), (part) => digestOf(core, part))}`;
+      return `${ARRIVE_LEAD}\n${resultsBlock(core.deps.runs, [{ group, splits: core.repo.listSplits({ groupId: group.id }), shown: [split] }], arriveChars(group.parts), (part) => digestOf(core, part), (part) => core.commands.line(part))}`;
     };
     dispatcher.tell?.(group.agentId, runId, text, undefined, () => { if (!compacted(core, group, runId)) core.noteRead(runId, [id]); }).catch(lost);
   } catch (reason) { lost(reason); }
@@ -169,20 +169,23 @@ export function wakeUnread(core: SplitCore, group: SplitGroup, notes: readonly W
 
 /**
  * The origin's "Split results" block for its next turn on `thread`: every part there that ended and has not reached it yet
- * (its group running or settled), groups oldest first; `splitIds` are those parts.
+ * (its group running or settled), groups oldest first; `splitIds` are those parts. After it, the background commands of parts
+ * it has read already that ended since (commands.ts late).
  */
 export function pendingResults(core: SplitCore, agentId: string, thread: string): { splitIds: string[]; text: string } | undefined {
+  const late = core.commands.late(agentId, thread);
   const groups = core.repo.listGroups({ agentId, thread, statuses: ['running', 'settled'] }).reverse();
-  if (!groups.length) return undefined;
+  if (!groups.length) return late;
   const splits = core.repo.listSplits({ groupIds: groups.map((group) => group.id) });
   const entries = groups.map((group) => {
     const all = splits.filter((split) => split.groupId === group.id).sort((a, b) => a.idx - b.idx);
     return { group, splits: all, shown: all.filter(waiting) };
   }).filter((entry) => entry.shown.length);
-  if (!entries.length) return undefined;
+  if (!entries.length) return late;
   const splitIds = entries.flatMap((entry) => entry.shown.map((split) => split.id));
   for (const id of splitIds) core.shown.add(id);
-  return { splitIds, text: resultsBlock(core.deps.runs, entries, undefined, (split) => digestOf(core, split)) };
+  const block = resultsBlock(core.deps.runs, entries, undefined, (split) => digestOf(core, split), (split) => core.commands.line(split));
+  return late ? { splitIds: [...splitIds, ...late.splitIds], text: `${block}\n${late.text}` } : { splitIds, text: block };
 }
 
 /** Decision 10: how many characters of my parts' notes while I waited ride in that call's result. */
@@ -210,7 +213,7 @@ function notesText(notes: readonly WaitNote[]): string[] {
  * while a part of that group still works, that it comes back on its own.
  */
 export function waitedResults(core: SplitCore, group: SplitGroup, splits: readonly Split[], shown: readonly Split[], notes: readonly WaitNote[]): string {
-  const block = resultsBlock(core.deps.runs, [{ group, splits, shown }], undefined, (split) => digestOf(core, split));
+  const block = resultsBlock(core.deps.runs, [{ group, splits, shown }], undefined, (split) => digestOf(core, split), (split) => core.commands.line(split));
   const working = splits.some((split) => !isTerminal(split.status)); // also a part one of them added (join)
   return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
 }
@@ -232,6 +235,7 @@ function digestOf(core: SplitCore, split: Split): Did | undefined {
 export function markGathered(core: SplitCore, runId: string, splitIds: readonly string[]): string[] {
   const now = core.now();
   const touched = new Set<string>();
+  core.commands.gathered(splitIds);
   for (const id of new Set(splitIds)) {
     const split = core.repo.getSplit(id);
     if (!split || !waiting(split)) continue;
@@ -276,5 +280,5 @@ export function results(core: SplitCore, agentId: string, q: { groupId?: string;
   const splits = core.repo.listSplits({ groupId: group.id }).sort((a, b) => a.idx - b.idx);
   if (q.idx !== undefined && !splits.some((split) => split.idx === q.idx)) throw new WorkforceError('not_found', `Split group ${group.id} has no part #${q.idx}.`);
   const shown = splits.filter((split) => (q.idx === undefined || split.idx === q.idx) && waiting(split));
-  return { text: fullResults(core.deps.runs, group, splits, q.idx), ended: group.status === 'running' || group.status === 'settled' ? shown.map((split) => split.id) : [] };
+  return { text: fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.line(split)), ended: group.status === 'running' || group.status === 'settled' ? shown.map((split) => split.id) : [] };
 }
