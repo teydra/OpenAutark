@@ -3,7 +3,8 @@ package com.teydralab.autark.android.shell;
 // Where the helper (ShellHelper, user `shell`) hands its Binder to the app, and where the app then asks it.
 // Owns: the one live helper, noticing its end, and the calls to it. As a provider it is also the first thing Android makes
 // when Autark's process starts, so the way back after a restart begins here (ShellReturn).
-// Never: takes a helper from anyone but the user `shell`, or while full access is off; it stores and reads no data.
+// Never: takes a helper from anyone but the user `shell`, or while full access is off and nothing is left to clear up; it stores
+// and reads no data.
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -31,7 +32,7 @@ public final class ShellDoor extends ContentProvider {
     @Override public Bundle call(String method, String argument, Bundle extras) {
         IBinder came = extras == null ? null : extras.getBinder(ShellHelper.HELPER);
         Context context = getContext();
-        if (Binder.getCallingUid() != Process.SHELL_UID || came == null || context == null || !ShellState.any(context) && !ShellReturn.undoing()) return Bundle.EMPTY;
+        if (Binder.getCallingUid() != Process.SHELL_UID || came == null || context == null || !ShellState.any(context) && !ShellState.owes(context)) return Bundle.EMPTY;
         IBinder before;
         try {
             came.linkToDeath(() -> gone(came), 0);
