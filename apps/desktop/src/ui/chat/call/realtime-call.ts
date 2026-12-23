@@ -334,8 +334,9 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
       ended: (reason) => { ended = true; release(); discardRealtimeOutput(output); onEnd(reason); },
     });
   } catch (error) {
-    ended = true;
     release();
+    if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
+    ended = true;
     throw failed((error as Error)?.message || 'The live voice did not connect.');
   }
 }
