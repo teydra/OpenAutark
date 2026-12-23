@@ -26,6 +26,9 @@ CASES = [
     dict(name='dictation, tv -10 dB', before='plain', tv=10, want=None),
     dict(name='locked: call, tv -10 dB', before='talk', order='call', tv=10, want='thomas', locked=True),
 ]
+ONLY = json.load(open('probe/run.json', encoding='utf8')).get('cases')
+CASES = [case for case in CASES if not ONLY or case['name'] in ONLY]
+assert CASES, 'no such case'
 TV = {}
 
 
