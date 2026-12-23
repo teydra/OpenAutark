@@ -7,7 +7,7 @@
 // makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. An answer names
 // the offer it is for: a hello and an offer that cross make two offers, and the first one's answer must not land on the second. No
 // trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering, with a relay ≤ RELAY_GATHER_MS more until its candidate is there). The SDP that goes out asks the other side to
-// send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (tunedOpus); the sender caps itself the same way. No
+// send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (people-sdp.ts); the sender caps itself the same way. No
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
 // again by the offerer for as long as the peer is in the call, and a signal that did not go out is sent again, up to RETRIES times,
 // both on the one waiting rule (shared/flow/again.ts); a peer that never answered is greeted again every CONNECT_MS, and
@@ -25,9 +25,8 @@
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
 import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
+import { AUDIO_MAX_BPS, answerTo, iceName, offerOf, tunedOpus } from './people-sdp.ts';
 
-/** The most the far side should send us (bits per second of Opus mono). */
-export const AUDIO_MAX_BPS = 40_000;
 /** How long an SDP waits for its candidates before it goes out with those it has. */
 export const GATHER_MS = 1_500;
 /** How much longer it waits for a relay's candidate: without it a pair with no direct way could not meet. */
@@ -103,29 +102,6 @@ function seenNames(data: unknown): string[] | undefined {
     return names.filter((name) => typeof name === 'string').map((name) => name.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 8);
   } catch { return undefined; }
 }
-
-/** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
-export function tunedOpus(sdp: string): string {
-  return sdp.split('\r\nm=').map(tunedSection).join('\r\nm=');
-}
-
-function tunedSection(sdp: string): string {
-  const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp)?.[1];
-  if (!pt) return sdp;
-  const want: Record<string, string> = { minptime: '10', useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(AUDIO_MAX_BPS) };
-  const lines = sdp.split('\r\n');
-  const at = lines.findIndex((line) => line.startsWith(`a=fmtp:${pt} `));
-  const have = new Map((at >= 0 ? lines[at].slice(`a=fmtp:${pt} `.length).split(';') : []).filter(Boolean).map((part) => part.trim().split('=') as [string, string]));
-  for (const [key, value] of Object.entries(want)) have.set(key, value);
-  const line = `a=fmtp:${pt} ${[...have].map(([key, value]) => `${key}=${value}`).join(';')}`;
-  if (at >= 0) lines[at] = line;
-  else lines.splice(lines.findIndex((entry) => entry.startsWith(`a=rtpmap:${pt} `)) + 1, 0, line);
-  return lines.join('\r\n');
-}
-
-/** The offer an answer is for, by its ICE name; an app before 23.12.2026 does not say. The browser skips lines it does not know. */
-const ANSWERS = /\r\na=x-autark-offer:(\S+)/;
-const iceName = (sdp: string | undefined): string | undefined => /\r\na=ice-ufrag:(\S+)/.exec(sdp ?? '')?.[1];
 
 /**
  * A channel the far side made. Chromium calls it open while `datachannel` fires, a moment before it can send, and a word
@@ -364,7 +340,7 @@ export class PeopleAudio {
   private async answered(id: string, sdp: string): Promise<void> {
     const link = this.links.get(id);
     if (!link?.offerer || link.pc.signalingState !== 'have-local-offer') return;
-    const offer = ANSWERS.exec(sdp)?.[1];
+    const offer = offerOf(sdp);
     if (offer && offer !== iceName(link.pc.localDescription?.sdp)) return; // to an offer before this one; ours is still being answered
     await link.pc.setRemoteDescription({ type: 'answer', sdp }).catch(() => undefined);
     await link.slots.tune();
@@ -383,7 +359,7 @@ export class PeopleAudio {
     }
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
-    await this.say(id, { op, sdp: tunedOpus(offer ? `${sdp.replace(/\r\n$/, '')}\r\na=x-autark-offer:${offer}\r\n` : sdp) });
+    await this.say(id, { op, sdp: tunedOpus(offer ? answerTo(offer, sdp) : sdp) });
   }
 
   private async again(id: string, link: Link): Promise<void> {
