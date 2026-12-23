@@ -3492,6 +3492,16 @@ final class TodoButton {
         main.postDelayed(() -> { if (over == window) collapse(); }, BubbleTyping.FOLD_MS);
     }
 
+    /** Throwaway: the panel closed without a finger, then where the round bubble stands on the screen. */
+    void testFold() {
+        collapse();
+        main.postDelayed(() -> {
+            int[] at = new int[2];
+            if (dot != null) dot.getLocationOnScreen(at);
+            TestLink.log("dot at " + at[0] + " " + at[1] + " size " + (dot == null ? 0 : dot.getWidth()) + " shown " + (dot != null && dot.isShown()) + " look " + look);
+        }, 700);
+    }
+
     /** Back to the dot; the text, the shots and the files stay for the next opening (gone only with the service);
      *  a running recording is attached. */
     private void collapse() {

@@ -267,6 +267,12 @@ public final class UseService extends AccessibilityService {
         if (on) button.comeOut(-1, -1); else button.goBack();
     }
 
+    /** Throwaway: the panel closed, as a tap on its head does. */
+    static void testFold() {
+        UseService service = current();
+        if (service != null && service.todo != null) service.todo.testFold();
+    }
+
     /** Called when the service turns on or off (UseLink tells the PC). */
     public static synchronized void onChange(Runnable listener) { changed = listener; }
 

@@ -122,6 +122,7 @@ public final class TestLink {
         if ("hotword".equals(cmd)) { main.post(() -> { app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putBoolean("hotword", Boolean.TRUE.equals(said.get("on"))).putBoolean("hotword_locked", Boolean.TRUE.equals(said.get("on"))).apply(); Hotword.follow(app); log("main switch " + said.get("on")); }); return; }
         if ("page".equals(cmd)) { main.post(() -> { android.app.Activity here = page.get(); log("page switch " + said.get("on") + ", page there " + (here != null)); if (here != null) Hotword.set(here, Boolean.TRUE.equals(said.get("on"))); }); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }
+        if ("fold".equals(cmd)) { main.post(UseService::testFold); return; }
         if ("line".equals(cmd)) { main.post(() -> { still = !Boolean.TRUE.equals(said.get("again")); WakeLine.show(app, String.valueOf(said.get("text"))); log("line shown"); }); return; }
         if ("drop".equals(cmd)) { main.post(() -> app.getSystemService(android.app.NotificationManager.class).cancel(4113)); return; }
         if ("finish".equals(cmd)) { main.post(() -> { if (finish != null) finish.run(); log("app window closed"); }); return; }
