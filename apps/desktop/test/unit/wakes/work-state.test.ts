@@ -1,6 +1,7 @@
 // 23.12.2026 (12.1.3) the work state (runtime/wakes/work-state.ts), on a real database with the real dispatcher, clock and stop steps:
 // - open: a running turn, a due wake, a queued part, a background command; not a held wake, a paused agent, one whose work
 //   runs on another PC, or a device on which agents may not work (its due time stays);
+// - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6);
 // - work that waits for a usage limit is due when the limit ends;
 // - a stop that cuts a turn leaves open: true, and so does a kill; the next start writes what the database says;
 // - new work is written at once, the rest once a moment later, nothing when nothing changed; a failed write is tried again.
@@ -15,6 +16,7 @@ import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Core } from '../../../src/runtime/compose/services.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
 import { Journal, recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
@@ -139,6 +141,26 @@ test('agents off on this device: not open, the due time stays; on again: open', 
   agentsMayWork(false);
   await w.later();
   assert.deepEqual(word(await w.read()), { open: false, next: w.now() + 5 * MIN });
+});
+
+test('this device was removed from the company: nothing open and nothing due, so nothing starts it; let in again: as before', async () => {
+  const w = world();
+  new DevicesRepo(w.db).upsert(pc('dev_here', { self: true, publicKey: 'key_here' }));
+  const told = () => w.bus.emit('numbers.changed', { list: 'devices' } as Parameters<typeof w.bus.emit<'numbers.changed'>>[1]);
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', taskId: 'tk_later', dueAt: w.now() + 5 * MIN });
+  await w.boot(false);
+  assert.deepEqual(word(await w.read()), { open: true, next: w.now() + 5 * MIN });
+
+  setRemovedHere(w.db, { key: 'key_here', at: 1, by: 'key_other' }, w.now());
+  told();
+  await w.later();
+  assert.deepEqual(word(await w.read()), { open: false, next: null });
+
+  clearRemovedHere(w.db);
+  told();
+  await w.later();
+  assert.deepEqual(word(await w.read()), { open: true, next: w.now() + 5 * MIN });
 });
 
 test("the person's emergency stop: what waits is not open until Resume", async () => {

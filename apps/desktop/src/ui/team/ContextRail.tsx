@@ -92,7 +92,7 @@ export function ContextRail(props: { root: RefObject<HTMLElement>; areas: Contex
     event.preventDefault();
     toMessage(Math.min(n - 1, Math.max(0, step)));
   };
-  const line = (index: number) => { const block = messages[index]; return block && `${block.title}: ${block.text.trim().slice(0, 120)}`; };
+  const line = (index: number) => { const block = messages[index]; return block && (block.body.trim().slice(0, 120) || block.head); };
   const at = n > 1 ? here.message / (n - 1) : 0;
 
   return (

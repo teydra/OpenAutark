@@ -8,7 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { DialogActions } from '../lib/dialog.tsx';
-import type { MenuSection } from '../lib/popover.tsx';
+import { useBackStep, type MenuSection } from '../lib/popover.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { Select as ListSelect } from '../lib/select.tsx';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -207,16 +207,24 @@ export function Select<T extends string>(props: { value: T; options: Array<Optio
   return <ListSelect class="set-select" {...props} />;
 }
 
-/** A text field that commits on blur or Enter (the value stays where it is until then). */
+/** A text field that commits on blur or Enter (the value stays where it is until then). Inside a popover Escape first puts
+ *  the saved value back where something else is typed; the next one is the popover's own. */
 export function TextField(props: {
   value: string; onCommit: (value: string) => void; label: string; placeholder?: string;
   type?: 'text' | 'url' | 'time' | 'email'; maxLength?: number; wide?: boolean; disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(props.value);
   useLayoutEffect(() => setDraft(props.value), [props.value]); // before paint: a later effect would wipe what is typed as the field appears
-  const commit = () => { if (draft !== props.value) props.onCommit(draft); };
+  const input = useRef<HTMLInputElement>(null);
+  const commit = () => { const typed = input.current?.value ?? draft; if (typed !== props.value) props.onCommit(typed); };
+  useBackStep(() => {
+    if (!input.current || document.activeElement !== input.current || input.current.value === props.value) return false;
+    input.current.value = props.value; // at once, not with the next render: a blur right after it finds nothing to save
+    setDraft(props.value);
+    return true;
+  }, true);
   return (
-    <input class={`set-input${props.wide ? ' wide' : ''}`} type={props.type ?? 'text'} aria-label={props.label} placeholder={props.placeholder}
+    <input ref={input} class={`set-input${props.wide ? ' wide' : ''}`} type={props.type ?? 'text'} aria-label={props.label} placeholder={props.placeholder}
       maxLength={props.maxLength} disabled={props.disabled} value={draft}
       onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
       onBlur={commit}

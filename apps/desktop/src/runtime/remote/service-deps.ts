@@ -2,7 +2,7 @@
 // company, its numbers and devices, the peer listener and the meeting server, and the hooks a join or an Accept calls.
 // Owns: this type. Never: logic.
 
-import type { NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { NewPerson, RemoteIncoming, RemoteState } from '../../shared/model/remote.ts';
 import type { TermsRecord } from '../../shared/model/terms.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Bus } from '../bus.ts';
@@ -64,6 +64,8 @@ export interface RemoteDeps {
   handed?: { code(): string | undefined; drop(): void };
   /** This folder is made for a company that is being added to it now; `byHand`: the person joins another one in it – why not now, else it is theirs (profile-pc.ts). */
   adding?(): boolean;
+  /** This device was removed from the company: when, and the company's name (devices/removed-here.ts). */
+  removed?(): RemoteState['removed'];
   byHand?(): string | undefined;
   /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
   alreadyHere?(company: string): string | undefined;

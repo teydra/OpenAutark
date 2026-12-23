@@ -122,7 +122,7 @@ test('the device list: Remove only on a CEO\'s device, Agents off per device wit
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
   assert.match(group, /export const canRemove = \(device: Device, ceo: boolean\): boolean => !device\.self && ceo && can\('devices\.revoke'\);/);
   assert.match(group, /const removable = canRemove\(device, props\.ceo\);/);
-  assert.match(code('shell/AccountView.tsx'), /canRemove\(device, props\.ceo\) && <button[^\n]*inline\.ask\(removeQuestion\(device\)\)/, 'no second rule there');
+  assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device, props\.ceo\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: \(\) => rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
   assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
   assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');

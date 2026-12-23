@@ -12,6 +12,7 @@ import type { EventName } from '../../shared/api/events.ts';
 import { workStopOf } from '../agents/work-stop.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { commOnlyHere } from '../devices/comm-only.ts';
+import { removedHere } from '../devices/removed-here.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { cutAgents } from '../runs/journal.ts';
@@ -21,7 +22,8 @@ import { backgroundAgents } from '../tools/builtin/background.ts';
 type Word = Pick<WorkState, 'open' | 'next'>;
 
 /** The file's word from the facts – the one place for a rule about this device. */
-export function workOf(facts: { agentsOff: boolean; busy: boolean; next: number | null }): Word {
+export function workOf(facts: { removed: boolean; agentsOff: boolean; busy: boolean; next: number | null }): Word {
+  if (facts.removed) return { open: false, next: null }; // taken out of the company: its folder stays, but nothing in it starts Autark here
   if (facts.agentsOff) return { open: false, next: facts.next }; // the time stays: it can be a person's reminder
   return { open: facts.busy, next: facts.next };
 }
@@ -121,7 +123,7 @@ export class WorkStateFile {
     try {
       const { busy, until } = openWork(this.s);
       const next = Math.min(this.due ?? Infinity, until ?? Infinity);
-      return workOf({ agentsOff: commOnlyHere(this.s.db) || workStopOf(this.s).stopped, busy, next: next === Infinity ? null : Math.round(next) });
+      return workOf({ removed: removedHere(this.s.db) !== undefined, agentsOff: commOnlyHere(this.s.db) || workStopOf(this.s).stopped, busy, next: next === Infinity ? null : Math.round(next) });
     } catch (error) {
       this.s.log.warn('work state not read', { error: String(error) });
       return undefined;

@@ -208,12 +208,12 @@ test("the broker's installer ships with the app, and the setup stops, starts, in
   assert.doesNotMatch(script, /Remove-Item -Recurse|sc\.exe create/);
   assert.match(script, /if \(\$oldParts\) \{ \$UserSid = \$oldParts\[1\]/);
   const nsh = readFileSync(path.join('assets', 'installer.nsh'), 'utf8');
-  const macro = (name: string) => nsh.slice(nsh.indexOf(`!macro ${name}`), nsh.indexOf('!macroend', nsh.indexOf(`!macro ${name}`)));
+  const macro = (name: string) => { const from = nsh.search(new RegExp(`!macro ${name}\\b`)); return nsh.slice(from, nsh.indexOf('!macroend', from)); };
   const check = macro('customCheckAppRunning');
   // B-084 (0.3.5): the legacy-service check reads the service's ImagePath from the registry, no script host per update.
   assert.match(check, /ReadRegStr \$R1 HKLM "\$\{BROKER_SERVICE_KEY\}" "ImagePath"/);
   assert.match(check, /\$PROGRAMFILES64\\AutarkDesktopBroker\\/);
-  assert.ok(check.indexOf('SetErrorLevel 2') < check.indexOf('tasklist'));
+  assert.ok(check.indexOf('SetErrorLevel 3') < check.indexOf('tasklist'));
   assert.doesNotMatch(nsh, /net\.exe" (start|stop) AutarkDesktopBroker/);
   const install = macro('customInstall');
   assert.match(install, /\$\{IfNot\} \$\{Silent\}\s+\$\{AndIf\} \$installMode == "all"\s[\s\S]*install\.ps1/, 'an unelevated installer never has Windows ask: the app explains first');
