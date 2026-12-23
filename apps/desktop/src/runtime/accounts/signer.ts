@@ -4,7 +4,8 @@
 // this app's own folder for a CLI's default home. One rule keeps it true: 'own' is written last and on proof, every step
 // before it leaves 'open' or 'unclear', and those are never offered. So a crash, a stop or a write that fails takes an offer
 // away and never makes one. 'own' takes one of these:
-// - a sign-in here ended signed in, only the person's devices took part, and the file is the one its CLI left;
+// - a sign-in here ended signed in, only the person's devices took part, and the file is the one its CLI left, with a login
+//   other than the one of before (a CLI may renew that one and say it signed in);
 // - a login came from one of the person's PCs, which says it was signed in on a device of theirs, and is what lies here now.
 // A sign-in that wrote nothing gives the mark of before back, by the file's time and size; where that cannot be told (macOS
 // Keychain) the plan stays 'unclear' until the next sign-in. A login that arrives while a sign-in runs waits for its end, and
@@ -31,7 +32,7 @@ import { KvRepo } from '../store/kv.ts';
 import { loginDir, loginFiles, readNote, writeNote, type HomeNote } from './cli-homes.ts';
 import { defaultKey, homeKey, otherCompanies } from './company-homes.ts';
 import { knownHomes, ownsDefault, syncedHere } from './home-access.ts';
-import { loginIn, sameOwner, type Json } from './login-file.ts';
+import { loginIn, refreshToken, sameOwner, type Json } from './login-file.ts';
 
 /** kv namespace: plan id → the public key of the device its login was signed in on. */
 const SIGNERS = 'accounts.signer';
@@ -97,8 +98,10 @@ function signsIn(here: Here, plan: Plan, fresh = false): boolean {
   return false;
 }
 
-/** One sign-in: what the note and the file were before it, and the file its CLI left. */
-interface SignIn { plan: Plan; was: HomeNote['was']; stamp?: string; left?: string; login?: Json }
+const tokenOf = (here: Here, plan: Plan): string | undefined => refreshToken(plan.provider, loginOf(here, plan) ?? {});
+
+/** One sign-in: what the note, the file and its token were before it, whether another login came under it (from a PC, or from the sign-in it replaced), and the file its CLI left. */
+interface SignIn { plan: Plan; was: HomeNote['was']; stamp?: string; token?: string; arrived?: boolean; left?: string; login?: Json }
 
 /** The sign-ins running in this company. While one runs the mark says 'open', so no login leaves this PC under the name of the one before. */
 export class SignerMarks {
@@ -115,11 +118,12 @@ export class SignerMarks {
       const entry = this.running.get(plan.id);
       if (entry) Object.assign(entry, { left: stampOf(this.here, plan), login: loginOf(this.here, plan) });
     },
-    /** `told`: the CLI's own end says it signed in; the end of a terminal window does not. */
+    /** `told`: the CLI's own end says it signed in; the end of a terminal window does not, nor an ACP agent's, which may have used the login it had. */
     signed: (plan: Plan, done: boolean, devices: ReadonlyArray<string | undefined>, told = true): void => {
       const entry = this.running.get(plan.id);
       this.running.delete(plan.id);
-      if (entry) entry.stamp = readNote(placeOf(this.here.app, entry.plan)!).stamp; // a login that was on its way when it began counts as before it (takeArrived)
+      const { stamp } = entry ? readNote(placeOf(this.here.app, entry.plan)!) : {};
+      if (entry) Object.assign(entry, { stamp, arrived: entry.arrived || stamp !== entry.stamp }); // a login that was on its way when it began counts as before it (takeArrived)
       const ended = done && !this.here.stopped();
       if (entry) { if (ended) this.done(entry, devices, told); else giveBack(this.here, entry.plan, entry); }
       if (ended) this.here.again(plan.id);
@@ -142,19 +146,21 @@ export class SignerMarks {
     const entry: SignIn = runs ? { plan, was: note.stamp === undefined ? 'unclear' : note.was, stamp: note.stamp } : { plan, was: note.signer as HomeNote['was'] ?? 'none', stamp: stampOf(this.here, plan) };
     const open = keep(this.here, plan, { signer: 'open', was: entry.was, stamp: entry.stamp, pid: process.pid, by: this.here.app?.dataDir });
     if (!open && existsSync(place)) throw new WorkforceError('unavailable', 'The sign-in could not start: Autark cannot write into this plan\'s folder.');
-    this.running.set(plan.id, entry);
+    // What a replaced one wrote is not the login of before, and this one's CLI may only renew it.
+    this.running.set(plan.id, { ...entry, token: runs ? earlier?.token : tokenOf(this.here, plan), arrived: runs && entry.stamp !== stampOf(this.here, plan) });
   }
 
   /** Signed in: by the person when every device that took part is theirs (undefined: this PC; one this company does not know is not), as far as the file is still the one the CLI left. */
-  private done({ plan, was, stamp, left, login }: SignIn, devices: ReadonlyArray<string | undefined>, told: boolean): void {
+  private done({ plan, was, stamp, token, arrived, left, login }: SignIn, devices: ReadonlyArray<string | undefined>, told: boolean): void {
     const { here } = this;
     const now = stampOf(here, plan);
     if (now !== undefined && now === stamp) return giveBack(here, plan, { was, stamp }); // it wrote no login
+    if (token && token === tokenOf(here, plan)) return void keep(here, plan, { signer: was === 'none' ? undefined : was ?? 'unclear' }); // the CLI only renewed the login of before
     const self = here.numbers?.self();
     const by = [...new Set(devices)].map((id) => (id === undefined ? undefined : { device: here.numbers?.deviceByRef(id) }));
     if (by.some((other) => other && !isMe(here.numbers, other.device?.user))) mark(here, plan, 'other', by.length === 1 ? by[0]?.device?.key : undefined, here.now());
     else if (now === undefined && !told) keep(here, plan, { signer: was === 'none' ? undefined : was ?? 'unclear' }); // closed at this PC, signed in or not: what held before still does
-    else if (by.length && (now === undefined || now === left || sameOwner(plan.provider, login, loginOf(here, plan)) === true)) mark(here, plan, 'own', self && here.numbers?.device(self.device)?.key, here.now());
+    else if (by.length && (told || !arrived) && (now === undefined || now === left || sameOwner(plan.provider, login, loginOf(here, plan)) === true)) mark(here, plan, 'own', self && here.numbers?.device(self.device)?.key, here.now());
     else keep(here, plan, { signer: 'unclear' });
   }
 }

@@ -289,6 +289,29 @@ test('a login on its way when a sign-in begins is not taken for what that sign-i
   assert.equal(readNote(at.home).signer, 'unclear', 'its CLI ended well and wrote nothing: the login is Max\'s');
 });
 
+test('a CLI that only renews the login it found does not make it the person\'s', async (t) => {
+  const { app, db, plan } = pc(t);
+  const here = { app, db, numbers };
+  const at = { id: 'mine', provider: 'claude' as const, home: plan('mine') };
+  const write = (refresh: string, more = '') => writeFileSync(path.join(at.home, '.credentials.json'), login(refresh) + more);
+  const { hooks } = marks(here);
+  const renewed = (more: string) => { write('max', more); hooks.exited(at); hooks.signed(at, true, [undefined], false); return readNote(at.home).signer; };
+  write('max');
+  writeNote(at.home, { signer: 'other' });
+  hooks.signing(at);
+  assert.equal(renewed(' '), 'other');
+  write('mine');
+  writeNote(at.home, { signer: 'own' });
+  hooks.signing(at); // Max's, from his phone: it wrote his login, then she began one of her own
+  write('max');
+  hooks.signing(at);
+  assert.equal(renewed('  '), 'unclear');
+  write('mine');
+  writeNote(at.home, { signer: 'own' });
+  await takeArrived(here, at, { signer: 'key-max-pc', from: 2 }, false, 1, async () => { hooks.signing(at); write('max'); }, async () => true);
+  assert.equal(renewed('   '), 'unclear', 'his login was on its way when she began');
+});
+
 test('two companies here that take a login for one home at the same time never leave the last one under the other\'s mark', async (t) => {
   const { app, db, plan } = pc(t);
   const here = { app, db, numbers };

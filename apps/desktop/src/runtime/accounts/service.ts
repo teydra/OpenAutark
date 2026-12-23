@@ -123,7 +123,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     });
     if (!deps.demo) this.signers.recover(this.repo.list());
     this.acp = new AcpPlans({
-      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), marks: this.signers.hooks, failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({
