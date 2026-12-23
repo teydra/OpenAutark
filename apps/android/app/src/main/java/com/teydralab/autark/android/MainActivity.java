@@ -10,7 +10,7 @@
 // renderer's recovery. Back goes back layer by layer in the web UI (window.autarkBack) and, with nothing left, puts the
 // app in the background – it never closes itself. Its own screen besides pairing: "can't open its page" (EntranceScreen,
 // no button – owner 27.11.2026) when the company's port stays taken, which opens the company again every few seconds
-// while it shows; the link hears whether the app is in front (short pauses between its tries then).
+// while it shows; the link hears whether the app is in front (short pauses between its tries then). And WebViewScreen (3.1.59) where the phone's WebView is too old for the page or missing.
 // Above them all, the update line (UpdateBar, UpdateCheck) when a newer Autark is there. Before everything, the last
 // start's crash report when there is one (CrashReport; its Report hands the trace to the page through NativePort); a
 // failing optional part (bar colours, the foreground service, the notification question, the update line) never keeps
@@ -127,14 +127,22 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Runnable asleep = this::sleepBehind;
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
+    private boolean viewless; // the phone has no WebView: WebViewScreen stands there and nothing else has started
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
     private static final int CALL_MIC_REQUEST = 44;
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
+    /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start; a recreated activity without one has handled its intent. */
+    private Intent unhandled;
+    private static final String UNHANDLED = "unhandled", SENT = "sent";
+    private final Runnable look = this::lookAgain;
 
+    @SuppressWarnings("deprecation") // the typed getParcelable needs Android 13
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        unhandled = state == null ? getIntent() : state.getParcelable(UNHANDLED);
+        if (state != null && state.getBoolean(SENT)) sent = unhandled;
         String crash = CrashReport.last(this); // the last start's crash comes first, before anything that could crash again
         if (crash != null) {
             CrashReport.show(this, crash, () -> { start(state); resumed(); }, () -> { start(state); resumed(); reportCrash(crash); });
@@ -145,6 +153,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The person's Report: into the feedback form of the company's page, or the app's own without a company. */
     private void reportCrash(String crash) {
+        if (viewless) return; // the report stays for the next start
         if (companies.current() != null) { port.crash(crash); return; }
         openForm("Autark crashed:\n" + crash, null);
         CrashReport.clear(this); // the form's draft has it
@@ -152,6 +161,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The app itself; until it ran (port == null) the lifecycle methods below leave everything alone. */
     private void start(Bundle state) {
+        viewless = WebViewScreen.missing(this);
+        if (viewless) return;
         current = this;
         app = getApplicationContext(); // the link outlives this screen (stored)
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
@@ -192,7 +203,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
-            if (state == null) arrive(getIntent()); // a recreated activity already handled its intent
+            if (!WebViewScreen.on(content)) { Intent intent = unhandled; unhandled = null; arrive(intent); }
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -213,7 +224,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onNewIntent(intent);
         sent = intent;
         setIntent(intent);
-        if (port != null) arrive(intent);
+        if (port != null && !WebViewScreen.on(content)) arrive(intent);
+        else if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) unhandled = intent; // the app's icon brings nothing and takes nothing away
     }
 
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap. */
@@ -247,7 +259,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         incomingCard.removeAllViews();
         if (port != null) port.calls(); // before the PC's call list reaches the page: one card, never two
         CallNotice.Incoming incoming = CallNotice.latest();
-        if (incoming != null) incomingCard.addView(CallCard.compact(this, incoming), new FrameLayout.LayoutParams(-1, -2));
+        if (incoming != null && !WebViewScreen.on(content)) incomingCard.addView(CallCard.compact(this, incoming), new FrameLayout.LayoutParams(-1, -2));
     }
 
     /** A call was accepted: the microphone's Android permission is asked now, at the tap, so the page's audio starts without a question of its own (the first call only). */
@@ -366,8 +378,19 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(this::offerFullScreenCalls);
     }
 
+    /** A WebView too old for the page: its screen stands in the place of the page and of the pairing that would lead there. */
+    private boolean tooOld() {
+        String agent = web.getSettings().getUserAgentString();
+        if (!WebViewAge.tooOld(agent)) return false;
+        leaveWeb();
+        incomingCard.removeAllViews(); // a call could not be taken here
+        WebViewScreen.show(this, content, agent);
+        return true;
+    }
+
     /** The open link's page takes the screen. */
     private void loadPage() {
+        if (tooOld()) return;
         chrome.cancelMedia();
         setup = false;
         pageUp = false;
@@ -401,6 +424,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The pairing levels; adding: Back on the first level returns to the current company. */
     private void showPair(String code, boolean adding) {
+        if (tooOld()) return;
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
         parked = false;
@@ -1164,6 +1188,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
         if (parked) { backParked(); return; }
         if (setup && PairScreens.back()) return;
+        if (setup && WebViewScreen.on(content)) { moveTaskToBack(true); return; }
         PhoneConnection.Paired paired = companies.current();
         if (setup && paired != null && pairing == null) { open(paired); return; }
         if (setup) { moveTaskToBack(true); return; }
@@ -1191,9 +1216,17 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onResume();
         optional(() -> UsageCount.resumed(this)); // owner 25.11.2026: the app in front is "in use" – the anonymous usage count (usage/UsageCount)
         optional(() -> FeedbackSend.resumed(this)); // a report the app's own form could not send yet
-        if (port != null) resumed();
+        if (port != null || viewless) resumed();
+    }
+    /** No WebView, and the app is in front: is there one now? The person comes back from the store or the settings, or Google Play was only replacing it. */
+    private void lookAgain() {
+        keys.removeCallbacks(look);
+        if (paused) return;
+        // the package first: with none, there() holds the main thread for a second (Android waits for one)
+        if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);
     }
     private void resumed() {
+        if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
         keys.removeCallbacks(asleep);
@@ -1223,6 +1256,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
         if (place != null) out.putString("route", place);
+        if (unhandled == null || unhandled.hasExtra(CallSession.EXTRA_ACCEPT)) return; // a call is over by the next start; while it rings, its notice stays
+        out.putParcelable(UNHANDLED, unhandled);
+        out.putBoolean(SENT, unhandled == sent);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode(), action = event.getAction();
