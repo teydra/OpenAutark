@@ -78,3 +78,7 @@ test('7-1.1/7-3.4/7-1.6: the rules keep the purpose, answer a test line in one s
   assert.match(rules, /kein Auftrag[\s\S]*one short sentence back – no tool, no hand_over/);
   assert.match(rules, /I answer every question they asked/);
 });
+
+test('2.1.197: a goodbye alone is no work for an agent, a request said with it is', () => {
+  assert.ok(VOICE_RULES.some((rule) => /goodbye with nothing else in it/.test(rule) && /no tool, no hand_over/.test(rule) && /also ask for something, I hand that over/.test(rule)));
+});

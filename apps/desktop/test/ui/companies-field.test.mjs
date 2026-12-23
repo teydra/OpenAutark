@@ -160,7 +160,7 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     const say = (message) => page.evaluate((msg) => window.toPage(msg), message);
     const taps = () => page.evaluate(() => window.shellMessages.filter(({ t }) => t === 'offerAdd'));
     await say({ t: 'status', connected: true, leave: true });
-    await page.getByText('Delete from this device').waitFor({ timeout: 10_000 });
+    await page.getByText('Delete from this phone').waitFor({ timeout: 10_000 });
     await page.waitForTimeout(300);
     assert.equal(await head.count(), 0, 'an older app cannot add: no field');
     await say({ t: 'status', connected: true, leave: true, offers: true });

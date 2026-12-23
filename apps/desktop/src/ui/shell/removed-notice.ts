@@ -1,6 +1,6 @@
 // The status line's line on a device that was removed from its company (Stanislaus 23.12.2026: the removed PC went on as if
 // nothing had happened). It says so for as long as the device is out (remote.state `removed`; runtime/devices/removed-here.ts)
-// and offers "Delete from this device", which asks once (settings/company-here.ts). Only in the PC's own window: a phone that
+// and offers "Delete from this device", which asks once (company-here.ts). Only in the PC's own window: a phone that
 // shows this PC is a device of its own.
 // Owns: this notice (removedNotice is pure) and its registration (StatusLine.tsx registerShellNotices).
 // Never: deletes anything, or decides whether this device was removed.

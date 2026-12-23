@@ -1,6 +1,6 @@
 // The status line's line on a device that was removed from its company (src/ui/shell/removed-notice.ts): there for as long
 // as the device is out, with the company's name and "Delete from this device".
-// Owns: these assertions. Never: the question behind the button (settings/company-here.ts), or when a device is out (company/removed-pc.test.ts).
+// Owns: these assertions. Never: the question behind the button (shell/company-here.ts), or when a device is out (company/removed-pc.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

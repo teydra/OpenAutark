@@ -1,13 +1,13 @@
 // "Delete from this device" for the company open here, asked by the line of a device that was removed from it
-// (shell/removed-notice.ts): one question, then companies.remove – its folder goes to the recycle bin. The profile menu's
-// Delete… asks more (shell/ProfileMenu.tsx): leaving the company everywhere is no choice for a device that is out already.
+// (removed-notice.ts): one question, then companies.remove – its folder goes to the recycle bin. The profile menu's
+// Delete… asks more (ProfileMenu.tsx): leaving the company everywhere is no choice for a device that is out already.
 // Owns: this question and its toast. Never: deletes itself (the runtime does).
 
 import { confirm } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { deleteQuestion } from './company-actions.ts';
-import { act } from './controls.tsx';
+import { deleteQuestion } from '../settings/company-actions.ts';
+import { act } from '../settings/controls.tsx';
 
 export async function deleteCompanyHere(): Promise<void> {
   const list = await act(() => rpc.call('companies.list', { facts: false }), 'Could not read the companies');
