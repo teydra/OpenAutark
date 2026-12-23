@@ -78,8 +78,14 @@ export function jobText(job: CloudJob): string {
 
 /** The machines as they stand now, and what a further one costs: what an agent weighs while its job waits. */
 export const machinesText = (now: { free: number; busy: number; starting: number }): string => `Cloud machines now: ${now.free} free, ${now.busy} busy, ${now.starting} starting.`;
-export const furtherText = (how: string): string =>
-  `A further one is ready about ${CLOUD_FACTS.startSeconds} s after its start and goes again, with the files on its disk, after ${CLOUD_FACTS.idleMinutes} min without a job. It uses about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate; its share of the 5-hour limit is not known) and nothing while it waits. ${how} starts one.`;
+/** `took`: how many seconds the last starts on this PC took; the middle one is what the next is likely to take. */
+export const furtherText = (how: string, took: readonly number[]): string =>
+  `A further one is ready about ${[...took].sort((a, b) => a - b)[Math.floor(took.length / 2)] ?? CLOUD_FACTS.startSeconds} s after the call (${took.length ? `the last here took ${took.join(' s, ')} s` : 'none was timed here yet'}) and goes again, with the files on its disk, after ${CLOUD_FACTS.idleMinutes} min without a job. It uses about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate; its share of the 5-hour limit is not known) and nothing while it waits. ${how} starts one.`;
+
+/** What ended the start of the further machine asked for with a job; '' while none has. */
+export const startOverText = ({ further }: Pick<CloudJob, 'further'>): string => (further?.over ? `The start of ${further.name} ${further.over}.` : '');
+/** The same at the job's end, which may come before the turn of that start. */
+const startText = (job: CloudJob): string => startOverText(job) || (job.further ? `${job.further.name}, which I asked for with it, is not ready yet; if no job waits when its turn comes, its start is called off.` : '');
 
 const FILES_SHOWN = 10;
 const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -99,11 +105,11 @@ const printed = (job: Pick<CloudJob, 'tail' | 'out'>, max: number, more = ''): s
 };
 
 /** A job as cloud.job shows it. */
-export const jobReport = (job: CloudJob): string => [`${job.id} "${job.name}" ${jobText(job)}.`, OPEN_JOB.has(job.state) ? '' : filesText(job), printed(job, 4_000)].filter(Boolean).join('\n');
+export const jobReport = (job: CloudJob): string => [`${job.id} "${job.name}" ${jobText(job)}.`, startOverText(job), OPEN_JOB.has(job.state) ? '' : filesText(job), printed(job, 4_000)].filter(Boolean).join('\n');
 
 /** What wakes the job's agent at its end (under the 4,000 characters a wake's note keeps). */
 export const jobNote = (job: CloudJob): string => [
-  `My cloud job "${job.name}" (${job.id}) ${jobText(job)}.${job.state === 'failed' ? ' Nothing was repeated.' : ''}`, filesText(job).slice(0, 1_400), printed(job, 1_800, ' (cloud.job shows more of it)'),
+  `My cloud job "${job.name}" (${job.id}) ${jobText(job)}.${job.state === 'failed' ? ' Nothing was repeated.' : ''}`, startText(job), filesText(job).slice(0, 1_400), printed(job, 1_800, ' (cloud.job shows more of it)'),
 ].filter(Boolean).join('\n');
 
 /** What whoever started it is told when somebody else stops it. Only one that still waited here is known to be stopped at once. */

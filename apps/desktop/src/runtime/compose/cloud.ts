@@ -22,6 +22,7 @@ import { FurtherMachines } from '../cloud/further.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
 import { CloudJobs } from '../cloud/jobs.ts';
 import { CloudMachines, type CloudClock } from '../cloud/machines.ts';
+import { profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/cloud.ts';
 import { gitOf } from '../git/exec.ts';
@@ -85,7 +86,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });
-  const further = new FurtherMachines({ machines, jobs, clock, log: s.log, account: (id) => s.accounts.get(id), stopSignal: () => workStopSignal(s), ...(idleMs === undefined ? {} : { idleMs }) });
+  const further = new FurtherMachines({ kv, machines, jobs, clock, time: (at) => stampText(at, profileZone(s), clock.now()), log: s.log, account: (id) => s.accounts.get(id), stopSignal: () => workStopSignal(s), ...(idleMs === undefined ? {} : { idleMs }) });
   s.cloud = { machines, jobs, further, files };
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
   offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });

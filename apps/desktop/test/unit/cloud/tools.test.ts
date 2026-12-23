@@ -37,7 +37,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
   const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
-  const further = new FurtherMachines({ machines, jobs, clock, account: () => planRow(), stopSignal: () => undefined, log: { info: () => {} } });
+  const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => planRow(), stopSignal: () => undefined, log: { info: () => {} } });
   const ctx = {
     agent: { id: 'ag_one', name: 'Mira' }, taskId: 'task_one', signal: new AbortController().signal,
     services: { cloud: { machines, jobs, further, files }, clock, paths, secrets: { redact }, settings: { get: () => ({ profile: { timezone: 'UTC' } }) }, org: { get: () => ({ name: 'Otto' }) } },
@@ -179,14 +179,16 @@ test('without a machine, or with one that cannot work, the agent reads the next 
 });
 
 test('what stands before a job is said as it is, with the machines and the price of a further one as plain facts', async (t) => {
-  for (const [second, says, starting] of [[false, 'goes to the cloud machine, after the 3 jobs before it.', 0], [true, 'waits for the first free cloud machine, after the 2 jobs waiting before it.', 1]] as const) {
+  const [timed, never] = ['100 s after the call (the last here took 47 s, 150 s, 100 s)', `${CLOUD_FACTS.startSeconds} s after the call (none was timed here yet)`];
+  for (const [second, says, starting, ready] of [[false, 'goes to the cloud machine, after the 3 jobs before it.', 0, never], [true, 'waits for the first free cloud machine, after the 2 jobs waiting before it.', 1, timed]] as const) {
     const w = world(t);
+    if (ready === timed) w.kv.set('cloud.facts', 'starts', [47, 150, 100], T0);
     if (second) w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1, state: 'starting' }), T0);
     w.kv.set('cloud.jobs', 'cj_runs', jobRow('cj_runs', { state: 'running', sentAt: T0 }), T0);
     for (const id of ['cj_b', 'cj_c']) w.kv.set('cloud.jobs', id, jobRow(id), T0);
     const { said } = await w.call('cloud.run', { script: 'true', name: 'Next' });
     const id = w.jobs.list().find((job) => job.name === 'Next')!.id;
-    assert.ok(said.startsWith(`Job ${id} "Next" ${says} Cloud machines now: 0 free, 1 busy, ${starting} starting. A further one is ready about ${CLOUD_FACTS.startSeconds} s after its start`), said);
+    assert.ok(said.startsWith(`Job ${id} "Next" ${says} Cloud machines now: 0 free, 1 busy, ${starting} starting. A further one is ready about ${ready} and goes again`), said);
     assert.ok(said.includes(`about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate; its share of the 5-hour limit is not known) and nothing while it waits. cloud.job {id: "${id}", machine: "new"} starts one. I am woken`), said);
     w.jobs.close();
   }
@@ -206,7 +208,11 @@ async function busy(t: TestContext) {
 test('machine: "new" starts one for a job that would wait, in the same call; a free one is taken instead', async (t) => {
   const w = await busy(t);
   const out = await w.call('cloud.run', { script: 'true', name: 'Next', machine: 'new' });
-  assert.match(out.said, /"Next" waits for the first free cloud machine\. Cloud machine 2 is starting\. Cloud machines now: 0 free, 1 busy, 1 starting\./);
+  assert.match(out.said, /"Next" waits for the first free cloud machine\. Cloud machine 2 is starting; if no job waits when its turn comes, its start is called off\. Cloud machines now: 0 free, 1 busy, 1 starting\./);
+  const { id, name, startedAt } = w.machines.list()[1];
+  assert.deepEqual(w.jobs.get(w.id('Next'))!.further, { id, name, at: startedAt });
+  w.jobs.expects(w.id('Next'), { id, name, at: startedAt, over: 'was called off: no job waited for a machine any more' });
+  for (const args of [{}, { id: w.id('Next') }]) assert.match((await w.call('cloud.job', args)).said, /The start of Cloud machine 2 was called off: no job waited for a machine any more\./);
   assert.deepEqual(w.machines.list().map((one) => one.name), ['Cloud machine', 'Cloud machine 2']);
   w.jobs.close(); w.machines.close();
   const free = world(t);
@@ -224,6 +230,7 @@ test('a start Claude refuses is said in the answer with its reason and time, and
   assert.equal(out.failed, false);
   assert.match(out.said, /Cloud machine 2 did not start: Plan limit reached – goes on at .*\. The job stays in the line\. Cloud machines now: 0 free, 1 busy, 0 starting\. I am woken/, 'and no price of one it cannot have');
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'queued');
+  assert.equal(w.jobs.get(w.id('Next'))!.further, undefined, 'said once');
   assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; that holds for all cloud machines\. Job /);
   await w.jobs.idle();
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'done');
@@ -234,7 +241,7 @@ test('cloud.job machine: "new" starts one for a job that waits already, and for 
   await w.call('cloud.run', { script: 'true', name: 'Next' });
   assert.match((await w.call('cloud.job', { id: w.id('Long'), machine: 'new' })).said, /^No further cloud machine was started: cj_\w+ does not wait for one\./);
   assert.ok((await w.call('cloud.job', { machine: 'new' })).failed);
-  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^Cloud machine 2 is starting\. Job cj_\w+ "Next" waits for the first free cloud machine\./);
+  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^Cloud machine 2 is starting; if no job waits when its turn comes, its start is called off\. Job cj_\w+ "Next" waits for the first free cloud machine\./);
   assert.equal(w.machines.list().length, 2);
   w.jobs.close(); w.machines.close();
 });

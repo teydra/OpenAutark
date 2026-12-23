@@ -87,7 +87,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
       kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
       wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
-    const further = new FurtherMachines({ machines, jobs, clock, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });
+    const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };
@@ -95,7 +95,13 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     kv, clock, starts, wakes, held, told, letGo, on, packing, at, ...app(), most: () => most,
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
-    ask: (id: string): string => { const start = w.further.start(1, String); w.add(id); return 'none' in start ? start.none : start.machine.name; },
+    ask: (id: string): string => {
+      const start = w.further.start(1, String);
+      if ('none' in start) { w.add(id); return start.none; }
+      const { id: machine, name, startedAt } = start.machine;
+      w.jobs.add(jobRow(id, { at: clock.at, further: { id: machine, name, at: startedAt } }));
+      return name;
+    },
     remove: (id: string) => { w.machines.remove(id); },
     /** From here on every read of a job's file waits for the test, one entry each. */
     reads: () => {

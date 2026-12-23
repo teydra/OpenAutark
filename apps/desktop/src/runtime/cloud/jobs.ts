@@ -83,6 +83,9 @@ export class CloudJobs {
 
   add(job: CloudJob): void { this.save({ ...job, at: Math.max(job.at, (this.list().at(-1)?.at ?? 0) + 1) }); this.spread(); } // the end of the line, also behind one of the same millisecond
 
+  /** What stands of the further machine asked for with a job; without `further` nothing is left to tell. */
+  expects(id: string, further?: CloudJob['further']): void { const job = this.get(id); if (job) this.save({ ...job, further }); }
+
   /** Every free machine takes its next job, also one that became usable; one at work is looked at sooner when a job waits for it. */
   spread(): void {
     if (this.closed) return;

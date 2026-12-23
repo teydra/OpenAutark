@@ -13,7 +13,7 @@ import path from 'node:path';
 import { newId } from '../../shared/ids.ts';
 import { CLOUD_FACTS, OPEN_JOB, replaced, shown, type CloudFile, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
-import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText } from '../../shared/text/cloud-text.ts';
+import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText, startOverText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
 import { ALL_STOPPED, workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
@@ -144,14 +144,19 @@ function goesText({ jobs, machines }: CloudService, id: string): string {
   return `goes to ${job.after ? `${machines.get(machine)?.name}, where ${job.after} ran` : machines.list().length > 1 ? machines.get(machine)?.name : 'the cloud machine'}${then()}`;
 }
 
-/** What came of a start an agent asked for, once its window got through or was refused. */
-async function startText(ctx: ToolContext, { further }: CloudService, start: ReturnType<CloudService['further']['start']>): Promise<string> {
+type Start = ReturnType<CloudService['further']['start']>;
+/** The machine that comes for a job, kept with it: how its start ends, the agent reads there also after this answer. */
+const expected = (start: Start): CloudJob['further'] => ('machine' in start ? { id: start.machine.id, name: start.machine.name, at: start.machine.startedAt } : undefined);
+
+/** What came of a start an agent asked for, once its window got through or was refused. What is said here is not told again. */
+async function startText(ctx: ToolContext, { further, jobs }: CloudService, start: Start, id: string): Promise<string> {
   if ('none' in start) return start.none;
   const now = await further.settled(start.machine, ctx.signal);
-  const clock = clockOf(ctx);
-  if (!now) return `No further cloud machine was started: ${further.refusal(clock) ?? 'no job waits for it any more.'}`;
-  if (now.state === 'starting') return `${now.name} is starting.`;
-  return now.state === 'ready' ? `${now.name} is ready.` : `${now.name} did not start: ${machineText({ ...now, jobs: [] }, clock)}. The job stays in the line.`;
+  if (now?.state === 'starting') return `${now.name} is starting; if no job waits when its turn comes, its start is called off.`;
+  if (now?.state === 'ready') return `${now.name} is ready.`;
+  const over = startOverText(jobs.get(id) ?? {});
+  jobs.expects(id);
+  return now ? `${now.name} did not start: ${machineText({ ...now, jobs: [] }, clockOf(ctx))}. The job stays in the line.` : over || `The start of ${start.machine.name} was called off.`;
 }
 
 /** The facts for an agent whose job only waits: the machines now, and what a further one costs when it can have one. */
@@ -159,7 +164,7 @@ function waitText(ctx: ToolContext, { jobs, further }: CloudService, how: string
   const open = jobs.open(); const counts = jobs.line.counts(open);
   const waits = id === undefined ? counts.waiting > 0 : open.some((job) => job.id === id && !job.after && jobs.line.waits(job));
   if (!waits) return '';
-  return `${machinesText(counts)}${further.refusal(clockOf(ctx)) ? '' : ` ${furtherText(how)}`}`;
+  return `${machinesText(counts)}${further.refusal(clockOf(ctx)) ? '' : ` ${furtherText(how, further.startSeconds())}`}`;
 }
 
 const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; results?: string[]; minutes?: number; after?: string; machine?: 'new' }>({
@@ -174,7 +179,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       results: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: 'Names of files the script leaves in its folder that I want back, e.g. "report.pdf"; at most 5 MB together. They land in cloud/<job>/ of the workspace.' },
       minutes: { type: 'integer', minimum: 1, maximum: MAX_MINUTES, description: `How long it may take; then it is stopped and counts as failed. Default ${DEFAULT_MINUTES}.` },
       after: { type: 'string', maxLength: 60, description: 'An earlier job of mine, "cj_…", whose files this one needs (HOME, ~/.autark/jobs/<job>/work): it runs on that machine after it, also when another one is free. It has to have started.' },
-      machine: { type: 'string', enum: ['new'], description: `"new": starts a further cloud machine for this job, unless one is free or enough are starting. Ready after about ${CLOUD_FACTS.startSeconds} s; about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate), nothing while it waits. Not with after.` },
+      machine: { type: 'string', enum: ['new'], description: `"new": starts a further cloud machine for this job, unless one is free or enough are starting. Ready after about ${CLOUD_FACTS.startSeconds} s, or what the last starts here took (the answer to a waiting job says it); about ${CLOUD_FACTS.weekPercentPerHour} % of one Claude plan's weekly limit per hour of work (an estimate), nothing while it waits. Not with after.` },
     },
     required: ['script'],
     additionalProperties: false,
@@ -220,11 +225,11 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
       const there = args.after === undefined ? cloud.jobs.line.first() : cloud.machines.get(machine.id);
       if (!there) { await cloud.files.drop(job.id); refuse('The cloud machine was removed while the files of this job were read. Nothing was sent.'); }
       const start = args.machine && cloud.further.start(1, clockOf(ctx)); // from here to the line nothing else runs: two agents count each other
-      cloud.jobs.add({ ...job, machine: there!.id });
+      cloud.jobs.add({ ...job, machine: there!.id, ...(start ? { further: expected(start) } : {}) });
       let ours = false; // the part that started it has its end
       if (splitId) try { ours = ctx.services.splits?.commandStarted?.(splitId, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true }) ?? false; } catch (error) { ctx.services.log?.warn('cloud job not handed to its part', { splitId, error: String(error) }); }
 
-      const came = start && await startText(ctx, cloud, start);
+      const came = start && await startText(ctx, cloud, start, job.id);
       const goes = [`Job ${job.id} "${job.name}" ${goesText(cloud, job.id)}.`, came, waitText(ctx, cloud, `cloud.job {id: "${job.id}", machine: "new"}`, job.id)].filter(Boolean).join(' ');
       return text(ours
         ? `${goes} It has at most ${job.minutes} min of its own. When it ends I read how it ended and the end of its output at my next step – no need to check on it; cloud.job shows it before that. ${PART_WAITS}`
@@ -267,7 +272,7 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
       return text([
         ...(machines.length ? machines.map((machine) => `${machine.name}: ${machineText(machine, (at) => clockText(at, zone))}`) : [CLOUD_TEXT.none]),
         ...(waiting ? [`Waiting for a free machine: ${waiting === 1 ? '1 job' : `${waiting} jobs`} of all agents. ${waitText(ctx, cloud, 'machine: "new" with the id of my waiting job')}`] : []),
-        ...latest.map((job) => `${job.id} "${job.name}" (${stampText(job.at, zone, now)}): ${jobText(job)}`),
+        ...latest.map((job) => `${job.id} "${job.name}" (${stampText(job.at, zone, now)}): ${[jobText(job), startOverText(job)].filter(Boolean).join('. ')}`),
       ].join('\n'));
     }
     const job = cloud.jobs.get(args.id);
@@ -284,7 +289,9 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     if (args.machine) {
       if (job.after) return failure(`${job.id} needs the files of ${job.after}, which lie on its machine; a further one would not have them.`);
       if (!cloud.jobs.line.waits(job)) return text(`No further cloud machine was started: ${job.id} does not wait for one. ${jobReport(job)}`);
-      const came = await startText(ctx, cloud, cloud.further.start(0, clockOf(ctx)));
+      const start = cloud.further.start(0, clockOf(ctx));
+      if ('machine' in start) cloud.jobs.expects(job.id, expected(start));
+      const came = await startText(ctx, cloud, start, job.id);
       return text(`${came} Job ${job.id} "${job.name}" ${goesText(cloud, job.id)}.`);
     }
     if (args.from === undefined && args.bytes === undefined) return text(jobReport(job));

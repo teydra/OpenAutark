@@ -77,6 +77,8 @@ export interface CloudJob {
   held?: number;
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
+  /** The further machine asked for with it, until that is ready or its agent has read why not. `over`: what ended that start (cloud/further.ts). */
+  further?: { id: string; name: string; at: number; over?: string };
 }
 
 /** Whether there is a session a job could go to: one was made, and Claude has not said that it is gone. */
@@ -110,8 +112,9 @@ export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'
 /** What an agent weighs before it starts a further machine, in one place.
  *  Usage: tokens of the team's machine on 23.12.2026, the step from tokens to the plan calculated (range 0.001 to 0.07 %); the
  *  share of the 5-hour limit is not known; a machine that waited 97 minutes made no model call (6.1.12, cloud-usage/result.md).
- *  Start: measured once on 23.12.2026, 33 s from the agent's call to a machine that takes jobs (folder, window, upload, first signed line). */
-export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 35, idleMinutes: 30 } as const;
+ *  Start: from the agent's call to a machine that takes jobs (folder, window, upload, first signed line). It took 33, 47, 92 and 150 s
+ *  on 23.12.2026, longer the busier the PC, so this stands only until a start was timed here (cloud/further.ts startSeconds). */
+export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 150, idleMinutes: 30 } as const;
 
 /** A machine as windows, phones and agents see it (no key). */
 export interface CloudMachineView {
