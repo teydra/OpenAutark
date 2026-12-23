@@ -6,7 +6,8 @@
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
 // companies here take it, and a company that runs under another profile of the same person joins it here. PictureRow also
 // sets the company logo (CompanyHead.tsx).
-// Owns: these rows, the panel with the first two (the pencil in shell/ProfileMenu.tsx) and the picture upload. Never: the company's name or logo rows (CompanyHead.tsx).
+// Owns: these rows, and how the picture and the name are saved (the profile menu's account view, shell/AccountView.tsx, uses the
+// same two). Never: the company's name or logo rows (CompanyHead.tsx).
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
@@ -15,7 +16,6 @@ import { tryTone } from '../chat/call/ring-tone.ts';
 import { JoinProfileForm, otherProfiles, OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
-import { Panel } from '../lib/panel.tsx';
 import { bridge, platform } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -23,13 +23,17 @@ import { settings, updateSettings } from '../lib/store.ts';
 import { act, CLEAR, Group, Row, Segmented, Select, TextField, Toggle } from './controls.tsx';
 import { companyList } from './settings-lists.ts';
 
-/** CEO 17.12.2026: the person's picture and the company's logo are two files; Change uploads one, Remove clears it. */
-export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logoFileId'; face: ComponentChildren }) {
-  const locked = !canEditOwnerSettings();
-  const photoUpload = canUploadOwnerPhoto();
-  const own = props.field === 'avatarFileId' ? companyList.items.value.find((entry) => entry.current)?.profile : undefined;
+type PictureField = 'avatarFileId' | 'logoFileId';
+
+/** This window's account on this PC (its companies share the name and the picture); none on a phone or in a test profile. */
+const ownAccount = () => companyList.items.value.find((entry) => entry.current)?.profile;
+
+/** CEO 17.12.2026: the person's picture and the company's logo are two files. `change` uploads one, `clear` takes it away –
+ *  each is there only with the right to it; `shown`: there is one to take away. */
+export function pictureSteps(field: PictureField): { shown: boolean; change?: () => void; clear?: () => void } {
+  const own = field === 'avatarFileId' ? ownAccount() : undefined;
   const save = async (fileId: string | typeof CLEAR) => {
-    await updateSettings({ profile: { [props.field]: fileId } });
+    await updateSettings({ profile: { [field]: fileId } });
     if (own?.name && fileId === CLEAR) await rpc.call('profiles.save', { photo: null }); // removed: the account's older photo does not come back
     if (platform === 'desktop') companyList.reload(); // the profile menu shows the same picture
   };
@@ -39,12 +43,21 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
       if (file) void act(async () => { await save((await uploadFile(file)).fileId); }, 'Could not upload picture');
     });
   };
+  return {
+    shown: !!settings.value?.profile[field] || !!own?.photo,
+    ...(canUploadOwnerPhoto() ? { change: pick } : {}),
+    ...(canEditOwnerSettings() ? { clear: () => void act(() => save(CLEAR), 'Could not save') } : {}),
+  };
+}
+
+export function PictureRow(props: { label: string; field: PictureField; face: ComponentChildren }) {
+  const { shown, change, clear } = pictureSteps(props.field);
   return (
-    <Row label={props.label} hint={!locked && !photoUpload ? 'Uploading a picture needs file access on this device' : undefined}>
+    <Row label={props.label} hint={clear && !change ? 'Uploading a picture needs file access on this device' : undefined}>
       <div class="set-inline">
         {props.face}
-        {photoUpload && <button type="button" class="button secondary small" onClick={pick}>Change</button>}
-        {!locked && <button type="button" class="button ghost small" disabled={!settings.value?.profile[props.field] && !own?.photo} onClick={() => void act(() => save(CLEAR), 'Could not save')}>Remove</button>}
+        {change && <button type="button" class="button secondary small" onClick={change}>Change</button>}
+        {clear && <button type="button" class="button ghost small" disabled={!shown} onClick={clear}>Remove</button>}
       </div>
     </Row>
   );
@@ -53,26 +66,25 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 const TONES = RINGTONE_NAMES.map((value) => ({ value, label: RINGTONES[value].label }));
 
-/** The person's own picture and name: Settings › Profile and the pencil in the profile menu (CEO 19.12.2026) show the same two rows. */
-function OwnRows() {
-  const locked = !canEditOwnerSettings();
-  const account = companyList.items.value.find((entry) => entry.current)?.profile;
-  const rename = (name: string) => act(async () => {
-    if (!account) { await updateSettings({ profile: { name } }); return; }
+/** The person's own name as typed in a field: the account's where there is one; an empty one is no name. */
+export function renameOwn(typed: string): void {
+  const name = typed.trim();
+  if (!name) return;
+  void act(async () => {
+    if (!ownAccount()) { await updateSettings({ profile: { name } }); return; }
     await rpc.call('profiles.save', { name });
     companyList.reload();
   }, 'Could not save');
+}
+
+/** The person's own picture and name. */
+function OwnRows() {
   return <>
     <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
     <Row label="Your name">
-      <TextField label="Your name" value={settings.value?.profile.name ?? ''} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
+      <TextField label="Your name" value={settings.value?.profile.name ?? ''} disabled={!canEditOwnerSettings()} onCommit={renameOwn} />
     </Row>
   </>;
-}
-
-/** The pencil beside the own picture in the profile menu (shell/ProfileMenu.tsx), on the PC and the phone. */
-export function OwnProfilePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <Panel open={open} onClose={onClose} title="Your profile"><OwnRows /></Panel>;
 }
 
 export function ProfilePage() {
