@@ -64,7 +64,7 @@ jobs:
 
   app:
     needs: parts
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -121,7 +121,7 @@ jobs:
           xcodegen generate
           xcodebuild build -project AutarkInside.xcodeproj -scheme AutarkInside -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:|ld: |Undefined' "$RUNNER_TEMP/build.log" | head -40; tail -20 "$RUNNER_TEMP/build.log"; exit 1; }
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:|ld: |Undefined|^  "_' "$RUNNER_TEMP/build.log" | head -40; tail -20 "$RUNNER_TEMP/build.log"; exit 1; }
           du -sh "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/AutarkInside.app"
       - name: Agents work inside the app
         run: node apps/ios/Inside/drive.mjs "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/AutarkInside.app" "$RUNNER_TEMP/drive"

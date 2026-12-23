@@ -21,6 +21,9 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      # Named here: the compiler links what a file imports by itself only for Objective-C, not for Objective-C++ (main.mm).
+      - sdk: Foundation.framework
+      - sdk: UIKit.framework
       - framework: ../build/inside/NodeMobile.xcframework
         embed: true
     info:
