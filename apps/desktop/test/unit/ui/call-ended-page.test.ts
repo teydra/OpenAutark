@@ -1,0 +1,60 @@
+// 7.1.10: the page after its call's PC died. While the PC does not answer, the list of calls is only its last answer:
+// nothing offers to join a running one, and the offer is back when the PC answers (ui/chat/call/call-notices.ts). Why a
+// call ended by itself stays until Dismiss or the next call (ui/lib/toasts.ts); an ordinary error still goes after 6 s.
+// Owns: these assertions only. Never: audio or a runtime.
+
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import type { LiveCall } from '../../../src/shared/model/call.ts';
+import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
+import { liveCalls, registerCallNotices } from '../../../src/ui/chat/call/call-notices.ts';
+import { startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { showVoiceState } from '../../../src/ui/chat/composer/voice-state.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { dismissToast, pushToast, toastError, toasts } from '../../../src/ui/lib/toasts.ts';
+import { visibleNotices } from '../../../src/ui/shell/notices.ts';
+
+const running: LiveCall = { callId: 'call_dead', rowId: 'm_dead', conversationId: 'ch_dead', state: 'running', device: 'test-pc' };
+const source = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
+
+test('no Join while the page\'s PC does not answer – and it is offered again when the PC answers', (t) => {
+  const calls = liveCalls as unknown as { value: LiveCall[] }; // the test plays the runtime's 'calls.live' answer
+  const off = registerCallNotices({ answer: () => undefined, talking: () => false });
+  t.after(() => { off(); calls.value = []; rpc.status.value = 'connecting'; });
+  const offered = () => visibleNotices.value.flatMap((notice) => (notice.actions ?? []).map((action) => `${notice.text} [${action.label}]`));
+  rpc.status.value = 'open';
+  calls.value = [running];
+  assert.deepEqual(offered(), ['Sound on test-pc [Join]']);
+  rpc.status.value = 'closed';
+  assert.deepEqual(offered(), [], 'its PC is gone');
+  rpc.status.value = 'connecting';
+  assert.deepEqual(offered(), [], 'still trying to reach it');
+  assert.deepEqual(liveCalls.value, [running], 'the call itself is left as it is');
+  rpc.status.value = 'open';
+  assert.deepEqual(offered(), ['Sound on test-pc [Join]']);
+  // the chat header's button and the Calls page take their Join from the same list
+  for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
+});
+
+test('why a conversation ended by itself stays until Dismiss or the next call, and no newer toast pushes it out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => { toasts.value = []; });
+  const shown = () => toasts.value.map((toast) => (toast.body ? `${toast.title}: ${toast.body}` : toast.title));
+  const why = `Conversation ended: ${CALL_LOST}`;
+  toasts.value = [];
+  showVoiceState(null, CALL_LOST, []);
+  toastError(new Error('No room on the disk'), 'Not saved');
+  t.mock.timers.tick(60 * 60_000);
+  assert.deepEqual(shown(), [why], 'the ordinary error went after its time');
+  for (const title of ['a', 'b', 'c']) pushToast({ title }, 0);
+  assert.deepEqual(shown(), [why, 'b', 'c']);
+  showVoiceState(null, CALL_LOST, []);
+  assert.equal(shown().filter((line) => line === why).length, 1, 'the same end is said once');
+  dismissToast(toasts.value.at(-1)!.id);
+  assert.ok(!shown().includes(why), 'Dismiss takes it away');
+  showVoiceState(null, CALL_LOST, []);
+  // the next call, stopped at its first step: what said why the last one ended is gone by then
+  await assert.rejects(startCall('ch_dead', undefined, { prepare: () => { throw new Error('stop here'); } } as unknown as TalkDeps), /stop here/);
+  assert.ok(!shown().includes(why));
+});
