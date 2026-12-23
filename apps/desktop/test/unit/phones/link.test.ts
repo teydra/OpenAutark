@@ -181,6 +181,59 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   await assert.rejects(link(desk, handset), 'a removed phone gets no channel');
 });
 
+/** What a phone's channel says besides calls, answers, live frames and beats, and its end, in the order they came. */
+function lastWords(phone: PhoneEnd): unknown[] {
+  const heard: unknown[] = [];
+  phone.channel.onMessage((message) => { if ((message as { t?: unknown }).t === 'removed') heard.push(message); });
+  phone.channel.onClose(() => heard.push('closed'));
+  return heard;
+}
+
+const ANA = { id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials' as const, value: 'A' }, status: 'active' as const, owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 };
+const giveToAna = (desk: Pc) => desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]);
+
+// 8.1.8: a removed phone kept the company's plan login, because all it saw was a closed connection – as when the PC quits.
+test('a removed phone hears {t:\'removed\'} on every channel before it closes', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const tunnel = lastWords(await link(desk, handset, {}, { inOrder: true })), direct = lastWords(await link(desk, handset, {}, { inOrder: true, direct: true }));
+  desk.repo.patch(PHONE_ID, { status: 'revoked', revokedAt: Date.now() });
+  desk.bus.emit('device.upserted', { id: PHONE_ID, status: 'revoked', revokedAt: Date.now() } as never);
+  await until(() => tunnel.includes('closed') && direct.includes('closed'), 'both channels end');
+  assert.deepEqual([tunnel, direct], [[{ t: 'removed' }, 'closed'], [{ t: 'removed' }, 'closed']]);
+});
+
+test('a phone whose person has no access any more hears {t:\'removed\'} too', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  new PeopleRepo(desk.db).save(ANA);
+  giveToAna(desk);
+  const heard = lastWords(await link(desk, handset, {}, { inOrder: true }));
+  new PeopleRepo(desk.db).save({ ...ANA, status: 'revoked' });
+  desk.links.rescope();
+  await until(() => heard.includes('closed'), 'its channel ends');
+  assert.deepEqual(heard, [{ t: 'removed' }, 'closed']);
+});
+
+test('a phone that keeps its access hears only the close: new rights, a PC that quits, rows that cannot be read', async (t) => {
+  const ends: Record<string, (desk: Pc) => void> = {
+    'given to another person': (desk) => { new PeopleRepo(desk.db).save(ANA); giveToAna(desk); desk.links.rescope(); },
+    'the server closes': (desk) => desk.rpc.close(),
+    'the links close': (desk) => desk.links.closeAll(),
+    'no rows': (desk) => { desk.db.close(); desk.rpc.close(); },
+  };
+  for (const [why, end] of Object.entries(ends)) {
+    const desk = await pc();
+    t.after(() => desk.stop());
+    const heard = lastWords(await link(desk, await pairedPhone(desk), {}, { inOrder: true }));
+    end(desk);
+    await until(() => heard.includes('closed'), `${why}: its channel ends`);
+    assert.deepEqual(heard, ['closed'], why);
+  }
+});
+
 test('a phone given to another person while it changes its way comes back with that person\'s scope, not in the connection that waited for it', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());

@@ -2959,7 +2959,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
       and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
       login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
-      at a link to a PC while it has less than five of its ten days left, `upToDate`), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      at a link to a PC while it has less than five of its ten days left, `upToDate`; it goes with every Forget, before the
+      journal ends, when a pinned PC says `{t:'removed'}` before it closes the link (`phones/link.ts`: the phone has no access
+      there any more), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
