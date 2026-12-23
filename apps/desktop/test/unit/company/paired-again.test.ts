@@ -257,7 +257,7 @@ test('a phone that left on its own is paired again at the PC that knows it left,
   for (const paired of ['ceo', 'member'] as const) {
     const { a, b, at, other, keys, old } = await withPhone(paired);
     const { ref, key } = at.dev.numbers.device(old)!;
-    const body = { ref, key, at: at.s.clock.now() };
+    const body = { ref: ref!, key, at: at.s.clock.now() };
     assert.equal(await at.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
     await level(a, b);
     everywhere([a, b], [], 'left');
@@ -265,7 +265,7 @@ test('a phone that left on its own is paired again at the PC that knows it left,
     const fresh = await pair(at, { keys });
     await level(a, b);
     everywhere([a, b], [fresh], 'again');
-    const again = { ref: at.dev.numbers.device(fresh)!.ref, key, at: at.s.clock.now() };
+    const again = { ref: at.dev.numbers.device(fresh)!.ref!, key, at: at.s.clock.now() };
     assert.equal(await at.dev.company.takeGone([{ ...again, sig: b64url(sign(null, Buffer.from(goneText(again)), keys.privateKey)) }]), 1);
     await level(a, b);
     later([a, b]);
@@ -301,7 +301,7 @@ test('a phone that left before a CEO took it out, that PC\'s clock behind: paire
   const { a, b, keys, old } = await withPhone();
   const { ref, key } = a.dev.numbers.device(old)!;
   const removal = { key, at: a.s.clock.now() + 3_600_000, by: a.dev.company.selfKey };
-  const body = { ref, key, at: a.s.clock.now() };
+  const body = { ref: ref!, key, at: a.s.clock.now() };
   assert.equal(await a.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
   a.dev.company.state.keepRemoval({ ...removal, sig: b64url(a.dev.identity.sign(Buffer.from(removalText(removal), 'utf8'))) }); // its row still says when it left itself
   const fresh = await pair(a, { keys });
@@ -333,7 +333,7 @@ test('a phone of the CEO that left and is Bea\'s now stays hers at a PC that hea
   const old = await pair(a, { keys });
   later([a, b, c]);
   const { ref, key } = a.dev.numbers.device(old)!;
-  const body = { ref, key, at: a.s.clock.now() };
+  const body = { ref: ref!, key, at: a.s.clock.now() };
   assert.equal(await a.dev.company.takeGone([{ ...body, sig: b64url(sign(null, Buffer.from(goneText(body)), keys.privateKey)) }]), 1);
   off(a);
   later([a, b, c]);
