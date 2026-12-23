@@ -89,7 +89,8 @@ function client(url: string, headers: Record<string, string> = { Authorization: 
   const frames: Array<Record<string, any>> = [];
   const audio: number[] = [];
   ws.on('message', (data, binary) => { if (binary) audio.push((data as Buffer).byteLength); else frames.push(JSON.parse(String(data))); });
-  const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(check(), what); };
+  // by the clock: a line closes LAST_WORDS_MS after the end, and 200 steps of 10 ms last 2 s on Linux, over 3 s on Windows
+  const until = async (check: () => boolean, what: string) => { for (const end = Date.now() + 2 * LAST_WORDS_MS; !check() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10)); assert.ok(check(), what); };
   return { ws, frames, audio, until };
 }
 
