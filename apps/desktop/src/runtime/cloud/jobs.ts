@@ -147,7 +147,7 @@ export class CloudJobs {
     await this.alone(job.machine, async () => {
       const data = await this.pieces(machine, job, undefined, from, bytes);
       found = { text: this.deps.clean(data.bytes.toString('utf8')), from, size: data.size };
-    });
+    }).catch((error) => { this.go(job.machine); throw error; }); // a job given meanwhile waits for this look, not for its success
     if (!found) throw new CloudError('other', 'The machine did not answer.');
     return found;
   }
@@ -199,8 +199,11 @@ export class CloudJobs {
     // After a restart the machine may have gone on without us: look before anything is sent again.
     let state = job.state === 'queued' ? undefined : answerFor(job.id, await this.look(machine()));
     // It has run there, so the script is gone from here: the machine is asked, nothing is handed over again.
-    state ??= job.state === 'running' ? await this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t))
-      : await this.handOver(machine(), job).catch((error) => { if (!(error instanceof Halted)) throw error; return this.callOff(machine(), job); });
+    // Whatever ended that, a job that is to stop is not left with its script there or on its way.
+    state ??= await (job.state === 'running' ? this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t)) : this.handOver(machine(), job)).catch((error) => {
+      if (error instanceof Closed || !(error instanceof Halted || this.get(job.id)?.stopping)) throw error;
+      return this.callOff(machine(), job);
+    });
     let waits = 0; let sentAt = 0; let before = 0; let stopped = false;
     for (let looks = 1; ; looks += 1) {
       if (state.kind === 'end') return state;
@@ -254,7 +257,8 @@ export class CloudJobs {
   /** Stopped before the machine answered for its script. One that was never handed over needs nothing. Any other may run there
    *  or still be on its way: the cancel ends it, or takes its place there so that a late script starts nothing (runner.mjs). */
   private callOff(machine: CloudMachine, job: CloudJob): Promise<Marker> {
-    if (this.get(job.id)?.state !== 'sent') throw new JobOver('not_sent');
+    const state = this.get(job.id)?.state;
+    if (state !== 'sent' && state !== 'running') throw new JobOver('not_sent');
     return this.ask(machine, () => [cancelMessage(job.id)], (t) => ending(job.id, t));
   }
 
@@ -305,7 +309,7 @@ export class CloudJobs {
   // ---- one message, one look
 
   /** Sends and looks until `answer` finds something (null counts as found). No answer: once more, then Silent. `may` throws
-   *  when nothing may be sent any more; it is asked right before every try. */
+   *  when nothing may be sent any more; it is asked right before every try and after every look that found nothing. */
   private async ask<T>(machine: CloudMachine, texts: () => string[], answer: (transcript: Transcript) => T | undefined, may?: () => void): Promise<T> {
     for (let tries = 0; tries < 2; tries += 1) {
       for (const text of texts()) await this.through(machine, (m) => this.deps.channel.send(m, text), may);
@@ -314,6 +318,7 @@ export class CloudJobs {
         await this.nap(machine.id, againIn(look, ANSWER_PACE));
         const found = answer(await this.look(machine));
         if (found !== undefined) return found;
+        may?.();
         if (this.deps.clock.now() - sent > ANSWER_MS) break; // judged after a look: a PC that slept meanwhile has just looked
       }
     }
