@@ -67,7 +67,7 @@ export class ProvenSources {
     const behind = new Map<string, Set<string>>(); // source → its tasks
     for (const row of this.db.all<{ args: string; task: string; held: number }>(
       `SELECT json_extract(i.data, '$.args') AS args, t.id AS task,
-              t.status = 'done' AND COALESCE(json_extract(t.result, '$.verification'), '') IN ('verified', 'reported_by_human') AS held
+              t.status = 'done' AND COALESCE(CASE WHEN json_valid(t.result) THEN json_extract(t.result, '$.verification') END, '') IN ('verified', 'reported_by_human') AS held
          FROM run_items i JOIN runs r ON r.id = i.run_id
          LEFT JOIN splits s ON s.id = r.split_id LEFT JOIN split_groups g ON g.id = s.group_id
          JOIN tasks t ON t.id = COALESCE(r.task_id, g.task_id)

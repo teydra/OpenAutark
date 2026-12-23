@@ -20,8 +20,9 @@ import type { ShellSpawn } from './files.ts';
 import { runCommand, stopHeld, stopHeldOf, textResult, within } from './command.ts';
 
 /** `part`: the part that started it and reads its end; `comesBack`: whether that part still works; `byItself`: it stopped the command.
- *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends. */
-type Running = { agentId: string; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: number; done?: Promise<ToolOutput>; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+ *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends; `begun`: set when it
+ *  waits for memory first – has it started? */
+type Running = { agentId: string; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: number; done?: Promise<ToolOutput>; begun?: () => boolean; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -54,6 +55,8 @@ export function stopBackgroundOf(taskId: string, why: string): number {
 }
 
 const WAIT_SECONDS = 120;
+/** It waits for memory and has not started (agents/heavy-queue.ts). */
+const queued = (run: Running): boolean => run.begun?.() === false;
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds`. Undefined when this agent has none of that id running. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
@@ -67,7 +70,7 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   const ran = Math.round((Date.now() - run.started) / 1000);
   if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
   const sofar = (await readFile(run.file, 'utf8').catch(() => '')).split('\n').slice(1).join('\n').trim().slice(-2000);
-  return textResult(`${id} still runs after ${ran} s; it has not ended. ${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
+  return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
 
 const BACKGROUND_NS = 'shell.background';
@@ -133,7 +136,7 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
       kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
-  run.done = runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, log }).catch((error: unknown) => {
+  run.done = runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, log, waits: (started) => { run.begun = started; log('[waits for memory; it starts by itself]\n'); } }).catch((error: unknown) => {
     ctx.services.log?.warn('background command failed', { id, error: String(error) });
     return textResult('Could not run the command.', true);
   });
@@ -141,5 +144,5 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
   const then = run.part
     ? 'When it ends I read its exit code and last lines at my next step – no need to check on it. If nothing else is left to do, I end my turn: I wait for it then and go on with it. Last words that open with "Finished", or agents.split_tell with end, end me at once; it runs on and my origin reads how it ended.'
     : `When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.`;
-  return { content: [{ type: 'text', text: `Started in the background as ${id}; its output goes to ${file} (files.read follows it). ${then} shell.exec with stop: "${id}" ends it.` }] };
+  return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back. It starts by itself in the background as ${id}` : `Started in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${then} shell.exec with stop: "${id}" ends it.` }] };
 }

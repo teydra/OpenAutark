@@ -154,7 +154,7 @@ test('an abort while it waits takes it back and lets the next one through', asyn
 const BUILD = 'npm run build';
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 
-function shell(t: TestContext, awaited = false) {
+function shell(t: TestContext, awaited = false, fromPc?: string) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const state = { free: 1.5 * GIB };
   const children: Array<{ command: string; close: (code: number) => void }> = [];
@@ -169,7 +169,7 @@ function shell(t: TestContext, awaited = false) {
   const turn = new AbortController();
   const wakes: string[] = [];
   const ctx = {
-    agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {},
+    agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {}, ...(fromPc ? { fromPc } : {}),
     services: { paths: { workspace: process.cwd(), data: mkdtempSync(path.join(tmpdir(), 'heavy-shell-')) }, secrets: { redact: (value: string) => value }, heavyCommands, dispatcher: { awaited: () => awaited }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } },
   } as unknown as ToolContext;
   t.after(() => rmSync(ctx.services.paths.data, { recursive: true, force: true, maxRetries: 5 }));
@@ -216,7 +216,12 @@ test('shell.exec: a long wait answers with an id; wait goes on, stop takes it ba
 test('shell.exec: the end of the turn takes a waiting command back; a background one waits on and wakes its agent', async (t) => {
   const f = shell(t);
   const release = f.run({ command: BUILD, background: true }); await release;
-  await f.run({ command: 'npm test', background: true });
+  const queued = textOf(await f.run({ command: 'npm test', background: true }));
+  assert.match(queued, /^Not started yet: this PC is short of memory[\s\S]*It starts by itself in the background as bg_\w+; its output goes to /);
+  const id = /as (bg_\w+);/.exec(queued)![1];
+  const asked = f.run({ wait: id, seconds: 30 }); await flush();
+  await f.pass(30_000);
+  assert.match(textOf(await asked), /^bg_\w+ has not started yet: it has waited 30 s for memory and starts by itself\./);
   const mine = f.run({ command: 'npm ci' }); await flush();
   f.turn.abort();
   assert.deepEqual(await mine.then((out) => [textOf(out), out.isError]), ['Stopped before the command started.', true]);
@@ -225,6 +230,19 @@ test('shell.exec: the end of the turn takes a waiting command back; a background
   f.children[1].close(1); await flush();
   assert.equal(f.wakes.length, 2);
   assert.match(f.wakes[1], /"npm test" \(bg_\w+\) ended – exit 1/);
+});
+
+test('shell.exec: a command of a linked PC\'s agent says where it waits, and that the end of the turn does not take it back', async (t) => {
+  const f = shell(t, false, 'Notebook');
+  const first = f.run({ command: BUILD }), second = f.run({ command: 'npm test' });
+  await flush();
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const text = textOf(await second);
+  assert.match(text, /^Not started yet[\s\S]*It waits on that PC, also when my turn ends: wait and stop go there with the same device\./);
+  assert.doesNotMatch(text, /takes it back too/);
+  await f.run({ stop: /wait: "(run_\w+)"/.exec(text)![1] });
+  f.children[0].close(0); await first; await flush();
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD], 'taken back, it never starts');
 });
 
 test('shell.exec: a turn a person waits on starts its build beside the other one', async (t) => {

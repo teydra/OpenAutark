@@ -150,6 +150,8 @@ test('a name does not tell: fritz.box, a public name for a private address and a
   assert.deepEqual(['8.8.8.8', '2606:4700::1111', '172.32.0.1', '172.16.0.1', '169.254.169.254', '0.0.0.0', '224.0.0.1', '::', 'fd00::1', 'router'].map(publicAddress), [true, true, true, false, false, false, false, false, false, false]);
   // an IPv4 address inside an IPv6 one: as an IPv6-only network writes it, 6to4, and the old plain form
   assert.deepEqual(['64:ff9b::808:808', '64:ff9b::c0a8:1', '64:ff9b::7f00:1', '2002:c0a8:1::1', '::192.168.0.1'].map(publicAddress), [true, false, false, false, false]);
+  // reserved ranges, and the old translated form; an address some VPN apps give every name stays open
+  assert.deepEqual(['192.0.0.1', '::ffff:0:10.0.0.1', '2001:db8::1', '198.18.0.1'].map(publicAddress), [false, false, false, true]);
   await assert.rejects(publicHost('slow.example', () => new Promise(() => undefined), AbortSignal.timeout(20)), 'a name that is looked up for ever ends with the page\'s time');
 });
 

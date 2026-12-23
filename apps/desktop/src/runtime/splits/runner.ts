@@ -307,6 +307,7 @@ export class SplitRunner {
     // A part its origin called back was asked to stop with what it has: "Not finished" is no failure then, and what builds on it goes on.
     const outcome = end.status === 'done' || (end.unfinished === true && this.core.calledBack.has(splitId)) ? { status: 'done' as const }
       : { status: end.status === 'stopped' ? 'stopped' as const : 'failed' as const, error: end.error ?? (end.status === 'stopped' ? 'Stopped.' : 'The part failed.') };
+    if (outcome.status === 'stopped') this.core.commands.drop(splitId, outcome.error); // the person stopped its turn, not the part: the same holds
     if (this.folders.has(splitId)) { this.finishThenEnd(split, end.runId, outcome); return; }
     this.core.repo.updateSplit(splitId, { status: outcome.status, endedAt: now, error: 'error' in outcome ? outcome.error : undefined, notify: this.wakes(split, end.runId) });
     returned(this.core, splitId);

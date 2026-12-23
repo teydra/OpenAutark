@@ -115,7 +115,8 @@ function question(id: string, one: Held): ToolOutput {
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
     `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, about ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.`,
-    `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. The end of my turn takes it back too; one given with background: true waits and runs without me.`,
+    `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. ${one.fromPc ? 'It waits on that PC, also when my turn ends: wait and stop go there with the same device.'
+      : 'The end of my turn takes it back too; one given with background: true waits and runs without me.'}`,
   ].join('\n')) };
   const left = Math.max(0, Math.round((started + one.seconds * 1000 - now) / 1000));
   return { structured: { held: id }, ...textResult([
@@ -142,8 +143,8 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
 
 /** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
- *  commands pass none. */
-export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean }): Promise<ToolOutput> {
+ *  commands pass none. `waits`: told within this call when a heavy one waits for memory first. */
+export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; waits?: (started: () => boolean) => void }): Promise<ToolOutput> {
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -154,6 +155,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const queue = ctx.services.heavyCommands;
   const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start) : await start();
   if (!run) return textResult(NOT_STARTED, true);
+  if (run.started() === undefined) input.waits?.(() => run.started() !== undefined);
   // One that waits for memory answers after a build's soft wait too, also when its own limit is shorter.
   const soft = input.soft ? softSeconds(input.command, seconds) ?? (run.started() === undefined ? SOFT_SECONDS.build : undefined) : undefined;
   if (soft === undefined) return run.done;

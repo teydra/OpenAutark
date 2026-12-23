@@ -135,12 +135,13 @@ export class PartCommands {
   }
 
   // ---------------------------------------------------------------- its origin
-  /** How the commands of a part that ended stand, for the lines under its head; undefined: it left none. */
-  line(split: Split): string | undefined {
+  /** How the commands of a part that ended stand, for the lines under its head; undefined: it left none. `origin`: the reader is
+   *  its origin's own turn – what a sibling part reads is not read by the origin. */
+  line(split: Split, origin = true): string | undefined {
     if (!over(split)) return undefined;
     const lines = this.rows(split.id).map((row) => {
       if (row.note === undefined) return `Its background command "${row.command}" (${row.id}) still runs.`;
-      this.shown.add(keyOf(row));
+      if (origin) this.shown.add(keyOf(row));
       return `Its background command: ${row.note}`;
     });
     return lines.length ? lines.join('\n') : undefined;
@@ -158,6 +159,9 @@ export class PartCommands {
     for (const { row } of found) this.shown.add(keyOf(row));
     return { splitIds: [...new Set(found.map(({ split }) => split.id))], text: [LATE_LEAD, ...found.map(({ row, split, group }) => lateLine(group, split, row))].join('\n') };
   }
+
+  /** Its origin was shown how a command of this part ended, and that is not marked as read yet. */
+  wasShown(splitId: string): boolean { return this.rows(splitId).some((row) => row.note !== undefined && this.shown.has(keyOf(row))); }
 
   /** The origin's turn that was shown these parts ended done: what it read of their commands is read. */
   gathered(splitIds: readonly string[]): void {

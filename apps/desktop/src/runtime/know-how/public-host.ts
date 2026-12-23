@@ -15,13 +15,14 @@ import { NotPublic } from '../tools/builtin/web.ts';
 export type AddressesOf = (host: string) => Promise<readonly string[]>;
 export const addressesOf: AddressesOf = async (host) => (await lookup(host, { all: true, verbatim: true })).map((each) => each.address);
 
-/** Not the open web; an IPv4 address written as IPv6 (::ffff:…) falls under its IPv4 rule. */
+/** Not the open web; an IPv4 address written as IPv6 (::ffff:…) falls under its IPv4 rule. 198.18/15 stays open: some VPN apps answer
+ *  every name with such an address and hand the connection on. */
 const CLOSED = new BlockList();
-for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['224.0.0.0', 3]] as const) {
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['224.0.0.0', 3]] as const) {
   CLOSED.addSubnet(net, bits, 'ipv4');
   CLOSED.addSubnet(`64:ff9b::${net}`, 96 + bits, 'ipv6'); // the same address as an IPv6-only network writes it (NAT64)
 }
-for (const [net, bits] of [['::', 96], ['64:ff9b:1::', 48], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]] as const) CLOSED.addSubnet(net, bits, 'ipv6');
+for (const [net, bits] of [['::', 96], ['::ffff:0:0:0', 96], ['64:ff9b:1::', 48], ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]] as const) CLOSED.addSubnet(net, bits, 'ipv6');
 
 /** An address of the open web (with or without an IPv6 zone: a zone is always this PC's own link). */
 export function publicAddress(address: string): boolean {

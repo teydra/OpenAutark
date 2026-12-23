@@ -14,6 +14,7 @@ test('PowerShell: a build, a test, a type check or an install is heavy, also beh
     '& "C:\\ws\\scripts\\heavy.ps1" -Kind test -Dir x -Log y -Run "echo hi"', 'pwsh -NoProfile -File C:\\ws\\heavy.ps1 -Kind types',
     "$h='C:\\ws\\scripts\\heavy.ps1'; & $h -Kind types -Dir x", '$h = "$WS\\heavy.ps1"\npwsh -File $h -Kind test', 'cmd /c "cd x && npm run build"',
     "wsl -d Ubuntu -- bash -lc 'cd ~/x && npm run build'", 'wsl bash /mnt/c/ws/build-wsl.sh', 'if ($ok) { npm install }', 'foreach ($d in $dirs) { cd $d; vitest run }',
+    'npm test -w apps/desktop', 'npm run build -w apps/desktop', // a workspace, no watching
   ]) assert.equal(isHeavyCommand(command, true), true, command);
 });
 
@@ -22,13 +23,19 @@ test('PowerShell: a line that only mentions such work, asks a version, starts a 
     '', 'git status', "Select-String -Path package.json -Pattern 'tsc|vitest|npm test'", 'rg -n "npm run build" docs', 'Get-Content scripts\\build.ps1',
     "$p = 'scripts\\build.mjs'; $t = [IO.File]::ReadAllText($p)", '$p="$PWD\\scripts\\build.mjs"; $t=[IO.File]::ReadAllText($p)', "$h='C:\\ws\\heavy.ps1'; Get-Content $h",
     "Set-Content note.md @'\nnpm test\ntsc --noEmit\n'@", 'git commit -m "npm test; npm run build"', '# npm test\nls', '<# npm test #> ls',
-    'tsc --version', 'npm -v', 'npm run dev', 'vitest --watch', 'npm view typescript version', 'git log -- build.ps1', 'node --test test/unit/a.test.ts test\\unit\\b.test.ts',
+    'tsc --version', 'npm -v', 'npm run dev', 'npm run dev -w apps/desktop', 'vitest --watch', 'tsc -w', 'npm view typescript version', 'git log -- build.ps1', 'node --test test/unit/a.test.ts test\\unit\\b.test.ts',
   ]) assert.equal(isHeavyCommand(command, true), false, command);
 });
 
 test('sh: the same reading with its own quotes, assignments and here-documents', () => {
   for (const command of ['CI=1 npm test', 'cd x && ./gradlew build', './scripts/build.sh', 'time make -j4', '(cd a; cargo build)', 'npm test > log 2>&1 &', "bash -c 'npm ci'"]) assert.equal(isHeavyCommand(command, false), true, command);
-  for (const command of ['grep -rn "npm test" .', "cat <<'EOF' > a.md\nnpm test\nEOF", 'echo npm test', 'echo \\"; npm\\ test', 'make --version']) assert.equal(isHeavyCommand(command, false), false, command);
+  for (const command of ['grep -rn "npm test" .', "cat <<'EOF' > a.md\nnpm test\nEOF", 'cat <<-EOF\nnpm test\n\n\tEOF', 'echo npm test', 'echo \\"; npm\\ test', 'make --version']) assert.equal(isHeavyCommand(command, false), false, command);
+});
+
+test('a here-document that never ends, followed by thousands of empty lines, is read at once', () => {
+  const from = performance.now();
+  isHeavyCommand(`cat <<${'E'.repeat(16)}${'\n'.repeat(7900)}`, false);
+  assert.ok(performance.now() - from < 1000, 'before: 4.9 s, in the process of the whole runtime');
 });
 
 test('a broken line is read to its end: an open quote, an open here-string, very deep wrappers', () => {

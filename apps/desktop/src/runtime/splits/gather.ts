@@ -264,9 +264,10 @@ export function markGathered(core: SplitCore, runId: string, splitIds: readonly 
  * agents.split_results: a group's (or its part's) full results – B-080: any group of mine, from whichever thread I split it
  * in (chat.read shows me those chats anyway); without groupId this thread's newest group, else my newest. Another agent's
  * group stays its own. The fan-in (pendingResults, the wake) stays on the group's own thread. `ended`: the parts shown that
- * ended and had not reached me yet (FIXES-3 A3: read is read – gathered when the reading turn ends 'done').
+ * ended and had not reached me yet (FIXES-3 A3: read is read – gathered when the reading turn ends 'done'). `runId`: my main
+ * turn reads; none: a part of me does, and what it reads has not reached me.
  */
-export function results(core: SplitCore, agentId: string, q: { groupId?: string; idx?: number; thread?: string }): { text: string; ended: string[] } {
+export function results(core: SplitCore, agentId: string, q: { groupId?: string; idx?: number; thread?: string; runId?: string }): { text: string; ended: string[] } {
   let group: SplitGroup | undefined;
   if (q.groupId) {
     group = core.repo.getGroup(q.groupId);
@@ -279,6 +280,9 @@ export function results(core: SplitCore, agentId: string, q: { groupId?: string;
   if (!group) return { text: 'I have no split results yet.', ended: [] };
   const splits = core.repo.listSplits({ groupId: group.id }).sort((a, b) => a.idx - b.idx);
   if (q.idx !== undefined && !splits.some((split) => split.idx === q.idx)) throw new WorkforceError('not_found', `Split group ${group.id} has no part #${q.idx}.`);
-  const shown = splits.filter((split) => (q.idx === undefined || split.idx === q.idx) && waiting(split));
-  return { text: fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.line(split)), ended: group.status === 'running' || group.status === 'settled' ? shown.map((split) => split.id) : [] };
+  const text = fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.line(split, q.runId !== undefined));
+  const open = group.status === 'running' || group.status === 'settled';
+  // A part gathered before counts again when this showed how its command ended (commands.ts late).
+  const read = splits.filter((split) => (q.idx === undefined || split.idx === q.idx) && ((open && waiting(split)) || core.commands.wasShown(split.id)));
+  return { text, ended: read.map((split) => split.id) };
 }

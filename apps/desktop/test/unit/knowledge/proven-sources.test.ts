@@ -73,3 +73,13 @@ test('a source counts by how its tasks ended, against the average: opened everyw
   assert.equal(read.has('skill:bad'), false);
   assert.equal(read.has('skill:old'), false, 'older than 90 days');
 });
+
+test('a task whose result nobody can read proves nothing and takes the proof from no other', (t) => {
+  const { h, ended, proofs } = world(t);
+  for (let i = 0; i < 6; i++) ended({ verification: i < 3 ? 'verified' : 'claimed_by_agent' }, i < 3 ? 'skill:good' : 'skill:bad');
+  ended({ verification: 'verified' }, 'skill:broken');
+  assert.equal(proofs().get('skill:good')?.checked, 3);
+  h.db.run(`UPDATE tasks SET result = '{cut' WHERE id = (SELECT id FROM tasks ORDER BY rowid DESC LIMIT 1)`);
+  assert.equal(proofs().get('skill:good')?.checked, 3);
+  assert.equal(proofs().has('skill:broken'), false);
+});

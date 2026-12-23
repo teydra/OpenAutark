@@ -1221,8 +1221,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
     and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
     task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
     (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
-    whole, its output from the stored copy. What a colleague looked up with its own reach (chats, notes, its context) is
-    named, not shown.
+    whole, its output from the stored copy. A colleague's run shows its calls to the shell, files and the web whole
+    (`OPEN_TOOLS`); of every other call, also one of a new tool, only where it went: what it read or wrote there may be
+    for that agent alone.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
