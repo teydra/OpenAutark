@@ -19,7 +19,7 @@ import { StepEntry, entryKey } from '../team/run-steps.tsx';
 import { runEntries } from '../team/model.ts';
 import { shownEntry } from '../team/step-view.ts';
 import { laneRows, newestRows } from './split-lanes.ts';
-import { SPLIT_STATUS_LABEL, isSettled, partInLine, partLabel, partReason, splitDuration, splitModelParts } from './split-text.ts';
+import { SPLIT_STATUS_LABEL, isSettled, partInLine, partLabel, partReason, shownStatus, splitDuration, splitModelParts } from './split-text.ts';
 import { SplitIcon } from './SplitRows.tsx';
 
 const EMPTY: readonly RunItem[] = [];
@@ -37,7 +37,7 @@ function LaneHead(props: { split: SplitView; first: boolean }) {
   const model = props.first ? splitModelParts(split, modelShortName).name : undefined;
   return (
     <div class={`split-lane-head${props.first ? ' first' : ''}`} title={split.title}>
-      <SplitIcon status={split.status} />
+      <SplitIcon status={shownStatus(split)} />
       <span class="split-lane-title">{partLabel(split)}</span>
       {model && <span class="split-lane-model">{model}</span>}
     </div>

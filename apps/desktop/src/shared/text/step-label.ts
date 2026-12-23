@@ -191,10 +191,14 @@ function splitStep(n: string, a: Record<string, unknown>, told: string | undefin
   return label('agent', 'Split', 'Splitting', Number.isInteger(count) && count > 0 ? `into ${count} part${count === 1 ? '' : 's'}` : 'into parts');
 }
 
-/** 2.1.189: a call that waits – on a command by its id ("told" is the line the tool wrote for it), or with a command that only waits. */
+/** 2.1.189: a call that waits – on a command by its id ("told" is the line the tool wrote for it), or with a command that only
+ *  waits. In the background the call itself waits for nothing: an id moves there, and a waiting command only starts ("Started a
+ *  wait for the checks" – "Waited for" would say that it is over). */
 function waitStep(a: Record<string, unknown>, command: string | undefined, told: string | undefined): StepLabel | undefined {
-  if (command ? !onlyWaits(command) : !text(a.wait) || a.background === true) return undefined; // with background it moves there, nothing waits
-  return label('wait', ...waitPieces(command ? waitWords(command, text(a.why) ?? text(a.description)) : told ?? ''));
+  const away = a.background === true || a.run_in_background === true;
+  if (command ? !onlyWaits(command) : !text(a.wait) || away) return undefined;
+  const [done, active, what] = waitPieces(command ? waitWords(command, text(a.why) ?? text(a.description)) : told ?? '');
+  return away ? label('command', '', '', `Started a wait${done.replace(/^Waited/, '') || ':'} ${what}`) : label('wait', done, active, what);
 }
 
 /** The step line for one tool call. */

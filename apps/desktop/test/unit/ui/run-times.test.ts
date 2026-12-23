@@ -9,7 +9,7 @@ import { runTimes, sinceText, timePieces } from '../../../src/ui/chat/live-text.
 import { readFileSync } from 'node:fs';
 import type { SplitView } from '../../../src/shared/model/splits.ts';
 import { laneRows, newestRows } from '../../../src/ui/splits/split-lanes.ts';
-import { partInLine, partReason, partStartedText } from '../../../src/ui/splits/split-text.ts';
+import { SPLIT_STATUS_LABEL, partInLine, partReason, partStartedText, shownStatus } from '../../../src/ui/splits/split-text.ts';
 
 const MIN = 60_000;
 const T0 = 1_000_000;
@@ -76,4 +76,6 @@ test("2.1.189: in the columns a waiting part says for what in its newest column 
   const part = { id: 'c', idx: 3, title: 'Check the prices', status: 'queued', error: 'It waits.' } as SplitView;
   assert.deepEqual(waiting.map(() => partInLine({ ...part, waits: { line: 'Waiting for tests', since: T0 + 5 * MIN } }, clock)), ['#3 Check the prices · Waiting for tests, since t+5']);
   assert.equal(partInLine(part, clock), '#3 Check the prices · Queued');
+  const words = (one: SplitView) => SPLIT_STATUS_LABEL[shownStatus(one)];
+  assert.deepEqual([words(part), words({ ...part, waits: { line: 'Waiting for tests', since: T0 } })], ['Queued', 'Waiting'], 'one that ran and left a command running has begun');
 });

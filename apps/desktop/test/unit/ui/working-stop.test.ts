@@ -37,7 +37,8 @@ test('2.1.189: a narrow chat gives the line\'s room to its words: the time witho
   assert.match(narrow, /\.live-bar-more-time \{ display: none; \}/);
   assert.match(narrow, /\.live-bar-stop \{ width: 28px; \}/);
   assert.match(narrow, /@media \(pointer: coarse\) \{ \.live-bar-stop \{ width: 34px; \} \}/, 'a thumb hits it');
-  assert.match(narrow, /\.stop-run > span \{ display: none; \}/);
+  assert.match(narrow, /\.stop-run > span:not\(\.icon\) \{ display: none; \}/, 'the word alone: the icon is a span too, and without it the square stood empty on a phone');
+  assert.match(read('lib/icons.tsx'), /<span\s+class=\{`icon/);
   assert.match(wide, /\.live-bar-stop \{[^}]*width: 92px;/, 'a wide bar keeps icon and word');
   assert.doesNotMatch(wide, /live-bar-more-time/);
   assert.match(read('chat/StopRun.tsx'), /aria-label=\{stopping \? `Stopping \$\{props\.name\}` : `Stop \$\{props\.name\}`\}/);

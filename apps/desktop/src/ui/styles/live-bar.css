@@ -64,7 +64,7 @@
   .live-bar-more-time { display: none; }
   .live-bar-stop { width: 28px; }
   .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
-  .live-bar-stop > .stop-run > span { display: none; }
+  .live-bar-stop > .stop-run > span:not(.icon) { display: none; }
   @media (pointer: coarse) { .live-bar-stop { width: 34px; } }
 }
 .mobile-shell .live-bar { width: auto; margin: 0 10px 6px; } /* the phone composer's side margin (mobile.css) */

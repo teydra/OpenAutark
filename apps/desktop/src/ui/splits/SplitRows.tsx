@@ -25,7 +25,7 @@ import { groupsOfRun, splitGroups, watchSplits } from './split-model.ts';
 import { SplitLanes } from './SplitLanes.tsx';
 import { splitMenu } from './split-menu.ts';
 import {
-  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, partReason, splitDuration, splitIconKind, splitModelParts,
+  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, partReason, shownStatus, splitDuration, splitIconKind, splitModelParts,
 } from './split-text.ts';
 import type { SplitIconKind } from './split-text.ts';
 
@@ -59,7 +59,7 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
   return (
     <li class={`split-row status-${split.status}`} {...menu}>
       <button type="button" class="split-row-head" aria-expanded={open} onClick={props.onToggle} title={reason ? `${split.title} – ${reason}` : split.title}>
-        <SplitIcon status={split.status} />
+        <SplitIcon status={shownStatus(split)} />
         <span class="split-row-title">{partLabel(split)}</span>
         <span class="split-row-model tabular" title={model || undefined}>
           {parts.name && <span class="split-model-name">{parts.name}{parts.effort ? ' · ' : ''}</span>}

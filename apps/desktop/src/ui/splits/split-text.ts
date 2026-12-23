@@ -20,6 +20,9 @@ export const SPLIT_STATUS_LABEL: Record<SplitStatus, string> = {
   pending: 'Waiting', queued: 'Queued', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', skipped: 'Skipped',
 };
 
+/** The state a person reads: a part that ran and left a command running is "Waiting", not "Queued" as if it had not begun (2.1.189). */
+export const shownStatus = (split: Pick<SplitView, 'status' | 'waits'>): SplitStatus => (split.waits ? 'pending' : split.status);
+
 /** The 16 px icon slot of a split row: a spinner while it runs, one icon per other state. */
 export type SplitIconKind = 'waiting' | 'running' | 'done' | 'failed' | 'stopped' | 'skipped';
 

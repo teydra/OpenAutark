@@ -7,9 +7,10 @@ import { statementsOf, type Word } from './command-words.ts';
 
 const LINE_MAX = 60;
 
-/** What one statement does. `quiet`: it only sets, looks or prints, so it neither is the work nor hides it. */
+/** What one statement does. `quiet`: it only sets, looks or prints, so it neither is the work nor hides it. `write`: such a
+ *  one that puts what it prints into a file, so it is no mere wait either. */
 type Does =
-  | { is: 'quiet' | 'loop' | 'unknown' }
+  | { is: 'quiet' | 'loop' | 'write' | 'unknown' }
   | { is: 'pause'; seconds?: number }
   | { is: 'wait'; thing?: string }
   | { is: 'pull'; pulls: string[] }
@@ -19,11 +20,13 @@ type Does =
 
 const QUIET: Does = { is: 'quiet' };
 const UNKNOWN: Does = { is: 'unknown' };
+const WRITE: Does = { is: 'write' };
 const TESTS: Does = { is: 'work', thing: 'tests' };
 const TYPES: Does = { is: 'work', thing: 'a type check' };
 const BUILD: Does = { is: 'work', thing: 'a build' };
 const INSTALL: Does = { is: 'work', thing: 'an install' };
 
+const GIT_LOOKS = new Set(['status', 'log', 'rev-parse', 'merge-base', 'ls-remote']);
 const LOOPS = new Set(['while', 'until', 'for', 'foreach', 'foreach-object', '%', 'do']);
 /** Words before the program itself. */
 const PREFIXES = new Set(['&', 'sudo', 'time', 'nice', 'nohup', 'env', 'exec', 'command', 'call', 'npx', 'pnpx', 'bunx', 'then', 'else', 'elif', 'if', 'return', 'try', '!', '-y', '--yes', '{}', '()']);
@@ -32,15 +35,24 @@ const QUIET_PROGRAMS = new Set([
   'echo', 'printf', 'write-host', 'write-output', 'true', 'false', ':', '[', '[[', 'test', 'break', 'continue', 'exit', 'done', 'fi',
   'catch', 'finally', 'elseif', 'param', 'test-path', 'split-path', 'join-path', 'resolve-path', 'select-object', 'select-string', 'select',
   'where-object', 'where', '?', 'measure-object', 'sort-object', 'group-object', 'format-table', 'format-list',
-  'out-null', 'out-string', 'tee-object', 'tee', 'convertfrom-json', 'convertto-json', 'sort', 'uniq', 'tail', 'head', 'grep',
+  'out-null', 'out-string', 'convertfrom-json', 'convertto-json', 'sort', 'uniq', 'tail', 'head', 'grep',
   'findstr', 'rg', 'jq', 'wc', 'cut', 'cat', 'type', 'ls', 'dir', 'ps', 'pgrep', 'tasklist', 'stat', 'date', 'seq',
 ]);
 const OPERATOR = /^(?:[-+*/%,]|[-+*/]=|[=!]=|[<>]|-(?:not|and|or|i?eq|i?ne|lt|le|gt|ge|c?like|c?match|notlike|notmatch|contains|notcontains|in|notin|is|split|join|replace|f))$/i;
-/** A value, no program: `18`, `1..40`, `i++`, `i<5`, `@()`, `().Name`. */
-const VALUE = /^(?:\d+(?:\.\.?\d+)?|\w+(?:\+\+|--)|\w+[<>]=?\d+|[@(].*)$/s;
+/** A value, no program: `18`, `1..40`, `0,9`, `@()`, `().Name`, `[math]::Round()`, `!$p`, `$_.Line,`; and only alone: `i++`, `i<5` (`g++ main.cpp` builds). */
+const VALUE = /^(?:\d+(?:\.\.?\d+|,.*)?|[@(].*|\[[\w.]+(?:\[\])?\](?:::|[$@(]).*|(?:!|\+\+)\$.*|\$[\w.]+,.*)$/s;
+const COUNTING = /^(?:\w+(?:\+\+|--)|\w+[<>]=?\d+)$/;
 /** A method that only reckons or looks: `(Get-Date).AddMinutes(18)`. */
-const CALM_METHOD = /^(?:Add(?:Milliseconds|Seconds|Minutes|Hours)|ToString|Contains|StartsWith|EndsWith|Trim|Split|Replace|Refresh|ToUniversalTime|Subtract)$/i;
+const CALM_METHOD = /^(?:Add(?:Milliseconds|Seconds|Minutes|Hours)|ToString|Contains|StartsWith|EndsWith|Trim(?:Start|End)?|To(?:Lower|Upper)|Substring|IndexOf|Split|Replace|Refresh|ToUniversalTime|Subtract|Round|Min|Max|Floor|Ceiling|Match(?:es)?|Escape|IsNullOr(?:Empty|WhiteSpace))$/i;
+/** What `% Name` may read; any other bare word may be a method: `% Kill`. */
+const FIELD = /^(?:Line|(?:Full|Base)?Name|Count|Length|Value|Id|Path|Message|Text|Status|State|Conclusion|Jobs|Trim|ToString)$/i;
 const SCRIPT = /\.(?:ps1|sh|py|mjs|cjs|js|ts|bat|cmd)$/i;
+/** Quoted text that sh would run: `"./deploy.sh"`. */
+const PATH = /^(?:\S*[\\/]\S*|\S+\.(?:exe|ps1|sh|py|bat|cmd)|(?:\w:|~|\.{1,2})?[\\/].*\.(?:exe|ps1|sh|py|bat|cmd))$/i;
+/** Where a redirect writes nothing to keep, or is a comparison: `2>&1`, `> /dev/null`, `i>=5`. */
+const NO_FILE = /^(?:&[\d-]|\/dev\/(?:null|stdout|stderr|tty)|\$null|nul|=?\d+)$/i;
+/** A package script that does more than its first word says: `build-and-deploy`, `test:publish`. */
+const DOES_MORE = /(?:^|[-_:.])(?:and|deploy|publish|release|push|upload|ship|migrate|seed|reset)(?=$|[-_:.])/i;
 /** Our own scripts that wait for a pull request's checks. */
 const OUR_WAITS = /^(?:merge-when-green|ci-watch|watch-ci)\.ps1$/i;
 const NODE_TOOL = /(?:^|[\\/])(tsc|vitest|jest|mocha|playwright)(?:\.(?:mjs|cjs|js))?$/i;
@@ -84,7 +96,7 @@ function github(args: string[]): Does {
   if (topic === 'pr' && verb === 'checks') return { is: 'checks', pulls: rest.map(pullsIn).find(Boolean) ?? [], waits: watches };
   if (topic === 'run' && (verb === 'watch' || verb === 'view')) return { is: 'run', waits: verb === 'watch' };
   if (topic === 'api') {
-    const method = valueOf(args, /^(?:-X|--method)$/);
+    const method = valueOf(args, /^(?:-X|--method)$/) ?? args.map((arg) => /^-X(\w+)$/.exec(arg)?.[1]).find(Boolean); // -XDELETE
     const sends = args.some((arg) => /^(?:-[fF]|--(?:raw-)?field|--input)/.test(arg));
     return (method ? method.toUpperCase() !== 'GET' : sends) ? UNKNOWN : apiLook(args.slice(at + 1).find((arg) => arg.includes('/')) ?? '');
   }
@@ -93,7 +105,7 @@ function github(args: string[]): Does {
 
 /** A script of a package (`npm run X`): its own name says what it is, by its first word. */
 function packageScript(name: string, args: string[]): Does {
-  if (/watch/i.test(name) || args.includes('--watch')) return UNKNOWN; // it never ends by itself
+  if (/watch/i.test(name) || args.includes('--watch') || DOES_MORE.test(name)) return UNKNOWN; // a watcher never ends by itself
   if (/^type-?check|^tsc\b|^types?\b/i.test(name)) return TYPES;
   if (/^(?:unit-?|e2e-?)?tests?\b/i.test(name)) return TESTS;
   return /^(?:build|dist)\b/i.test(name) ? BUILD : UNKNOWN;
@@ -116,7 +128,8 @@ function script(name: string, args: string[], depth: number): Does {
 /** A command line inside another (`bash -c "npm test"`): what it is, when it is one thing. */
 function one(line: string, depth: number): Does {
   const all = depth < DEPTH_MAX ? (read(line, depth + 1) ?? [UNKNOWN]).filter((does) => does.is !== 'quiet') : [UNKNOWN];
-  return all.length === 1 ? all[0] : UNKNOWN;
+  const [thing, ...more] = all.filter((does) => does.is !== 'write');
+  return thing && !more.length && (thing.is === 'work' || !has(all, 'write')) ? thing : UNKNOWN;
 }
 
 /** What a program that runs scripts is given. */
@@ -146,9 +159,12 @@ function programDoes(program: string, args: string[], depth: number): Does {
   if (program === 'wait-process') return { is: 'wait', thing: 'another program to end' };
   if (program === 'wait-job' || program === 'wait') return { is: 'wait' };
   if (program === 'gh') return github(args);
+  if (program === 'tee' || program === 'tee-object') return WRITE;
+  if (program === 'git') return GIT_LOOKS.has(args[args[0] === '-C' ? 2 : 0]) && !args.some((arg) => arg.startsWith('--output')) ? QUIET : UNKNOWN;
   if (QUIET_PROGRAMS.has(program) || program.startsWith('get-')) return QUIET;
   if (/^(?:curl|irm|iwr|invoke-restmethod|invoke-webrequest)$/.test(program)) { // read an address, or send and save?
-    const calm = args.every((arg) => !arg.startsWith('-') || /^(?:-[sfSkLI]+|--(?:silent|fail|show-error|location|head|insecure)|-Uri|-UseBasicParsing|-Headers?|-H|-TimeoutSec|-m|--max-time)$/i.test(arg));
+    const calm = args.every((arg) => !arg.startsWith('-') || /^(?:-[sfSkLI]+|--(?:silent|fail|show-error|location|head|insecure|max-time)|-H|-m)$/.test(arg) // -F sends, -f does not
+      || /^-(?:Uri|UseBasicParsing|Headers?|TimeoutSec)$/i.test(arg));
     return calm ? apiLook(args.find((arg) => /\bapi\.github\.com\//.test(arg)) ?? '') : UNKNOWN;
   }
   if (PACKAGES.has(program)) {
@@ -173,7 +189,20 @@ function programDoes(program: string, args: string[], depth: number): Does {
   return UNKNOWN;
 }
 
+/** True when a statement puts what it prints into a file: `> out.log`, `x>>y`. */
+function writesFile(words: Word[]): boolean {
+  return words.some((word, at) => {
+    const target = word.quoted ? undefined : />>?(?!>)(.*)$/s.exec(word.text)?.[1];
+    return target !== undefined && !NO_FILE.test(target || (words[at + 1]?.text ?? ''));
+  });
+}
+
 function statementDoes(words: Word[], depth: number): Does[] {
+  const all = statementIs(words, depth);
+  return all.every((does) => does.is === 'quiet' || does.is === 'loop') && writesFile(words) ? [...all, WRITE] : all;
+}
+
+function statementIs(words: Word[], depth: number): Does[] {
   let at = 0;
   let loop = false;
   const called = () => words[at - 1]?.text === '&';
@@ -181,19 +210,29 @@ function statementDoes(words: Word[], depth: number): Does[] {
     const word = words[at].text.toLowerCase().replace(/^(\w+)\(\)$/, '$1');
     if (LOOPS.has(word) && !words[at].quoted) {
       loop = true;
-      if (word === '%' || word.startsWith('for')) return [{ is: 'loop' }]; // `for f in *.png`: what it runs stands behind `do` or in { }
+      if (word === '%' || word === 'foreach-object') { // what it runs stands in { }; a bare word is a method: `% Kill`
+        return words.slice(at + 1).every((other) => /^(?:\{\}|-.+|\d+|\$.+)$/.test(other.text) || FIELD.test(other.text)) ? [{ is: 'loop' }] : [UNKNOWN];
+      }
+      if (word.startsWith('for')) { // `for f in *.png`: what it runs stands in { } or behind `do`, for cmd on the same line
+        const body = words.findIndex((other, i) => i > at && !other.quoted && other.text.toLowerCase() === 'do');
+        return [{ is: 'loop' }, ...(body < 0 ? [] : statementDoes(words.slice(body + 1), depth))];
+      }
     } else if (words[at].quoted || !(PREFIXES.has(word) || /^\w+=/.test(word))) break;
   }
   const loops: Does[] = loop ? [{ is: 'loop' }] : [];
   const first = words[at];
   if (!first) return loops;
   const args = words.slice(at + 1).map((word) => word.text);
-  // An expression, no program: `$p.state -eq 'open'`, `"text"`, `18`, the `-lt $end` behind a bracket.
+  const method = words.slice(at).some((word) => (word === first || !word.quoted) && [...word.text.matchAll(/(?:\.|::)(\w+)\(\)/g)].some((match) => !CALM_METHOD.test(match[1])));
+  if (method) return [...loops, UNKNOWN];
+  // An expression, no program: `$p.state -eq 'open'`, `"text"`, `18`, the `-lt $end` behind a bracket. What stands behind a
+  // program is never an operator, whatever it looks like: `rm -f x`, `rm *`, `./deploy.sh > out.log`.
   if (!called()) {
-    const method = [...first.text.matchAll(/\.(\w+)\(\)/g)].some((match) => !CALM_METHOD.test(match[1]));
-    if (method) return [...loops, UNKNOWN];
-    if (OPERATOR.test(first.text) || OPERATOR.test(args[0] ?? '') || VALUE.test(first.text)) return [...loops, QUIET];
-    if (args.length === 0 && (first.quoted || first.text.startsWith('$'))) return [...loops, QUIET];
+    const named = first.text.startsWith('$');
+    const value = first.quoted ? !PATH.test(first.text) : /^(?:[$@(\d]|\w$)/.test(first.text);
+    const operator = OPERATOR.test(args[0] ?? '') && !(named && args[0] === '-f'); // `$compose -f prod.yml up`
+    if (VALUE.test(first.text) || (value && operator) || (OPERATOR.test(first.text) && (at === 0 || words[at - 1].text === '()'))) return [...loops, QUIET];
+    if (args.length === 0 && ((first.quoted && value) || named || COUNTING.test(first.text))) return [...loops, QUIET];
   }
   if (first.text.toLowerCase() === 'timeout') { // cmd's pause, or sh's limit around a command: `timeout 600 gh run watch 1`
     const limit = args.findIndex((arg) => /^\d+[smh]?$/.test(arg));
@@ -219,7 +258,7 @@ export function onlyWaits(command: string): boolean {
 }
 
 function waitsOnly(all: Does[]): boolean {
-  if (has(all, 'unknown', 'work')) return false;
+  if (has(all, 'unknown', 'work', 'write')) return false;
   return all.some((does) => does.is === 'pause' || does.is === 'wait' || ((does.is === 'checks' || does.is === 'run') && does.waits));
 }
 

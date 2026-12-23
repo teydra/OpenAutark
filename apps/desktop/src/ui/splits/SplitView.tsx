@@ -28,7 +28,7 @@ import { SplitIcon } from './SplitRows.tsx';
 import { TitleMenu } from '../team/TitleMenu.tsx';
 import { splitMenu } from './split-menu.ts';
 import { applyGroup, findSplit } from './split-model.ts';
-import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partReason, partStartedText, splitModelText, tokensText } from './split-text.ts';
+import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partReason, partStartedText, shownStatus, splitModelText, tokensText } from './split-text.ts';
 
 /** Reads a split's group into the store; the error, if any (not_found = it is gone). */
 function readSplit(splitId: string): Promise<unknown> {
@@ -96,11 +96,11 @@ function SplitPage(props: { split: Split; group: SplitGroupView }) {
   return (
     <>
       <div class="split-page-title">
-        <SplitIcon status={split.status} />
+        <SplitIcon status={shownStatus(split)} />
         <h3 class="split-page-name">{partLabel(split)}</h3>
       </div>
       <dl class="agent-facts split-facts">
-        <div><dt>Status</dt><dd>{SPLIT_STATUS_LABEL[split.status]}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
+        <div><dt>Status</dt><dd>{SPLIT_STATUS_LABEL[shownStatus(split)]}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
         <div><dt>Model</dt><dd class="tabular">{model}</dd></div>
         <div><dt>Time</dt><dd class="tabular">{time || none('Not started')}</dd></div>
         <div><dt>Cost</dt><dd class="tabular">{cost || none(settled ? 'None' : 'None yet')}</dd></div>

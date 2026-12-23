@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commandThing, onlyWaits } from '../../../src/shared/text/command-thing.ts';
 import { waitPieces, waitWords } from '../../../src/shared/text/wait-words.ts';
-import { stepLabel, stepText } from '../../../src/shared/text/step-label.ts';
+import { isCommandText, stepLabel, stepText } from '../../../src/shared/text/step-label.ts';
 
 const line = (args: unknown, hints = {}) => {
   const step = stepLabel('shell.exec', args, { own: true, ...hints });
@@ -47,6 +47,28 @@ test('work is never shown as a mere wait: a sleep before it, a loop that works, 
     'until curl -s http://localhost:3000/; do sleep 1; done', 'for i in $(seq 1 30); do [ -f out.txt ] && break; sleep 2; done', '1..30 | ForEach-Object { Start-Sleep 5 }',
     'while($true){ if((Get-Process -Id 5 -ErrorAction SilentlyContinue).HasExited){ break } else { Start-Sleep 5 } }',
     'gh.exe -R o/r run watch 5', '& "C:\\ws\\scripts\\merge-when-green.ps1" -Pr 986']) assert.equal(onlyWaits(command), true, command);
+});
+
+test('what a program is given is no sign of reckoning, and a quoted text may run something: still work', () => {
+  for (const command of [
+    'sleep 5; rm *', 'Start-Sleep 5; Remove-Item *', 'sleep 5; mv * ../old', 'cmd /c "timeout /t 5 & del *"', 'sleep 5; rm -f build.lock', 'sleep 2; pkill -f node',
+    'sleep 2; make -f Makefile deploy', 'sleep 2; docker-compose -f prod.yml up -d', 'sleep 5; $compose -f prod.yml up', 'gh pr checks 975 --watch; rm -f x', 'sleep 5; g++ main.cpp',
+    'sleep 5; ./deploy.sh > out.log', 'sleep 5; make >> log.txt 2>&1', 'sleep 5; mysql < drop.sql', 'while true; do ./sync.sh > /dev/null; sleep 60; done',
+    'sleep 5; "./deploy.sh"', 'sleep 5; $CMD now', 'sleep 5; $CMD', 'sleep 5; "$CMD"', 'sleep 5; "/c/Program Files/x/run.exe"', 'sleep 2; echo "$(git push)"', 'out="$(./deploy.sh)"; sleep 5', 'Start-Sleep 2; $x = "$(git push)"', 'sleep 2; echo `git push`',
+    'sleep 5; cat <<EOF\n$(git push)\nEOF', 'Start-Sleep 5; Write-Output @"\n$(git push)\n"@', 'Start-Sleep 5; $null = $p.Kill()', 'Start-Sleep 5; Get-Process node | % Kill', 'Start-Sleep 5; [IO.File]::Delete($f)', 'sleep 5; git -C app push', 'sleep 5; git log --output=x.txt',
+    'cmd /c "timeout /t 5 & for %f in (*.log) do del %f"', 'sleep 2; curl -F file=@build.zip https://example.com/up', 'sleep 2; gh api -XDELETE repos/o/r/git/refs/heads/x',
+    'sleep 5; echo done > state.txt', 'sleep 5; date >> log.txt', 'Start-Sleep 5; Get-Date | Tee-Object state.txt',
+  ]) {
+    assert.equal(onlyWaits(command), false, command);
+    assert.equal(line({ command })[0], 'command', command);
+  }
+  for (const command of ['sleep 5; echo done > /dev/null', 'gh run watch 1 2>&1', 'gh run watch 1 *> $null', 'sleep 5; echo "it is $(date)"', 'Start-Sleep 5; "it is $(Get-Date)"',
+    'for ((i=0; i<5; i++)); do sleep 5; done', 'for ($i = 0; $i -lt 5; $i++) { Start-Sleep 5 }', 'while ((Get-Date) -lt $end) { Start-Sleep 5 }', 'until curl -sf http://localhost:3000/; do sleep 1; done',
+    'Start-Sleep 5; "{0} left" -f $n', '$s = 5; Start-Sleep $s; $s', "sleep 5; gh run watch 1; '--- queue of heavy.ps1'", 'while($true){ if($ok){break}; Start-Sleep 5 }',
+    'Start-Sleep 5; Select-String x.log -Pattern fail | % Line', 'Start-Sleep 5; "$([math]::Round($n / 1KB, 1)) left, $($sha.Substring(0,9))"', 'do { Start-Sleep 5 } while (!$p.Count -and ++$n -lt 9)', 'sleep 5; git -C app status --short', 'sleep 5; cat <<\'EOF\'\n$(git push)\nEOF']) assert.equal(onlyWaits(command), true, command);
+  for (const command of ['rm -f x && npm test', 'npm run build-and-deploy', 'npm run test:publish']) assert.equal(commandThing(command), `a command: ${command}`, command);
+  assert.equal(commandThing('npm test && "./deploy.sh"'), 'tests and the script deploy.sh', 'sh runs a quoted path');
+  assert.equal(commandThing('npm test | tee out.log'), 'tests', 'its output kept in a file: still tests');
 });
 
 test('two things are both named, a mention is no command, and what is not known for sure stands as itself', () => {
@@ -98,6 +120,17 @@ test('a command that only waits is a wait too, whichever tool runs it; one that 
     assert.equal(onlyWaits(command), false, command);
     assert.deepEqual(line({ command }), ['command', `Running ${command}`]);
   }
+});
+
+test('a waiting command left in the background: its step says that it started, never that the wait is over', () => {
+  const away = (args: object, tool = 'shell.exec') => { const step = stepLabel(tool, args, { own: true }); return [step.kind, stepText(step, true), stepText(step), isCommandText(step)]; };
+  const started = (words: string) => ['command', words, words, false];
+  assert.deepEqual(away({ command: 'gh run watch 1', background: true }), started('Started a wait for a run on GitHub'));
+  assert.deepEqual(away({ command: 'gh run watch 1', why: 'Waits until the build is there', background: true }), started('Started a wait until the build is there'));
+  assert.deepEqual(away({ command: 'gh run watch 1', why: 'Watches the build', background: true }), started('Started a wait: Watches the build'));
+  assert.deepEqual(away({ command: 'gh run watch 1', why: 'Wartet auf die Prüfungen', background: true }), started('Started a wait: Wartet auf die Prüfungen'));
+  assert.deepEqual(away({ command: 'sleep 300', description: 'Wait for the server', run_in_background: true }, 'Bash'), started('Started a wait for the server'));
+  assert.deepEqual(line({ command: 'npm test', background: true }), ['command', 'Running npm test'], 'one that works reads as before');
 });
 
 test('the line in its three pieces, so that it can be told while it waits and after', () => {
