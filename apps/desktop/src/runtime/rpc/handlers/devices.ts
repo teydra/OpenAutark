@@ -88,6 +88,7 @@ export function register(table: HandlerTable): void {
     if (scope?.kind === 'owner' && scope.agentId) {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
+    if (scope?.kind === 'person' && scope.secure !== true) throw new WorkforceError('forbidden', 'Open the HTTPS address to do this.', { details: { method: 'devices.list', needsSecure: true } }); // the table asks it of the owner's devices alone
     const devices = ctx.services.devices.list();
     // Another CEO's phone sees this company's devices, without the key and without a PC of another company.
     if (scope?.kind === 'person') return devices.filter((device) => device.n !== undefined && device.joinedAs !== 'employee').map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));

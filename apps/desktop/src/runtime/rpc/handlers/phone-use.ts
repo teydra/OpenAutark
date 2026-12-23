@@ -1,6 +1,6 @@
 // RPC handlers (B-078, D5/D6): the owner's Android phone. phoneUse.attach – the app on its link makes phone use reachable
 // while that link stands (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs, never an
-// employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
+// employer's, an employee's or another CEO's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
 // phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
 // phone app itself (secure transport, a phone row with its key); so are phoneUse.agents – the phone's own switch
 // "Agents may work on this phone", which the phone holds by itself (Android AgentsHere) and the devices list shows –,
@@ -34,9 +34,14 @@ function deviceOf(ctx: HandlerContext): string {
   return ctx.scope.deviceId;
 }
 
-/** This PC and my other PCs (no employer's or employee's PC) with the key the phone pins and – F29 – their peer addresses. */
-export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
-  const own = (record: DeviceRecord) => record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
+/**
+ * This PC and my other PCs (no employer's, employee's or other CEO's PC) with the key the phone pins and – F29 – their peer
+ * addresses. The phone that asks is this PC's user's (devices/phones/whose.ts); a PC the lists name no user of stays in.
+ */
+export function myPcs(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>): PhonePc[] {
+  const me = s.numbers?.self()?.user;
+  const another = (record: DeviceRecord) => { const user = s.numbers?.deviceByRef(record.id)?.user; return me !== undefined && user !== undefined && user !== me; };
+  const own = (record: DeviceRecord) => !another(record) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
   return new DevicesRepo(s.db).list({ kinds: ['pc'] }).filter(own)
     .sort((a, b) => Number(b.self) - Number(a.self))
     .slice(0, 16)

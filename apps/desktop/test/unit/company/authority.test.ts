@@ -1,6 +1,6 @@
 // identity-sync §3.2 Authority (P5): any device may accept a new member and a device for a new user or its own user, and
 // rename itself; adding a device for another existing user, roles and managers, removing devices and a new Company ID come
-// only from a CEO user's device. Which devices show a request; the relation a row is stored with until P6; the decide path
+// only from a CEO user's device; a CEO who has a device adds their next ones themselves. Which devices show a request; the relation a row is stored with until P6; the decide path
 // refuses a member's device that names another person's device.
 
 import { test } from 'node:test';
@@ -36,6 +36,35 @@ test('any device accepts a new member or a device for its own user; another pers
   assert.match(mayAccept(numbers, anaPc, ben.n)!, /Only a device of that person or of a CEO/);
   assert.equal(mayAccept(numbers, ceo, ben.n), undefined, 'a CEO\'s device adds a device for anyone');
   assert.match(mayAccept(numbers, b64url(rawPublic(generateEd25519().publicKey)), 'new')!, /not in the company/);
+});
+
+test('a CEO who has a device adds the next ones themselves; the first one another CEO may add', async () => {
+  const { numbers, ana, ben, ceo, anaPc, repo } = await lists();
+  ana.role = 'ceo';
+  assert.match(mayAccept(numbers, ceo, ana.n)!, /Ana is a CEO and adds their own devices.*Ana's My ID/);
+  assert.match(mayAccept(numbers, anaPc, 1)!, /adds their own devices/, 'the same the other way round');
+  assert.equal(mayAccept(numbers, anaPc, ana.n), undefined, 'her own device goes on adding hers');
+  assert.equal(mayAccept(numbers, anaPc, ana.n, true), undefined);
+  for (const key of [ceo, anaPc]) assert.equal(mayAccept(numbers, key, ben.n), undefined, 'both add a device for a member');
+  repo.patch('dev_anapc000000', { status: 'revoked', revokedAt: 5 });
+  assert.equal(mayAccept(numbers, ceo, ana.n), undefined, 'without a device she gets her first one');
+  repo.upsert({ id: 'dev_anaweb00000', name: 'Firefox', kind: 'browser', role: 'client', fingerprint: 'fw', publicKey: b64url(rawPublic(generateEd25519().publicKey)), addresses: [], caps: {}, status: 'online', self: false, personId: ana.ref });
+  assert.equal(mayAccept(numbers, ceo, ana.n), undefined, 'a browser is no device that could add one');
+});
+
+test('a join in the name of a CEO who has a device is not accepted on another CEO\'s PC', async () => {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await world.ask(b, a.company.ids().companyId!, 'Bea');
+  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  a.numbers.users().find((user) => user.name === 'Bea')!.role = 'ceo';
+  await world.ask(c, a.company.ids().companyId!, 'Bea');
+  const { id } = a.remote.state().incoming[0];
+  await assert.rejects(async () => a.remote.decide(id, true), /Bea is a CEO and adds their own devices/);
+  assert.equal(a.numbers.devices().length, 2);
 });
 
 test('R75: a My ID join is confirmed only by a device of the person whose My ID was typed – not even a CEO\'s', async () => {

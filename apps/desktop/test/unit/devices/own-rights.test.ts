@@ -23,6 +23,7 @@ import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register as devices } from '../../../src/runtime/rpc/handlers/devices.ts';
+import { myPcs } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
@@ -89,6 +90,16 @@ test('the same CEO keeps every right on each of their own PCs', () => {
   }
   const second = pcOf(2, [LENA, OTHER]);
   assert.deepEqual(second.scope(2), own(2));
+});
+
+test('a phone hears of its own user\'s PCs; a PC the lists name no user of stays in, as before', () => {
+  const pc = pcOf(1, [LENA, OTHER, MEMBER]);
+  device(pc.db, 'dev_notebook', 'pc');
+  pc.numbers.give(device(pc.db, 'dev_maxpc', 'pc'), 2);
+  const listed = (numbers?: unknown) => myPcs({ db: pc.db, ...(numbers ? { numbers: numbers as never } : {}) }).map((entry) => entry.deviceId).sort();
+  assert.deepEqual(listed(pc.numbers), ['dev_notebook', 'dev_pc']);
+  const unknown = { self: () => pc.numbers.self(), deviceByRef: () => undefined };
+  for (const numbers of [undefined, unknown]) assert.deepEqual(listed(numbers), ['dev_maxpc', 'dev_notebook', 'dev_pc']);
 });
 
 test('a company with one CEO: a phone whose row names no user is still theirs; with several CEOs it is nobody\'s', () => {
@@ -171,6 +182,10 @@ test('devices.list: a CEO\'s phone gets this company\'s devices without the wake
   const listed = await phone(2).call<Device[]>('devices.list');
   assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3']);
   assert.ok(!JSON.stringify(listed).includes('wake-key'));
+  for (const secure of [undefined, false]) {
+    const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, 'dev_phone2')!, secure } as never);
+    assert.equal((await plain.request('devices.list')).error?.code, 'forbidden', 'only over a secure transport');
+  }
   assert.equal((await phone(3).request('devices.list')).error?.code, 'forbidden');
   assert.ok(JSON.stringify(await phone(1).call('devices.list')).includes('wake-key'), 'her own phone as before');
 });
