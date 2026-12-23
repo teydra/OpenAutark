@@ -172,7 +172,7 @@ export class VoiceSessions {
 
   /** The takes that waited, in the order they were said, until a reply is read again (then the reading's end drains them). */
   private async drainHeld(micId: string): Promise<void> {
-    while (micId === this.micId && !this.reading && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
+    while (micId === this.micId && !this.reading && !this.transcribing && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
   }
 
   /** A take belongs to the chat that listened when it was said: if that call ended meanwhile, its words go nowhere (never to another chat). */
@@ -432,6 +432,8 @@ export class VoiceSessions {
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
+    const mic = this.micId;
+    if (mic && this.held.length) queueMicrotask(() => { void this.drainHeld(mic); }); // its reading is over; not at once: a line being heard can end its own chat
     this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }

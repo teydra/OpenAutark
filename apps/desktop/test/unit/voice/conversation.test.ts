@@ -741,3 +741,47 @@ test('7.1.8: the PC lost the call of a chat whose line is still being heard whil
   assert.deepEqual(t.sent.map((one) => [one.conversationId, one.body]), [['ch_a', 'Für A.']]);
   t.voice.stopAll();
 });
+
+test('7.1.8: a chat is hung up while its reply is read: the line said meanwhile to the other chat goes out at once, before the next one', async () => {
+  const t = setup(['Erste Zeile.', 'Zweite Zeile.']);
+  await t.voice.start('ch_b');
+  const view = await t.voice.start('ch_a');
+  t.voice.add('ch_b', 'A pin');
+  await tick();
+  t.reply('ch_b', 'An answer.');
+  assert.equal(t.mic()?.status, 'speaking');
+  await t.voice.utterance(view.id, 'f1'); // waits: a reply is read
+  const toA = () => t.sent.filter((one) => one.conversationId === 'ch_a').map((one) => one.body);
+  assert.deepEqual(toA(), []);
+  t.voice.stop('ch_b');
+  await tick();
+  assert.deepEqual(toA(), ['Erste Zeile.'], 'nothing is read any more');
+  await t.voice.utterance(view.id, 'f2');
+  await tick();
+  assert.deepEqual(toA(), ['Erste Zeile.', 'Zweite Zeile.']);
+  t.voice.stopAll();
+});
+
+test('7.1.8: a chat that ends by its own line leaves the waiting lines of the other chat in their order, heard one at a time', async () => {
+  const gates: Array<() => void> = [];
+  const t = setup(['x'.repeat(32_001), 'Erste Zeile.', 'Zweite Zeile.']); // the first is too long to send: its chat ends
+  const hold = () => { t.options.gate = new Promise<void>((resolve) => { gates.push(resolve); }); };
+  hold();
+  await t.voice.start('ch_b');
+  const view = await t.voice.start('ch_a');
+  const line = t.voice.utterance(view.id, 'f1');
+  await tick();
+  await t.voice.start('ch_b');
+  await t.voice.utterance(view.id, 'f2');
+  await t.voice.utterance(view.id, 'f3');
+  hold();
+  gates[0]!();
+  await tick();
+  assert.deepEqual(t.voice.sessions().map((chat) => chat.conversationId), ['ch_b']);
+  assert.deepEqual(t.transcribed.map((params) => params.fileId), ['f1', 'f2'], 'the third waits for the second');
+  gates[1]!();
+  await line;
+  await tick();
+  assert.deepEqual(t.sent.map((one) => [one.conversationId, one.body]), [['ch_b', 'Erste Zeile.'], ['ch_b', 'Zweite Zeile.']]);
+  t.voice.stopAll();
+});
