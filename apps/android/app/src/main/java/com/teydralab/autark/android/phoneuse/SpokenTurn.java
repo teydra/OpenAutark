@@ -26,6 +26,11 @@
 // usual; "no", the room's talk or a television, ends the take and nothing of it is kept; anything else listens on, and what was said
 // waits unsent once the person is finished – also when the PC gives no answer: a person never loses words without knowing it. A
 // television never pauses, so after DOUBT_MS it is judged as it stands. A tap on Send or on the mic is somebody meaning it (meant).
+// The live ear (hint; 23.12.2026) hears the word of a call or a meeting while somebody still speaks, or a television does: then the words
+// so far are looked at at the next breath, or HINT_MS after that word, and not only at a pause. It is a hint: the PC reads the real
+// words, and what it does not read as an order changes nothing. An order read while somebody still speaks may go on ("call Thomas …
+// back tomorrow"), so HINT_MS later the words are read once more, and only the same order twice acts. No hint counts in doubt, after a
+// question back or after "I did not understand that.": there the words are few and have rules of their own.
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
@@ -112,6 +117,11 @@ final class SpokenTurn {
     static final long DOUBT_MS = 60_000;
     /** … and this long an answer may take, there and anywhere: hearing a minute again, and the PC's reading. Then there is none. */
     static final long JUDGE_MS = 30_000;
+    /** After an order's first word it has been said ("call … Thomas Berger"), also when no breath follows it; so long, too, an order that was read may still go on. */
+    static final long HINT_MS = 3_000;
+    /** Between two looks a hint asked for. A television says such a word up to twice a minute, and the PC hears a person 120 times in ten
+     *  minutes (rpc-voice.ts): half of that at most is the ear's, the pauses need the rest. A hint in between waits, it is not lost. */
+    static final long HINT_GAP_MS = 10_000;
     /** Questions back in one turn; then it ends without a call. */
     static final int ASKS = 2;
 
@@ -142,6 +152,9 @@ final class SpokenTurn {
     private boolean doubt, limit; // whether the words are for Autark is open; and it lasted so long that they are judged as they stand
     private long doubtAt;
     private boolean unsure; // the PC read words in doubt and did not say that they are none for Autark: they are kept
+    private long hinted, hintLooked = -HINT_GAP_MS; // when the live ear last heard an order's word that no look has read yet (0: none), and the last look for one
+    private boolean hint; // the look that is out was asked for by it
+    private String order; // the order the PC read while somebody still spoke: it acts when it is read again
 
     SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
 
@@ -166,6 +179,8 @@ final class SpokenTurn {
     void doubt(boolean on, long now) {
         if (on == doubt || on && phase != Phase.LISTENING) return;
         doubt = on;
+        hinted = 0;
+        order = null;
         limit = unsure = false;
         noted = null;
         doubtAt = now;
@@ -179,6 +194,7 @@ final class SpokenTurn {
         this.keep = keep;
         if (phase != Phase.LISTENING || !looking && noted == null) return;
         stale = looks;
+        if (looking && hint) hinted = now;
         look(now, looking && last && (limit || spokeAt <= looked));
     }
 
@@ -199,6 +215,12 @@ final class SpokenTurn {
     /** Whether the phone may speak: not on silent or do not disturb (AudioManager's ringer mode, NotificationManager's filter;
      *  0 is a filter Android does not know), nor with the media volume at zero: nobody would hear the voice. On vibrate it does: that turns off the ringing, not an answer somebody asked for. */
     static boolean aloud(int ringer, int filter, int volume) { return ringer != 0 && filter <= 1 && volume > 0; }
+
+    /** The live ear heard a word of an order (LiveEar.Heard). Only what may act while somebody still speaks is worth a look before the pause. */
+    void hint(CommandWords.Kind kind, long now) {
+        if (kind != CommandWords.Kind.CALL && kind != CommandWords.Kind.MEETING || order != null && !looking) return; // that look comes anyway
+        if (phase == Phase.LISTENING && !doubt && action == null && after == null) hinted = now;
+    }
 
     /** Several times a second: `spokeAt` is when somebody was last heard speaking (0: not yet). */
     void tick(long now, long spokeAt) {
@@ -233,6 +255,8 @@ final class SpokenTurn {
             if (now - looked >= JUDGE_MS) answer(looks, null, now, spokeAt); // it does not come back
             return;
         }
+        if (!looking && spokeAt <= looked) hinted = 0; // nobody near spoke since the last look: it read that word, or the word was the room's
+        if (hinted > 0 && !looking && (order != null || now - hintLooked >= HINT_GAP_MS) && (quiet >= EARLY_MS || now - hinted >= HINT_MS)) { look(now, false); return; }
         long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
         if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
@@ -241,6 +265,9 @@ final class SpokenTurn {
     }
 
     private void look(long now, boolean end) {
+        hint = hinted > 0;
+        if (hint) hintLooked = now;
+        hinted = 0;
         looks++;
         early = false;
         soon = null;
@@ -277,9 +304,19 @@ final class SpokenTurn {
             return;
         }
         looking = false;
+        String before = order;
+        order = null;
         boolean only = first;
         first = false;
-        if (phase == Phase.LISTENING && spokeAt > looked && !end) return; // the sentence was not finished: the next pause looks again
+        if (phase == Phase.LISTENING && spokeAt > looked && !end) { // the sentence was not finished: the next pause looks again
+            String heard = hint && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
+            if (heard == null) return;
+            if (!heard.equals(before)) { // … or HINT_MS after this one, for an order the live ear heard: does it still stand with what was said since?
+                order = heard;
+                hinted = looked;
+                return;
+            }
+        }
         if (kind.equals("stop")) {
             if (called) phone.hangUp();
             else if (string(read.get("text")) != null) about = (String) read.get("text"); // only the model heard a stop there: a longer dictation is kept

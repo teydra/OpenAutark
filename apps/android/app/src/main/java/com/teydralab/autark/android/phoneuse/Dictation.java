@@ -78,6 +78,7 @@ final class Dictation {
     /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
     private String wholeSaid, wholeOf;
     private volatile boolean patient, deaf;
+    private volatile LiveEar live;
     /** Whether the person speaks (a take from the words; the Mic's thread once it runs). */
     private VoiceEar ear;
     private volatile long began;
@@ -218,6 +219,9 @@ final class Dictation {
     /** The phone itself speaks: what the microphone hears now is not the person, and no part of the take. */
     void deaf(boolean on) { deaf = on; }
 
+    /** The live ear hears what this take hears from here on; null: no longer. Whoever gives it starts and stops it. */
+    void live(LiveEar ear) { live = ear; }
+
     /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
     boolean sure() { return !called || confirmed; }
 
@@ -324,6 +328,8 @@ final class Dictation {
     /** The Mic's thread: nothing here waits (TakeSound cuts and writes). */
     private void heard(short[] block, int count) {
         if (deaf) { level = 0; return; }
+        LiveEar also = live;
+        if (also != null) also.feed(block, count);
         long sum = 0;
         for (int i = 0; i < count; i++) sum += (long) block[i] * block[i];
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);

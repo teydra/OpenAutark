@@ -1,7 +1,8 @@
 // Owns: one turn with "Hey Autark" on this phone (22.12.2026, task 2.1.99): it gives SpokenTurn – which decides when the person
 // is finished and what follows – its ears, its reader and its voice. The ears are the take the words began (Dictation.soFar:
 // only the new piece is heard), the reader is the company's own small model on the PC (calls.said), the voice is the phone's
-// (PhoneSpeech), or on a silenced phone a vibration and the line on the lock screen (WakeLine). While the phone speaks, the take is deaf: it would hear itself and take "Thomas?" for an answer. The same turn
+// (PhoneSpeech), or on a silenced phone a vibration and the line on the lock screen (WakeLine). Beside the take a live ear listens
+// for the words of an order (LiveEars), until a call starts: it tells the turn when a look is worth it, and nothing else. While the phone speaks, the take is deaf: it would hear itself and take "Thomas?" for an answer. The same turn
 // runs in the open panel and, with nothing on the screen, on the locked phone; what is done there – the call, the message, the
 // draft – is the bubble's (Host, TodoButton). Main thread; only the PC's answer is waited for beside it.
 // Never: opens a microphone, sends or calls by itself, or speaks anything but SpokenTurn's lines.
@@ -56,6 +57,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final UseLink link;
     private final Dictation take;
     private final Host host;
+    private final LiveEar live;
     private final boolean german, began; // began on the locked phone
     private boolean locked; // never false again: the owner may have left the phone meanwhile
     private final SpokenTurn turn;
@@ -79,12 +81,18 @@ final class WakeTalk implements SpokenTurn.Phone {
         this.locked = began = locked;
         german = german(language);
         turn = new SpokenTurn(this, german, locked, keep);
+        live = LiveEars.of(context, language, new LiveEar.Heard() {
+            @Override public void order(CommandWords.Kind kind, String words) { main.post(() -> { if (!over) turn.hint(kind, SystemClock.elapsedRealtime()); }); }
+            @Override public void none() { } // the turn looks at the pauses, as ever
+        });
         voice = new PhoneSpeech(context, (id) -> { if (id.equals("wake" + lines)) voiceEnded(); });
     }
 
     /** The take runs and holds the words. */
     void begin() {
         turn.begin(SystemClock.elapsedRealtime());
+        take.live(live);
+        live.start();
         tick();
     }
 
@@ -109,7 +117,14 @@ final class WakeTalk implements SpokenTurn.Phone {
         main.removeCallbacks(voiceLate);
         reader.shutdownNow();
         voice.shutdown();
+        deafen();
         take.deaf(false);
+    }
+
+    /** The live ear lets go of its memory. */
+    private void deafen() {
+        take.live(null);
+        live.stop();
     }
 
     private void tick() {
@@ -216,7 +231,10 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void sure() { take.meant(); }
 
-    @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+    @Override public void call(String chat, String name, String before) {
+        deafen(); // "stopp" is looked for at every word anyway, and the call needs the room
+        host.call(chat, name, before);
+    }
 
     @Override public void hangUp() { host.hangUp(); }
 
