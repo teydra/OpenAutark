@@ -100,7 +100,7 @@ test('a member\'s PC passes a CEO\'s removal on as it is, and waits for the remo
   assert.equal(out(c)?.by, key(a));
 });
 
-test('a CEO''s new PC removes one, and only a member''s PC is there to say so: a PC that does not know the new one yet has it out too, and so does the removed one', async () => {
+test('a CEO\'s new PC removes one, and only a member\'s PC is there to say so: a PC that does not know the new one yet has it out too, and so does the removed one', async () => {
   const { world, a, b } = await two();
   const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812'); // the member's second PC, which hears only the member's first
   await join(c, b);
