@@ -2,7 +2,8 @@
 # The proof of docs/PHONE_RUNTIME.md on a running emulator: installs the phonepc APK and lets the app itself – its own user, its own
 # SELinux domain, no debuggable flag – install its Linux and run agent turns in it. Nothing of the turn runs on the host.
 # Owns: starting the service, waiting for each command, pulling the logs, and the pass or fail of the whole.
-# Never: runs a step as root: root only reaches the service (it is not exported) and reads the app's private log files.
+# Never: runs a step as root: root only reaches the service (it is not exported), reads the app's private log files, and asks for
+# the agents' files the way Android's Files app does (files-app.sh).
 # Run: emulator.sh <apk> <folder for the logs>
 set -uo pipefail
 apk="$1"; out="$(mkdir -p "$2" && cd "$2" && pwd)"
@@ -53,7 +54,9 @@ watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mj
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1
 watch=clis; run clis 1200 'cd /opt/phonepc && rm -rf /root/clis && node clis.mjs /root/clis' || failed=1
 watch=plans; run plans 1800 'cd /opt/phonepc && rm -rf /root/plans && node plans.mjs /opt/autark-runtime /root/plans' || failed=1
-grep -h 'PASS' "$out/turn.log" "$out/turns3.log" "$out/clis.log" "$out/plans.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
+run files 120 "$(bash "$(dirname "$0")/files-app.sh" --files)" || failed=1
+bash "$(dirname "$0")/files-app.sh" "$app" "$out" 2>&1 | tee "$out/files.log"; [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+grep -h 'PASS' "$out/turn.log" "$out/turns3.log" "$out/clis.log" "$out/plans.log" "$out/files.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
 grep -q 'PASS' "$out/turn.log" || failed=1
 adb logcat -d >"$out/logcat.txt"
 say "SELinux denials for the app: $(grep -c "avc:.*denied.*$app" "$out/logcat.txt")"; grep -o 'avc:.*denied.*{[^}]*}.*' "$out/logcat.txt" | grep "$app" | sed -E 's/(pid|ino|dev)=[^ ]+//g; s/^.*denied/denied/' | sort | uniq -c | sort -rn | head -12
