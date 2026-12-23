@@ -20,7 +20,7 @@ import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
 import { stopShare } from './call-view.ts';
-import { realtimeChat, stopRealtime, talking } from './realtime-call.ts';
+import { stopRealtime, talking } from './realtime-call.ts';
 
 export { talking };
 
@@ -59,7 +59,7 @@ export function hangUp(conversationId: string, callId?: string): void {
     else dropLive(callId);
     return;
   }
-  if (realtimeChat.peek() === conversationId) stopRealtime();
+  stopRealtime(conversationId);
   void stopVoice(conversationId);
 }
 
