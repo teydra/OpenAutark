@@ -422,16 +422,15 @@ export class CallLog {
   /**
    * An open call's row shows another holder (another device took it, here or by sync): it goes without an end. A take names the
    * earlier holder beside the new one; a row that does not was written before its PC heard of ours (7.1.9: hung up there, back
-   * here). (A row that still says our stay: its PC, an older app, took our leg out.) A stay that is not over then goes on beside that holder and says its join again: what is returned.
+   * here). (A row that still says our stay: its PC, an older app, took our leg out, or the phone goes on there – its sound is not pulled back.) A stay that is not over then goes on beside that holder and says its join again: what is returned.
    */
   private left(message: Message): { callId: string; device: CallJoin; handoff?: AudioHandoff } | undefined {
     const record = callRecord(message);
     const call = record ? this.calls.get(record.id) : undefined;
     if (!record || !call || call.rowId !== message.id || this.holder(call.id) === callHolder(record)) return undefined;
     const { device } = call.holder, named = callMember(record, this.who(device.key));
-    const lost = !named && device.stay !== undefined && record.stays?.[this.who(device.key)] !== device.stay && !isOver(record, device.stay) && !this.over.has(call.id, device.stay) && callState(record, this.s.clock.now()) === 'running';
-    this.letGo(call, named || lost);
-    this.tell(call, false);
+    const lost = !named && device.stay !== undefined && !Object.values(record.stays ?? {}).includes(device.stay) && !isOver(record, device.stay) && !this.over.has(call.id, device.stay) && callState(record, this.s.clock.now()) === 'running';
+    this.letGo(call, named || lost); this.tell(call, false);
     return lost ? { callId: call.id, device: this.entry(device), handoff: handoffOf(record, device, true) } : undefined;
   }
 

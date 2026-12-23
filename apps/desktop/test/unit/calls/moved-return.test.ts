@@ -144,3 +144,14 @@ test('an older PC takes the call over and takes the phone out, its row still say
   assert.deepEqual([p.seen(p.a), p.seen(p.b)], [[], []]);
   p.stop();
 });
+
+test('the phone goes on with the same stay on B, whose row does not name its leg on A: A does not say it in again, the sound stays on B', async () => {
+  const p = await stage('phone');
+  await p.move(p.a);
+  const row = p.b.h.chats.messages(p.chat.id).find((message: { meta: { call?: { id: string } } }) => message.meta.call?.id === p.callId)!.id;
+  writeCallRow(p.b.services, row, (record) => ({ ...record, pc: 'dev_b', participant: 'device:pc', name: 'PC', person: 'Sarah', personId: 'user:2', joined: [{ participant: `device:${PHONE}`, name: 'Phone', pc: 'dev_b', personId: 'user:1' }], stays: { [ON_B]: record.stays![ON_A]! }, sound: { 'user:1': ON_B } }));
+  await settle();
+  assert.deepEqual([p.seen(p.a), p.seen(p.b)], [[ON_B], [ON_B]]);
+  assert.deepEqual([p.a, p.b].map((on) => p.record(on, p.callId).sound?.['user:1']), [ON_B, ON_B]);
+  p.stop();
+});
