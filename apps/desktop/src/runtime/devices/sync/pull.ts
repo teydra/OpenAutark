@@ -15,8 +15,9 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
-import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { leftAgainIn, pullAgainIn } from './pull-delay.ts';
+import { pendingLogins, retryLogins } from './login-cleanup.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
@@ -38,24 +39,7 @@ import { TABLE } from './tables.ts';
 
 export const PULL_METHOD = 'feed.pull';
 
-/**
- * The wait before a broken pull goes again: a dropped link the link pace (1 s doubling to 30 s), spread ±20 %; a refusal
- * of the other device (a 'forbidden' answer – live 17.12.2026: "That device placed this one in the company, but it may
- * not place this device." 921 times, every 30 s) the work pace, 1 min doubling to 30 min – it does not change by asking.
- */
-export function pullAgainIn(tries: number, error?: unknown, random?: () => number): number {
-  const refused = error instanceof WorkforceError && error.code === 'forbidden';
-  return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
-}
-/** Quick tries for lines left over before they go ever more rarely. */
-const LEFT_QUICK = 5;
-/**
- * The wait before lines left over are asked for again: the link pace; `rarely` (every one of a kind that backs off) a few
- * quick tries, then the work pace. A change there, a new link or this PC's restart asks at once all the same.
- */
-export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
-  return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
-}
+export { leftAgainIn, pullAgainIn };
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 export { POSITION_NS } from './position.ts';
 export type { Has, Page } from './serve.ts';
@@ -75,6 +59,8 @@ export class DeviceSync {
   readonly pageSize: number;
   /** Lists exchanged on this link; one taken out (apply.ts) exchanges them again before its next pull. */
   readonly greeted = new Set<string>();
+  /** Only a link-up starts a cleanup retry. A numbering conflict also resets greeted. */
+  private readonly reconnecting = new Set<string>();
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
@@ -337,12 +323,16 @@ export class DeviceSync {
     this.notices.online(id);
     this.greeted.delete(id);
     this.ready = this.ready.then(() => this.look()); // files and home projects saved without an event here
-    if (peer.device.kind === 'pc') void this.pull(id);
+    if (peer.device.kind === 'pc') {
+      this.reconnecting.add(id);
+      void this.pull(id);
+    }
     this.poke();
   }
 
   offline(id: string): void {
     this.notices.offline(id);
+    this.reconnecting.delete(id);
     this.greeted.delete(id);
     this.agreements.delete(id);
     this.tries.delete(id);
@@ -390,6 +380,7 @@ export class DeviceSync {
     const peer = this.peer(id);
     if (!peer || peer.device.kind !== 'pc') return [];
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
+    const pending = this.reconnecting.delete(id) ? pendingLogins(this.s, id) : [];
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.pageSize);
     for (let asked = false; ;) {
@@ -416,6 +407,7 @@ export class DeviceSync {
       kv.set(POSITION_NS, id, position, this.s.clock.now());
       if (done) break;
     }
+    if (pending.length && !this.stopped && this.greeted.has(id) && !position.retry.length && this.s.devices.online(id)) retryLogins(this.s, pending);
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }
     }

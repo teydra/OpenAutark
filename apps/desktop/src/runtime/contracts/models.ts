@@ -109,6 +109,12 @@ export interface Router {
   route(request: RouteRequest): Promise<RouteDecision>;
 }
 
+export interface AccountRemoval {
+  synced?: boolean;
+  /** After cancellation, run the synchronous removal inside the withdrawal transaction. */
+  commit?: (remove: () => void) => void;
+}
+
 export interface AccountService {
   list(): Account[];
   get(id: string): Account | undefined;
@@ -123,7 +129,7 @@ export interface AccountService {
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
-  remove(id: string, options?: { synced?: boolean }): Promise<void>;
+  remove(id: string, options?: AccountRemoval): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
   /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */

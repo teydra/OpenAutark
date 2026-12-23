@@ -26,7 +26,7 @@
 // Never: reads provider tokens itself (cli-homes.ts, logins.ts copy login files), stores key values, deletes a plan's home, or rotates mid-turn.
 
 import os from 'node:os';
-import type { AccountService as AccountServiceContract } from '../contracts.ts';
+import type { AccountRemoval, AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { keySwapped, keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
@@ -45,9 +45,8 @@ import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
-import { loginIn } from './login-file.ts';
-import { twinMerges, type HomeLogin } from './twins.ts';
+import { CliHomes, defaultLogin, heldLogin, signedOut, whoseLogin } from './cli-homes.ts';
+import { twinMerges } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput, type EndpointTestResult } from './endpoint-test.ts';
@@ -151,20 +150,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (this.merging) return;
     this.merging = true;
     try {
-      for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => this.held(account))) {
+      for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => heldLogin(account, this.env(), this.deps.homeDir ?? os.homedir()))) {
         for (const twin of drop) this.forget(twin, { twinOf: keep.id });
         if (home !== keep.home) this.save({ ...this.require(keep.id), home });
       }
     } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
     finally { this.merging = false; }
-  }
-
-  private held(account: Account): HomeLogin {
-    const dir = loginDir(account, this.env(), this.deps.homeDir ?? os.homedir());
-    const file = loginFiles(account.provider)[0];
-    if (!dir || !file) return { at: 0 };
-    const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
-    return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
   }
 
   /** The ACP engine's resolver (createEngineRegistry `acp`): the agent an ACP plan account starts; undefined when its CLI is missing. */
@@ -305,24 +296,28 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is
    * dismissed here). `synced`: a linked PC took the account back, so the dismissal stays this PC's own.
    */
-  async remove(id: string, options: { synced?: boolean } = {}): Promise<void> {
+  async remove(id: string, options: AccountRemoval = {}): Promise<void> {
     const account = this.require(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
-    if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
-      try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
-    }
     this.forget(account, options);
   }
 
   /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
-  private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
-    this.resets.forget(account.id);
-    this.repo.remove(account.id);
-    // detection must not add it back; a twin's login is the kept row's
-    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
+  private forget(account: Account, { twinOf, synced, commit }: AccountRemoval & { twinOf?: string } = {}): void {
+    const remove = () => {
+      if (synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
+        try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id: account.id, error: String(error) }); }
+      }
+      this.resets.forget(account.id);
+      this.repo.remove(account.id);
+      // detection must not add it back; a twin's login is the kept row's
+      this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
+    };
+    if (commit) commit(remove);
+    else remove();
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 

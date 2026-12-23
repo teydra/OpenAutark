@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import type { AccountService, RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { AccountRemoval, AccountService, RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { withdrawHome } from '../../../src/runtime/accounts/home-access.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { droppedLoginFiles, ownLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -34,7 +35,16 @@ function pcs() {
     pc.h.services.accounts = {
       get: (id: string) => repo.get(id),
       list: () => repo.list(),
-      remove: async (id: string) => { if (pc === b) removed.push(id); repo.remove(id); },
+      remove: async (id: string, options?: AccountRemoval) => {
+        const remove = () => {
+          if (pc === b) removed.push(id);
+          const home = repo.get(id)?.home;
+          if (home) withdrawHome(pc.h.services.host.app, home);
+          repo.remove(id);
+        };
+        if (options?.commit) options.commit(remove);
+        else remove();
+      },
     } as unknown as AccountService;
   }
   const save = (pc: Pc, account: Account) => { new AccountRepo(pc.h.db).save(account); pc.h.bus.emit('account.upserted', account); };
@@ -75,9 +85,13 @@ test('an account that exists and was never kept here stays shared; an environmen
 
 test('switched off after it was shared: B drops the row and the login file it copied (no token stays), nothing else in the folder', async (t) => {
   const { a, b, save, at, removed } = pcs();
-  const accounts = mkdtempSync(path.join(os.tmpdir(), 'wf-login-'));
-  t.after(() => rmSync(accounts, { recursive: true, force: true }));
-  (b.h.services as { paths: RuntimeServices['paths'] }).paths = { accounts } as RuntimeServices['paths'];
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-login-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const companies = { first: path.join(root, 'first'), dir: path.join(root, 'more') };
+  mkdirSync(companies.first);
+  writeFileSync(path.join(companies.first, '.local-profile.json'), '{"id":"legacy","storeId":"legacy"}');
+  const accounts = path.join(companies.dir, 'logins');
+  Object.assign(b.h.services, { paths: { accounts }, host: { app: { dataDir: companies.first, companies } } });
   save(a, login());
   await settle();
   const home = at(b)?.home;
