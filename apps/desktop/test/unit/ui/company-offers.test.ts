@@ -149,7 +149,13 @@ test('one line per state, in plain words', async () => {
   assert.equal(offerLine(taken, { at: 'window' }), 'Go on in the window that just opened. If you closed it, you can start again here.', 'an open window is no request yet: no Accept is named');
   takeOffers([taken]);
   takeAdded({ key: 'a', asking: true });
-  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab.');
+  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab.', 'an older app names no digits');
+  for (const digits of ['12345', '12a4', ' ', 4711, null]) {
+    takeAdded({ key: 'a', asking: true, digits });
+    assert.deepEqual(offerSteps.value.get('a'), { at: 'asking' }, `never shown: ${String(digits)}`);
+  }
+  takeAdded({ key: 'a', asking: true, digits: '0472' }); // 23.12.2026: without them nobody could compare before pressing Accept
+  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab. It shows the same code: 0472');
   takeOffers([]); // it is in: no offer any more
   assert.equal(offerSteps.value.size, 0);
   assert.deepEqual(names(), []);

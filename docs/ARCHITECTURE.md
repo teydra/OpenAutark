@@ -2509,7 +2509,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
-  the meeting server's tunnel; `phone.forget` revokes its own row.
+  the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
   `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2979,7 +2979,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
       at a link to a PC while it has less than five of its ten days left, `upToDate`; it goes with every Forget, before the
       journal ends, when a pinned PC says `{t:'removed'}` before it closes the link (`phones/link.ts`: the phone has no access
-      there any more), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      there any more; with `gone:true` the company let it go, and the app says so: `RemovedMark.java`), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's

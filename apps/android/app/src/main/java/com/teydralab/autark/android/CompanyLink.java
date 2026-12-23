@@ -70,6 +70,9 @@ final class CompanyLink {
     /** The pair link that waits for a newer WebView. */
     static WaitingLink waitingLink(Context context) { return new WaitingLink(store(context.getSharedPreferences("pairing", Context.MODE_PRIVATE))); }
 
+    /** Which companies let this phone go, next to the company list (RemovedMark). */
+    static RemovedMark removedMark(Context context) { return new RemovedMark(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
+
     /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
      *  this phone into both, before 23.12.2026), else null. */
     static PhoneConnection sharing(PhoneConnection.Paired paired) {
@@ -120,6 +123,8 @@ final class CompanyLink {
         connection.onLeft(heard -> events.left(app, company, heard));
         connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
+        connection.onLetGo(() -> removedMark(app).set(company, connection.paired().deviceId)); // the PC closes next: that status shows it
+        connection.onServed(() -> removedMark(app).clear(company));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
         live = connection;
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {

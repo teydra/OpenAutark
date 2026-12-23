@@ -7,6 +7,8 @@
 // 2.1.118: a person reads and accepts the terms on their own phone, for themselves only (rpc/handlers/terms.ts).
 // 23.12.2026: a person of the organisation sees the company's devices and removes any of them, a CEO's too (Stanislaus: "every user can
 // it, they trust each other") – over a secure transport alone; until then the list was a CEO's and removing was the PC's own user's.
+// 23.12.2026 (2.1.199): a member's phone may end itself: its "Delete from this phone" and "Remove me" reached no PC of a CEO, so
+// it stayed in the company's list. Both name only the caller's own row and person (rpc/handlers/phone-use.ts ownPhoneOf).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -34,8 +36,8 @@ const CEO = [
    'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
-/** Everyone of the company, on a secure transport alone: its devices, and removing one (devices/remove.ts). */
-const SECURE = ['devices.list', 'devices.revoke'];
+/** Everyone of the company, on a secure transport alone: its devices, removing one (devices/remove.ts), and the end of their own phone. */
+const SECURE = ['devices.list', 'devices.revoke', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
@@ -43,7 +45,7 @@ const reach = (scope: ClientScope): string[] => {
   return table.methods().filter((method) => scopeDenial(table.get(method)!.rule, scope) === undefined);
 };
 
-test('a person of the organisation reaches exactly the member methods on any transport, the company\'s devices only on a secure one', () => {
+test('a person of the organisation reaches exactly the member methods on any transport, the company\'s devices and the end of their own phone only on a secure one', () => {
   assert.deepEqual(reach(person('member', false)), MEMBER);
   assert.deepEqual(reach(person('member', true)), [...MEMBER, ...SECURE].sort());
 });
