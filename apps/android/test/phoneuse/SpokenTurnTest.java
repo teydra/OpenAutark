@@ -32,7 +32,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about)); }
+        @Override public void look(boolean last, String action, List<String> among, String about, String after) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void ready() { did.add("ready"); }
         @Override public void say(String line) { did.add("say " + line); }
@@ -60,6 +60,13 @@ public final class SpokenTurnTest {
     }
 
     private static Map<String, Object> thomas() { return said("call", "conversationId", "c1", "name", "Thomas"); }
+    /** A sound without a word, and the phone just began to say that it did not understand. */
+    private static Fake missed(boolean locked) {
+        Fake f = new Fake(false, locked);
+        f.speak(3_000).quiet(1_400).answer(said("request", "text", "")).quiet(SpokenTurn.NOTHING_MS).told();
+        check(f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "it says so");
+        return f;
+    }
     /** "Ich rufe Thomas an." stands on the lock screen of a silenced phone, and the time for "stopp" (STOP_SHOWN_MS) begins. */
     private static Fake shown() {
         Fake f = new Fake(true, true);
@@ -236,6 +243,35 @@ public final class SpokenTurnTest {
         f.quiet(1_200).answer(said("request", "text", "")).told();
         check(f.quiet(SpokenTurn.NOTHING_MS).told().equals("look last") && f.answer(said("request", "text", "")).told().equals("over"), "silence after the words: over without a line");
 
+        // "I did not understand that." and it listens on, once, without the name (8.1.12)
+        Object noise = said("request", "text", "");
+        String again = "after:I did not understand that.";
+        for (boolean locked : new boolean[] { true, false }) {
+            f = missed(locked);
+            check(f.spoken().told().isEmpty() && !f.turn.over(), "the line does not end the turn");
+            check(f.speak(1_600).quiet(1_400).told().equals("look " + again) && f.answer(thomas()).told().equals("say Calling Thomas. | call c1"), "the request said again, without the name, is done");
+            f = missed(locked);
+            check(f.spoken().speak(1_600).quiet(1_400).told().equals("look " + again) && f.answer(said("other")).told().equals("over") && f.quiet(9_000).told().isEmpty(), "people talking to each other: over, not a word said, nothing kept");
+            f = missed(locked);
+            check(f.spoken().quiet(SpokenTurn.REPLY_MS - 400).told().isEmpty() && f.quiet(400).told().equals("look last " + again) && f.answer(noise).told().equals("over"), "8 s of quiet: over without a second line");
+            f = missed(locked);
+            f.spoken().speak(800).quiet(1_400).answer(noise).told();
+            check(f.quiet(SpokenTurn.NOTHING_MS).told().equals("look last " + again) && f.answer(noise).told().equals("say I did not understand that."), "a sound without a word again: it says so");
+            check(f.spoken().quiet(9_000).told().equals("over"), "and the second time ends the turn");
+            f = missed(locked);
+            check(f.spoken().speak(1_600).quiet(1_400).answer(said("stop")).told().equals("look " + again + " | say Stopped.") && f.spoken().told().equals("over"), "stopp is one there too");
+            f = missed(locked);
+            check(f.spoken().speak(1_600).quiet(1_400).answer(said("more")).told().equals("look " + again) && f.speak(1_600).quiet(1_400).told().equals("look"), "once the PC knows that they mean Autark, it is not asked again");
+            f = missed(locked);
+            old = f.spoken().speak(1_600).quiet(600).turn.looks();
+            check(f.speak(1_600).quiet(1_400).told().equals("look " + again + " | look " + again) && f.answer(old, said("other")).told().isEmpty() && !f.turn.over(), "half a sentence that sounded like others ends nothing");
+            check(f.answer(said("send", "text", "Build it")).told().startsWith("send Build it"), "the whole of it counts");
+        }
+        f = new Fake(true, true);
+        f.sure = false;
+        f.speak(3_000).quiet(1_400).answer(noise).quiet(SpokenTurn.NOTHING_MS).told();
+        check(f.answer(noise).told().equals("say Das habe ich nicht verstanden.") && f.spoken().told().equals("over"), "locked, and nobody could hear Hey Autark: the room gets no second chance");
+
         // a question back; its answer is read as one, at most twice
         f = new Fake(true, true);
         f.speak(1_600).quiet(1_400).told();
@@ -257,13 +293,17 @@ public final class SpokenTurnTest {
         f.speak(1_600).quiet(1_400).told();
         check(f.answer(said("ask", "action", "call", "among", new ArrayList<>())).told().equals("say Call whom?"), "nobody named: whom?");
         f.spoken().speak(600).quiet(1_400).answer(two).spoken().speak(600).quiet(1_400).told();
-        check(f.answer(two).told().equals("say I did not understand that.") && f.spoken().told().equals("over"), "a third question is not asked");
+        check(f.answer(two).told().equals("say I did not understand that.") && f.spoken().told().isEmpty() && !f.turn.over(), "a third question is not asked");
+        check(f.speak(600).quiet(1_400).told().equals("look last call[a, b]") && f.answer(said("call", "conversationId", "b", "name", "Anna Maier")).told().equals("say Calling Anna Maier. | call b"), "but the second one can still be answered");
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(two).spoken().told();
-        check(f.quiet(SpokenTurn.REPLY_MS).told().startsWith("look last call") && f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "no answer to it: over");
+        check(f.quiet(SpokenTurn.REPLY_MS).told().startsWith("look last call") && f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "no answer to it");
+        check(f.spoken().quiet(SpokenTurn.REPLY_MS).told().equals("look last call[a, b]") && f.answer(said("request", "text", "")).told().equals("over"), "nor to that line: over, and nothing more is said");
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(two).spoken().speak(600).quiet(1_400).told();
-        check(f.answer(said("request", "text", "the green one")).told().equals("say I did not understand that.") && f.spoken().told().equals("over"), "an answer that fits nobody is no request that waits");
+        Object green = said("request", "text", "the green one");
+        check(f.answer(green).told().equals("say I did not understand that.") && f.spoken().speak(600).quiet(1_400).told().equals("look last call[a, b]"), "an answer that fits nobody: once more");
+        check(f.answer(green).told().equals("say I did not understand that.") && f.spoken().told().equals("over"), "and the second one is no request that waits either");
 
         // the PC does not answer: nothing acts; at a pause it goes on, at the end the words stay
         f = new Fake(false, true);
@@ -363,9 +403,16 @@ public final class SpokenTurnTest {
             f.speak(1_600).quiet(1_400).answer(which).spoken().speak(600).quiet(1_400);
             if (end == which) f.answer(which).spoken().speak(600).quiet(1_400);
             f.told();
+            if (!said("stop").equals(end)) {
+                check(f.answer(end).told().equals("say I did not understand that."), "it listens once more first");
+                check(f.spoken().speak(600).quiet(1_400).told().equals("look last tell[a, b] about:Tell Anna I am late"), "for an answer to the same question");
+            }
             String line = f.answer(end).told();
             check(line.endsWith("Your words wait in the bubble.") && f.spoken().told().equals("over kept:Tell Anna I am late"), "the question led nowhere: the words go to nobody and are not lost: " + line);
         }
+        f = new Fake(false, true);
+        f.speak(1_600).quiet(1_400).answer(which).spoken().speak(600).quiet(1_400).answer(green).spoken().told();
+        check(f.quiet(SpokenTurn.REPLY_MS).answer(said("request", "text", "")).told().endsWith("| over kept:Tell Anna I am late"), "quiet after that line: no second one, and the words are kept");
         f = new Fake(true, true);
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(which).spoken().speak(600).quiet(1_400).told();

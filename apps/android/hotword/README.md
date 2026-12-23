@@ -159,6 +159,18 @@ begins, so the text then stays whole, a wrong name included: cutting at a guess 
 a name ("Call Clara, no wait, Thomas"). With the first cuts the PC's model read 28 such texts three times each: 67 of 84 readings
 were right, 10 asked back, 7 waited for more words, none did a wrong thing. All calls here are computer voices.
 
+### Once more, without the name
+
+After "I did not understand that." the phone listens for 8 seconds more, once in a turn, and nobody has to say the name again. Others
+may be talking there, so the PC is first asked whether the words go on with that line (`calls.said` with `after`,
+`spoken-after.ts`): two answers side by side, and only two sure ones (0.9 each) let them count. Else the turn ends without a word
+and keeps nothing. After a question back ("Call whom?") the question stays open and nobody is asked: only an answer to it counts.
+
+Measured on 23 December 2026 with computer voices, half of them with noise or a second voice behind, English and German: of 40
+requests said after that line 35 were taken (likely 74 to 95 %), of 80 lines of everyday talk and films 4. The answer takes 1.5 s
+in the middle, one in ten over 2.6 s, beside the reading and not after it. The same question after "Sent." and "Stopped." took under half of the requests, so
+there the phone does not listen on. How often others speak in those 8 seconds is not measured.
+
 ## Made from
 
 `split.py` says which voice, person, room and hour of sound trains the net, which chooses its limit, and which only tests it. It
