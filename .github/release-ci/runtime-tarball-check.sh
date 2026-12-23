@@ -42,6 +42,8 @@ node --input-type=module -e "const p=await import(process.argv[1]); if (typeof p
   "$work/plain/autark-runtime/node_modules/pdfjs-dist/legacy/build/pdf.mjs" || fail 'pdf.js does not load'
 (cd plain/autark-runtime && node -e "require('qrcode').toDataURL('x').then((url) => process.exit(url.startsWith('data:image/png') ? 0 : 1), () => process.exit(1))") || fail 'qrcode does not load'
 echo "ok: port $port, RPC 401 without and 200 with the token, pdf.js and qrcode load"
+(cd plain/autark-runtime && node app/wf.mjs --help > "$work/wf") && grep -q '^Usage: wf' "$work/wf" || fail 'the agents'"'"' wf does not run'
+echo 'ok: wf runs, so git in an agent'"'"'s shell can ask for the GitHub sign-in'
 
 echo '== install-runtime.sh: install, start with a join code, restart, refuse a wrong hash'
 export HOME=$work/home; mkdir -p "$HOME"
