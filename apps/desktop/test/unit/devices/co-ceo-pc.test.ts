@@ -21,10 +21,13 @@ import { registerSideView } from '../../../src/runtime/devices/side-view.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
 import { LiveSync } from '../../../src/runtime/devices/sync/live.ts';
 import { FeedNotices } from '../../../src/runtime/devices/sync/notices.ts';
+import { DeviceSync } from '../../../src/runtime/devices/sync/pull.ts';
+import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
+import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
 import { serveUpdate, updateOn } from '../../../src/runtime/devices/sync/update.ts';
 import { chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { currentWakeFile } from '../../../src/runtime/devices/wake-keeper.ts';
-import { serveHandover } from '../../../src/runtime/agents/move.ts';
+import { leaveHere, serveHandover } from '../../../src/runtime/agents/move.ts';
 import { saveRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { relayAnswer, serveAnswer } from '../../../src/runtime/security/answer-relay.ts';
@@ -82,7 +85,7 @@ function desk(users = TWO_CEOS, [me, other] = [STAN, LENA]) {
 async function linked(owner: number) {
   const { low: a, high: b } = await linkedPair();
   const [selfRow, otherRow] = [a.mesh.self(), a.mesh.list().find((one) => one.id === idOf(b))!] as unknown as Array<{ id: string; publicKey: string }>;
-  const numbers = createNumbers({ db: a.db, clock: a.clock, bus: { emit: () => undefined, on: () => () => undefined } as never, stampIds: true });
+  const numbers = createNumbers({ db: a.db, clock: a.clock, bus: a.bus, stampIds: true });
   const theirs = entry(2, owner, otherRow.id, otherRow.publicKey);
   numbers.join({ users: TWO_CEOS, devices: [entry(1, STAN, selfRow.id, selfRow.publicKey), theirs] }, { user: STAN, device: 1 });
   whose(a.db, { [otherRow.id]: owner });
@@ -128,6 +131,17 @@ test('over the mesh: how a PC is woken is told only to its person\'s own PCs', a
     const seen = [b.mesh.list().find((device) => device.id === idOf(a))!.caps, await ask('device.caps') as Record<string, unknown>];
     for (const caps of seen) assert.deepEqual([caps.os, 'wakeKey' in caps, 'macs' in caps], ['win32', told, told]);
   }
+});
+
+test('over the mesh: a PC that becomes the person\'s own on the link that is there is told at once how this one is woken', async () => {
+  const { a, b, give } = await linked(LENA);
+  a.mesh.updateSelf({ caps: { os: 'win32', wakeKey: 'wake_pub', macs: ['a4:bb:6d:01:02:03'] } });
+  await settle();
+  const seen = () => 'wakeKey' in b.mesh.list().find((device) => device.id === idOf(a))!.caps;
+  assert.equal(seen(), false);
+  give(STAN);
+  await settle();
+  assert.equal(seen(), true);
 });
 
 test('commands, files, screen and security answers keep to the person\'s own PCs', () => {
@@ -217,6 +231,7 @@ test('an agent\'s hand-over goes to the PC it runs on now, and nothing of it is 
     saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
     const ask = async (from: string) => {
       const answer = serveHandover(d.services as never, { agentId: 'ag_tom' }, from);
+      await new Promise((resolve) => { setImmediate(resolve); });
       t.mock.timers.tick(60_000); // as long as it waits for a row that says so
       return answer;
     };
@@ -233,6 +248,31 @@ test('a hand-over asked for before the row is here waits for the row that names 
   const early = serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two');
   moved('stan_two');
   assert.deepEqual(await early, { ok: true, notes: ['A block was not posted.'] });
+});
+
+test('a hand-over the asker no longer waits for uses nothing up: the next one brings it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const d = desk();
+  const pass = async (ms: number) => { t.mock.timers.tick(ms); await new Promise((resolve) => { setImmediate(resolve); }); };
+  const moved = (deviceId: string) => d.bus.emit('agent.upserted', d.org.add(agent('ag_tom', 'Tom', { deviceId })));
+  moved('lena_pc');
+  saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
+  d.services.dispatcher = { leave: () => new Promise(() => undefined), changed: () => undefined } as never;
+  let answer: unknown;
+  void serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two').then((said) => { answer = said; });
+  await pass(35_000);
+  void leaveHere(d.services as never, 'ag_tom', 'stan_two'); // the row came late, and the stopped work takes its whole time
+  moved('stan_two');
+  await pass(20_000);
+  assert.deepEqual(answer, { ok: false }, 'answered while the asker still listens');
+  await pass(40_000);
+  const gone = new AbortController();
+  gone.abort();
+  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two', gone.signal), { ok: false });
+  d.services.devices.online = () => false;
+  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: false });
+  d.services.devices.online = () => true;
+  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: true, notes: ['A block was not posted.'] });
 });
 
 test('a security request is answered only from the person\'s own PCs, and one of another CEO stays with them', async () => {
@@ -254,7 +294,7 @@ test('a security request is answered only from the person\'s own PCs, and one of
 
 const notHeld = () => { throw new WorkforceError('not_found', 'Not held here.'); };
 const NOT_REACHED = (error: unknown) => code('unavailable')(error) && /this request waits until it is back/.test((error as Error).message);
-const THEIRS = (error: unknown) => code('forbidden')(error) && /Only its owner can answer it/.test((error as Error).message);
+const THEIRS = (error: unknown) => code('forbidden')(error) && /None of your PCs is waiting .* only that CEO can answer/.test((error as Error).message);
 
 /** The to-do of a request that another PC holds, and the person's taps on it as the app sends them. */
 function heldElsewhere(d: ReturnType<typeof desk>) {
@@ -371,6 +411,8 @@ test('the file a closed PC waits with names only the person\'s own devices, and 
 
 /** A call this PC holds in a chat of `d`, and what another PC tells it: by the mesh (`note`, `signal`) or as a synced message (`synced`). */
 function call(d: ReturnType<typeof desk>, chat: string) {
+  const core = new DeviceSync(d.services, d.numbers, [...numberKinds(d.services, d.numbers), ...rowKinds(d.services)], { pokeMs: 0 });
+  let lines = 0;
   Object.assign(d.services, { settings: { get: () => ({ profile: { name: 'Ava' } }) } });
   const s = d.services as unknown as Parameters<typeof servePeer>[0];
   const log = new CallLog(() => s);
@@ -385,12 +427,18 @@ function call(d: ReturnType<typeof desk>, chat: string) {
     legs: () => (log.record(chat, id)!.joined ?? []).map((one) => `${one.pc}/${one.participant}`),
     put: (joined: CallJoin[]) => writeCallRow(s, row, (record) => ({ ...record, joined })),
     note: (from: string, more: Record<string, unknown> = {}) => servePeer(s, { op: 'note', conversationId: chat, callId: id, device: leg(from), left: false, ...more }, from, { live: () => true }),
-    synced: (device: CallJoin, left = false) => { d.chats.send(deviceNote(chat, id, device, left, left)); },
+    /** The note as a line the sync takes from the linked PC `from`: stored whatever it does to the call. */
+    synced: async (device: CallJoin, left = false, from = device.pc!) => {
+      const note = deviceNote(chat, id, device, left, left), line = `msg_${id}_${++lines}`, at = d.clock.now();
+      const like = d.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [row])!;
+      await core.apply([{ k: 'messages', id: line, l: 5, at, by: from, s: { ...like, id: line, author_id: note.authorId, author_kind: note.authorKind, kind: note.kind, body: note.body, silent: 1, meta: JSON.stringify(note.meta), created_at: at } }], core.peer(from)!, false);
+      assert.equal(d.chats.message(line)?.body, note.body, 'the line is stored');
+    },
     signal: (from: string) => servePeer(s, { op: 'signal', conversationId: chat, callId: id, from: `${from}/device:pc`, to: 'stan_pc/device:pc', data: { op: 'hello' } }, from, { live: () => true }),
   };
 }
 
-test('a call: another CEO\'s PC takes part in a chat its person reads and in a meeting room, in no other', () => {
+test('a call: another CEO\'s PC takes part in a chat its person reads and in a meeting room, in no other', async () => {
   for (const [me, other] of [[STAN, LENA], [LENA, STAN]] as const) {
     const d = desk(TWO_CEOS, [me, other]);
     for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
@@ -398,8 +446,8 @@ test('a call: another CEO\'s PC takes part in a chat its person reads and in a m
     const own = call(d, chat(['ag_tom'], { title: '' }));
     for (const more of [{}, { left: true, hungUp: true }]) assert.throws(() => own.note('lena_pc', more), code('forbidden'));
     assert.throws(() => own.signal('lena_pc'), code('forbidden'));
-    own.synced(own.leg('lena_pc'));
-    own.synced(own.leg('lena_pc'), true);
+    await own.synced(own.leg('lena_pc'));
+    await own.synced(own.leg('lena_pc'), true);
     assert.deepEqual([own.legs(), own.now().endedAt, own.signals], [[], undefined, []], 'the call goes on as it was');
     own.note('stan_two');
     assert.deepEqual(own.legs(), ['stan_two/device:pc'], 'the person\'s own second PC');
@@ -409,7 +457,7 @@ test('a call: another CEO\'s PC takes part in a chat its person reads and in a m
       assert.deepEqual(open.legs(), ['lena_pc/device:pc'], name);
       open.note('lena_pc', { left: true });
       assert.deepEqual([open.legs(), open.now().endedAt], [[], undefined], name);
-      open.synced(open.leg('lena_pc'));
+      await open.synced(open.leg('lena_pc'));
       assert.deepEqual(open.legs(), ['lena_pc/device:pc'], `${name}, synced`);
     }
   }
@@ -427,26 +475,73 @@ test('a call in a chat of two CEOs takes the other one\'s PC, and its signal onc
   assert.throws(() => c.note('nobodys_pc'), code('forbidden'));
 });
 
-test('a leave counts only for a leg that is in the call, an agent\'s picture among them', () => {
+test('a call in a chat of just the two CEOs takes the other one\'s PC, whoever holds it', () => {
+  for (const [me, other] of [[STAN, LENA], [LENA, STAN]] as const) {
+    const d = desk(TWO_CEOS, [me, other]);
+    d.org.add(agent('ag_tom', 'ag_tom'));
+    const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+    const only = (ref: string) => {
+      d.db.run('DELETE FROM members WHERE conversation_id = ? AND member_id <> ?', [chat, 'human']);
+      d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)", [chat, ref]);
+    };
+    only('per_max');
+    const c = call(d, chat);
+    assert.throws(() => c.note('lena_pc'), code('forbidden'), 'a chat of the first CEO, as this PC names its own person, with a member');
+    only('per_lena');
+    c.note('lena_pc');
+    c.signal('lena_pc');
+    assert.deepEqual([c.legs(), c.signals.length], [['lena_pc/device:pc'], 1]);
+  }
+});
+
+test('a note that came by the sync moves a call only for a leg its sender speaks for', async () => {
+  const at = (users: UserEntry[], sides: [number, number]) => {
+    const d = desk(users, sides);
+    for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+    const c = call(d, d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id);
+    c.put([c.leg('stan_two'), c.leg('lena_pc')]);
+    return c;
+  };
+  const both = ['stan_two/device:pc', 'lena_pc/device:pc'];
+  for (const sides of [[STAN, LENA], [LENA, STAN]] as Array<[number, number]>) {
+    const c = at(TWO_CEOS, sides);
+    await c.synced(c.leg('stan_two'), true, 'lena_pc');
+    await c.synced(c.leg('stan_two', 'phone'), false, 'lena_pc');
+    await c.synced({ participant: 'device:pc', name: 'x' }, false, 'lena_pc');
+    await c.synced(c.leg('lena_pc'), true, 'stan_two');
+    assert.deepEqual(c.legs(), both, 'about another person\'s device');
+    await c.synced(c.leg('lena_pc'), true);
+    await c.synced(c.leg('stan_two'), true);
+    assert.deepEqual(c.legs(), [], 'each about its own');
+    await c.synced({ ...c.leg('lena_pc'), personId: `user:${sides[0]}` });
+    assert.equal(c.now().joined?.[0]?.personId, `user:${sides[1]}`, 'whose leg it is says the PC\'s own record');
+  }
+  const one = at(ONE_CEO, [STAN, STAN]);
+  await one.synced(one.leg('lena_pc'), true, 'stan_two');
+  await one.synced(one.leg('stan_two', 'phone'), false, 'lena_pc');
+  assert.deepEqual(one.legs(), ['stan_two/device:pc', 'stan_two/device:phone'], 'the PCs of one person speak for each other');
+});
+
+test('a leave counts only for a leg that is in the call, an agent\'s picture among them', async () => {
   const d = desk();
   for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
   const c = call(d, d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id);
   const picture = c.leg('lena_pc', 'picture-ag_tom');
   for (const leave of [() => c.note('lena_pc', { device: picture, left: true }), () => c.synced(picture, true)]) {
     c.put([c.leg('stan_two'), picture]);
-    leave();
+    await leave();
     assert.deepEqual([c.legs(), c.now().endedAt], [['stan_two/device:pc'], undefined]);
   }
 });
 
-test('a hang-up ends a call between two people when it comes from one of them in it', () => {
+test('a hang-up ends a call between two people when it comes from one of them in it', async () => {
   const d = desk();
   d.org.add(agent('ag_tom', 'ag_tom'));
   const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
   d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_lena', 'human', 1)", [chat]);
   const c = call(d, chat);
   c.note('lena_pc', { left: true, hungUp: true });
-  c.synced({ ...c.leg('lena_pc'), personId: 'per_lena' }, true);
+  await c.synced({ ...c.leg('lena_pc'), personId: 'per_lena' }, true);
   assert.equal(c.now().endedAt, undefined);
   c.note('lena_pc');
   c.note('lena_pc', { left: true, hungUp: true });

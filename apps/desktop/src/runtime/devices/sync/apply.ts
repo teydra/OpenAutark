@@ -14,6 +14,7 @@ import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
 import { areaKey } from './kinds/area.ts';
+import { ASSIGNED, personKey } from './kinds/assigned.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -48,7 +49,12 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
-  const own = addTheirOwn(sync.numbers); // as before this answer
+  const own = addTheirOwn(sync.numbers); // as before this answer – without who is no CEO any more by it: what a gift with the role brought goes back with the role
+  if (from.user.role === 'ceo') for (const wire of wires) {
+    if (wire.k !== ASSIGNED || wire.s?.role !== 'member') continue;
+    const line = sync.feed.get(wire.k, wire.id);
+    if (!line || newer(wire, line, from, self)) own.delete(sync.numbers.users().find((user) => personKey(user.ref) === wire.id)?.ref ?? '');
+  }
   const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
   const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {

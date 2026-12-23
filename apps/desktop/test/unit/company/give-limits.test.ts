@@ -25,7 +25,7 @@ const remove = (pc: Pc, ref: string) => pc.numbers.put({ list: 'devices', entry:
 /** The reverse refuses with `message`, the question before it answers nothing, and all is as it was. */
 function stays(pc: Pc, ref: string, message: RegExp): void {
   const before = lists(pc);
-  assert.deepEqual(givenWith(pc.deps, ref), {}, 'devices.given tells of nothing');
+  assert.equal(givenWith(pc.deps, ref).back, undefined, 'devices.given tells of nothing');
   assert.throws(() => giveBack(pc.deps, ref), (error: { code?: string; message?: string }) => error.code === 'conflict' && message.test(error.message ?? ''), String(message));
   assert.deepEqual(lists(pc), before);
 }
@@ -143,4 +143,19 @@ test('a person who had no device before the gift has none after the reverse: all
   assert.equal(givenWith(pc.deps, galaxy).back?.member, true);
   giveBack(pc.deps, galaxy);
   assert.deepEqual(lists(pc), before);
+});
+
+test('a CEO\'s device is given away on their own PCs only: the form is told why and where, and what a CEO was given before stays theirs', (t) => {
+  const pc = one(t);
+  const [galaxy, anna] = [idOf(pc, 'Galaxy'), idOf(pc, 'Anna PC')];
+  assert.equal(givenWith(pc.deps, anna).refused, undefined, 'a member\'s goes by any CEO\'s');
+  give(pc.deps, { devices: [galaxy], to: ANNA });
+  pc.deps.people.save({ id: ANNA, role: 'ceo' });
+  const refused = givenWith(pc.deps, anna).refused!;
+  assert.match(refused.human!, /^Anna PC belongs to Anna, who is a CEO: remove it from the company on one of Anna's PCs; then it joins with .+'s My ID\.$/);
+  const before = lists(pc);
+  assert.throws(() => give(pc.deps, { devices: [anna], to: 'human' }), { code: 'conflict', message: refused.human });
+  stays(pc, galaxy, /belongs to Anna, who is a CEO/);
+  assert.deepEqual(lists(pc), before);
+  assert.deepEqual(Object.keys(givenWith(pc.deps, idOf(pc, 'Pixel')).refused!), [ANNA], 'one of this CEO\'s own goes to anyone but her');
 });

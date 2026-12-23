@@ -176,7 +176,7 @@ test('the reverse gives back the spaces from before; one archived since is left 
   assert.equal(whose(pc).Notebook, 'human');
 });
 
-test('the move reaches the company\'s other device; a PC that is another CEO\'s since is taken back there, not on that PC', async (t) => {
+test('the move reaches the company\'s other device; a PC that is another CEO\'s since goes back once they are no CEO, not on that PC', async (t) => {
   const world = new World();
   const tower = start(world, first);
   const notebook = start(world, second);
@@ -191,7 +191,10 @@ test('the move reaches the company\'s other device; a PC that is another CEO\'s 
   assert.equal(whose(notebook).Tower, ANNA);
   assert.equal(notebook.numbers.userOf(ANNA)?.role, 'ceo');
   assert.throws(() => giveBack(tower.deps, first), { code: 'conflict', message: /is a CEO and adds their own devices/ });
-  give(notebook.deps, { devices: [first, idOf(tower, 'Galaxy')], to: 'human' });
+  const back = () => give(notebook.deps, { devices: [first, idOf(tower, 'Galaxy')], to: 'human' });
+  assert.throws(back, { code: 'conflict', message: /^Tower belongs to .+, who is a CEO: remove it from the company on one of .+'s PCs; then it joins with .+'s My ID\.$/ });
+  notebook.deps.people.save({ id: ANNA, role: 'member' }, 'human');
+  back();
   await quiet(world);
   for (const pc of [tower, notebook]) assert.deepEqual(whose(pc), before);
 });

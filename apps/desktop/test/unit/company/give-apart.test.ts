@@ -55,6 +55,7 @@ for (const asked of [false, true]) {
     assert.doesNotMatch(told(), /Only for the founder/, 'it never left the notebook');
     assert.equal(tower.h.tasks.get(mine.id), undefined);
     assert.equal(tower.h.tasks.get(shared.id)?.title, 'For everyone', 'the rest arrives once they agree');
+    notebook.deps.people.save({ id: ANNA, role: 'member' }, 'human'); // a CEO's own PC is given away by their devices only
     give(notebook.deps, { devices: [first], to: 'human' });
     await quiet(world);
     assert.equal(tower.h.tasks.get(mine.id)?.title, 'Only for the founder', 'it arrives when the PC is the founder\'s again');

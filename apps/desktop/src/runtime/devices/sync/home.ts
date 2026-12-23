@@ -11,6 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../../contracts.ts';
+import type { Message } from '../../../shared/model/chat.ts';
 import type { Device } from '../../../shared/model/devices.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
@@ -18,6 +19,9 @@ import { commOnlyDevice } from '../comm-only.ts';
 import { severalCeos } from '../../company/rules.ts';
 import { userEntries } from '../../numbers/entries.ts';
 import { deviceRow, selfNumbers, userByNumber } from '../../numbers/store.ts';
+
+/** The linked device a chat line came from by the sync (tables.ts messages); a line written here has none. It travels beside the line, which never says it itself. */
+export const syncedFrom = new WeakMap<Message, string>();
 
 export type Link = { kind: 'ceo' } | { kind: 'employee'; personId: string } | { kind: 'employer' };
 

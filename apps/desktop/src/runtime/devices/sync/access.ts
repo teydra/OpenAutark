@@ -11,7 +11,7 @@
 // for a CEO's device too) or the sender changes its own name or its switch "Agents may work on this device" (removals, and
 // what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
 // a CEO's word after its first, kept against its own later rows on a CEO's device). That a device is now a CEO's who has
-// one already is that CEO's own word: only a device of theirs says it (company/rules.ts addsOwn).
+// one already is that CEO's own word: only a device of theirs says it, that it goes to them or away from them (company/rules.ts mayMove).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -21,7 +21,7 @@
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { addTheirOwn, heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
+import { addTheirOwn, heldAs, mayMove, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -136,7 +136,7 @@ export type HeldBy = () => string | undefined;
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined, own: ReadonlySet<string> = s.numbers ? addTheirOwn(s.numbers) : new Set()): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy, own) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !(s.numbers && theirsToAdd(from, s.numbers.userOf(String(wire.s?.user ?? '')), deviceOf(s.numbers, wire.id), own)) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !notTheirs(s, wire, from, own) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -181,7 +181,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
     const owner = numbers.user(wire.s.user as number);
     if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
     const row = numbers.deviceByRef(text(wire.s.ref));
-    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user)))) || theirsToAdd(from, owner, row, own)) return false;
+    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user)) && !mayMove(numbers, from.user.ref, row, owner.ref, own)))) return false;
   }
   if (ceo(from.user)) return true;
   const n = Number(wire.id);
@@ -214,9 +214,11 @@ function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
 }
 
-/** Whether the device held here would go to a person who adds their own, by the word of someone else. */
-const theirsToAdd = (from: Peer, person: UserEntry | undefined, device: DeviceEntry | undefined, own: ReadonlySet<string>): boolean =>
-  person !== undefined && device !== undefined && device.user !== person.n && person.ref !== from.user.ref && own.has(person.ref);
+/** Whether an assigned line moves the device held here to or from a CEO whose own devices alone say so. Who says it is the device it comes from: `by` in the line is only what that one wrote. */
+function notTheirs(s: RuntimeServices, wire: Wire, from: Peer, own: ReadonlySet<string>): boolean {
+  const device = s.numbers && deviceOf(s.numbers, wire.id);
+  return device !== undefined && mayMove(s.numbers!, from.user.ref, device, String(wire.s?.user ?? ''), own) !== undefined;
+}
 
 /** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */
 function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {

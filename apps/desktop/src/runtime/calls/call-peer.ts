@@ -21,7 +21,8 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import { ceoReads } from '../devices/sync/co-ceo.ts';
-import { links, ownRow, rowPerson } from '../devices/sync/home.ts';
+import { links, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
+import { deviceRow } from '../numbers/store.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
@@ -51,6 +52,22 @@ export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversation
   if (link?.kind === 'employer' || ownRow(s.db, pc)) return true;
   const person = rowPerson(s.db, pc);
   return person !== undefined && (isRoom(s, conversationId) || ceoReads(s.db, person, conversationId));
+}
+
+/**
+ * The join, leave or recording a stored line tells about a call that runs here, else undefined. A line that came by the sync
+ * is history: it moves a call only for a leg its sender speaks for – its own, or one of the same person's other devices –,
+ * and whose leg that is says the PC's own record, as with a note told directly (servePeer).
+ */
+export function notedHere(s: Pick<RuntimeServices, 'db'>, message: Message): ReturnType<typeof notedDevice> {
+  const noted = notedDevice(message);
+  const from = noted && syncedFrom.get(message);
+  if (!noted || !from) return noted;
+  const { pc } = noted.device;
+  if (ownRow(s.db, from) && (!pc || pc === thisPc(s) || ownRow(s.db, pc))) return noted;
+  const person = rowPerson(s.db, from);
+  if (!pc || (pc !== from && (!person || rowPerson(s.db, pc) !== person))) return undefined;
+  return { ...noted, device: { ...noted.device, personId: personOfPc({ id: pc, user: deviceRow(s.db, 'id', pc)?.user }) } };
 }
 
 /** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part. */

@@ -6,8 +6,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Signal } from '@preact/signals';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
+import type { Person } from '../../../src/shared/model/people.ts';
+import { people } from '../../../src/ui/lib/people.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { devices, holdDevices } from '../../../src/ui/lib/devices.ts';
@@ -30,7 +33,17 @@ test('isOwnPc keeps the person\'s own other PCs only', () => {
   const me = pc('me', { self: true, user: 1, userName: 'Ada' });
   assert.equal(isOwnPc(pc('second', { user: 1, userName: 'Ada' }), me), true);
   assert.equal(isOwnPc(pc('study', { user: 2, userName: 'Ben' }), me), false, 'another CEO\'s PC');
-  assert.equal(isOwnPc(pc('unknown'), me), false, 'a PC that names no owner');
+  assert.equal(isOwnPc(pc('unknown'), me), true, 'one CEO: a PC that names no owner is theirs');
+  assert.equal(isOwnPc(pc('unknown'), me, true), false, 'several CEOs: it is nobody\'s');
+  assert.equal(isOwnPc(pc('study', { user: 2 }), pc('me', { self: true }), true), false, 'this PC names no owner: another CEO\'s PC is not listed');
+  assert.equal(isOwnPc(pc('second', { user: 1 }), me, true), true);
+  const list = devices as Signal<Device[]>; // read-only for the views
+  list.value = [me, pc('study', { user: 2 }), pc('unknown')];
+  assert.deepEqual(linkedPcs.value.map((one) => one.id), ['unknown']);
+  people.value = [{ id: 'per_ben', name: 'Ben', role: 'ceo', status: 'active' } as Person];
+  assert.deepEqual(linkedPcs.value, [], 'another CEO in the people list');
+  people.value = [];
+  list.value = [];
 });
 
 test('one device list while a view holds it: read once, followed, read again after a reconnect; let go, nothing more', async () => {

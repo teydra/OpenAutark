@@ -180,7 +180,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.given', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'What devices.giveBack would do for this device; empty when there is nothing to give back.',
+    description: 'What devices.giveBack would do for this device, and the people it cannot be given to from here, with the reason; empty when there is neither.',
     properties: { id: { type: 'string', maxLength: 128 } },
     required: ['id'],
     additionalProperties: false,

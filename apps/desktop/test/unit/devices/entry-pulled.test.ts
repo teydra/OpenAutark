@@ -11,6 +11,7 @@ import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { DeviceSync, POSITION_NS, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
+import { deviceKey, noteGift } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -37,8 +38,8 @@ interface Pc {
   pages: Page[];
   warned: string[];
   serve(params: unknown, from: string): Promise<Page>;
-  /** Its own list of what changed names these last, in this order. */
-  say(...lines: Array<{ user: UserEntry } | { device: DeviceEntry }>): Promise<void>;
+  /** Its own list of what changed names these last, in this order; `from`: who gave the device away. */
+  say(...lines: Array<{ user: UserEntry } | { device: DeviceEntry; from?: string }>): Promise<void>;
   /** Whatever `from` has new, on the link that is there; `anew`: the link just came up. What is left to ask it for. */
   pull(from: DeviceEntry, anew?: boolean): Promise<Array<[string, string]>>;
   ownerOf(key: string): number | undefined;
@@ -48,14 +49,14 @@ interface Pc {
 type Net = Map<string, Pc>;
 
 /** One PC of the company on `net`; `old`: it answers like a version that sends a device's line without its person's. A pull goes when the test says so. */
-function pc(net: Net, self: DeviceEntry, options: { old?: boolean; pageSize?: number } = {}): Pc {
+function pc(net: Net, self: DeviceEntry, options: { old?: boolean; pageSize?: number; held?: DeviceEntry[] } = {}): Pc {
   const h = harness();
   const id = self.ref!;
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));
   const numbers = createNumbers({ db: h.db, clock: h.clock, bus: h.bus, stampIds: true });
   h.services.numbers = numbers;
-  numbers.join({ users: PEOPLE, devices: HELD }, { user: self.user, device: self.n });
+  numbers.join({ users: PEOPLE, devices: options.held ?? HELD }, { user: self.user, device: self.n });
   const warned: string[] = [];
   h.services.log = { ...h.services.log, warn: (text: string, more?: unknown) => { warned.push(`${text} ${JSON.stringify(more)}`); } };
   const pages: Page[] = [];
@@ -87,6 +88,7 @@ function pc(net: Net, self: DeviceEntry, options: { old?: boolean; pageSize?: nu
     },
     say: async (...lines) => {
       for (const line of lines) {
+        if ('device' in line && line.from) noteGift(h.db, deviceKey(line.device), { from: line.from }, h.clock.now());
         numbers.put('user' in line ? { list: 'users', entry: line.user } : { list: 'devices', entry: line.device });
         await settle();
       }
@@ -252,18 +254,80 @@ test('a device another CEO\'s PC calls this CEO\'s stays whose it is, and nothin
 
 test('two PCs given to another CEO apart: the one given last stays its giver\'s, whichever line comes first', async () => {
   const net: Net = new Map();
-  const lena = pc(net, LENAS);
-  pc(net, SECOND);
-  await lena.pull(SECOND, true);
-  // The founder's PC went to Lena by a gift, the second one says the same of itself: made before that gift, and after it.
+  const held = HELD.filter((device) => device !== LENAS); // she has none yet: her first one another CEO gives her
+  pc(net, SECOND, { held });
+  // The founder's PC went to Lena by a gift made on the second one, which then says the same of itself: made before that gift, and after it.
   for (const [later, expected] of [[false, [STAN, LENA]], [true, [LENA, STAN]]] as const) {
-    const at = pc(net, STANS);
-    for (const from of [SECOND, LENAS]) await at.pull(from, true);
+    const at = pc(net, STANS, { held });
+    await at.pull(SECOND, true);
     const gift = (device: DeviceEntry, time: number) => ({ k: 'assigned', id: `device:${device.key}`, l: 50, at: time, by: device.ref!, s: { user: 'per_lena', from: 'human', keep: [`device:key_${device === STANS ? SECOND.ref : STANS.ref}`] } });
-    await at.core.apply([gift(STANS, 5000)], at.core.peer(LENAS.ref!)!, false);
+    await at.core.apply([gift(STANS, 5000)], at.core.peer(SECOND.ref!)!, false);
     assert.equal(at.ownerOf(STANS.key!), LENA);
     await at.core.apply([gift(SECOND, later ? 6000 : 4000)], at.core.peer(SECOND.ref!)!, false);
     assert.deepEqual([at.ownerOf(STANS.key!), at.ownerOf(SECOND.key!)], expected);
+  }
+});
+
+/** `at` hears from the PC `from` that the device is the person's now. */
+const hears = (at: Pc, from: DeviceEntry, device: DeviceEntry, ref: string) =>
+  at.core.apply([{ k: 'assigned', id: `device:${device.key}`, l: 50, at: 5000, by: device.ref!, s: { user: ref } }], at.core.peer(from.ref!)!, false);
+
+test('a CEO\'s device goes to someone else by the word of that CEO\'s own devices only, on that device and on every other PC', async () => {
+  for (const self of [STANS, SECOND, MAXS]) {
+    for (const [device, ref] of [[STANS, 'per_lena'], [SECOND, 'per_lena'], [STANS, 'per_max']] as const) {
+      const net: Net = new Map();
+      const at = pc(net, self);
+      await hears(at, LENAS, device, ref);
+      assert.equal(at.ownerOf(device.key!), STAN, `${self.ref} hears from Lena's PC that ${device.ref} is ${ref}'s`);
+      assert.equal(at.numbers.self()!.user, self.user);
+    }
+    const at = pc(new Map(), self);
+    await hears(at, self === SECOND ? STANS : SECOND, STANS, 'per_max');
+    assert.equal(at.ownerOf(STANS.key!), MAX, 'one of that CEO\'s own says it');
+  }
+});
+
+test('another CEO\'s PC that lists this one as its own changes nothing here when both exchange their lists', async () => {
+  const net: Net = new Map();
+  const first = pc(net, STANS);
+  const lena = pc(net, LENAS);
+  await lena.say({ device: { ...STANS, user: LENA } });
+  assert.equal(lena.ownerOf(STANS.key!), LENA);
+  first.core.online(LENAS.ref!);
+  await settle();
+  await receiveLists(first.core, JSON.parse(JSON.stringify({ users: lena.numbers.users(), devices: lena.numbers.devices(), assigned: [{ k: 'assigned', id: `device:${STANS.key}`, l: 50, at: 5000, by: LENAS.ref, s: { user: 'per_lena' } }] })), LENAS.ref!);
+  assert.deepEqual([first.ownerOf(STANS.key!), first.numbers.self()!.user], [STAN, STAN]);
+});
+
+test('a member\'s device goes by the word of any CEO\'s PC, and any CEO\'s PC removes another CEO\'s device', async () => {
+  const net: Net = new Map();
+  const first = pc(net, STANS);
+  const lena = pc(net, LENAS);
+  await first.pull(LENAS, true);
+  await lena.say({ device: { ...MAXS_SECOND, user: LENA } }, { device: { ...SECOND, removedAt: 9000 } });
+  await first.pull(LENAS);
+  assert.equal(first.ownerOf(MAXS_SECOND.key!), LENA);
+  assert.equal(first.numbers.deviceByKey(SECOND.key!)?.removedAt, 9000);
+});
+
+test('a member who becomes a CEO with the devices given to them has them on every PC, and it goes back whole, with small and large answers and their own PC away', async () => {
+  for (const [first, pageSize] of [['role', 1], ['devices', 1], ['role', 200], ['devices', 200]] as const) {
+    const net: Net = new Map();
+    const stan = pc(net, STANS, { pageSize });
+    const lena = pc(net, LENAS);
+    await lena.pull(STANS, true);
+    const phone = entry(9, STAN, 'stan_phone', { kind: 'phone' });
+    const role = { user: { ...PEOPLE[2]!, role: 'ceo' as const } };
+    const gifts = [{ device: { ...SECOND, user: MAX } }, { device: { ...phone, user: MAX } }];
+    await stan.say({ device: phone });
+    await stan.say(...(first === 'role' ? [role, ...gifts] : [...gifts, role]));
+    if (first === 'devices') await stan.core.touch('assigned', `device:${SECOND.key}`);
+    await lena.pull(STANS);
+    assert.deepEqual([lena.numbers.user(MAX)?.role, lena.ownerOf(SECOND.key!), lena.ownerOf(phone.key!)], ['ceo', MAX, MAX], `${first} first, ${pageSize} a page: ${lena.lines().join(' | ')}`);
+    const [member, back] = [{ user: PEOPLE[2]! }, [{ device: SECOND, from: 'per_max' }, { device: phone, from: 'per_max' }]];
+    await stan.say(...(first === 'role' ? [member, ...back] : [...back, member]));
+    await lena.pull(STANS);
+    assert.deepEqual([lena.numbers.user(MAX)?.role, lena.ownerOf(SECOND.key!), lena.ownerOf(phone.key!)], ['member', STAN, STAN], `taken back, ${first} first, ${pageSize} a page: ${lena.lines().join(' | ')}`);
   }
 });
 

@@ -44,7 +44,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
     stands: (id, state, gone) => table.stands?.(id, state as Row | null, gone, s.db),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
-    emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first }, existed),
+    emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first, from: ctx.from.id }, existed),
     events: EVENTS[table.name],
   };
 }

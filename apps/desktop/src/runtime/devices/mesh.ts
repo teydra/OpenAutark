@@ -64,7 +64,7 @@ const originOf = (address: string): string => new URL(address).origin;
  * `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
  */
 type Via = NonNullable<Device['via']>;
-interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true; via?: Via } // via: 7-2.4, the route this link came over
+interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true; via?: Via; mine?: boolean } // via: 7-2.4, the route this link came over; mine: told last as my own PC (sendAddresses)
 
 /** Nothing was sent: the device is unknown, revoked, or the mesh is closed. */
 const notLinked = (deviceId: string) => new WorkforceError('not_found', 'This device is not linked.', { details: { deviceId, reachable: false } });
@@ -86,14 +86,14 @@ export class DeviceMesh implements DeviceService {
   private waker?: Waker;
   private phones?: Pick<DeviceService, 'call' | 'online'>; // P8: linked phones (devices/phones) – called over their channel, online while linked
   /** The addresses and caps this PC last sent its links (a change goes out, sendAddresses). */
-  private ownState = '';
-  private closed = false;
+  private ownState = ''; private closed = false;
 
   constructor(deps: MeshDeps) {
     this.deps = deps;
     this.repo = new DevicesRepo(deps.db);
     this.timers = deps.timers ?? realTimers;
     this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); }, deps.random);
+    deps.bus.on('numbers.changed', () => { for (const [id, link] of this.links) if (!link.mine && this.mine(id)) this.sendAddresses(id); }); // a linked PC that is mine from now on hears how this one is woken
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
     this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(deps.db, this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
     this.register('device.caps', async (_params, from) => capsTold(this.self().caps, this.mine(from)), EVERY_LINK, floor);
@@ -407,8 +407,8 @@ export class DeviceMesh implements DeviceService {
   }
 
   private sendAddresses(deviceId: string): void {
-    const peer = this.links.get(deviceId)?.peer; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
-    void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: capsTold(this.self().caps, this.mine(deviceId)) }, { timeoutMs: 10_000 }).catch(() => undefined);
+    const link = this.links.get(deviceId), mine = this.mine(deviceId); if (link) link.mine = mine !== undefined; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
+    void link?.peer.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: capsTold(this.self().caps, mine) }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
   /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6). */

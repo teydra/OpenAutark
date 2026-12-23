@@ -33,7 +33,7 @@ import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
-import { selfId } from './home.ts';
+import { selfId, syncedFrom } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -43,8 +43,8 @@ import { toTask } from '../../../shared/model/from-row.ts';
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
 
-/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made. */
-export interface Apply { s: RuntimeServices; first: boolean; at?: number }
+/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
+export interface Apply { s: RuntimeServices; first: boolean; at?: number; from?: string }
 
 export interface Table {
   name: string;
@@ -361,9 +361,10 @@ const messages: Table = {
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
   // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
-  emit: (id, { s }, existed) => {
+  emit: (id, { s, from }, existed) => {
     const message = s.chats.message(id);
     if (!message) return;
+    if (from) syncedFrom.set(message, from);
     s.bus.emit(existed ? 'message.updated' : 'message.created', message);
     if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
   },

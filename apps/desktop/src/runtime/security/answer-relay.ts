@@ -35,12 +35,13 @@ function sentFrom(s: RuntimeServices): Map<string, Promise<Outcome>> {
 /** Throws why an answer that no PC applied leaves the to-do open. */
 export function refuseWaiting(outcome: Outcome | 'sent'): void {
   if (outcome === 'offline') throw new WorkforceError('unavailable', 'The PC that asked is not reachable right now; this request waits until it is back.');
-  if (outcome === 'theirs') throw new WorkforceError('forbidden', 'Another CEO\'s PC asked this. Only its owner can answer it.');
+  if (outcome === 'theirs') throw new WorkforceError('forbidden', 'None of your PCs is waiting for this answer. If another CEO\'s PC asked, only that CEO can answer.');
 }
 
 /** The to-do `view` just answered, once the PCs asked have said what became of the answer – or why it still waits; every other to-do as it is. */
 export function answered(s: RuntimeServices, view: TaskView | undefined): TaskView | undefined | Promise<TaskView> {
-  const outcome = view && sentFrom(s).get(approvalIdOf(s.db, view.id) ?? '');
+  if (!view) return view;
+  const outcome = sentFrom(s).get(approvalIdOf(s.db, view.id) ?? '');
   return outcome ? outcome.then((how) => { refuseWaiting(how); return s.tasks.get(view.id) ?? view; }) : view;
 }
 

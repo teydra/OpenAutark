@@ -28,8 +28,8 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, noteCounts, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
+import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
+import { noteByPeer, noteCounts, notedHere, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
 export interface RunningCall { callId: string; conversationId: string }
@@ -350,7 +350,7 @@ export class CallLog {
 
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message): void {
-    const noted = notedDevice(message);
+    const noted = notedHere(this.s, message);
     const call = noted ? this.calls.get(noted.callId) : undefined;
     if (!noted || !call || message.conversationId !== call.conversationId || !noteCounts(this.s, call.conversationId, this.record(call.conversationId, call.id), noted)) return;
     this.write(call.rowId, (record) => applyNote(record, noted));
