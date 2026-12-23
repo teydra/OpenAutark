@@ -90,7 +90,7 @@ export function mayPlace(numbers: Numbers, by: number, forUser: UserEntry | unde
 /**
  * The device held here that `entry` is about: the one with its key, for an entry without a key the one with its row id. A
  * device that left stands only for itself: another entry under its key is a new one, which mayPlace has to let in (and
- * the key stays out all the same, numbers/lists.ts put and addDevice).
+ * the key stays out all the same, unless it is a phone paired again after that: numbers/lists.ts put).
  */
 export function heldAs(numbers: Numbers, entry: Pick<DeviceEntry, 'key' | 'ref' | 'removedAt'>): DeviceEntry | undefined {
   const row = entry.key ? numbers.deviceByKey(entry.key) : entry.ref ? numbers.deviceByRef(entry.ref) : undefined;
