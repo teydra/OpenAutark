@@ -4,7 +4,7 @@
 // A sentence near the line falls to either side, so each is said --rounds times. All names, chats and tasks are made up;
 // nothing is called, posted or created. Never prints a token or an account id.
 //
-//   node apps/desktop/test/live/spoken-answers-eval.ts [--home ~/.codex] [--rounds 2] [--gap 250]
+//   node apps/desktop/test/live/spoken-answers-eval.ts [--home ~/.codex] [--rounds 2] [--only "tell or call"] [--gap 250]
 
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,7 @@ const arg = (name: string, fallback: string): string => {
   return at >= 0 && process.argv[at + 1] !== undefined ? process.argv[at + 1]! : fallback;
 };
 const login = readLoginToken({ provider: 'codex', home: arg('home', path.join(homedir(), '.codex')) } as never);
-const rounds = Number(arg('rounds', '2')), gap = Number(arg('gap', '250'));
+const rounds = Number(arg('rounds', '2')), only = arg('only', ''), gap = Number(arg('gap', '250'));
 
 const chat = (id: string, title: string, agents: string[], extra: object = {}) => ({
   id, title, displayTitle: title, unread: 0, openTasks: 0,
@@ -39,6 +39,8 @@ const services = {
   log: { warn: (line: string) => console.log('warn', line) },
 } as never;
 
+/** What the model read for the answer at hand. */
+const read: string[] = [];
 const model = async (ask: ReadingAsk): Promise<SpokenReading | undefined> => {
   const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, { model: 'gpt-6-luna', efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo));
   const response = await fetch(LEAN_URL, {
@@ -47,11 +49,14 @@ const model = async (ask: ReadingAsk): Promise<SpokenReading | undefined> => {
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return readingOf(leanRead(text).text, ask);
+  const reading = readingOf(leanRead(text).text, ask);
+  read.push(reading ? `${reading.want} ${reading.place?.id ?? '-'} ${reading.sure}` : 'none');
+  return reading;
 };
 
 const which: SpokenAsk = { action: 'call', among: ['meyer', 'maier'] }, whom: SpokenAsk = { action: 'call', among: [] }, one: SpokenAsk = { action: 'call', among: ['thomas'] };
 const room: SpokenAsk = { action: 'join', among: ['blue', 'monday'] }, tell: SpokenAsk = { action: 'tell', among: ['meyer', 'maier'], text: 'Tell Anna the train is late' };
+const message: SpokenAsk = { action: 'tell', among: ['thomas', 'clara'], text: 'Tell them the train is late' };
 /** What comes of it: "call thomas", "join blue", "tell clara", "remind", or "nothing" (stopped, asked again, kept). */
 const CASES: [SpokenAsk, string, Record<string, string>][] = [
   [which, 'which of two', {
@@ -71,6 +76,11 @@ const CASES: [SpokenAsk, string, Record<string, string>][] = [
   }],
   [room, 'which meeting', { 'the one on Monday': 'join monday', 'das blaue': 'join blue', 'la salle bleue': 'join blue', 'weder noch': 'nothing', 'no, call Thomas instead': 'call thomas' }],
   [tell, 'tell which', { 'the bookkeeper': 'tell meyer', 'la de los viajes': 'tell maier', 'lass mal, ich sag es ihr selbst': 'nothing', 'an keine von beiden': 'nothing' }],
+  [message, 'tell or call', {
+    'No, call Thomas instead': 'call thomas', 'no, call the first one': 'call thomas', 'ruf lieber den Thomas an': 'call thomas', 'mejor llama a Clara': 'call clara', 'non, appelle plutôt Thomas': 'call thomas', 'No, call Anna Meyer instead': 'nothing',
+    'the sales guy': 'tell thomas', 'la de los vídeos': 'tell clara', 'el primero': 'tell thomas', 'la deuxième': 'tell clara', 'nein, Clara': 'tell clara', 'die mit den Videos, bitte': 'tell clara', 'Thomas, he is on the train too': 'tell thomas',
+    'ring Clara, that is faster': 'call clara', 'telefonla Thomas\'ı ara': 'call thomas', 'zadzwoń do Clary': 'call clara', 'birincisi': 'tell thomas', 'do Clary': 'tell clara', 'à Clara, celle des vidéos': 'tell clara', 'al de ventas': 'tell thomas', 'yes, Thomas': 'tell thomas', 'keinem': 'nothing', 'not now': 'nothing',
+  }],
 ];
 
 const deedOf = (said: SpokenCommand): string => {
@@ -80,10 +90,11 @@ const deedOf = (said: SpokenCommand): string => {
 };
 const all: number[] = [];
 let wrong = 0;
-for (const [asked, name, answers] of CASES) {
+for (const [asked, name, answers] of CASES.filter((one) => !only || one[1] === only)) {
   let right = 0, said = 0;
   for (let round = 0; round < rounds; round++) for (const [words, want] of Object.entries(answers)) {
     const started = performance.now();
+    read.length = 0;
     let got: string;
     try { got = deedOf(await spokenCommand(services, { words, final: true, places: true, asked }, chats, new Set(), model)); } catch (error) { got = `failed: ${error instanceof Error ? error.message.slice(0, 80) : 'error'}`; }
     all.push(performance.now() - started);
@@ -92,7 +103,7 @@ for (const [asked, name, answers] of CASES) {
     else {
       const deed = got !== 'nothing' && !got.startsWith('failed');
       if (deed) wrong++;
-      console.log(`${deed ? 'WRONG DEED' : 'missed'} [${name}] ${JSON.stringify(words)} -> ${got}; expected ${want}`);
+      console.log(`${deed ? 'WRONG DEED' : 'missed'} [${name}] ${JSON.stringify(words)} -> ${got}; expected ${want} (read: ${read.join(', ') || 'nobody asked'})`);
     }
     if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
   }

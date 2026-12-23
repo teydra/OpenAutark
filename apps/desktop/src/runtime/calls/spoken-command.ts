@@ -28,8 +28,8 @@ import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
-import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
+import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, RINGS, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -57,7 +57,7 @@ const TASK_WORDS = 30;
 /** So many words before a short command are more than "Okay." and are kept. */
 const KEEP_WORDS = 4;
 
-type Reads = (said: string, final: boolean, question?: string) => Promise<SpokenReading | undefined>;
+type Reads = (said: string, final: boolean, question?: ReadingAsk['question']) => Promise<SpokenReading | undefined>;
 
 /** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
 function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
@@ -226,8 +226,8 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
-  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read. */
-  const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || FILLER.has(word) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
+  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
+  const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
   const nth = NTH.findIndex((which) => said.some((word) => which.test(word)));
   if (nth >= 0 && among[nth] && only([...named, ...said.filter((word) => NTH[nth].test(word))], true)) return done(among[nth]);
@@ -241,16 +241,17 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   }
   if (!said.length && !input.final) return { kind: 'more' };
   const question = `${{ call: 'Call', join: 'Join', tell: 'Send it to' }[action]} ${among.map((target) => target.name).join(' or ') || 'whom'}?`;
-  const reading = said.length ? await read(input.words.trim(), !!input.final, question) : undefined;
+  const reading = said.length ? await read(input.words.trim(), !!input.final, { text: question, wish: action }) : undefined;
   if (reading && reading.sure >= SURE) {
     const rings = reading.want === 'call' || reading.want === 'join';
     if (action !== 'tell' && !rings && !about && OWN.has(reading.want)) return undefined;
     const target = rings || (action === 'tell' && reading.want === 'tell') ? all.find((one) => one.id === reading.place?.id) : undefined;
-    if (action === 'tell' && rings && target && !among.includes(target)) return act(kindOf(target), target, about); // "no, call Thomas instead"
+    const instead = action === 'tell' && rings; // "no, call Thomas instead": he is called, and the phone keeps the message
     // of those it was asked about, the words must not name several still; anyone else as with a first wish
-    const others = !target ? [] : among.includes(target) ? heardNames(said, among).slice(1).map((hit) => hit.target) : alike(target, all, said);
-    if (target && !others.length) return done(target);
-    if (target && !among.length) return ask(action, [target, ...others], about);
+    const still = heardNames(said, among).map((hit) => hit.target);
+    const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
+    if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
+    if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };
   }
   return input.final ? { kind: 'request', text: [about, input.words.trim()].filter(Boolean).join(' ') } : { kind: 'more' };

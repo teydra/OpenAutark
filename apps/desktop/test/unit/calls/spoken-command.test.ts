@@ -118,7 +118,7 @@ test('names that sound alike stay a question in the answer too, however sure the
 test('an answer that is a wish of its own is read as one: who is to be told is not rung', async () => {
   const whom = { action: 'call' as const, among: [] }, words = 'Tell Hanna I am late';
   const questions: (string | undefined)[] = [];
-  const tells: Model = async (ask) => { questions.push(ask.question); return says('tell', 'Hanna')(ask); };
+  const tells: Model = async (ask) => { questions.push(ask.question?.text); return says('tell', 'Hanna')(ask); };
   assert.deepEqual(await read({ words, final: true, places: true, asked: whom }, tells), { kind: 'note', text: words, to: { kind: 'chat', id: 'c-hanna', name: 'Hanna' } });
   assert.deepEqual(questions, ['Call whom?', undefined], 'read once as the answer, once by itself');
   const at = Date.parse('2026-12-23T08:00:00Z');
@@ -138,6 +138,24 @@ test('an answer that wants somebody else is a call to them, or a meeting when it
   assert.deepEqual(await read({ words: 'No, call Thomas instead', final: true, asked: tell }, says('call', 'Thomas')), { kind: 'call', ...thomas, text: tell.text }, 'the phone keeps the message as a draft');
   assert.deepEqual(await read({ words: 'the one who does the taxes', final: true, asked: tell }, says('tell', 'Anna Meyer')), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' } });
 });
+
+test('"Send it to Thomas or Hanna?" – "call him" posts nothing, and a name two of them have rings nobody', async () => {
+  const text = 'Tell him the train is late', tell = { action: 'tell' as const, among: ['c-thomas', 'c-hanna'], text };
+  const thomas = { kind: 'call', conversationId: 'c-thomas', name: 'Thomas', text };
+  for (const words of ['No, call Thomas instead', 'Ruf Thomas an', 'No, call the first one']) {
+    assert.deepEqual(await read({ words, final: true, asked: tell }, says('call', 'Thomas')), thomas, words);
+    assert.deepEqual(await read({ words, asked: tell }, none), { kind: 'more' }, `${words}: nothing is posted without a model either`);
+  }
+  assert.deepEqual(await read({ words: 'Join the blue room', final: true, asked: tell }, says('join', 'Blue room')), { kind: 'join', conversationId: 'c-blue', name: 'Blue room', text });
+  for (const picked of ['Anna Meyer', 'Anna Maier']) for (const among of [tell.among, ['c-meyer', 'c-maier']]) {
+    const said = await read({ words: 'No, call Anna Meyer instead', final: true, asked: { ...tell, among } }, says('call', picked));
+    assert.deepEqual(said, { kind: 'ask', action: 'call', among: picked === 'Anna Meyer' ? [MEYER, MAIER] : [MAIER, MEYER], text }, `${picked} of ${among.join()}`);
+  }
+  const phone = chat('c-phone', 'Phone Builder', ['builder']);
+  for (const words of ['Thomas', 'the first one, please']) assert.deepEqual(await read({ words, asked: tell }), { kind: 'send', text, to: { kind: 'chat', id: 'c-thomas', name: 'Thomas' } }, words);
+  assert.deepEqual(await read({ words: 'Phone Builder', asked: { ...tell, among: ['c-phone', 'c-hanna'] } }, nobody, [], [...chats, phone]), { kind: 'send', text, to: { kind: 'chat', id: 'c-phone', name: 'Phone Builder' } }, 'in a name it is no verb');
+});
+
 test('one request has one limit: a second reading gets what the first one left, and without it the words go all the same', async () => {
   const limits: (number | undefined)[] = [];
   const near = `Build the page. ${NEAR}.`;
@@ -192,7 +210,7 @@ test('a pause to think is no end: a request goes on until the end word or a long
 });
 
 test('one word stops it', async () => {
-  for (const words of ['Stopp', 'Stop.', 'Abbrechen', 'Ruf Thomas an. Nein, abbrechen!', 'Cancel, please']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  for (const words of ['Stopp', 'Stop.', 'Abbrechen', 'Ruf Thomas an. Nein, abbrechen!', 'Cancel, please', 'Stopp Stopp', 'Ruf Thomas an. Stop stop stop!']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
   assert.notDeepEqual(await read('Stop the server at night and', says('unfinished')), { kind: 'stop' });
   const long = 'Bau mir eine Seite für den Laden mit allen offenen Rechnungen und schick sie mir';
   assert.deepEqual(await read(`${long}. Stopp.`), { kind: 'stop' }, 'a sentence of its own');

@@ -39,8 +39,8 @@ export interface ReadingAsk {
   words: string;
   /** The person has been quiet for long: no more comes. */
   final?: boolean;
-  /** The question the phone just asked back, when the words answer it. */
-  question?: string;
+  /** The question the phone just asked back, when the words answer it, and what it was about. */
+  question?: { text: string; wish: 'call' | 'join' | 'tell' };
   places: readonly SpokenPlace[];
   now: number;
   zone?: string;
@@ -73,8 +73,8 @@ second: the key of another place that could be meant as well, else "".
 at: when the person themselves wants to be reminded or has an appointment, as local time YYYY-MM-DDTHH:MM, else "". Only when they said a time of day or a length from now; a day alone is "". A deadline or a start for work that others do ("build it by nine tomorrow") is "".
 sure: 0 to 1, how sure you are of want and to together. Two places that could both be meant are below 0.5: the wrong phone would ring.`;
 
-/** Stands with a question back only: what its answer is. */
-const ANSWERING = `Their words may answer that. Picking one is the wish of the question (call, join, or tell for "Send it to") with the key of the one picked; "the first one" goes by the order in the question, and "not the first one" of two is the other one. All turned down, or not now ("yes, but later", "the second one, but tomorrow"), is stop: nothing may ring now. Words that ask for something else are read as any other wish: a message for somebody ("tell Clara I am late") is tell, also after "Call whom?".`;
+/** Stands with a question back only: what its answer is. The wish is named: left to find it in "Send it to Thomas or Clara?", the model read every pick as a call (23.12.2026). */
+const answering = (wish: Want): string => `Their words may answer that. Picking one, by a name, a number or a description, is want "${wish}" with the key of the one picked${wish === 'tell' ? ': a message is ready and goes there. Only when they say themselves to call or ring somebody instead is it call' : ''}; "the first one" goes by the order in the question, and "not the first one" of two is the other one. All turned down, or not now ("yes, but later", "the second one, but tomorrow"), is stop: nothing may ring now. Words that ask for something else are read as any other wish: a message for somebody ("tell Clara I am late") is tell, also after "Call whom?".`;
 
 export const READING_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -101,7 +101,7 @@ export function readingInput(ask: ReadingAsk): string {
     `Now: ${DAYS[wall.weekday]} ${wall.date} ${clock}`,
     `Chats, agents and rooms:\n${list('chat')}`,
     `Open tasks:\n${list('task')}`,
-    ...(ask.question ? [`The phone just asked: ${JSON.stringify(ask.question)}\n${ANSWERING}`] : []),
+    ...(ask.question ? [`The phone just asked: ${JSON.stringify(ask.question.text)}\n${answering(ask.question.wish)}`] : []),
     ask.final ? 'The person has stopped speaking: do not answer unfinished.' : 'The person may still be speaking.',
     `The person said: ${JSON.stringify(ask.words)}`,
   ].join('\n\n');
