@@ -51,14 +51,13 @@ jobs:
       matrix:
         # 36 brings no sound to the app on the emulator (runs 51156563294, 51163493262); 37.0 does
         include:
-          - { api: '37.0', half: 'a', order: 'A1 B1 B2 C1 C2 B2 B1 D1 D2' }
-          - { api: '37.0', half: 'b', order: 'D2 D1 B2 B1 C2 C1 B1 B2 A2' }
           - { api: '37.0', half: 'events', order: '' }
     env:
       API: ${{ matrix.api }}
       ORDER: ${{ matrix.order }}
       MINUTES: '12'
       NAMES: 'tiny-ear quiet-dark'
+      REST: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

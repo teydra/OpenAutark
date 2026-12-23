@@ -40,6 +40,7 @@ class Live:
     def __init__(self):
         self.noise, self.queue, self.talk, self.on, self.run = np.random.default_rng(3), [], [], False, 0
         self.said, self.skipped, self.breaks, self.lock = [], 0.0, 0, threading.Lock()
+        self.stream = None
         self.first = 0.0  # when the first sample of the last played sound was due in the room
         self.bed = self.noise.normal(0, 12, RATE * 60)  # Builder's room: too quiet to be a voice, never digital silence
         threading.Thread(target=self.keep, daemon=True).start()
@@ -85,7 +86,7 @@ class Live:
             if not self.on:
                 time.sleep(0.2); continue
             self.run += 1
-            stream = rpc.EmulatorControllerStub(channel).injectAudio.future(self.packets(self.run))
+            stream = self.stream = rpc.EmulatorControllerStub(channel).injectAudio.future(self.packets(self.run))
             while self.on and not stream.done():
                 time.sleep(0.1)
             if self.on:
@@ -102,6 +103,18 @@ class Live:
             with self.lock:
                 self.queue.clear()
         return time.time()
+
+    def renew(self):
+        """A new stream: what the emulator still holds of the old one – up to 90 s in run 51231569748 – is gone, so "seconds after the words" means something."""
+        began, self.on = time.time(), False
+        while self.stream and not self.stream.done() and time.time() < began + 100:
+            time.sleep(0.1)  # the emulator takes one stream at a time, and plays out what it holds first
+        drained = bool(self.stream and self.stream.done())
+        if self.stream and not drained:
+            self.stream.cancel()
+        note(f'room: a new stream, the old one {"was through" if drained else "was cut off"} after {time.time() - began:.1f} s')
+        self.on = True
+        time.sleep(4)
 
     def chatter(self, on):
         with self.lock:
@@ -204,11 +217,13 @@ def settle(state_name):
     return False
 
 
-def proof(enough=9):
+def proof(enough=9, takes=4, fresh=False):
     """The words after the window, four times (or until heard `enough` times). For each: what the phone said, and how long after the end of
     "Hey Autark" – the end of its last loud sample as it was due in the room – its line reached the runner. The words go on after 0.25 s."""
     got = []
-    for take in range(4):
+    for take in range(takes):
+        if fresh:
+            base.room.renew()
         hey = words(HEY[take % len(HEY)], take=take)
         ends = np.nonzero(np.abs(hey) > 0.05 * np.abs(hey).max())[0][-1] / RATE
         began = time.time()

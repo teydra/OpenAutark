@@ -268,10 +268,29 @@ def begin(build):
         note('nothing listens in the dark: ' + str(phone(since)[-20:]))
 
 
+def soon(take):
+    """Seconds from the end of the words to the line that they were heard, each on a stream of its own."""
+    return dict(words=proof(takes=8, fresh=True), skipped=round(base.room.skipped, 1), breaks=base.room.breaks)
+
+
+def rest(uid):
+    """What run 51231569748 left open: how soon the words are heard, a microphone that stays silent, and the alarm's own try."""
+    begin('2')
+    step('how soon', soon, said=False)
+    step('microphone barred 10 min', silence(600, 'privacy'))
+    step('PC out of reach 25 min, Doze', away(uid, True, 25, 'server off', 'server on'))
+    begin('1')
+    step('how soon', soon, said=False)
+    step('microphone barred 10 min', silence(600, 'privacy'))
+    adb('dumpsys battery reset')
+
+
 def main():
     uid = rig()
     adb('logcat -G 16M'); clock()
     note(f'uid {uid}, phone clock ahead by {offset:.3f} s, {BUILDS}')
+    if os.environ.get('REST'):
+        return rest(uid)
     begin('2')
     step('switch', switch, 2)
     some(3)
