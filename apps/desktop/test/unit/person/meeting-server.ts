@@ -25,8 +25,8 @@ export interface Server {
 const relayFile = path.resolve(import.meta.dirname, '../../../../../services/remote-relay/src/relay.ts');
 const relayCode = async () => import(pathToFileURL(relayFile).href);
 
-export async function meetingServer(t: TestContext, options: { port?: number; numbers?: boolean; limits?: object } = {}): Promise<Server> {
-  const records = new Map<string, NumberRecord>();
+export async function meetingServer(t: TestContext, options: { port?: number; numbers?: boolean; limits?: object; /** The server started again on the same database. */ records?: Map<string, NumberRecord> } = {}): Promise<Server> {
+  const records = options.records ?? new Map<string, NumberRecord>();
   const calls: string[] = [];
   const lines: string[] = [];
   const store: Server['store'] = { mode: 'up' };
