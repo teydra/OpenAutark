@@ -15,6 +15,7 @@ import { clip, sleep } from './stand-in.mjs';
 export const SECOND = /\\?"screen\\?":\s*\\?"second/; // a tool's answer may come as text in text
 const MAIN = /\\?"screen\\?":\s*\\?"main/;
 const ENDED = /closed: the company is in Secure mode now/, SECURE = /In Secure mode an agent works only on the screen the person holds/;
+const NEWS = /Not run: a new message from the person arrived/; // the switch posts a line to the Manager, and a step decided before it is held back once
 const STRANGE = 'This company is not on this phone';
 
 // ---- what the agent does ----------------------------------------------------------------------------------------------------
@@ -36,10 +37,12 @@ export function ownPlan({ tag, results, call, act }) {
     call('phone.ui_tree', {}, /Chats/),
     call('phone.screenshot', {}, /screen \d+/),
   ];
+  const tap = (gives) => act({ action: 'tap', ...lowest(results[1], /Count \d/) }, gives);
   if (tag === 'secure') return [
     call('phone.open', { package: AGENTS }, SECOND),
     call('phone.ui_tree', {}, /Count \d/),
-    act({ action: 'tap', ...lowest(results[1], /Count \d/) }, ENDED),
+    tap(new RegExp(`${NEWS.source}|${ENDED.source}`)),
+    ...(NEWS.test(results[2]) ? [tap(ENDED)] : []),
     call('phone.open', { package: AGENTS }, new RegExp(`(?=[\\s\\S]*${MAIN.source})(?=[\\s\\S]*${SECURE.source})`)),
   ];
   return undefined;
