@@ -6,6 +6,7 @@
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import type { PhoneSayAnswer } from '../../shared/api/methods-phone.ts';
 import type { PhoneDevice, PhoneNode } from './uiautomator.ts';
+import type { PromptInput } from './prompt-input.ts';
 import type { RawRecording } from '../secrets/input-sequence.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
