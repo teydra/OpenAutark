@@ -85,7 +85,7 @@ function needCases(): string[] {
   const min = 60_000;
   const since = now - 2 * min;
   const times = [now - 700 * min, now - 300 * min, now - min - 1, now, now + 1, now + 30_000, now + 6 * min, now + 60 * min];
-  const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, ...[true, false].flatMap((open) => [null, ...times].map((next) => ({ v: 1, at: 1, open, next })))];
+  const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, { at: 'x', open: false, next: now - 300 * min }, ...[true, false].flatMap((open) => [null, ...times].flatMap((next) => [1, now - min].map((at) => ({ v: 1, at, open, next }))))];
   const marks = [undefined, null, 'x', now - 600 * min, since - 1, since, now - min, now, now + 60 * min, now + 1440 * min - 1, now + 1440 * min];
   const fails = [undefined, null, 'x', -1, 0, 1, 2, 2.5, 3, 5, 6, 40];
   const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit' }, {}];

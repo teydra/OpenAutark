@@ -139,12 +139,13 @@ export async function wakeOnLan(owner: object, record: DeviceRecord, options: { 
 
 /**
  * Wakes a linked own PC (the Start button): a packet by its learned MACs first (asleep or off), then the signed wake to its
- * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
+ * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself. `helper`:
+ * the helper took the wake, so that PC is on and its app is starting.
  */
-export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean }> {
+export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean; helper: boolean }> {
   const packet = record && ownPc(record) ? await wakeOnLan(owner, record, { now, force: true }) : false;
-  try { await signedWake(); } catch (error) { if (!packet) throw error; }
-  return { packet };
+  try { await signedWake(); } catch (error) { if (!packet) throw error; return { packet, helper: false }; }
+  return { packet, helper: true };
 }
 
 /** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */

@@ -209,8 +209,9 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const wake = meshOf(ctx).wake;
     if (!wake) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
-    const answer: { packet?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
-    return { ok: true, ...(answer?.packet ? { packet: true } : {}) }; // packet: a Wake-on-LAN packet went too (wol.ts)
+    const answer: { packet?: boolean; helper?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
+    // packet: a Wake-on-LAN packet went too; helper: its wake helper took the start (wol.ts)
+    return { ok: true, ...(answer?.packet ? { packet: true } : {}), ...(answer?.helper ? { helper: true } : {}) };
   });
   table.add('devices.waiting', { agent: 'setup', secure: true, params: {
     type: 'object',

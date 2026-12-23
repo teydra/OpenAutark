@@ -1,5 +1,5 @@
 // Start where the app says a PC is away (src/ui/settings/device-start.ts, CEO 23.12.2026: "it must give a button to wake it
-// on, but only the app, not the whole PC"): what is known of the PC is asked once and once more, never in a loop; one start per
+// on, but only the app, not the whole PC"): what is known of the PC is asked once and once more, and again only while "it is on" stands there; one start per
 // PC runs until the PC is online or 90 s are over, and then says why; an employee's PC, a session that may not and a phone app
 // that cannot start a PC show no button; a phone without any PC starts over its own link.
 // Owns: these assertions. Never: a real PC, phone, meeting server or window (rpc.call, rpc.on and rpc.onOpen are fakes).
@@ -16,7 +16,7 @@ import { session } from '../../../src/ui/lib/session.ts';
 import { cachedAt, loaded, systemInfo } from '../../../src/ui/lib/store.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { COLD_GRACE_MS, CONNECTION_ACTIONS, DOWN_GRACE_MS, connectionAway, connectionFacts, connectionLine, connectionStart, down, watchConnection } from '../../../src/ui/shell/connection-line.ts';
-import { FRESH_MS, LOOK_AGAIN_MS, ONLINE_WAIT_MS, askWaiting, askable, followWaiting, forgetFailure, lateText, startPc, startView } from '../../../src/ui/settings/device-start.ts';
+import { ASK_PAUSE_MS, FRESH_MS, LOOK_AGAIN_MS, ONLINE_WAIT_MS, askWaiting, askable, followWaiting, forgetFailure, lateText, startPc, startView } from '../../../src/ui/settings/device-start.ts';
 import { watchKept, type WakeDeps } from '../../../src/ui/settings/device-wake.ts';
 
 /** The shared device list as the views read it: here the test writes it, in place of the runtime. */
@@ -42,7 +42,7 @@ const phone = (...allowedMethods: string[]) => ({ kind: 'device', capabilities: 
 const settle = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); };
 /** The page of the owner, connected, with these devices; every answer of the runtime is `over`'s. */
 function page(t: TestContext, list: Device[], over: Record<string, () => unknown> = {}): void {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
   calls.length = 0;
   answers = { 'devices.list': () => shown.peek(), 'devices.waiting': () => ({ waiting: false }), 'devices.wake': () => ({ ok: true }), ...over };
   session.value = OWNER;
@@ -71,7 +71,7 @@ test('nobody answers, or the question fails: known as "nobody" or not known at a
   assert.deepEqual(startView(tower), { button: true, busy: false }, 'an old answer does not stay as a fact');
 });
 
-test('a view asks when it shows the PC and once more, never in a loop', async (t) => {
+test('a view asks when it shows the PC and once more; a PC nobody answered for is never asked in a loop', async (t) => {
   page(t, [pc('looked')]);
   const stop = followWaiting(['looked']);
   await settle();
@@ -94,6 +94,57 @@ test('a view asks when it shows the PC and once more, never in a loop', async (t
   followWaiting(['looked'])();
   t.mock.timers.tick(LOOK_AGAIN_MS);
   assert.equal(asked('looked'), 3 + 1, 'a view that is gone asks no second time');
+});
+
+test('"the PC is on" is asked again while it stands in a view somebody can see, and goes with the helper', async (t) => {
+  let there = true;
+  page(t, [pc('stands')], { 'devices.waiting': () => ({ waiting: there }) });
+  const seen = { visibilityState: 'visible', addEventListener: () => undefined, removeEventListener: () => undefined };
+  Object.assign(globalThis, { document: seen });
+  t.after(() => { delete (globalThis as { document?: unknown }).document; });
+  const minute = async () => { t.mock.timers.tick(FRESH_MS); await settle(); };
+  const stop = followWaiting(['stands']);
+  await settle();
+  await minute();
+  assert.equal(asked('stands'), 2);
+  seen.visibilityState = 'hidden';
+  await minute();
+  assert.equal(asked('stands'), 2, 'nobody looks: nothing is asked');
+  seen.visibilityState = 'visible';
+  there = false; // the PC was switched off
+  await minute();
+  assert.deepEqual(startView(pc('stands')), { button: true, busy: false, waiting: false }, 'the line changes by itself');
+  for (let i = 0; i < 5; i += 1) await minute();
+  assert.equal(asked('stands'), 3);
+  there = true;
+  await askWaiting('stands');
+  stop();
+  await minute();
+  assert.equal(asked('stands'), 4, 'a view that is gone asks nothing');
+});
+
+test('from chat to chat a PC is asked about at most once in 15 s; after a reconnect, or when it was back in between, at once', async (t) => {
+  const tower = pc('chats');
+  page(t, [tower]);
+  const view = async () => { followWaiting(['chats'])(); await settle(); };
+  await view();
+  t.mock.timers.tick(ASK_PAUSE_MS - 1);
+  await view();
+  assert.equal(asked('chats'), 1);
+  t.mock.timers.tick(1);
+  answers['devices.waiting'] = () => { rpc.status.value = 'closed'; throw new RpcError({ code: 'unavailable', message: 'the connection went' }); };
+  await view();
+  rpc.status.value = 'open';
+  answers['devices.waiting'] = () => ({ waiting: false });
+  await view();
+  assert.equal(asked('chats'), 3, 'the connection went, not the PC');
+  const run = startPc(tower);
+  await settle();
+  online('chats');
+  await run;
+  shown.value = [tower];
+  await view();
+  assert.equal(asked('chats'), 4, 'it was back: what was asked before is over');
 });
 
 test('only PCs that can be started are asked about, and only by a session that may', (t) => {
@@ -150,6 +201,7 @@ test('not online within 90 s: one sentence with what is known, and Start again',
   assert.equal(await late('still', () => ({ waiting: true }), () => ({ ok: true })), 'Autark did not start on Tower. Try again, or open it there.', 'its helper still waits');
   assert.equal(await late('taken', () => ({ waiting: false }), () => ({ ok: true })), 'Autark was started on Tower, but Tower has not connected yet.');
   assert.equal(await late('packet', () => ({ waiting: false }), () => ({ ok: true, packet: true })), 'Tower did not answer within 90 seconds. It may be off, asleep or offline.', 'a packet into the network proves nothing');
+  assert.equal(await late('both', () => ({ waiting: false }), () => ({ ok: true, packet: true, helper: true })), 'Autark was started on Tower, but Tower has not connected yet.', 'its helper took the start');
   assert.doesNotMatch([lateText('Tower', true, true), lateText('Tower', false, true), lateText('Tower', undefined, false)].join(' '), /Tower is off/);
 });
 

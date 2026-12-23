@@ -154,12 +154,14 @@ test('a company with a mark from this session is left to its own quit or crash; 
   assert.deepEqual(at(() => NOW - MIN), [1, 0], 'signed in a minute ago: that quit was before it');
 });
 
-test('beside a running company: the helper of each closed one with the switch on, never of one that runs', () => {
+test('beside a running company: the helper of each closed one with the switch on – also of one ended in the Task Manager –, never of one that runs', () => {
   const first = company(path.join(tmp, 'beside', 'Autark'), { run: ENDS['the person quit an hour ago, same session'] }), dir = companiesDir(first);
-  company(path.join(dir, 'company-2'), { run: { state: 'running', at: NOW - 60 * MIN, pid: 1 } });
+  company(path.join(dir, 'company-2'), { run: { state: 'running', at: NOW - 60 * MIN, pid: process.pid } });
   company(path.join(dir, 'company-3'), { run: ENDS['the power went'], openAtLogin: true });
   company(path.join(dir, 'company-4'), {});
+  company(path.join(dir, 'company-5'), { run: { state: 'running', at: NOW - 60 * MIN, pid: 2_000_000_000 } }); // no such process
+  company(path.join(dir, 'company-6'), { run: { state: 'running', at: NOW - 60 * MIN } }); // an older version's mark: nobody can tell
   const helped: string[] = [];
   helpClosedCompanies({ first, dir }, 'company-4', BOOT, (folder) => { helped.push(path.basename(folder)); });
-  assert.deepEqual(helped, ['Autark', 'company-3']);
+  assert.deepEqual(helped, ['Autark', 'company-3', 'company-5']);
 });

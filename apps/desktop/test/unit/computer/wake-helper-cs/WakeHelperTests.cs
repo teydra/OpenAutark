@@ -51,7 +51,7 @@ namespace AutarkWakeTests
         }
 
         // ---- when the company is needed ------------------------------------------------------------------------------------------
-        static string Work(string open, long? next = null) { return "{\"v\":1,\"at\":1,\"open\":" + open + ",\"next\":" + (next == null ? "null" : next.ToString()) + "}"; }
+        static string Work(string open, long? next = null, long at = Now - 62 * 60000) { return "{\"v\":1,\"at\":" + at + ",\"open\":" + open + ",\"next\":" + (next == null ? "null" : next.ToString()) + "}"; }
         static string Run(string state, string by, long at, string more = "") { return "{\"state\":\"" + state + "\",\"at\":" + at + (by == null ? ",\"pid\":7" : ",\"by\":\"" + by + "\"") + more + "}"; }
 
         static Need NeedOf(string work, double? nextDue, string run, long now, long since)
@@ -610,6 +610,15 @@ namespace AutarkWakeTests
             Case("need: a time that passed while the PC was off starts it now; one the running app already had does not", () =>
                 Needs(Work("false", Now - 300 * Min), null, offLong, "due", Now, "five hours late") ?? Needs(Work("false", Boot - 601 * Min), null, offLong, null, 0, "before the quit")
                     ?? Needs(Work("false", Now - Min), null, null, null, 0, "no run state"));
+            Case("need: a time the app never got to, because it ended while it was starting for it, is still to come – until its runtime wrote a later word", () =>
+            {
+                long due = Now - 10000, start = due + 2000;
+                string missed = Work("false", due), thirdEnd = Run("running", null, start, ",\"fails\":2");
+                return Needs(missed, null, Run("running", null, start), "due", Now, "killed") ?? Needs(missed, null, thirdEnd, "due", start + Life.CrashWindowMs, "held, not lost")
+                    ?? Expect(Shown(NeedOf(missed, null, thirdEnd, Now, start + 1)), "due " + Now, "the PC restarted meanwhile")
+                    ?? Needs(missed, null, Run("quit", "system", start), "due", Now, "off") ?? Needs(missed, null, Run("quit", "person", start), "due", start + Life.PersonSettleMs, "quit")
+                    ?? Needs(Work("false", due, due + 1), null, Run("running", null, start), null, 0, "its runtime was up") ?? Needs("{\"open\":false,\"next\":" + due + "}", null, Run("running", null, start), null, 0, "a word without its time");
+            });
             Case("need: without a work state next-due.json of an older version counts; with one it does not", () =>
                 Needs(null, Now + 9 * Min, offLong, "due", Now + 9 * Min, "older version") ?? Needs(null, null, offLong, null, 0, "no time") ?? Needs(Work("false"), Now + 9 * Min, offLong, null, 0, "a work state"));
             Case("need: an update keeps its time, then open work goes on", () => Needs(Work("true"), null, Run("quit", "update", Now - Min), "open", Now - Min + Life.UpdateGraceMs, "update"));

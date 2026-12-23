@@ -15,6 +15,7 @@ import { stripJsonc } from '../shared/jsonc.ts';
 import { sharedValueFile } from '../shared/model/settings-files.ts';
 import { companyArgs, remainingCompanies, spawnApp } from './companies.ts';
 import { BACKGROUND_FLAG, LAUNCHER_FLAG, launchMode, readNeed, readRunState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
+import { alive } from './wake-cleanup.ts';
 
 export const LAUNCHER_PEER_FLAG = '--launcher-peer';
 
@@ -83,7 +84,8 @@ function launchSiblings(companies: Companies, current: string | null | undefined
 export function helpClosedCompanies(companies: Companies, current: string | null, bootAt: number, helper: StartHelper): void {
   for (const [id, dir] of others(companies, current)) {
     const previous = readRunState(dir);
-    if (!wakesWhileClosed(dir) || (previous?.state === 'running' && previous.at >= bootAt)) continue;
+    // a mark without its process: ended in the Task Manager, say, which starts no task
+    if (!wakesWhileClosed(dir) || (previous?.state === 'running' && previous.at >= bootAt && (previous.pid === undefined || alive(previous.pid)))) continue;
     try { helper(dir, companyArgs(id)); } catch { /* the next one */ }
   }
 }

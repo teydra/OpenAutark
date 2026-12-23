@@ -40,6 +40,17 @@ test('a time that passed while the PC was off starts it now; one the running app
   assert.equal(need({ work: work(false, NOW - MIN) }), undefined, 'no run state: nothing is known to have been missed');
 });
 
+test('a time the app never got to, because it ended while it was starting for it, is still to come – until its runtime wrote a later word', () => {
+  const due = NOW - 10_000, start = { state: 'running', at: due + 2_000, pid: 7 } as const, missed = work(false, due);
+  assert.deepEqual(need({ run: start, work: missed }), { at: NOW, why: 'due' }, 'killed before its runtime was up');
+  assert.deepEqual(need({ run: { ...start, fails: 2 }, work: missed }), { at: start.at + CRASH_WINDOW_MS, why: 'due' }, 'the third end in a row: held, not lost');
+  assert.deepEqual(need({ run: { ...start, fails: 2 }, work: missed, since: start.at + 1 }), { at: NOW, why: 'due' }, 'the PC restarted meanwhile');
+  assert.deepEqual(need({ run: { state: 'quit', by: 'system', at: start.at }, work: missed }), { at: NOW, why: 'due' });
+  assert.deepEqual(need({ run: { state: 'quit', by: 'person', at: start.at }, work: missed }), { at: start.at + PERSON_SETTLE_MS, why: 'due' });
+  assert.equal(need({ run: start, work: { ...missed, at: due + 1 } }), undefined, 'its runtime was up: what is left of it is open work');
+  assert.equal(need({ run: start, work: { open: false, next: due } }), undefined, 'a word without its time proves nothing');
+});
+
 test('without a work state next-due.json of an older version counts; with one it does not', () => {
   const run = { state: 'quit', by: 'system', at: BOOT - 600 * MIN } as const;
   assert.deepEqual(need({ run, nextDue: NOW + 9 * MIN }), { at: NOW + 9 * MIN, why: 'due' });

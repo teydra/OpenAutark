@@ -4,7 +4,7 @@
 // `Life.NeedOf`) and a launcher start (main/launcher-companies.ts). The caller has already seen that the app does not run.
 // - open work (work-state.json `open`) starts it at once;
 // - the next task time or wake starts it then; one that passed while the PC was off starts it now – the runtime does late work
-//   and says how late (tasks/due.ts);
+//   and says how late (tasks/due.ts). So does one whose start died before its runtime got to it: no time is lost to a crash;
 // - closing has to close: after the person's own quit open work waits for the next sign-in or PC start (`since`) or for a due
 //   time, and a due time leaves the quit PERSON_SETTLE_MS. A clock set back puts that quit into the future: it still holds, up to
 //   CLOCK_SLIP_MS ahead – a mark further off is damaged and holds nothing for ever;
@@ -54,8 +54,10 @@ export function needOf(input: NeedInput): Need | undefined {
 
   const open: Need | undefined = work?.open === true && !held ? { at: from, why: 'open' } : undefined;
   const next = time(work ? work.next : input.nextDue);
-  // due before the last start or quit: the running app had it already – what is left of it is open work
-  const fresh = next !== undefined && (stopped === undefined ? next > now : next > stopped);
+  // Due before the last start or quit: the running app had it already – what is left of it is open work. But a runtime that got
+  // to it has written a later word; a word older than that time means it never did (the app died while it was starting).
+  const word = time(work?.at);
+  const fresh = next !== undefined && (stopped === undefined ? next > now : next > stopped || (word !== undefined && word < next));
   const due: Need | undefined = fresh ? { at: Math.max(next, from, held && stopped !== undefined ? stopped + PERSON_SETTLE_MS : 0), why: 'due' } : undefined;
   return open && due ? (due.at < open.at ? due : open) : open ?? due;
 }

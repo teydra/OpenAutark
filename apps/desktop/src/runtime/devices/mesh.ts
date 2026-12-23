@@ -150,7 +150,7 @@ export class DeviceMesh implements DeviceService {
   /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
   bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }
   waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.repo.get(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
-  wake(deviceId: string): Promise<{ packet: boolean }> { const record = this.repo.get(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
+  wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.repo.get(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
   lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.repo.get(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
 
   /** This PC's identity as the connect flow presents it. */

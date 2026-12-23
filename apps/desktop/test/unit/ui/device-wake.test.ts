@@ -64,13 +64,15 @@ function deps(over: Partial<WakeDeps> & { log?: string[] } = {}): WakeDeps {
   };
 }
 
-test('wakePc: through the connected PC; its "unavailable" or no PC at all → the phone\'s own link; other errors stay', async () => {
+test('wakePc: through the connected PC; its "unavailable", no answer in time or no PC at all → the phone\'s own link; other errors stay', async () => {
   const log: string[] = [];
   assert.equal(await wakePc(pc('desk'), deps({ log })), 'pc');
   const unavailable = async () => { throw new RpcError({ code: 'unavailable', message: 'Starting goes through the meeting server, and this PC is not connected to one.' }); };
   assert.equal(await wakePc(pc('desk'), deps({ log, call: unavailable, own: 'android' })), 'android');
   assert.deepEqual(log, ['pc:desk', 'android:desk:43']);
   await assert.rejects(wakePc(pc('desk'), deps({ call: unavailable })), /meeting server/, 'no own way: the PC\'s answer');
+  const late = async () => { throw new RpcError({ code: 'timeout', message: 'No answer.' }); };
+  assert.equal(await wakePc(pc('desk'), deps({ call: late, own: 'android' })), 'android', 'the connection is gone, only nobody noticed yet');
   const forbidden = async () => { throw new RpcError({ code: 'forbidden', message: 'no' }); };
   await assert.rejects(wakePc(pc('desk'), deps({ call: forbidden, own: 'android' })), /no/, 'a refusal is not retried');
   await assert.rejects(wakePc(pc('desk'), deps({ open: () => false })), /only while one of your PCs is reachable/);

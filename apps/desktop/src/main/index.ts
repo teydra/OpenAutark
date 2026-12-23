@@ -13,6 +13,7 @@
 // 22.12.2026: with none left a plain start opens a new one; one put back from the recycle bin counts again (company-remove.ts).
 // 23.12.2026 (12.1.3): with "Keep agents running" off, "Wake while closed" lets a launcher start open a company that is needed, else
 // it leaves the wake helper waiting; a minute after its own start a company does so for the closed ones beside it (launcher-companies.ts).
+// A start nobody pressed that fails ends without its box: it would hold an unattended PC closed until somebody clicks it away.
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
 // Linux (3.1.102): at a start and at a second one, a .deb installed over the terminal install gets the app menu (linux-package.ts).
 // 01.12.2026: the elevated start for the desktop broker (broker-elevated.ts) is no app start: it runs that one job
@@ -46,6 +47,7 @@ import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe 
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));
 
+const flags = launchFlags(process.argv);
 const testData = process.env.WORKFORCE_TEST_DATA ? path.resolve(process.env.WORKFORCE_TEST_DATA) : null;
 if (testData) app.setPath('userData', testData); // isolated profile; also disables the network updater
 const firstData = app.getPath('userData');
@@ -61,13 +63,13 @@ let profileFailed = false;
 if (picked !== undefined) {
   try {
     // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
-    if (picked === null && !testData && isRemoved(firstData)) picked = launchFlags(process.argv).launcher ? undefined : newCompanyFolder(here.dir);
+    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher ? undefined : newCompanyFolder(here.dir);
     if (picked) app.setPath('userData', companyDir(firstData, picked));
     startupOwnership(app.getPath('userData')).close();
   } catch (error) {
     // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
     profileFailed = true;
-    reportStartFailure(error);
+    reportStartFailure(error, flags.background || flags.launcher);
   }
 }
 const company = picked ?? null;
@@ -76,7 +78,6 @@ const companies = testData ? null : here;
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
 
-const flags = launchFlags(process.argv);
 const now = Date.now();
 const bootAt = now - os.uptime() * 1000;
 const windowsTask = flags.launcher && process.platform === 'win32' && app.isPackaged;
@@ -258,11 +259,13 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       setTimeout(() => clearFails(app.getPath('userData'), process.pid), CRASH_WINDOW_MS).unref(); // it runs: earlier crashes are over
       if (restarted && restarted !== 'failing') launchNotice(restarted, show);
     })
-    .catch(reportStartFailure);
+    .catch((error) => reportStartFailure(error, flags.background && !showWhenStarted));
 }
 
-function reportStartFailure(error: unknown): void {
+/** `unattended`: nobody pressed this start. It ends like a crash, and the next start waits by the same rule (company-need.ts). */
+function reportStartFailure(error: unknown, unattended: boolean): void {
   const message = error instanceof Error ? error.message : 'Unknown error.';
   console.error('Could not start:', message);
+  if (unattended) { app.exit(1); return; }
   void failStart({ ...inWindows(), exit: code => app.exit(code), onQuit: listener => { app.on('before-quit', listener); } }, 'Could not start', message);
 }

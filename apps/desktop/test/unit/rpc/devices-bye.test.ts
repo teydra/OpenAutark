@@ -53,6 +53,10 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(bad.error?.code, 'bad_request');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), { ok: true });
   assert.deepEqual(woken, ['dev_tower0000001']);
+  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
+    (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, wake: async () => went };
+    assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), said, 'only what went out is named');
+  }
 });
 
 test('devices.waiting: the mesh\'s answer as it is, its refusal too, and it wakes nobody', async (t) => {

@@ -20,7 +20,7 @@ export function PcOff(props: { chat: Pick<ConversationSummary, 'members'> }) {
   const busy = useSignal<string | undefined>(undefined);
   const pcs = list.filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.status !== 'pairing');
   const waiting = agentsWithPcOff(props.chat.members, agentMap.value, pcs);
-  useWaiting(pcs.filter((pc) => waiting.some((agent) => agent.pcId === pc.id)));
+  useWaiting(pcs.filter((pc) => waiting.some((agent) => agent.pcId === pc.id)), pcs);
   if (!waiting.length) return null;
   const self = pcs.find((device) => device.self);
   const mayMove = Boolean(self) && mayEditCompany(session.value) && can('agents.update');

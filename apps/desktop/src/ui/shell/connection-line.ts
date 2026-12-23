@@ -184,6 +184,8 @@ export const connectionStart = computed<'offered' | 'busy' | null>(() => {
   const start = startOffered(factsNow());
   return start && !start.error ? (start.busy ? 'busy' : 'offered') : null;
 });
+/** That button's whole name for a screen reader: in the narrow header only the word stands there. */
+export const connectionStartLabel = computed(() => `${START} Autark on ${pcName() || 'your PC'}`);
 
 /**
  * What a list says instead of its empty words ("Nothing for you here", "No agents yet") while no data was ever shown –

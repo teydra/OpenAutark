@@ -1053,8 +1053,9 @@ namespace AutarkWake
             object flag;
             Need open = work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held ? new Need(from, "open") : null;
             double? next = Time(work != null ? MiniJson.Num(work, "next") : nextDue);
-            // due before the last start or quit: the running app had it already – what is left of it is open work
-            bool fresh = next != null && (stopped == null ? next.Value > now : next.Value > stopped.Value);
+            // due before the last start or quit: the running app had it already – unless its word is older than that time: it never got to it
+            double? word = Time(work != null ? MiniJson.Num(work, "at") : null);
+            bool fresh = next != null && (stopped == null ? next.Value > now : next.Value > stopped.Value || (word != null && word.Value < next.Value));
             Need due = fresh ? new Need(Math.Max(Math.Max(next.Value, from), held && stopped != null ? stopped.Value + PersonSettleMs : 0), "due") : null;
             return open != null && due != null ? (due.At < open.At ? due : open) : open ?? due;
         }

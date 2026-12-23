@@ -43,7 +43,7 @@ import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
-import { CONNECTION_ACTIONS, connectionAway, connectionStart } from '../shell/connection-line.ts';
+import { CONNECTION_ACTIONS, connectionAway, connectionStart, connectionStartLabel } from '../shell/connection-line.ts';
 import { START, STARTING } from '../settings/device-start.ts';
 import { profilePartner } from '../team/profile-model.ts';
 
@@ -102,7 +102,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
           {away ? <>
             <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">{start === 'busy' ? STARTING : 'Offline'}</span></span>
-            {start === 'offered' && <button type="button" class="chat-away-start" onClick={() => void CONNECTION_ACTIONS.start?.()}>{START}</button>}
+            {start === 'offered' && <button type="button" class="chat-away-start" aria-label={connectionStartLabel.value} onClick={() => void CONNECTION_ACTIONS.start?.()}>{START}</button>}
           </> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
             : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />

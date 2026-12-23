@@ -88,7 +88,7 @@ export const wakesFromHere = (open: boolean, own: OwnWay | undefined): boolean =
 
 /**
  * Wakes `device`: through the connected PC first; when it cannot ('unavailable' – no meeting server there, or the
- * connection went) or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence.
+ * connection went), got no answer in time or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence.
  */
 export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promise<'pc' | OwnWay> {
   const key = device.caps.wakeKey;
@@ -98,7 +98,7 @@ export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promi
       await deps.call(device.id);
       return 'pc';
     } catch (error) {
-      if (!own || !(error instanceof RpcError && error.code === 'unavailable')) throw error;
+      if (!own || !(error instanceof RpcError && (error.code === 'unavailable' || error.code === 'timeout'))) throw error;
     }
   }
   if (!own || !key) throw new Error(`${device.name} can be started from here only while one of your PCs is reachable.`);
