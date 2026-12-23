@@ -109,8 +109,8 @@ interface Conn {
   removed: Set<string>;
   /** The person whose number it answers for (`have` said yes); it is then found under that number alone. */
   person?: PersonProof;
-  /** A number command of it is with the database (one at a time). */
-  numbering: boolean;
+  /** A number command of it is with the database (one at a time). `hide`: it said meanwhile that it is not to be found. */
+  numbering?: { hide: boolean };
   /** The devices it has presence for now (pins or company). */
   seen: Set<Conn>;
   tunnels: Set<number>;
@@ -166,7 +166,11 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
 
   const numbers = options.numbers && createNumbers({ store: options.numbers, limits, now, log });
 
-  const send = (conn: Conn, frame: Frame) => { try { conn.ws.send(JSON.stringify(frame)); } catch { /* closing */ } };
+  const send = (conn: Conn, frame: Frame) => {
+    // It reads nothing and its answers pile up here: ended. Tunnel data stops at maxBufferedBytes already, so a slow reader stays.
+    if (conn.ws.bufferedAmount > limits.maxBufferedBytes + 1024 * 1024) { conn.ws.terminate(); return; }
+    try { conn.ws.send(JSON.stringify(frame)); } catch { /* closing */ }
+  };
   const fail = (conn: Conn, code: string, ref?: number, wait?: number) => send(conn, { t: 'error', code, ...(ref !== undefined ? { ref } : {}), ...(wait !== undefined ? { wait } : {}) });
   const asks = createAsks<Conn>({ limits, now, device: (fp) => byFp.get(fp), send, fail });
   const mutual = (a: Conn, b: Conn) => a !== b && Boolean(a.fp && b.fp) && a.peers.has(b.fp!) && b.peers.has(a.fp!);
@@ -321,8 +325,9 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
 
   /**
    * The devices that answer for a person's number, each with the signatures that go back to its root key. Nobody online: the
-   * same answer whether the number is free or its devices are off (the database is not asked). At random, and few behind one
-   * address, because a device that was removed from the list still has its signatures and could fill the answer with itself.
+   * same answer whether the number is free or its devices are off (the database is not asked). At random, one behind every
+   * address before a second one behind any, and few behind one address: a device that was removed from the list still has its
+   * signatures and could fill the answer with itself.
    */
   function findPerson(conn: Conn, ref: number, id: string): void {
     const held = numbers?.search(conn.wide);
@@ -330,13 +335,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const online = [...(byRemoteId.get(id) ?? [])].filter((other) => other !== conn && other.person);
     if (!online.length) numbers?.missed(conn.wide);
     const named: Conn[] = [];
-    const behind = new Map<string, number>();
-    while (online.length && named.length < limits.maxNamed) {
-      const [other] = online.splice(randomInt(online.length), 1);
-      const count = behind.get(other.wide) ?? 0;
-      if (count >= limits.maxNamedPerAddress) continue;
-      behind.set(other.wide, count + 1);
-      named.push(other);
+    const behind = new Map<string, Conn[]>();
+    for (const other of online) behind.set(other.wide, [...(behind.get(other.wide) ?? []), other]);
+    for (let round = 0; round < limits.maxNamedPerAddress; round++) {
+      const left = [...behind.values()].filter((devices) => devices.length);
+      while (left.length && named.length < limits.maxNamed) {
+        const [devices] = left.splice(randomInt(left.length), 1);
+        named.push(...devices.splice(randomInt(devices.length), 1));
+      }
     }
     send(conn, { t: 'found', ref, ...(named.length ? { root: named[0].person!.root } : {}), entries: named.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, links: other.person!.links })) });
   }
@@ -428,20 +434,22 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     if (held) return answer(held);
     const person = personOf(frame.person, conn.fp!);
     if (!person) return fail(conn, 'bad_request', ref);
-    conn.numbering = true;
+    const during = conn.numbering = { hide: false };
     const value = await numbers[command](person, conn.wide);
-    conn.numbering = false;
+    conn.numbering = undefined;
     if (!conns.has(conn)) return; // gone while the database was asked
+    if (conn.member) return fail(conn, 'forbidden', ref); // became a company's meanwhile
     if (command === 'have' && 'yes' in value && value.yes) {
       if (conn.person && conn.person.number !== person.number) asks.drop(conn);
       conn.person = person;
-      conn.findable = true;
+      conn.findable = !during.hide;
       index(conn);
     }
     answer(value);
   }
 
   function control(conn: Conn, data: Buffer): void {
+    if (!conns.has(conn)) return; // replaced or gone: what still comes until its socket is closed counts no more
     conn.alive = true; // traffic proves the connection (a paused reader may read its pong late)
     if (!conn.control.take()) { fail(conn, 'rate_limited'); return; }
     const frame = parseControl(data);
@@ -457,6 +465,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
         if (!peers) return fail(conn, 'bad_request');
         setPeers(conn, peers);
         const findable = typeof frame.findable === 'boolean' ? frame.findable : conn.findable;
+        if (conn.numbering && typeof frame.findable === 'boolean') conn.numbering.hide = !findable;
         // P5: a protocol-2 device's update carries its certificate, users and removed list again (absent: as it was)
         const member = conn.person ? undefined : frame.cert !== undefined ? membershipOf(frame, Buffer.from(conn.pub!, 'base64url')) : conn.member;
         const codes = member ? [] : chainCodes(frame, conn.fp);
@@ -605,7 +614,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
     const conn: Conn = {
-      ws, source, wide: wideOf(ip), ip, numbering: false, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, waiters: new Set(), alive: true,
+      ws, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, waiters: new Set(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
       bytes: new Bucket(limits.bytesPerSecond, limits.bytesPerSecond * 8, now),
     };

@@ -83,6 +83,18 @@ test('one login serves until shortly before it ends, a refused one is replaced, 
   assert.equal(await real.token(), 'four');
 });
 
+test('an error of the runtime that quotes a login or an answer goes on as its kind only', async () => {
+  const secret = 'ya29.secret-token';
+  const quoting = (async () => { throw Object.assign(new TypeError(`"Bearer ${secret}" is an invalid header value`), { cause: { code: 'ECONNRESET' } }); }) as unknown as typeof fetch;
+  const noJson = (async () => new Response(secret)) as unknown as typeof fetch; // the parser's error quotes the text
+  const account = accountOf(FILE)!;
+  const plain = (kind: RegExp) => (error: Error) => kind.test(error.message) && !String(error.stack).includes(secret) && error.cause === undefined;
+  for (const [ask, kind] of [[quoting, /failed \(TypeError, ECONNRESET\)$/], [noJson, /failed \(SyntaxError\)$/]] as const) {
+    await assert.rejects(loginFor(account, ask).token(), plain(kind));
+    await assert.rejects(firestoreNumbers({ project: 'p', login, ask }).get('1'), plain(kind));
+  }
+});
+
 test('the account comes from the environment, as it is or in base64; anything else means no numbers, and the log keeps it to itself', () => {
   assert.equal(accountOf(FILE)?.project, 'numbers-test');
   assert.equal(accountOf(Buffer.from(FILE).toString('base64'))?.project, 'numbers-test');

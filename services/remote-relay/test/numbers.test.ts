@@ -4,10 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { EventEmitter } from 'node:events';
+import type { Socket } from 'node:net';
 import { DEFAULT_LIMITS, Recent, wideOf } from '../src/limits.ts';
 import { remoteIdOf } from '../src/protocol.ts';
 import { MAX_PERSON_LINKS, addText, createNumbers, isPersonNumber, openText, personNumberOf, personOf, type PersonProof } from '../src/numbers.ts';
-import { connect, device, settle } from './clients.ts';
+import { connect, device, settle, type Client } from './clients.ts';
 import { added, ask, memoryStore, online, opened, person, server, type Proof } from './people.ts';
 
 const longOf = (proof: Proof) => createHash('sha256').update(Buffer.from(proof.root, 'base64url')).digest('hex');
@@ -68,14 +70,18 @@ test('a lost answer locks nobody out: asked again with the same root key it is y
   t.after(() => relay.close());
   const me = person();
   const mine = await from('203.0.113.1', me.first);
-  for (const command of ['take', 'have']) {
+  const lose = async (client: Client, command: string) => {
     store.mode = 'lost';
-    const lost = await ask(mine, { t: command, person: me.proof });
+    const lost = await ask(client, { t: command, person: me.proof });
     assert.equal(lost.code, 'busy', `${command}: neither yes nor no`);
     store.mode = 'up';
     clock.now += lost.wait * 1000;
-    assert.deepEqual(await ask(mine, { t: command, person: me.proof }), { t: 'number', yes: true }, command);
-  }
+    assert.deepEqual(await ask(client, { t: command, person: me.proof }), { t: 'number', yes: true }, command);
+  };
+  await lose(mine, 'take');
+  const restarted = await server({ store, now: () => clock.now }); // knows no number yet, so "I have it" asks the database
+  t.after(() => restarted.relay.close());
+  await lose(await restarted.from('203.0.113.1', me.first), 'have');
   assert.equal(store.records.size, 1);
   assert.equal(store.records.get(numberOf(me.proof))!.state, 'set up');
 
@@ -85,6 +91,33 @@ test('a lost answer locks nobody out: asked again with the same root key it is y
   assert.deepEqual(await ask(late, { t: 'take', person: other.proof }), { t: 'number', yes: false });
   assert.deepEqual(await ask(late, { t: 'take', person: other.proof }), { t: 'number', yes: false }, 'also when the server remembers it');
   assert.equal(store.records.get(numberOf(other.proof))!.long, 'c'.repeat(64));
+});
+
+test('"set up" could not be written: whoever took the number still answers for it, others wait for nothing, and it is written later', async (t) => {
+  const { relay, store, clock, lines, from } = await server({ limits: { missesPerHour: 1 } });
+  t.after(() => relay.close());
+  const me = person();
+  const mine = await from('203.0.113.1', me.first);
+  assert.equal((await ask(mine, { t: 'take', person: me.proof })).yes, true);
+  const { setUp } = store;
+  let tries = 0;
+  store.setUp = () => { tries++; return Promise.reject(new Error('no answer')); };
+  for (let index = 0; index < 3; index++) assert.deepEqual(await ask(mine, { t: 'have', person: me.proof }), { t: 'number', yes: true });
+  assert.equal(tries, 1, 'not at every "I have it"');
+  assert.equal(lines.filter((line) => line.includes('was not written')).length, 1);
+  assert.equal((await ask(await from('198.51.100.1'), { t: 'find', id: numberOf(me.proof) })).entries.length, 1);
+  const other = person();
+  assert.equal((await ask(await from('203.0.113.2', other.first), { t: 'take', person: other.proof })).yes, true, 'the database is not left alone for it');
+
+  const no = person();
+  const wrong = await from('203.0.113.1', no.first);
+  assert.equal((await ask(wrong, { t: 'have', person: no.proof })).yes, false);
+  assert.equal((await ask(wrong, { t: 'have', person: no.proof })).code, 'blocked');
+  store.setUp = setUp;
+  clock.now += 5_000;
+  assert.equal(store.records.get(numberOf(me.proof))!.state, 'taken');
+  assert.equal((await ask(mine, { t: 'have', person: me.proof })).yes, true, 'also behind an address that rests');
+  assert.equal(store.records.get(numberOf(me.proof))!.state, 'set up');
 });
 
 test('nobody answers for a number that is not taken, or taken with another root key', async (t) => {
@@ -227,7 +260,14 @@ test('searching in bulk: ten a minute, and after thirty that nobody answered the
   await online(from, '203.0.113.1', me.first, me.proof);
   const known = numberOf(me.proof);
   const none = numberOf(person().proof);
-  const find = async (id: string, address = '198.51.100.1') => ask(await from(address), { t: 'find', id }); // a new key each time
+  // A new key each time, one connection after the other: open ones would stop at the connections an address may hold.
+  const find = async (id: string, address = '198.51.100.1') => {
+    const client = await from(address);
+    const answer = await ask(client, { t: 'find', id });
+    client.ws.close();
+    await client.closed;
+    return answer;
+  };
   for (let index = 0; index < 10; index++) assert.equal((await find(known)).entries.length, 1);
   assert.equal((await find(known)).code, 'blocked', 'the eleventh in a minute');
   for (let minute = 0; minute < 3; minute++) {
@@ -317,6 +357,85 @@ test('a device that is gone before the database answered is not listed', async (
   short.ws.terminate();
   await settle(200);
   assert.deepEqual((await ask(await from('198.51.100.1'), { t: 'find', id: numberOf(me.proof) })).entries, []);
+});
+
+test('two crowded addresses do not push out the device behind a third one', async (t) => {
+  const { relay, clock, from } = await server();
+  t.after(() => relay.close());
+  const me = person();
+  await online(from, '203.0.113.1', me.first, me.proof);
+  for (let index = 0; index < 40; index++) { // a removed device with many keys and two addresses
+    const next = device();
+    assert.equal((await ask(await from(`203.0.113.${10 + (index % 2)}`, next), { t: 'have', person: added(me.proof, me.first, next) })).yes, true);
+    if (index % 10 === 9) clock.now += 60_000;
+  }
+  const asker = await from('198.51.100.1');
+  for (let index = 0; index < 50; index++) {
+    if (index % 10 === 9) clock.now += 60_000;
+    const { entries } = await ask(asker, { t: 'find', id: numberOf(me.proof) });
+    assert.equal(entries.length, 8);
+    assert.ok(entries.some((entry: { pub: string }) => entry.pub === me.first.pub));
+  }
+});
+
+test('a connection that was replaced says nothing more: no search names it once the device is gone', async (t) => {
+  const { relay, from } = await server();
+  t.after(() => relay.close());
+  const me = person();
+  const pc = device();
+  const asker = await from('198.51.100.1');
+  for (const [key, id] of [[me.first, numberOf(me.proof)], [pc, remoteIdOf(pc.fp)]] as const) {
+    const first = key === pc ? await from('203.0.113.1', pc, { findable: true }) : await online(from, '203.0.113.1', me.first, me.proof);
+    assert.equal((await ask(asker, { t: 'find', id })).entries.length, 1);
+    // Leaves the server's goodbye unanswered, as any program may, and goes on talking.
+    (first.ws as unknown as { _receiver: EventEmitter })._receiver.removeAllListeners('conclude');
+    const second = await from('203.0.113.1', key);
+    first.send({ t: 'update', peers: [], findable: true });
+    first.send({ t: 'have', ref: 1, person: me.proof });
+    await settle();
+    first.ws.terminate();
+    second.ws.close();
+    await second.closed;
+    await settle();
+    assert.equal(relay.stats().devices, 1, 'the asker');
+    assert.deepEqual(await ask(asker, { t: 'find', id }), { t: 'found', entries: [] });
+  }
+});
+
+test('what a device says while "I have it" waits for the database counts: a company\'s connection gets no number, a hidden one stays hidden', async (t) => {
+  const { relay, from } = await server({ store: memoryStore(60) });
+  t.after(() => relay.close());
+  const asker = await from('198.51.100.1');
+  const wait = async (address: string, update: (key: ReturnType<typeof device>) => object) => {
+    const me = person();
+    const mine = await from(address, me.first);
+    assert.equal((await ask(mine, { t: 'take', person: me.proof })).yes, true);
+    const have = ask(mine, { t: 'have', person: me.proof });
+    mine.send({ t: 'update', peers: [], ...update(me.first) });
+    return { mine, answer: await have, id: numberOf(me.proof) };
+  };
+  const company = device();
+  const joined = await wait('203.0.113.1', (key) => ({ cert: { company: company.pub, device: 1, user: 1, key: key.pub, sig: company.sign(`wf-cert-v1|${company.pub}|1|1|${key.pub}`) } }));
+  assert.equal(joined.answer.code, 'forbidden');
+  assert.deepEqual((await ask(asker, { t: 'find', id: joined.id })).entries, []);
+
+  const hidden = await wait('203.0.113.2', () => ({ findable: false }));
+  assert.equal(hidden.answer.yes, true);
+  assert.deepEqual((await ask(asker, { t: 'find', id: hidden.id })).entries, []);
+  hidden.mine.send({ t: 'update', peers: [], findable: true });
+  await settle();
+  assert.equal((await ask(asker, { t: 'find', id: hidden.id })).entries.length, 1);
+});
+
+test('a client that reads none of its answers is ended before they fill the memory; one that reads stays', async (t) => {
+  const { relay, from } = await server({ limits: { maxBufferedBytes: 0, controlPerSecond: 20 } });
+  t.after(() => relay.close());
+  const [deaf, good] = [await from('203.0.113.1'), await from('203.0.113.2')];
+  (deaf.ws as unknown as { _socket: Socket })._socket.pause();
+  for (let sent = 0; sent < 400_000 && relay.stats().connections > 1; sent += 2000) { for (let index = 0; index < 2000; index++) deaf.ws.send('x'); await settle(5); }
+  assert.equal(relay.stats().connections, 1);
+  deaf.ws.terminate();
+  assert.deepEqual(await ask(good, { t: 'find', id: numberOf(person().proof) }), { t: 'found', entries: [] });
 });
 
 test('a flood of addresses pushes out the oldest one only; forgotten addresses leave the memory', () => {

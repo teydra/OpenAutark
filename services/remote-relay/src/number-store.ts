@@ -31,6 +31,16 @@ export function accountOf(text: string): Account | undefined {
   }
 }
 
+/** The runtime's own errors can quote what was sent or answered (a login), and reasons are logged: only their kind goes on. */
+async function plainly<T>(what: string, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    const { name, cause } = error as { name?: unknown; cause?: { code?: unknown } };
+    throw new Error(`${what} failed (${[name, cause?.code].filter((word) => typeof word === 'string' && /^\w{1,40}$/.test(word)).join(', ')})`);
+  }
+}
+
 /** Logins for `account`: one at a time, used until shortly before it ends; `forget` after the database refused it. */
 export function loginFor(account: Account, ask: typeof fetch = fetch, now: () => number = Date.now): { token(): Promise<string>; forget(): void } {
   let held: { token: Promise<string>; until: number } | undefined;
@@ -39,14 +49,14 @@ export function loginFor(account: Account, ask: typeof fetch = fetch, now: () =>
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
     const text = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: account.email, scope: SCOPE, aud: LOGIN, iat: at, exp: at + 3600 })}`;
     const assertion = `${text}.${createSign('RSA-SHA256').update(text).sign(account.key).toString('base64url')}`;
-    const response = await ask(LOGIN, {
+    const response = await plainly("the database's login", () => ask(LOGIN, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }));
     if (!response.ok) throw new Error(`the database's login answered ${response.status}`);
-    const answer = await response.json() as { access_token?: unknown; expires_in?: unknown };
+    const answer = await plainly("the database's login", () => response.json()) as { access_token?: unknown; expires_in?: unknown };
     if (typeof answer.access_token !== 'string') throw new Error("the database's login gave none");
     return { token: answer.access_token, seconds: Number(answer.expires_in) || 3600 };
   }
@@ -68,14 +78,17 @@ export function firestoreNumbers(options: { project: string; login: { token(): P
   const documents = `projects/${project}/databases/(default)/documents`;
 
   async function call(method: string, path: string, body: object): Promise<{ status: number; answer: unknown }> {
-    const response = await ask(`${base}/${documents}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${await login.token()}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+    const token = await login.token();
+    return plainly('the database call', async () => {
+      const response = await ask(`${base}/${documents}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (response.status === 401) login.forget();
+      return { status: response.status, answer: response.ok ? await response.json() : (await response.body?.cancel(), undefined) };
     });
-    if (response.status === 401) login.forget();
-    return { status: response.status, answer: response.ok ? await response.json() : (await response.body?.cancel(), undefined) };
   }
   const failed = (what: string, status: number) => new Error(`${what} answered ${status}`);
   const text = (value: string) => ({ stringValue: value });

@@ -14,7 +14,7 @@
 // itself (number-store.ts), logging a number, a key or an address.
 
 import { codeOf } from './company.ts';
-import { DayCounter, Recent, type Limits } from './limits.ts';
+import { Recent, type Limits } from './limits.ts';
 import { b64url, fingerprintOf, key32, luhnDigit, opaque, signed } from './protocol.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -111,6 +111,7 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   let today = '';
   let count = 0;
   let restUntil = 0;
+  let setUpFrom = 0;
 
   const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
   const blocked = (ms: number): NumberRefusal => ({ error: 'blocked', wait: seconds(ms) });
@@ -130,6 +131,18 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
     return { error: 'busy', wait: seconds(REST_MS) };
   }
   const rests = (): NumberRefusal | undefined => (now() < restUntil ? { error: 'busy', wait: seconds(restUntil - now()) } : undefined);
+
+  /** Writes "set up". It decides nothing, so a failure takes no yes back and holds nobody up; a later `have` tries again. */
+  async function setUp(proof: PersonProof): Promise<void> {
+    if (now() < Math.max(restUntil, setUpFrom)) return;
+    try {
+      await store.setUp(proof.number);
+      remember(proof.number, { long: proof.long, state: 'set up' });
+    } catch (error) {
+      if (now() >= setUpFrom) log('numbers: "set up" was not written', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
+      setUpFrom = now() + REST_MS;
+    }
+  }
 
   function missed(address: string): void {
     misses.add(address);
@@ -173,22 +186,18 @@ export function createNumbers(options: { store: NumberStore; limits: Limits; now
   }
 
   async function have(proof: PersonProof, address: string): Promise<NumberAnswer> {
-    const before = known.get(proof.number);
-    if (before?.long === proof.long && before.state === 'set up') return { yes: true };
-    const rest = resting.wait(address, 1);
-    if (rest) return blocked(rest);
-    const pause = rests();
-    if (pause) return pause;
-    try {
-      const record = before ?? await store.get(proof.number);
+    let record = known.get(proof.number);
+    if (record?.long !== proof.long) {
+      const rest = resting.wait(address, 1);
+      if (rest) return blocked(rest);
+      const pause = rests();
+      if (pause) return pause;
+      try { record ??= await store.get(proof.number); } catch (error) { return failed(error); }
       if (record) remember(proof.number, record);
       if (record?.long !== proof.long) { missed(address); return { yes: false }; }
-      if (record.state !== 'set up') await store.setUp(proof.number);
-      remember(proof.number, { long: proof.long, state: 'set up' });
-      return { yes: true };
-    } catch (error) {
-      return failed(error);
     }
+    if (record.state !== 'set up') await setUp(proof);
+    return { yes: true };
   }
 
   function command(address: string): NumberRefusal | undefined {
