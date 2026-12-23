@@ -149,13 +149,16 @@ export function register(table: HandlerTable): void {
   // (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
   table.add('phone.forget', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company.',
-    properties: {},
+    description: 'The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the company. gone: its signed goodbye.',
+    properties: { gone: { type: 'object' } },
     additionalProperties: false,
-  } }, async (_params, ctx) => {
+  } }, async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const result = { ok: true as const };
     const { replyNow } = ctx;
+    // 23.12.2026: its goodbye goes on to my other PCs, and says later that the phone went by itself (company/gone.ts)
+    const key = params?.gone === undefined ? undefined : new DevicesRepo(ctx.services.db).get(deviceId)?.publicKey;
+    if (key && await ctx.extras.company.phoneGone(key, params!.gone)) { replyNow?.(result); return result; }
     await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
     return result;
   });

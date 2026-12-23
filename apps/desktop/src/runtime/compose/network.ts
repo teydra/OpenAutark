@@ -185,6 +185,8 @@ export function createNetwork(options: NetworkOptions): Network {
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
       marked: (key, mark, was) => devices.marks.sibling(key, mark, was),
+      leaveAlone: () => devices.leaving.alone(),
+      phoneGone: async (key, gone) => (await devices.company.takeGone([gone], key)) > 0,
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },

@@ -29,7 +29,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
 import { leaveId, names, type Wish } from './leave.ts';
-import type { ParcelTarget } from './parcels.ts';
+import type { ParcelTarget, Parting } from './parcels.ts';
 import { isCeo, isCeoDevice } from './rules.ts';
 import type { Company } from './index.ts';
 
@@ -41,7 +41,7 @@ export const RESUME_MS = 15_000;
 export type LeftHere = 'removed' | 'kept';
 
 export interface LeavingDeps {
-  company: Pick<Company, 'leaves' | 'onLeft' | 'offerLeave' | 'linkUp' | 'broadcast' | 'selfKey' | 'self'>;
+  company: Pick<Company, 'leaves' | 'gones' | 'onLeft' | 'offerLeave' | 'offerGone' | 'linkUp' | 'broadcast' | 'selfKey' | 'self' | 'rowFor'>;
   numbers(): Numbers | undefined;
   /** The linked PCs (devices/mesh.ts): who is online, and the goodbye to every live link. */
   mesh: { online(deviceId: string): boolean; bye(reason: ByeReason): Promise<void> };
@@ -52,7 +52,7 @@ export interface LeavingDeps {
   /** These phones' live channels hear the leave; answers with those that said they heard it (rendezvous/phone.ts). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
   /** Writes down whom this PC still has to tell, and takes that back (parcels.ts). */
-  parcels: { write(leave: Leave, to: ParcelTarget[]): void; withdraw(leave: Leave): void };
+  parcels: { write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void };
   /** Takes the company off this PC (companies.remove's way); 'kept' where no desktop app runs it. */
   removeHere(): Promise<LeftHere>;
   /** This PC runs inside a phone (its caps.onPhone). */
@@ -97,6 +97,26 @@ export class Leaving {
     const listed = mine.find((leave) => leave.keys.includes(this.deps.company.selfKey));
     if (listed) this.goes(listed);
     else for (const leave of mine) void this.ask(leave);
+  }
+
+  /**
+   * "Delete from this device" (gone.ts): this PC signs its goodbye and hands it to the PCs that are online; one that has it
+   * passes it on. With none reached the goodbye waits beside the companies for the first PC of this one that comes online.
+   * The company itself goes next (rpc/handlers/companies.ts). Answers how to take the goodbye back when it stays after all.
+   */
+  async alone(): Promise<() => void> {
+    const { company, mesh, parcels, log } = this.deps;
+    const pcs = (this.deps.numbers()?.devices() ?? []).filter((device) => device.kind === 'pc' && device.key && device.key !== company.selfKey);
+    const ref = company.rowFor(company.selfKey)?.device.ref;
+    const gone = ref && pcs.length ? company.gones.make(ref) : undefined;
+    if (gone) {
+      const heard = await Promise.all(this.deps.rows().filter((row) => row.kind === 'pc' && mesh.online(row.id)).map((row) => company.offerGone(row.id, gone, OFFER_MS)));
+      if (!heard.includes(true)) {
+        try { parcels.write(gone, pcs.map(({ key }) => ({ key, kind: 'pc', any: true }))); } catch (error) { log.warn('the other devices do not hear that this one left', { error: errorText(error) }); }
+      }
+    }
+    await mesh.bye(LEFT); // an older PC knows only this
+    return () => { if (gone) parcels.withdraw(gone); };
   }
 
   /** All my devices, this one now (see the header). Resolves once the company goes here. */

@@ -11,11 +11,9 @@
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Logger } from '../../contracts.ts';
-import type { Leave } from '../../../shared/company/index.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import { realTimers } from '../../flow/timers.ts';
-import { dropParcelsOf, heardBy, parcelNow, readParcels, type Parcel, type ParcelTarget } from '../../company/parcels.ts';
-import { leaveId } from '../../company/leave.ts';
+import { dropParcelsOf, heardBy, parcelNow, partingId, readParcels, type Parcel, type ParcelTarget, type Parting } from '../../company/parcels.ts';
 import { acceptSecure, type SocketLike } from '../channel.ts';
 import { b64url, fingerprintOf, fromB64url, importPrivate, signEd25519 } from '../keys.ts';
 import { meetingAddress } from '../meeting-address.ts';
@@ -82,7 +80,7 @@ export class Courier {
     let parcels: Parcel[] = [];
     try { parcels = readParcels(dir, this.deps.now()); } catch (error) { this.deps.log.warn('leaves to carry could not be read', { error: errorText(error) }); }
     if (!parcels.length || !this.locked(dir)) { this.end(); return; }
-    const open = new Map(parcels.map((parcel) => [leaveId(parcel.leave), parcel]));
+    const open = new Map(parcels.map((parcel) => [partingId(parcel.leave), parcel]));
     for (const [id, trip] of this.trips) if (!open.has(id)) { trip.stop(); this.trips.delete(id); }
     for (const [id, parcel] of open) {
       const trip = this.trips.get(id);
@@ -119,7 +117,7 @@ export class Courier {
 /** One parcel on its way. */
 class Trip {
   private readonly dir: string;
-  private readonly leave: Leave;
+  private readonly leave: Parting;
   private readonly deps: CourierDeps;
   private readonly key: { priv: ReturnType<typeof importPrivate>; pub: Buffer };
   private readonly relay: RelayClient;

@@ -55,6 +55,10 @@ export interface CompanyApi {
   given(deviceId: string): DeviceGift;
   /** 22.12.2026: a sibling company of the account here names a phone's device mark and the keys it had there before (devices/marks.ts sibling). */
   marked(key: string, mark: string, was: readonly string[]): void;
+  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. */
+  leaveAlone(): Promise<() => void>;
+  /** A phone's own signed goodbye (phone.forget): whether that phone is off the list now, or as soon as the answer to it is out. */
+  phoneGone(key: string, gone: unknown): Promise<boolean>;
   /** 21.12.2026: this company off all my devices (company/leaving.ts). */
   leaveAll(): Promise<void>;
   /** The same for the phone with this key (phone.leave), asked `at` when no PC answered it then; `answer` replies to the phone before this PC goes. */

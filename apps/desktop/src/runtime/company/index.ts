@@ -14,7 +14,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
-import type { Numbers } from '../numbers/types.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRow } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
@@ -28,9 +28,10 @@ import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { leaveOk, removalText, type Leave } from '../../shared/company/index.ts';
+import { leaveOk, removalText, type Gone, type Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
+import { GONE_METHOD, Gones, MAX_GONE } from './gone.ts';
 
 export { STATE_METHOD } from './state.ts';
 export { LEAVE_METHOD, names, trusted } from './leave.ts';
@@ -39,6 +40,8 @@ export { mayAccept, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice,
 
 /** At most this many Personal IDs a CEO user's device answers for at the meeting server (§3.3). */
 export const MAX_ANSWERED = 256;
+/** A device that says its own goodbye gets its answer first: ending its row closes the very link it goes out on. */
+const ANSWERED_MS = 250;
 
 export interface CompanyDeps {
   db: Db;
@@ -80,6 +83,8 @@ export class Company {
   readonly state: CompanyState;
   /** The leaves this device keeps and passes on (leave.ts; what they do here is leaving.ts'). */
   readonly leaves: Leaves;
+  /** The goodbyes of single devices this device keeps and passes on (gone.ts). */
+  readonly gones: Gones;
   private readonly deps: CompanyDeps;
   readonly selfKey: string;
   private myId?: { of: string; code: string };
@@ -95,7 +100,9 @@ export class Company {
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), linkKind: (key) => linkKindOf(deps.db, key),
     });
-    this.leaves = new Leaves({ db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) });
+    const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
+    this.leaves = new Leaves(own);
+    this.gones = new Gones({ ...own, removeHere: (key, at, soon) => { if (soon) setTimeout(() => this.endHere(key, at), ANSWERED_MS); else this.endHere(key, at); } });
   }
 
   /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
@@ -106,7 +113,8 @@ export class Company {
       const changed = await this.state.receive(params, key);
       if (changed.key || changed.rows || changed.removed) this.changed();
       if (changed.key) this.broadcast(); // a key that won here goes on to my other links
-      const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown }; // after the rows: a leave's signer may have come with them
+      const { left, told, gone } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown }; // after the rows: a leave's signer may have come with them
+      await this.takeGone(gone, key);
       for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
       return { ok: true };
     }, EVERY);
@@ -115,6 +123,8 @@ export class Company {
       const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown };
       return { ok: true, kept: await this.takeLeave(left, this.keyOf(from) ?? '', told) };
     }, EVERY);
+    // 23.12.2026: a PC of the person takes the company off itself only; an older PC does not know this method and hears the goodbye LEFT
+    this.deps.mesh.register(GONE_METHOD, async (params, from) => ({ ok: true, kept: (await this.takeGone([(params as { gone?: unknown } | null)?.gone], this.keyOf(from) ?? '')) > 0 }), EVERY);
     this.offs.push(
       this.keys.onChange(() => this.changed()),
       this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),
@@ -122,6 +132,7 @@ export class Company {
     );
     await this.ensureKey();
     this.changed();
+    await this.takeGone(this.gones.list()); // this app ended between a goodbye and the end of that row
   }
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
@@ -148,6 +159,7 @@ export class Company {
    * once and acted on when `answered` ends: going from here ends the very connection the answer goes out on.
    */
   async takeCarried(value: unknown, rows?: unknown, told?: unknown, answered?: Promise<void>): Promise<boolean> {
+    if (await this.takeGone([value])) return true; // the goodbye of one device comes the same way
     const numbers = this.deps.numbers();
     const leave = numbers ? await leaveOk(value) : undefined;
     if (!numbers || !leave) return false;
@@ -155,6 +167,38 @@ export class Company {
       if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log }, [row], leave.by, row.device.ref, 'pc');
     }
     return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
+  }
+
+  /**
+   * Goodbyes of single devices (gone.ts), brought by the listed device with key `from`, or by nobody of the list (a phone
+   * that says its own, one that was carried here): how many of them are about a device that is off the list now. Those that
+   * ended a row here go on to every link.
+   */
+  async takeGone(values: unknown, from?: string): Promise<number> {
+    const numbers = this.deps.numbers();
+    if (!numbers || !Array.isArray(values)) return 0;
+    let off = 0;
+    let ended = false;
+    for (const value of values.slice(0, MAX_GONE)) {
+      const own = from !== undefined && from === (value as { key?: unknown } | null)?.key;
+      const took = await this.gones.take(numbers, value, own ? 'itself' : from !== undefined && liveDevice(numbers, from)?.kind === 'pc' ? 'pc' : undefined);
+      if (took) off++;
+      ended ||= took === 'ended';
+    }
+    if (ended) { this.changed(); this.broadcast(); }
+    return off;
+  }
+
+  private endHere(key: string, at: number): void {
+    try { this.deps.removeHere(key, at); } catch (error) { this.deps.log.warn('a device that left was not ended here', { error: errorText(error) }); }
+  }
+
+  /** Whether this row of the list was ended by its device's own goodbye, not by somebody who took it out. */
+  wentItself(row: Pick<DeviceEntry, 'ref' | 'key'>): boolean { return this.gones.itself(row, this.state.removals()); }
+
+  /** Offers this device's own goodbye to the linked PC `deviceId`: whether it answers that this device is off its list now. */
+  async offerGone(deviceId: string, gone: Gone, timeoutMs: number): Promise<boolean> {
+    try { return ((await this.deps.mesh.call(deviceId, GONE_METHOD, { gone }, timeoutMs)) as { kept?: unknown } | null)?.kept === true; } catch { return false; }
   }
 
   private async tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown, answered?: Promise<void>): Promise<boolean> {
@@ -290,7 +334,8 @@ export class Company {
     const key = this.keyOf(deviceId);
     if (!key || !this.deps.mesh.online(deviceId)) return;
     const left = this.leaves.open();
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}) }); } catch (error) {
+    const gone = this.gones.list();
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }

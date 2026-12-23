@@ -92,7 +92,7 @@ export class World {
     dev.company = on ? createCompany({ s: on.s, identity, mesh: dev.mesh, setUp: () => setUp, removePhone: on.removePhone }) : new Company({
       db, host: options.companyHost ?? fakeHost(), clock, log: silentLog, bus, identity, numbers: () => dev.numbers, setUp: () => setUp,
       mesh: { register: (method, handler, kinds) => dev.mesh.register(method, handler, kinds), call: (id, method, params) => dev.mesh.call(id, method, params), online: (id) => dev.mesh.online(id) },
-      removeHere: (key) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id); },
+      removeHere: (key, at) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id, at); },
     });
     if (!on) dev.mesh.setCompany({ rows: () => dev.company.state.rows(), admit: (rows, key, id) => admitByRow({ db, numbers: dev.numbers, log: silentLog }, rows, key, id, 'pc') });
     if (on) await settle(); else await dev.company.start(); // createCompany starts it

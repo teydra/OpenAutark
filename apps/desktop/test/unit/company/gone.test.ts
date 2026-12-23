@@ -1,0 +1,164 @@
+// 23.12.2026 (2.1.181): "Delete from this device" – the signed goodbye of one device (runtime/company/gone.ts) on real
+// companies (rig.ts) and the real meeting server (stage.ts). One test per case: told to a PC that is online, which passes it
+// on; nobody online, so the first PC that comes back hears it; what is not signed by that device, not about it, changed or
+// older than its new entry removes nothing; a device somebody took out stays "taken out", whatever it says later; the person
+// stays in the company after their last device; the company put back from the recycle bin; a phone's own goodbye.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { goneText, type Gone } from '../../../src/shared/company/index.ts';
+import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
+import { settle, type Dev } from './rig.ts';
+import { Stage, off, parcels, targets, until } from './stage.ts';
+
+const DAY = 24 * 60 * 60_000;
+const live = (on: Dev, of: Dev): boolean => on.numbers.devices().some((device) => device.key === of.company.selfKey);
+const rowOf = (on: Dev, of: Dev) => on.numbers.deviceByKey(of.company.selfKey)!;
+const people = (dev: Dev): number => dev.numbers.users().filter((user) => user.kind === 'human' && user.removedAt === undefined).length;
+const signed = (by: Dev, body: Omit<Gone, 'sig'>): Gone => ({ ...body, sig: Buffer.from(by.identity.sign(Buffer.from(goneText(body), 'utf8'))).toString('base64url') });
+
+/** The three PCs of one person, linked. */
+async function three(stage: Stage): Promise<[Dev, Dev, Dev]> {
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a);
+  await settle(30);
+  return [a, b, c];
+}
+
+test('a PC that goes tells one that is online: it leaves the list there, and on a PC that was off, as one that went by itself', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  assert.ok(live(a, c) && live(b, c), 'all three know each other');
+  off(b, a, c);
+  for (const dev of [a, b, c]) dev.clock.advance(DAY);
+  const pc = stage.pc(c);
+
+  await pc.leaving.alone();
+  c.off = true;
+  await until('it is off Alpha\'s list', () => !live(a, c));
+  await settle(60);
+  assert.deepEqual(parcels(pc), [], 'nothing left to tell from there');
+  assert.ok(a.company.wentItself(rowOf(a, c)));
+
+  assert.equal(live(b, c), true, 'Beta was off');
+  b.off = false;
+  await b.mesh.connect(a.identity.deviceId).catch(() => undefined);
+  await a.company.linkUp(b.identity.deviceId);
+  await settle(20);
+  assert.equal(live(b, c), false, 'Alpha passed it on');
+  assert.ok(b.company.wentItself(rowOf(b, c)), 'Beta knows that it went by itself');
+  assert.equal(people(a), 1);
+});
+
+test('nobody online: the company goes at once, and the first PC that comes back takes the device off its list; the person stays', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a, a.company.ids().companyId!, 'Mia');
+  const [pa, pc] = [stage.pc(a), stage.pc(c)];
+  const [mia] = a.numbers.users().filter((user) => user.kind === 'human' && user.n !== a.numbers.self()!.user);
+  assert.equal(rowOf(a, c).user, mia.n, 'Gamma is Mia\'s only device');
+  off(a, c);
+
+  await pc.leaving.alone();
+  c.off = true;
+  assert.deepEqual(targets(pc), [a.company.selfKey]);
+  const [parcel] = parcels(pc);
+  assert.doesNotMatch(JSON.stringify(parcel), /Teydra|Mia/, 'no name in it');
+  assert.equal(live(a, c), true);
+
+  a.clock.advance(30 * DAY); c.clock.advance(30 * DAY);
+  stage.courier(pc);
+  pa.online();
+  await until('Alpha takes it off the list', () => !live(a, c));
+  await until('the record is done', () => !parcels(pc).length);
+  assert.ok(a.company.wentItself(rowOf(a, c)));
+  assert.equal(a.numbers.user(mia.n)!.removedAt, undefined, 'Mia stays in the company');
+});
+
+test('what is forged, foreign, changed or about another device removes nothing', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const [refB, refC] = [rowOf(a, b).ref, rowOf(a, c).ref];
+  const at = a.clock.now();
+  const good = signed(c, { ref: refC, key: c.company.selfKey, at });
+  const wrong: Array<[string, unknown]> = [
+    ['signed by another device of the company', { ...good, sig: signed(b, { ref: refC, key: c.company.selfKey, at }).sig }],
+    ['another device\'s row with the own key', signed(b, { ref: refC, key: b.company.selfKey, at })],
+    ['a later moment under the same signature', { ...good, at: at + 1 }],
+    ['another row under the same signature', { ...good, ref: refB }],
+    ['no row of this company', signed(c, { ref: 'dev_other0000000001', key: c.company.selfKey, at })],
+    ['no signature', { ...good, sig: '' }],
+    ['nothing', null],
+  ];
+  for (const [what, value] of wrong) {
+    assert.equal(await a.company.takeGone([value], b.company.selfKey), 0, what);
+    assert.equal(await a.company.takeCarried(value), false, `${what}, carried`);
+    assert.ok(live(a, b) && live(a, c), what);
+  }
+  assert.equal(await c.company.takeGone([good], a.company.selfKey), 0, 'never this device itself');
+  assert.equal(await a.company.takeGone([good], b.company.selfKey), 1, 'the real one does');
+  assert.equal(live(a, c), false);
+  assert.equal(live(a, b), true);
+});
+
+test('added again: the old goodbye, however late and often it comes, never meets the new entry', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const old = await stage.add('Gamma', 'http://10.0.0.3:47812', a);
+  const late = signed(old, { ref: rowOf(a, old).ref, key: old.company.selfKey, at: a.clock.now() + DAY });
+  old.off = true;
+  a.clock.advance(2 * DAY);
+  const again = await stage.add('Gamma', 'http://10.0.0.4:47812', a); // the same PC joins again before anybody heard its goodbye
+  assert.notEqual(again.company.selfKey, old.company.selfKey);
+  for (let i = 0; i < 3; i++) assert.equal(await a.company.takeCarried(late), true, 'heard: nobody needs to bring it again');
+  assert.equal(live(a, again), true, 'the fresh entry stays');
+  assert.equal(live(a, old), false, 'only the old one went');
+});
+
+test('taken out by somebody: what the device says afterwards does not make it one that went by itself', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const ref = rowOf(a, c).ref;
+  a.company.remove(c.company.selfKey);
+  await settle(20);
+  assert.equal(live(a, c), false);
+  a.clock.advance(1_000);
+  const gone = signed(c, { ref, key: c.company.selfKey, at: a.clock.now() });
+  assert.equal(await a.company.takeCarried(gone), true, 'off the list already: nobody needs to bring it again');
+  const before = signed(c, { ref, key: c.company.selfKey, at: rowOf(a, c).removedAt! });
+  await a.company.takeCarried(before);
+  await a.company.takeGone([before], c.company.selfKey);
+  await a.company.takeGone([before], b.company.selfKey);
+  assert.equal(a.company.wentItself(rowOf(a, c)), false);
+});
+
+test('the company comes back out of the recycle bin before anybody was told: its goodbye is taken back', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a);
+  const pc = stage.pc(c);
+  off(a, c);
+  const back = await pc.leaving.alone();
+  assert.equal(parcels(pc).length, 1);
+  back();
+  assert.equal(parcels(pc).length, 0, 'the removal failed: the company stays');
+  await pc.leaving.alone();
+  assert.equal(parcels(pc).length, 1);
+  stage.pc(c); // it runs again
+  assert.equal(parcels(pc).length, 0);
+});
+
+test('a phone says its own goodbye: its row goes once the answer is out; a changed one is not taken', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const phone = await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false }); // for its key
+  const key = phone.company.selfKey;
+  a.repo.upsert({ id: 'dev_phone0000000001', name: 'Phone', kind: 'phone', role: 'client', fingerprint: fingerprintOf(Buffer.from(key, 'base64url')), publicKey: key, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now(), user: a.numbers.self()!.user });
+  const gone = signed(phone, { ref: 'dev_phone0000000001', key, at: a.clock.now() });
+  assert.equal(await a.company.takeGone([{ ...gone, at: gone.at + 1 }], key), 0);
+  assert.equal(await a.company.takeGone([gone], key), 1);
+  assert.equal(live(a, phone), true, 'the answer goes out first');
+  await until('its row goes', () => !live(a, phone));
+  assert.ok(a.company.wentItself(rowOf(a, phone)));
+});

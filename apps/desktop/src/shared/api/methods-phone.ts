@@ -131,8 +131,11 @@ declare module '../api/methods.ts' {
     'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true } };
     /** A diagnostic event from the paired phone. */
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
-    /** The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company. */
-    'phone.forget': { params: void; result: { ok: true } };
+    /**
+     * The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the
+     * company. `gone` (23.12.2026): its signed goodbye (shared/company/proofs.ts Gone); an older PC refuses the field, and the phone asks without it.
+     */
+    'phone.forget': { params: { gone?: object } | void; result: { ok: true } };
     /**
      * 21.12.2026: the paired phone itself, "All my devices": its person leaves this company on every device of theirs
      * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
