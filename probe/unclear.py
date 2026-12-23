@@ -1,7 +1,7 @@
 # THROWAWAY: calls in which nobody could hear the name, and the locked phone (task 8.1.18). Arguments as for spoken.py.
 # The mishearing is made by the rig (server.mjs, garble): the phone wakes for a real "Hey Autark", and the hearing then writes "Hey, ...".
 # Everything after it is the shipped app and the real readings. Each case is judged by what left the phone, what waits on it, what it said.
-import threading
+import threading, wave
 import base, score, spoken
 from base import *
 from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready, speaks
@@ -165,11 +165,97 @@ def acting(case, began, did):
             tell(cmd='tap', what=what)
 
 
-def attempt(case, take):
+# ---------------------------------------------------------------- a hiss, a breath: nothing begins, and the call right after it is heard
+LET_GO = 'a hit let go, there was no voice in it'  # Hotword writes it when VoiceGate holds a hit back
+PLAYS, SHOWN = 12, 2  # a sound is played until the phone let two hits go, at most this often
+
+
+def recording(name):
+    """probe/sounds/<name>.wav (CC0, SOURCES.md): 16 kHz mono."""
+    with wave.open(f'probe/sounds/{name}.wav') as file:
+        assert (file.getframerate(), file.getnchannels(), file.getsampwidth()) == (RATE, 1, 2), name
+        return np.frombuffer(file.readframes(file.getnframes()), '<i2').astype(float)
+
+
+def buzzes():
+    """The app's vibrations the phone remembers, a line each."""
+    return {line.strip() for line in adb('dumpsys vibrator_manager').split('\n') if PKG in line}
+
+
+def let_go(since):
+    said = adb(f"logcat -d -v epoch -T {since} -s autark | grep -c '{LET_GO}'").strip()
+    return int(said) if said.isdigit() else 0
+
+
+def play_noise(case, number):
+    """The sound once: how many hits the phone let go, and everything that began."""
+    base_state, had, there, began = state(), buzzes(), spoken.clock(), time.time()
+    loud = case['loud'][number % len(case['loud'])]
+    end = base.room.play(recording(case['sound']) * loud)
+    line = 0
+    while not line and time.time() < end + 4:  # the line comes a second after the hit
+        line = let_go(there)
+        time.sleep(.2)
+    now, fails = state(), 0 if line else broken(there)
+    began_here = [what for _, what in lines(began) if re.match(r'PHONE (woke|wake|says|shown|tells|aloud|signal|looks)|CALL (tasks\.addLine|messages\.send|voice\.transcribe) |HEARD ', what)]
+    if (now['screen'] == 'Awake') != (base_state['screen'] == 'Awake'):
+        began_here.append(f'the screen went from {base_state["screen"]} to {now["screen"]}')
+    began_here += [f'it vibrated: {one[:200]}' for one in buzzes() - had]
+    trouble = '' if line else base.room.trouble() or (f'the emulator\'s microphone failed {fails} times' if fails else '')
+    return dict(loud=loud, line=line, began=began_here, trouble=trouble, seconds=round(time.time() - end, 1))
+
+
+def noise_row(case):
+    """Plays it until two hits were let go, then calls the phone at once. Without the line the sound was no trial; a start is a fault with or without it."""
+    row = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], sound=case['sound'], wrong=[], takes=0, events=[])
+    plays, call = [], None
+    before = prepare(case)
+    while len(plays) < PLAYS and sum(one['line'] > 0 for one in plays) < SHOWN and not any(one['began'] for one in plays):
+        if sum(bool(one['trouble']) for one in plays) == 5:
+            break
+        if plays and plays[-1]['trouble']:
+            before = prepare(case)
+        plays.append(play_noise(case, len(plays)))
+        note(f'[{case["lang"]} {case["name"]}] {json.dumps(plays[-1], ensure_ascii=False)}')
+    shown, started = sum(one['line'] > 0 for one in plays), [what for one in plays for what in one['began']]
+    row.update(plays=plays, played=sum(not one['trouble'] for one in plays), shown=shown, started=len([one for one in plays if one['began']]), before=before)
+    if shown and not started:
+        control = dict(case, expect='sent')
+        tries = []
+        for take in range(TAKES):
+            if take:  # the sound again, so that each call comes right after it
+                plays.append(play_noise(case, len(plays)))
+            had = buzzes()
+            call = attempt(control, take, fresh=before)
+            call['wrong'] = judge(control, call) if call['outcome'] == 'heard' else []
+            row['buzz'] = len(buzzes() - had)  # shows that a vibration can be seen at all
+            tries.append(call['outcome'])
+            row['events'].append(dict(take=take + 1, outcome=call['outcome'], events=[(round(at - call.get('end', at), 2), line[:1200]) for at, line in call['events']]))
+            if call['outcome'] == 'heard':
+                break
+            if call['outcome'].startswith(RIG):
+                before = prepare(case)
+        started = [what for one in plays for what in one['began']]
+        row.update(control=tries, takes=len(tries), started=len([one for one in plays if one['began']]), shown=sum(one['line'] > 0 for one in plays), played=sum(not one['trouble'] for one in plays))
+        if call['outcome'] == 'heard':
+            row.update(deeds=score.deeds(call['events']), new=call.get('new'), said=spoken_lines(call['events']), after=call['after'], wrong=[f'the call after it: {one}' for one in call['wrong']],
+                       heard=[one['text'] for one in score.of('HEARD', call['events'])], signals=[line[6:] for _, line in call['events'] if line.startswith('PHONE signal')])
+    if started:
+        row['wrong'] = [f'the noise began something: {"; ".join(started)[:400]}'] + row['wrong']
+    row['outcome'] = call['outcome'] if call else 'no line'
+    row['verdict'] = ('wrong' if row['wrong'] else 'rig' if not row['played'] else 'not tried' if not shown else
+                      'right' if call['outcome'] == 'heard' else 'rig' if call['outcome'].startswith(RIG) else 'not heard')
+    keep(row)
+    for one in row['events']:
+        for at, line in one['events']:
+            note(f'      take {one["take"]} {at:6.2f} {line[:300]}')
+
+
+def attempt(case, take, fresh=None):
     if case.get('phone') == 'unlocked' and not LITER:
         return dict(take=take + 1, events=[], outcome=RIG + "the lit phone's microphone fails whatever it draws")
     sound = sound_of(case, take)  # before the phone is ready: a voice speaks for seconds
-    before, had = prepare(case), waiting()
+    before, had = fresh or prepare(case), waiting()  # fresh: the phone was made ready already, and a sound came before this call
     there, began, did = spoken.clock(), time.time(), []
     if case.get('act'):
         finger = threading.Thread(target=acting, args=(case, began, did), daemon=True)
@@ -366,7 +452,7 @@ def keep(row):
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:
@@ -387,7 +473,7 @@ for lang in LANGS:
             if case['lang'] != lang:
                 continue
             try:
-                run(dict(case, round=turn))
+                (noise_row if case.get('sound') else run)(dict(case, round=turn))
             except Exception as error:  # a broken step is a result too, and the next case still comes
                 keep(dict(case=case['name'], n=case['n'], round=turn, lang=lang, what=case['what'], expect=case['expect'], verdict='rig', wrong=[f'it broke: {type(error).__name__}: {error}'[:300]], takes=0))
-note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in ('right', 'wrong', 'seen', 'not heard', 'rig')}))
+note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in ('right', 'wrong', 'seen', 'not tried', 'not heard', 'rig')}))
