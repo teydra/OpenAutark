@@ -26,6 +26,9 @@ public interface WakeWord {
     /** After `lost`, or a start that said false: why the microphone could not be had, a few words for the log; null: not known. */
     default String why() { return null; }
 
+    /** What it did since the start, a few words for the phone's log (never speech); empty: nothing to say. */
+    default String tally() { return ""; }
+
     /** For half a minute its microphone gave only digital silence: it is open, and deaf. */
     boolean mute();
 

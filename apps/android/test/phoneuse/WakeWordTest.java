@@ -63,7 +63,19 @@ public final class WakeWordTest {
         check(part(button, "    private void listen() {", "    private void wakeLost(").contains("() -> main.post(() -> { if (wake == listener) followWake(); })"), "event: the microphone gives sound, or none any more");
         check(part(button, "    private void stopWake() {", "\n    }").contains("lookSoon();") && part(button, "    private void woke() {", "boolean dark").contains("lookSoon();")
                 && part(button, "    private void lookSoon() {", "\n    }").contains("main.postDelayed(wakeCheck, WakeLook.CHECK_MS);"), "whoever stops it gets it back");
-        check(ends.contains("main.removeCallbacks(wakeCheck); stopWake(); letSleep();") && part(button, "    private void lookSoon() {", "\n    }").contains("if (closed) return;"), "closed: no look and no lock stays");
+        // a PC that stays away: the sleeping phone finds it again only by the alarm (WakePaceTest has when, WakeLookTest a whole night)
+        String tries = part(button, "    private void wakeTry() {", "\n    }"), alarm = source(at + "phoneuse/WakeAlarm.java");
+        check(follow.contains("boolean would = on && darkToo && pc != null, hold = wakePace.awake(now, reached) && would;") && follow.contains("wakeAlarm.at(wakePace.rings(now, would));")
+                && button.contains("    private final WakeAlarm wakeAlarm;") // there before the first look, whoever starts it
+                && ends.contains("wakeAlarm.close();"), "the alarm follows each look and ends with the service");
+        check(tries.indexOf("wakePace.rang(") >= 0 && tries.indexOf("wakePace.rang(") < tries.indexOf("pc.reconnect();") && tries.indexOf("pc.reconnect();") < tries.indexOf("followWake();"),
+                "it rang: awake, one try, and a look that holds the processor before Android lets go of it");
+        check(alarm.contains("alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, time, ring);") && alarm.contains("setPackage(context.getPackageName())")
+                && alarm.contains("Context.RECEIVER_NOT_EXPORTED"), "it wakes the sleeping phone, and only the app hears it");
+        // a word nobody heard: the phone's log says what the gate and the net did meanwhile
+        check(part(button, "    private void woke() {", "boolean dark").contains("wakeTally(wake, ") && part(button, "    private void stopWake() {", "\n    }").contains("wakeTally(listener, ")
+                && follow.contains("if (wakeLook.rare() && wake != null) wakeTally(wake, "), "what the listener did is in the log at the words, at its end and at each rare look");
+        check(ends.contains("main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close();") && part(button, "    private void lookSoon() {", "\n    }").contains("if (closed) return;"), "closed: no look and no lock stays");
         // nothing else of the app's file sharing wakes it meanwhile
         String shared = source(at + "phoneuse/SharedFiles.java");
         check(!part(shared, "    SharedFiles(Context app, String device) {", "\n    }").contains("postDelayed") && shared.contains("if (files.open() && !stopped.get()) timer.postDelayed(cleanup, SWEEP_MS);"),
@@ -234,9 +246,9 @@ public final class WakeWordTest {
                 "another app has the sound: the notice says that and not \"Listening\"");
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
-        check(follow.contains("boolean hold = wakePace.awake(now, reached) && on && darkToo && pc != null;") && follow.contains("if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();")
+        check(follow.contains("boolean would = on && darkToo && pc != null, hold = wakePace.awake(now, reached) && would;") && follow.contains("if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();")
                 && button.contains("wakeAwake.acquire(limit);") && part(button, "    private void letSleep() {", "\n    }").contains("wakeAwake.release();"),
-                "the dark phone's processor stays on only while it listens, by a time limit that outlasts the next look");
+                "the dark phone's processor stays on only while it listens or tries to reach the PC, by a time limit that outlasts the next look");
         quietDark(button, follow, hotword);
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
         String sends = part(button, "        @Override public void send(String text, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");

@@ -18,9 +18,11 @@ public final class WakeLookTest {
     private static final class Phone {
         final WakeLook look = new WakeLook();
         final WakePace pace = new WakePace();
-        long now = 1_000_000, at = WakeLook.NONE;
-        int looks, late;
-        boolean on = true, lit, busy, reached = true, listens;
+        long now = 1_000_000, at = WakeLook.NONE, alarm = WakePace.NONE;
+        int looks, late, rung;
+        boolean on = true, lit, busy, reached = true, listens, awake;
+        /** The PC is there, whether or not the phone knows: a try finds it. */
+        boolean there = true;
         /** What the last look saw: another state now is news. */
         private String seen = "";
 
@@ -34,7 +36,8 @@ public final class WakeLookTest {
             boolean news = !state.equals(seen);
             if (news && look.rare()) late++;
             seen = state;
-            pace.awake(now, reached);
+            awake = pace.awake(now, reached) && on && !lit;
+            alarm = pace.rings(now, on && !lit);
             long next = look.next(now, on, lit || busy || news, pace.due(now));
             check(on ? next > 0 && next <= WakeLook.SAFE_MS : next == WakeLook.NONE, "switched on there is always a next look, off there is none: " + next);
             at = next == WakeLook.NONE ? WakeLook.NONE : now + next;
@@ -49,6 +52,27 @@ public final class WakeLookTest {
                 look();
             }
             now = end;
+        }
+
+        /** The PC went and is not back: the locked phone sleeps whenever nothing keeps it awake. Only the alarm wakes it, `late` after its time,
+         *  and the try needs `takes` ms. */
+        void lies(long ms, long late, long takes) {
+            long end = now + ms;
+            while (now < end) {
+                if (awake) {
+                    long step = Math.min(at - now, end - now);
+                    runs(step);
+                    continue;
+                }
+                long wakes = alarm == WakePace.NONE ? end : Math.min(end, alarm + late);
+                sleeps(wakes - now);
+                if (now >= end) return;
+                rung++;
+                pace.rang(now); // TodoButton.wakeTry
+                look();
+                runs(Math.min(takes, end - now));
+                if (awake && there && !reached) { reached = true; event(); }
+            }
         }
 
         /** The processor sleeps `ms`: the clock goes on, a set look waits. */
@@ -72,6 +96,7 @@ public final class WakeLookTest {
         twoAtOnce();
         switchedOff();
         sleepsDeep();
+        awayForLong();
         due();
         silent();
         always();
@@ -176,6 +201,33 @@ public final class WakeLookTest {
         look.stir(); // a listener was stopped between two looks
         look.byTime();
         check(look.next(0, true, false, Long.MAX_VALUE) == WakeLook.CHECK_MS, "whoever stops the listener gets the looks back");
+    }
+
+    /** Review of 23.12.2026: the PC is away for longer than the phone stays awake for it, comes back, and nothing tells the sleeping phone. */
+    private static void awayForLong() {
+        Phone phone = new Phone().still();
+        phone.reached = phone.there = false;
+        phone.event();
+        phone.lies(8 * 60 * 60_000L, 0, 10_000);
+        check(!phone.reached && phone.rung >= 40 && phone.rung <= 8 * 6, "a night without the PC: a try every 10 minutes, not " + phone.rung);
+        phone.there = true; // told by nobody
+        long back = phone.now;
+        phone.lies(WakePace.ASK_MS + WakePace.TRY_MS, 0, 10_000);
+        check(phone.listens, "the PC is back: the phone finds it by itself and listens");
+        check(phone.alarm == WakePace.NONE, "and no alarm stays");
+
+        phone.reached = phone.there = false;
+        phone.event();
+        phone.lies(60 * 60_000, 7 * 60_000, 25_000); // Android rings late, the connection is slow
+        phone.there = true;
+        phone.lies(WakePace.ASK_MS + 8 * 60_000, 7 * 60_000, 25_000);
+        check(phone.listens && phone.now > back, "also with a late alarm and a slow connection");
+
+        phone.reached = phone.there = false;
+        phone.event();
+        phone.on = false;
+        phone.event();
+        check(phone.alarm == WakePace.NONE, "switched off meanwhile: it wakes for nothing");
     }
 
     private static void sleepsDeep() {

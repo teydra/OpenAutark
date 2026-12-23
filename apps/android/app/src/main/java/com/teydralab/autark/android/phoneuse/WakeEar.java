@@ -9,7 +9,12 @@ package com.teydralab.autark.android.phoneuse;
 
 final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
-    interface Spotter { boolean heard(short[] block, int count); }
+    interface Spotter {
+        boolean heard(short[] block, int count);
+
+        /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
+        default String tally() { return ""; }
+    }
 
     /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died,
      *  or Android keeps it from an app in the background, and reports none of them. LiveMic leaves silence alone; a listener that
@@ -52,6 +57,8 @@ final class WakeEar implements WakeWord {
         String why = mic.why();
         return why != null || !mute() ? why : sounded ? "fell silent" : "gave only silence";
     }
+
+    @Override public String tally() { return spotter.tally(); }
 
     @Override public synchronized boolean mute() { return zeros >= MUTE; }
 

@@ -17,8 +17,11 @@ final class WakeLook {
     /** No look: the switch is off, and turning it on is an event. */
     static final long NONE = -1;
 
-    private int soon = SETTLE;
+    private int soon = SETTLE, looks;
     private boolean timed, far, rare;
+
+    /** How many looks there were so far, for the phone's log: on a still phone hardly any may come to it. */
+    int looks() { return looks; }
 
     /** Something begins or ended here: the next looks come soon, and none of them is the rare one. */
     void stir() { soon = SETTLE; far = false; }
@@ -33,6 +36,7 @@ final class WakeLook {
      *  is something to look after at all; `busy`: the phone is in use, something is under way or this look changed something;
      *  `due`: when something is due by the clock alone, Long.MAX_VALUE for nothing. */
     long next(long now, boolean wanted, boolean busy, long due) {
+        looks++;
         if (!timed || busy) stir();
         timed = rare = far = false;
         if (!wanted) return NONE;

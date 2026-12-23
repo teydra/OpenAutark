@@ -101,7 +101,31 @@ public final class WakePaceTest {
         due.awake(2_000, false);
         check(due.due(2_000) == 1_000 + WakePace.AGAIN_MS && due.due(20_000) == 2_000 + WakePace.AWAY_MS, "the PC went too: whichever is first");
         due.awake(2_000 + WakePace.AWAY_MS, false);
-        check(due.due(2_000 + WakePace.AWAY_MS) == Long.MAX_VALUE, "it stayed away: nothing more, its return tells");
+        check(due.due(2_000 + WakePace.AWAY_MS) == Long.MAX_VALUE, "it stayed away: nothing more, its return or the alarm tells");
+
+        // the alarm of a phone whose PC stays away (review of 23.12.2026): asleep it would try nothing by itself
+        WakePace asks = new WakePace();
+        asks.awake(1_000, true);
+        check(asks.rings(1_000, true) == WakePace.NONE, "the PC is there: no alarm");
+        asks.awake(2_000, false);
+        long rings = asks.rings(2_000, true);
+        check(rings == 2_000 + WakePace.ASK_MS, "it went: one alarm");
+        asks.awake(4_000, false);
+        check(asks.rings(4_000, true) == rings && asks.rings(rings + 60_000, true) == rings, "each look leaves it its time, a late one too");
+        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked or no company: no alarm");
+        rings = asks.rings(5_000, true);
+        check(rings == 5_000 + WakePace.ASK_MS, "and a new one after that");
+        check(!asks.awake(rings, false) && asks.due(rings) == Long.MAX_VALUE, "until it rings the phone sleeps");
+        asks.rang(rings);
+        check(asks.awake(rings, false) && asks.awake(rings + WakePace.TRY_MS - 1, false), "it rang: awake for one try");
+        check(asks.due(rings) == rings + WakePace.TRY_MS, "whose end has its exact time");
+        check(asks.rings(rings, true) == rings + WakePace.ASK_MS, "and the next alarm stands");
+        check(!asks.awake(rings + WakePace.TRY_MS, false) && asks.due(rings + WakePace.TRY_MS) == Long.MAX_VALUE, "nobody there: asleep again");
+        long lostAlarm = rings + WakePace.ASK_MS;
+        check(asks.rings(lostAlarm + WakePace.ASK_MS, true) == lostAlarm + 2 * WakePace.ASK_MS, "one that never came is set anew");
+        asks.awake(lostAlarm + WakePace.ASK_MS + 1, true);
+        check(asks.rings(lostAlarm + WakePace.ASK_MS + 1, true) == WakePace.NONE, "the PC is back: none any more");
+        check(WakePace.TRY_MS * 20 <= WakePace.ASK_MS, "a PC away all night costs at most a twentieth of it");
         System.out.println("WakePaceTest: " + assertions + " assertions passed");
     }
 }
