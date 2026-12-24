@@ -88,6 +88,8 @@ export interface EventMap {
   // system
   'settings.updated': Settings;
   'device.upserted': Device;
+  /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
+  'link.up': { deviceId: string };
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
