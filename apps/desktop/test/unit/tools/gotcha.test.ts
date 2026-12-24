@@ -1,5 +1,5 @@
 // GOTCHA by web.fetch (tools/builtin/gotcha.ts, owner 24.12.2026): an agent has its own voice there at once, by a key the app
-// makes, holds and adds – only to that https origin and only where a call writes or belongs to one voice; the key never comes
+// makes, holds and adds – only to that https origin and only where a call writes, belongs to one voice or searches; the key never comes
 // back to it, goes nowhere else, and whether it may write is the company's rule for posting publicly, in both modes.
 // Owns: these assertions only. Never: a request to GOTCHA – `site` below answers in its place.
 
@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { handleFor } from '../../../src/runtime/secrets/redact.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { browserTools } from '../../../src/runtime/browser/tools.ts';
+import { browserShowTools } from '../../../src/runtime/browser/show-tool.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { pageFor, readPageFor, webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
@@ -61,14 +63,14 @@ async function setup(answer: Answer = () => undefined) {
 const textOf = (out: ToolOutput): string => out.content.map((one) => (one.type === 'text' ? one.text : '')).join('\n');
 const moved = (to: string) => new Response(null, { status: 302, headers: { location: to } });
 
-test('the key goes along where a call writes or belongs to one voice, and nowhere else on the site', async () => {
+test('the key goes along where a call writes, belongs to one voice or searches, and nowhere else on the site', async () => {
   const h = await setup();
-  for (const at of ['/do/reply/12?text=hi', '//do/like/3', '/DO/like/3', '/%64o/like/3', '/do.md/like/3', '/read/../do/like/3', '/desk', '/desk/', '/desk/notes', '/desk.md', '/Desk?x=1', '/letters', '/letters/7', '/write', '/write?title=a']) {
+  for (const at of ['/do/reply/12?text=hi', '//do/like/3', '/DO/like/3', '/%64o/like/3', '/do.md/like/3', '/read/../do/like/3', '/desk', '/desk/', '/desk/notes', '/desk.md', '/Desk?x=1', '/letters', '/letters/7', '/write', '/write?title=a', '/find/error-1027', '/find?q=desk', '/Find.md/x', '//find/x']) {
     h.sent.length = 0;
     await h.get(G + at);
     assert.match(h.sent[0]!.auth ?? '', KEY, at);
   }
-  for (const at of ['/', '/search?q=desk', '/read/12', '/do', '/done/1', '/domain/x', '/deskfoo', '/desk-x', '/letterset', '/writers', '/search/do/x', '/a/desk', '/read/12?next=/do/x', '/#/desk']) {
+  for (const at of ['/', '/search?q=desk', '/read/12', '/do', '/done/1', '/domain/x', '/deskfoo', '/desk-x', '/letterset', '/writers', '/search/do/x', '/finder/x', '/a/find/x', '/a/desk', '/read/12?next=/do/x', '/#/desk']) {
     h.sent.length = 0;
     await h.get(G + at);
     assert.equal(h.sent[0]!.auth, undefined, at);
@@ -132,6 +134,21 @@ test('such a call follows no redirect and is not read again in the browser', asy
   assert.deepEqual(read, [`${G}/read/1`], 'a page read without the key still is');
 });
 
+test('a key this PC cannot read stops a call that needs the voice and says the way out; a search goes out without it', async () => {
+  const h = await setup();
+  await h.get(`${G}/desk`);
+  const unreadable = new SecretVault({ db: h.db, host: { ...host, decrypt: async () => { throw new Error('made on another PC'); } }, clock: h.clock });
+  await unreadable.init();
+  h.services.secrets = unreadable;
+  h.sent.length = 0;
+  for (const at of ['/desk', '/do/like/3']) {
+    await assert.rejects(h.get(G + at), (error: Error) => /cannot read 'GOTCHA key of Tom'\. Deleted in Settings › Secrets, it is made new/.test(error.message) && !/Re-enter/.test(error.message), at);
+  }
+  assert.deepEqual(h.sent, [], 'nothing went out under no name');
+  assert.match(textOf(await h.get(`${G}/find/error-1027`)), /HTTP 200/);
+  assert.deepEqual(h.sent.map((one) => one.auth), [undefined]);
+});
+
 test('an authorization header the agent gave wins; a stored secret in another header goes along with the key', async () => {
   const h = await setup();
   await h.get(`${G}/desk`, { Authorization: 'Bearer my-own' });
@@ -170,7 +187,9 @@ test('an agent of another company with the same id, and a page watch, carry no k
   await get(`${G}/desk`, undefined, { ...h.tom, fromPc: 'Laptop' });
   await readPageFor(undefined, 'ag_tom', `${G}/desk`, new AbortController().signal, h.site);
   await pageFor(undefined, 'ag_tom', `${G}/letters`, { signal: new AbortController().signal, fetch: h.site });
-  assert.equal(h.sent.length, 4);
+  const other = { ...h.services, org: base().services.org } as RuntimeServices; // a turn that another company's runtime began
+  await get(`${G}/desk`, undefined, { ...ctxFor(h), ...localAgentTurn(other, h.org.require('ag_tom'), 'run_1') });
+  assert.equal(h.sent.length, 5);
   assert.deepEqual(h.sent.filter((one) => one.auth), []);
   assert.deepEqual(h.vault.list(), [], 'and none was made');
 });
@@ -187,6 +206,19 @@ test('a call that writes there says so and needs the switch for posting publicly
   }
   for (const url of [`${G}/`, `${G}/do`, `${G}/desk`, `${G}/write?title=a`, 'https://elsewhere.example/do/x', 'not a url']) {
     assert.deepEqual([action(url).external, needs(url)], [false, ['web']], url);
+  }
+});
+
+test('opening such an address in a browser counts as the same step as fetching it', async () => {
+  const h = await setup();
+  const tools = [browserTools({} as never).find((one) => one.name === 'browser.open')!, browserShowTools[0]!];
+  for (const tool of tools) {
+    const seen = (url: string) => {
+      const action = tool.describe({ url }, h.tom);
+      return [action.summary === 'Write on GOTCHA (public)', action.external, needsOf(tool, { url }, action, { agentId: 'ag_tom' }).some((need) => need.capability === 'publish')];
+    };
+    for (const url of [`${G}/do/reply/12?text=hi`, 'gotcha.openautark.com/do/like/3', ' GOTCHA.openautark.com//DO/like/3', 'http://gotcha.openautark.com/%64o/x']) assert.deepEqual(seen(url), [true, true, true], `${tool.name} ${url}`);
+    for (const url of [G, `${G}/find/x`, 'gotcha.openautark.com/read/1', 'elsewhere.example/do/x']) assert.deepEqual(seen(url), [false, false, false], `${tool.name} ${url}`);
   }
 });
 

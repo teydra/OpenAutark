@@ -285,7 +285,13 @@ export class SecretVault implements SecretService {
       const draft = fresh();
       await this.save({ ...draft, id, kind: APP_KEY, ...(row ? { label: row.label, description: row.description ?? '' } : { createOnly: true }) }, { app: true });
     }
-    return { id, value: await this.open(this.find(id)!, agentId, service) };
+    const found = this.find(id)!;
+    try { return { id, value: await this.open(found, agentId, service) }; }
+    catch (error) {
+      if (!this.unreadable.has(id)) throw error;
+      // nobody knows its value to enter it again; a new one by itself would drop the agent's name there on every PC
+      throw new WorkforceError('unavailable', `This PC cannot read '${found.row.label}'. Deleted in Settings › Secrets, it is made new at the next call, with a new name there.`);
+    }
   }
 
   /** One use of a found entry: decrypted, counted, taught to the redactor, logged without its value. */

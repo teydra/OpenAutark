@@ -159,7 +159,7 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
         {single?.kind === 'input-sequence'
           ? <InputRecordingLog id={single.id} />
           : appKey
-          ? <p class="secret-field-hint">Autark made this key for one agent and uses it by itself. Delete the entry and that agent gets a new one.</p>
+          ? <p class="secret-field-hint">{single?.unreadable ? 'This PC cannot read this key. ' : ''}Autark made it for one agent and uses it by itself. Delete the entry and that agent gets a new one.</p>
           : grouped
           ? <GroupFields draft={draft} onChange={(next) => { if (next.fields) setFields(next.fields); if (next.removed) setRemoved(next.removed); }} />
           : (

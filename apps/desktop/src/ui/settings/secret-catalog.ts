@@ -42,7 +42,7 @@ export function entryLine(entry: CatalogEntry): string {
   const source = entry.type === 'single' ? entry.info : entry.type === 'group' ? entry.group : entry.file;
   const purpose = (entry.type === 'missing' ? entry.file.purpose : (source as SecretInfo | SecretGroup).description)?.split('\n')[0].trim();
   const from = entry.type === 'missing' ? undefined : (source as SecretInfo | SecretGroup).source; // provenance only: it works everywhere
-  return [purpose, KIND_LABELS[source.kind] ?? source.kind, source.tags?.join(', '), entry.type === 'missing' ? 'Value missing' : entry.type === 'single' ? (entry.info.unreadable ? 'Re-enter value' : undefined) : (entry.unreadable ? 'Re-enter unreadable fields' : undefined), usedByApp(entry) ? 'Used by the app' : undefined, from && `Saved from ${from}`].filter(Boolean).join(' · ');
+  return [purpose, KIND_LABELS[source.kind] ?? source.kind, source.tags?.join(', '), entry.type === 'missing' ? 'Value missing' : entry.type === 'single' ? (entry.info.unreadable ? (source.kind === 'app-key' ? 'Not readable here' : 'Re-enter value') : undefined) : (entry.unreadable ? 'Re-enter unreadable fields' : undefined), usedByApp(entry) ? 'Used by the app' : undefined, from && `Saved from ${from}`].filter(Boolean).join(' · ');
 }
 
 /** The app itself works with this entry (an account's key, a bridge, a calendar). */

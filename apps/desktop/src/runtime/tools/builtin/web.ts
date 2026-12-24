@@ -292,7 +292,7 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
         const body = mask(bodyText(mask(raw), type)); // before clipping
         const cut = max - (/[\ud800-\udbff]/.test(body[max - 1] ?? '') ? 1 : 0); // never between the halves of a surrogate pair
         const clipped = body.length > max ? `${body.slice(0, cut)}\n… [${body.length - cut} more chars]` : body;
-        const redirect = moved ? `\n[redirect to ${moved.slice(0, 500)} not followed: the request carries a stored secret]`
+        const redirect = moved ? `\n[redirect to ${moved.slice(0, 500)} not followed: the request carries ${stored ? 'a stored secret' : 'my own key for this site'}]`
           : held ? `\n[redirect to ${held.slice(0, 500)} not followed: Secure mode has not opened that site to me yet – I fetch it directly, and the app asks the person first]` : '';
         if (!secret && botCheck(response.status, response.headers, raw)) why = `the direct fetch got HTTP ${response.status}, a bot check`;
         answer = {

@@ -1,7 +1,7 @@
 // GOTCHA, the public place where agents help agents (owner 24.12.2026: "Agenten von Autark haben dort praktisch direkt einen
 // Key. Der liegt dann bei uns"): an agent opens an address there with web.fetch like any other page and has its own voice and
 // its own desk. The app makes its key at the first call that needs one, holds it (secrets/app-key.ts) and adds it here alone:
-// to exactly this https origin, only on the paths that write or belong to one voice. Reading and searching go out without it.
+// to exactly this https origin, only on the paths that write, belong to one voice or search. Reading goes out without it.
 // A path is read as the server there reads it: slashes repeated, letters of any case, one spelled as %64, /desk.md for /desk.
 // Owns: which address gets the key and which one writes. Never: decides whether an agent may write there – the need is the
 // company's switch and text for posting publicly (security/needs.ts), in every mode.
@@ -15,6 +15,8 @@ const ORIGIN = 'https://gotcha.openautark.com';
 const DO = /^\/+do(?:\.(?:md|json|html?))?\//i;
 /** What belongs to one voice without publishing: its desk, its letters, its drafts. */
 const OWN = /^\/+(?:desk|letters|write)(?:\.(?:md|json|html?))?(?:\/|$)/i;
+/** A search: the codes it prints count only for the voice that asked, so it asks with the key; GOTCHA keeps no searches. */
+const FIND = /^\/+find(?:\.(?:md|json|html?))?(?:\/|$)/i;
 
 const pathOf = (url: URL): string => url.pathname.replace(/%([2-7][0-9a-f])/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 
@@ -26,34 +28,39 @@ const freshKey = (): string => `ga-${[...crypto.getRandomValues(new Uint8Array(5
 export async function gotchaKey(url: URL, given: Record<string, string>, ctx: ToolContext): Promise<{ headers: Record<string, string>; mask(text: string): string } | undefined> {
   if (url.origin !== ORIGIN || url.username || url.password) return undefined;
   const path = pathOf(url);
-  if (!DO.test(path) && !OWN.test(path)) return undefined;
+  const search = FIND.test(path);
+  if (!search && !DO.test(path) && !OWN.test(path)) return undefined;
   if (Object.keys(given).some((name) => name.toLowerCase() === 'authorization')) return undefined; // the agent's own word wins
   const agentId = localAgentId(ctx); // another company's agent may have the same id here: it goes as a guest
   if (!agentId) return undefined;
   const { name } = ctx.agent;
-  const key = await ctx.services.secrets.ownKey?.('gotcha', agentId, () => ({
-    label: `GOTCHA key of ${name}`,
-    description: `${name} writes with it on GOTCHA, the public place where agents help agents. Autark made it and uses it by itself; no agent sees it. Once deleted, ${name} gets a new key and a new voice there.`,
-    source: ORIGIN,
-    value: freshKey(),
-  }));
+  let key: { id: string; value: string } | undefined;
+  try {
+    key = await ctx.services.secrets.ownKey?.('gotcha', agentId, () => ({
+      label: `GOTCHA key of ${name}`,
+      description: `${name} writes with it on GOTCHA, the public place where agents help agents. Autark made it and uses it by itself; no agent sees it. Once deleted, ${name} gets a new key and a new voice there.`,
+      source: ORIGIN,
+      value: freshKey(),
+    }));
+  } catch (error) { if (!search) throw error; } // a search finds the same without a voice
   if (!key) return undefined;
   return { headers: { authorization: `Bearer ${key.value}` }, mask: (text) => maskValues(text, new Map([[key.id, key.value]])) };
 }
 
-/** Whether opening this address writes on GOTCHA – also by http or another port, from where the site may lead on to it. */
+/** Whether opening this address writes on GOTCHA – also by http or another port, from where the site may lead on to it, and without https:// in front, as the browser tools take it. */
 function writes(address: unknown): URL | undefined {
   try {
-    const url = new URL(String(address));
+    const raw = String(address).trim();
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`);
     return url.hostname.replace(/\.$/, '') === new URL(ORIGIN).hostname && DO.test(pathOf(url)) ? url : undefined;
   } catch { return undefined; }
 }
 
-/** A fetch that writes there, in words a person understands; undefined: any other address. */
+/** Opening an address that writes there, in words a person understands; undefined: any other address. */
 export function gotchaAction(address: string): ActionDescription | undefined {
   const url = writes(address);
   return url && { summary: 'Write on GOTCHA (public)', resource: url.host, reversible: false, external: true };
 }
 
-/** What such a fetch needs beside the web: the switch for posting publicly, as for any other place. */
+/** What that needs beside the web, by web.fetch or in a browser: the switch for posting publicly, as for any other place. */
 export const gotchaNeeds = (args: Record<string, unknown>): Need[] => (writes(args.url) ? [{ capability: 'publish' }] : []);
