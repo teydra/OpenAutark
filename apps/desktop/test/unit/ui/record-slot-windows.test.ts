@@ -243,6 +243,8 @@ for (const end of ['sent', 'discarded'] as const) {
     if (end === 'sent') {
       const line = 'msg_slot_sent';
       await here.idbSet(`chat:${line}`, { id: line, recordKey: key, recordings: [ref] });
+      assert.equal(await other.loadTake(key), undefined, 'the other window stops offering it with the Send, not only once the PC has it');
+      assert.equal(rowsOf('take-attached:').length, 1, 'its copy is kept until then');
       await here.forgetAttached(key, ref); // the PC confirmed the message
       await here.idbDelete(`chat:${line}`);
     } else {
