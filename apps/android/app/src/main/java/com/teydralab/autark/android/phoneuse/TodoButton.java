@@ -5077,13 +5077,13 @@ final class TodoButton {
     /** THROWAWAY: a finger on the mic or Send – the views' own click, so everything behind it is the app's. */
     void testTap(String what) {
         if (what.equals("open")) { show(Look.PANEL); TestLink.log("tap open: panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant()); return; } // what a tap on the round bubble does
-        if (what.equals("field")) { TestLink.log("field: " + (field == null ? "" : field.getText())); return; }
+        if (what.equals("field")) { TestLink.log("field: " + currentText()); return; }
         if (what.equals("clear")) { setText("", 0); show(Look.DOT); return; }
         View view = what.equals("mic") ? mic : sendIcon;
         boolean shown = view != null && view.isShown();
         TestLink.log("tap " + what + ": " + (view == null ? "not there" : shown ? "shown" : "not shown") + ", panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant());
         if (shown) view.performClick();
-        main.postDelayed(() -> TestLink.log("after tap " + what + ": panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", busy " + busy + ", field " + (field == null ? "-" : field.getText())), 6000);
+        main.postDelayed(() -> TestLink.log("after tap " + what + ": panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", busy " + busy + ", field " + currentText()), 6000);
     }
 
     /** THROWAWAY: what waits on this phone for the owner's tap or for the PC. */

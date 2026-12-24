@@ -260,6 +260,7 @@ async function answer(method, params, look) {
       files.set(id, wav);
       return { file: { id } };
     }
+    case 'files.uploadChunk': return params.final ? { received: params.index + 1, file: { id: 'file_' + ++next } } : { received: params.index + 1 }; // the picture that goes along with a tap on Send
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
       const wav = files.get(params.fileId);
