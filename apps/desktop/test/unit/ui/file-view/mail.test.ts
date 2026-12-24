@@ -20,6 +20,14 @@ const names = (mail: Mail): string[] => mail.files.map((file) => file.name);
 const loads = (html: string): string[] => [...html.matchAll(/(?:src|srcset|background|poster|data)\s*=\s*["']?((?!data:)[^"'\s>]+)|url\(\s*["']?((?!data:)[^"')]+)|@import\s+([^;]+)|<link[^>]+/gi)].map((match) => match[0]);
 const htmlMail = (html: string, ...more: string[]): Mail => mailOf('From: a@example.com', 'To: b@example.com', 'Content-Type: multipart/related; boundary=r', '', '--r', 'Content-Type: text/html; charset=utf-8', '', html, ...more, '--r--');
 
+test('an empty styled HTML alternative does not hide the plain text', () => {
+  const mail = mailOf('From: a@example.com', 'Content-Type: multipart/alternative; boundary=x', '',
+    '--x', 'Content-Type: text/plain', '', 'Read this', '--x', 'Content-Type: text/html', '',
+    '<style>p{color:red}</style><p>&nbsp;</p>', '--x--');
+  assert.equal(mail.html, null);
+  assert.equal(mail.text?.trim(), 'Read this');
+});
+
 test('an ordinary answer: umlauts, the euro sign, date, quote and links', () => {
   const mail = parseMail(ordinary());
   assert.equal(mail.kind, 'mail');

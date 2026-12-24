@@ -41,6 +41,8 @@ test('EPUB: protected, damaged, large, or only an embedded font marked', async (
   const protectedPart = (path: string) => added('META-INF/encryption.xml', '<enc:CipherReference URI="' + path + '"/>');
   await assert.rejects(protectedPart('page.xhtml'), /copy-protected/);
   assert.equal((await protectedPart('Fonts/book.otf')).chapters.length, 3);
+  const unstyled = await added('Book/reader.css', ' '.repeat(270_000));
+  assert.match(await chapterHtml(unstyled, 1), /Brücke/, 'the words stay when the optional stylesheet is too large');
   const book = await added('Book/text/evening.xhtml', 'z'.repeat(2_100_000));
   await assert.rejects(chapterHtml(book, 2), /too large/);
 });

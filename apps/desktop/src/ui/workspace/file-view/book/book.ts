@@ -19,7 +19,7 @@ export function relative(part: string, href = ''): string {
   } catch { return ''; }
 }
 
-export function textPart(zip: Zip, name: string, limit = 2 * 1024 * 1024) {
+export async function textPart(zip: Zip, name: string, limit = 2 * 1024 * 1024) {
   if ((zip.items.get(name)?.size ?? 0) > limit) throw large();
   return zip.text(name);
 }

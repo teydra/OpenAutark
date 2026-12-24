@@ -203,8 +203,8 @@ test('openPathLink: an offline or unlinked home PC is one toast, no tab; without
 });
 
 // 20.11.2026 (FCMWO5R5): on the phone a path to a file that is no text goes the way such an attachment goes – the PC
-// that holds it stores it (files.uploadPath, served like an attachment) and the phone saves it; the desktop keeps its tab.
-test('openPathLink: on the phone only an unsupported binary falls back to saving; documents open in the pane', async (t) => {
+// that holds it stores it (files.uploadPath, served like an attachment) and its Media tab decides by the bytes. A save is a separate tap.
+test('openPathLink: on the phone a binary or large file opens in the pane without an automatic save', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const real = rpc.call;
   t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; toasts.value = []; });
@@ -213,17 +213,11 @@ test('openPathLink: on the phone only an unsupported binary falls back to saving
   const asked: string[] = [];
   (rpc as unknown as { call: unknown }).call = async (method: string, params: { path: string }) => {
     asked.push(`${method} ${params.path}`);
-    if (method === 'files.uploadPath') throw new Error('stored, then the phone saves it');
-    const state = params.path.endsWith('.xlsx') ? 'large' : /\.(txt|html|csv|md)$/.test(params.path) ? 'text' : 'binary';
+    if (method === 'files.uploadPath') throw new Error('unexpected automatic save');
+    const state = /\.(xlsx|log)$/.test(params.path) ? 'large' : /\.(txt|html|csv|md)$/.test(params.path) ? 'text' : 'binary';
     return { path: params.path, size: 9, stamp: '1:9', state };
   };
-  const before = tabsOf('global').length;
-  await openPathLink('C:\\w\\data.bin', undefined, false);
-  assert.deepEqual(asked, ['files.readPath C:\\w\\data.bin', 'files.uploadPath C:\\w\\data.bin']);
-  assert.equal(tabsOf('global').length, before, 'no tab');
-  assert.deepEqual(toasts.value.map((toast) => [toast.title, toast.body]), [['Could not open data.bin', 'stored, then the phone saves it']], 'a failed save says so');
-  asked.length = 0;
-  for (const name of ['Vertrag.docx', 'Plan.xlsx', 'Files.zip', 'Vertrag.pdf']) {
+  for (const name of ['data.bin', 'download', 'large.log', 'Vertrag.docx', 'Plan.xlsx', 'Files.zip', 'Vertrag.pdf']) {
     const path = 'C:\\w\\' + name;
     await openPathLink(path, undefined, false);
     assert.deepEqual(lastTab(), { id: 'media:' + path, kind: 'media', path }, name);
@@ -235,7 +229,7 @@ test('openPathLink: on the phone only an unsupported binary falls back to saving
   }
   await openPathLink('C:\\w\\Report.docx', undefined, true);
   assert.equal(lastTab()?.id, 'media:C:\\w\\Report.docx', 'the desktop uses the same view');
-  assert.ok(asked.every((call) => call.startsWith('files.readPath ')), 'no automatic download for a supported format');
+  assert.ok(asked.every((call) => call.startsWith('files.readPath ')), 'no automatic download, even for an unknown format');
 });
 
 // 20.11.2026 (review): a network host the runtime has not been told yes for is one question naming the host; no opens

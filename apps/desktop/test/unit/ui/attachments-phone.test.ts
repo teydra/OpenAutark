@@ -101,6 +101,7 @@ test('17.11.2026: an agent Markdown or text attachment reads in the phone Media 
   assert.equal(textKind('image/png', 'a.md.png'), null);
   assert.equal(textKind('application/zip', 'a.zip'), null);
   const view = read('src/ui/workspace/MediaView.tsx');
+  assert.match(view, /view === 'text' \? !desktop/, 'a phone reads plain text through the byte decoder, including UTF-16');
   assert.match(view, /else if \(text\) stage = <TextStage file=\{file\} kind=\{text\} \/>;/);
   assert.match(view, /rpc\.call\('files\.read', \{ id: file\.id, maxBytes: TEXT_VIEW_MAX \}\)/);
 });

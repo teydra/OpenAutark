@@ -55,7 +55,7 @@ function fileOf(part: Part): MailFile {
 const richness = (part: Part): number => part.disposition === 'attachment' ? 0 : part.type === 'text/html' ? 2 : part.type === 'text/plain' ? 1 : part.children.reduce((most, child) => Math.max(most, richness(child)), 0);
 
 /** A page of nothing: some programs send one beside the real words. Asked only of short ones. */
-const blank = (html: string): boolean => html.length < 4000 && !/<(img|svg|i?frame|input)|background|url\(/i.test(html) && !/[^\s\u200b\ufeff]/.test(html.replace(/<(style|title)[^]*?<\/\1/gi, '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' '));
+const blank = (html: string): boolean => html.length < 4000 && !/<(img|svg|i?frame|input)|background|url\(/i.test(html) && !/[^\s\u200b\ufeff]/.test(html.replace(/<(style|title)\b[^]*?<\/\1\s*>/gi, '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' '));
 
 function takeAlternatives(part: Part, sink: Sink): void {
   const best = [2, 1].map((rank) => part.children.findLast((child) => richness(child) === rank)).find((child) => child) ?? part.children[0];

@@ -114,7 +114,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const pdfFrame = file && kind === 'pdf' && desktop ? streamUrl(file.id) : null;
   // 24.12.2026: what this tab does not draw by itself has its view in file-view; a kind neither name nor type says is found by the first bytes there
   const view = file ? viewFor(file.mime, file.name) : null;
-  const viewed = file !== null && !pdfFrame && !['image', 'video', 'audio', 'html', 'markdown', 'text'].includes(view ?? '');
+  const viewed = file !== null && !pdfFrame && (view === 'text' ? !desktop : !['image', 'video', 'audio', 'html', 'markdown'].includes(view ?? ''));
   let stage;
   if (!file) stage = failed ? <p class="pane-note">{failed}</p> : <Spinner label="Loading file" />;
   else if (viewed) stage = <FileStage file={file} way={wayToIt(file)} />;
