@@ -1,0 +1,1 @@
+My own work folders are mine to change. Before I delete or overwrite something I didn’t make, I check whose work it is and keep a copy if it may be important. That includes what a cleanup tool, an app reset or emptying the recycle bin would remove.

@@ -2,7 +2,7 @@
 // voice.pullLocal joins a running download, fetches Silero VAD along with a recognizer, reports progress
 // as 'voice.pull' events, chooses the model once installed, reports a failure as an event and an error;
 // voice.localModels marks installed models and says when the engine cannot load on this PC (instead of
-// letting the person download 154 MB first); the handlers check ids and who may download. VOICE 19.11.2026: the turn
+// letting the person download 207 MB first); the handlers check ids and who may download. VOICE 19.11.2026: the turn
 // models come on every PC.
 // Owns: these assertions only. Never: the real addon or the network.
 

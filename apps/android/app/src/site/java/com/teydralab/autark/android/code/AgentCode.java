@@ -90,6 +90,12 @@ public final class AgentCode {
         if (run != null) run.stop("cancelled", "The code was stopped on the phone.");
     }
 
+    /** A switch moved: what runs goes on only while its own company is allowed. */
+    static void recheck(Context context) {
+        CodeRun run = running(null);
+        if (run != null && !CodeSwitch.on(context, run.device)) end(run.device);
+    }
+
     /** Agents may not work on this phone any more. */
     public static void stopped() {
         CodeRun run = running(null);

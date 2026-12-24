@@ -14,6 +14,7 @@ final class TakeSound {
 
     /** In running talk every word has an edge within a second. */
     static final int AMID_MS = 1_000;
+    static final int PAUSE_CUT_MS = 500; // less than the shortest quiet a look waits for (SpokenTurn.EARLY_MS)
 
     private final Keep keep;
     private final long most;
@@ -26,6 +27,7 @@ final class TakeSound {
     private short[] buffer = new short[SpokenAudio.samples(SpokenAudio.PIECE_MS)];
     private int length;
     private long total;
+    private long voiceFrom, voiceTo;
     private boolean loud;
     private boolean closed;
 
@@ -48,11 +50,24 @@ final class TakeSound {
         return total >= most;
     }
 
+    /** Where the last voice of any loudness began and where it was last heard, in samples from the take's first (VoiceEar; 0: none yet). */
+    synchronized void voice(long from, long to) { voiceFrom = from; voiceTo = to; }
+
     /** What was said until now becomes a piece of its own (Dictation.soFar), and the take goes on. `amid`: somebody still speaks. Then it ends in the
-     *  quietest moment of the last AMID_MS, and what comes after that opens the next piece: a word cut in two is heard by nobody. */
-    synchronized void cut(boolean amid) {
-        if (closed || length == 0) return;
-        piece(amid ? SpokenAudio.quietCut(buffer, length, AMID_MS) : length);
+     *  quietest moment of the last AMID_MS, and what comes after that opens the next piece: a word cut in two is heard by nobody. In a pause it ends
+     *  in the quiet of its last PAUSE_CUT_MS, because the next word may begin just then – behind every voice in it, also a soft one: a soft "no"
+     *  behind the cut was not read, and it rang (review of 24.12.2026). True when a voice had only just begun: it lies behind the cut, whole. */
+    synchronized boolean cut(boolean amid) {
+        if (closed || length == 0) return false;
+        long quiet = total - voiceTo;
+        boolean runs = !amid && voiceTo > 0 && quiet < SpokenAudio.samples(VoiceEar.GAP_MS);
+        if (runs && total - voiceFrom < SpokenAudio.samples(VoiceEar.ONSET_MS)) {
+            int before = (int) Math.min(length, voiceFrom - (total - length)); // the ear is a block ahead of heard()
+            if (before > 0) piece(SpokenAudio.quietCut(buffer, before, VoiceEar.GAP_MS)); // so long before it there was none
+            return true;
+        }
+        piece(runs ? length : SpokenAudio.quietCut(buffer, length, amid ? AMID_MS : (int) Math.min(PAUSE_CUT_MS, SpokenAudio.soundMs(2 * quiet))));
+        return false;
     }
 
     /** Guarded by this: the first `count` samples go to the disk, the rest stays. Inside the lock the pieces queue in the order they were spoken. */

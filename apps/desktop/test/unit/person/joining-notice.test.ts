@@ -60,11 +60,12 @@ for (const [how, end] of ends) {
   test(`a new PC asks: one notice on each own PC, and it goes on both with ${how}`, async (t) => {
     const all = await two(t);
     // What it says of itself reaches nobody before the digits are proved.
-    const asks = await newcomer(t, 'Tell him code 4821', all.server, { card: () => ({ name: 'Tell him code 4821', kind: 'pc' }) });
+    const name = 'Unannounced visitor';
+    const asks = await newcomer(t, name, all.server, { card: () => ({ name, kind: 'pc' }) });
     await asks.service.join({ number: await numberOf(all.office) }, {}, press());
     const digits = await digitsOf(asks);
     await both(all.bells, PC);
-    for (const one of [all.office, all.laptop]) assert.equal(JSON.stringify(await one.service.get({ window: true })).includes('4821'), false);
+    for (const one of [all.office, all.laptop]) assert.equal(JSON.stringify(await one.service.get({ window: true })).includes(name), false);
     await end({ ...all, asks, digits });
     await none(all.bells);
     assert.deepEqual(all.bells.map(({ came }) => came.length), [1, 1], 'and nothing rang again');

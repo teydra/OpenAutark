@@ -23,7 +23,7 @@ final class VoiceEar {
     static final int HUM_MS = 400 + (int) LiveMic.REST_MS;
     /** A voice below NEAR so soon after the person is the soft end of his sentence; one that begins later is perhaps the soft
      *  beginning of the next ("oh, no wait"), for ONSET_MS, and that is over when none is heard for SOFT_MS. Shorter than GAP_MS is no gap. */
-    private static final int SOFT_MS = 300, ONSET_MS = 400, GAP_MS = 200;
+    static final int SOFT_MS = 300, ONSET_MS = 400, GAP_MS = 200;
     /** The loudest fades, about 1 dB in 5 s: a person may turn away or walk off. */
     private static final float FADE = 0.99926f;
     private static final int CONTEXT = 64, WINDOW = 256, HOP = 128, BINS = WINDOW / 2 + 1, FRAMES = 4, CELLS = 128;
@@ -112,8 +112,12 @@ final class VoiceEar {
     }
 
     /** For how many ms from here on a soft voice may still be the person, so that nothing starts that he could not take back
-     *  (SpokenTurn.soft): a whole pause after the soft end of a sentence, a moment after a voice that has just begun. 0: no such voice. */
-    long soft() { return Math.max(0, softTo - at) / 16; }
+     *  (SpokenTurn.softTo): a whole pause after the soft end of a sentence, a moment after a voice that has just begun. 0: no such voice. */
+    long softFor() { return Math.max(0, softTo - at) / 16; }
+
+    /** Where the last voice of any loudness began and where it ended or still is, in samples from the first; 0: none yet (TakeSound.voice). */
+    long voiceFrom() { return softAt == 0 ? 0 : softFrom - BLOCK; }
+    long voiceTo() { return softAt; }
 
     /** From sample `from` to `to`, counted from the first, the phone itself vibrates (WakeLine.woke). In its own microphone that can
      *  be louder than the person, and the net often takes it for a voice. A pause then begins a moment later, no more: how loud the

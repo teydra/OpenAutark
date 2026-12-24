@@ -27,7 +27,7 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
   const profile = settings.profile;
   const values = {
     name: excerpt(profile.name.trim(), 80), company: excerpt(profile.company.trim(), 120),
-   
+    devices: profile.deviceUse?.trim() ? 'yes' : '',
     secure: securityOf(settings).mode === 'secure' ? 'yes' : '', // 19.11.2026: Secure mode asks for the team's own area
   };
   const line = (start: boolean, cards = false) => {
@@ -39,11 +39,20 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
   return { start: start === answer ? '' : start, answer };
 }
 
+/** Model-only instructions for the reply to a Trust AI greeting. Never the person's own chat text. */
+export function setupBrief(s: RuntimeServices): string {
+  if (securityOf(s.settings.get()).mode !== 'trust') return '';
+  const template = (() => { try { return s.prompts?.text('onboarding') ?? ''; } catch { return ''; } })();
+  if (!template.includes('{{#brief}}')) return '';
+  return renderTemplate(template, { brief: 'yes' }).slice(0, BRIEF_MAX);
+}
+
 /**
  * The question Autark offers later (password import; the GitHub star is a feed task) – the `{{#cards}}` part of the prompt, '' when an
  * own prompt has none; offers/offers.ts shows it, to somebody new only. The greeting renders without them (`cards` empty).
  */
 export function cardsText(s: RuntimeServices): string {
+  if (s.settings.get().onboarding?.deviceSetup) return ''; // the new Trust greeting already asks about setup access
   const template = (() => { try { return s.prompts?.text('onboarding') ?? ''; } catch { return ''; } })();
   if (!template.includes('{{#cards}}')) return '';
   return renderTemplate(template.trim(), { start: '', cards: 'yes' }).trim().slice(0, BRIEF_MAX);

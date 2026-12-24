@@ -33,11 +33,11 @@ test('a speech model row: its progress, then "In use"; the hint says what keeps 
   assert.match(loading.hint, /^Downloading 42 % · Dictation/);
   assert.match(speechRowView({ ...base, model: FC, offer: offer(), engine: READY, pull: pull('unpacking', 200) }).hint, /^Unpacking…/);
   const there = speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, pull: pull('done', 200) });
-  assert.deepEqual([there.state, there.hint], ['', 'Dictation · German · 140 MB on this PC']);
+  assert.deepEqual([there.state, there.hint], ['', 'Dictation · German · 136 MB on this PC']);
   assert.equal(speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, chosen: true }).state, 'In use');
   const failed = speechRowView({ ...base, model: FC, offer: offer(), engine: READY, pull: pull('failed', 10, { error: 'FastConformer German could not be downloaded.' }) });
   assert.match(failed.hint, /^FastConformer German could not be downloaded\./);
-  assert.equal(speechRowView({ ...base, model: FC }).hint, 'Dictation · German · 108 MB download', 'the catalog fills the row meanwhile');
+  assert.equal(speechRowView({ ...base, model: FC }).hint, 'Dictation · German · 136 MB download', 'the catalog fills the row meanwhile');
   assert.match(speechRowView({ ...base, model: FC, offer: offer({ fit: 'too-big' }), engine: READY }).hint, /^Too big for this PC/);
   const engine = speechRowView({ ...base, model: FC, offer: offer(), engine: { ready: false, error: 'no sherpa' } });
   assert.match(engine.hint, /^Cannot run on this PC · Dictation/);

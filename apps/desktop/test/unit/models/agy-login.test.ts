@@ -180,9 +180,9 @@ test('speech to text order: the ChatGPT plan first, then the login, and before a
   const f = await fake();
   try {
     f.mode('heard');
-    assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'local'], 'a service that bills nothing comes first');
-    assert.deepEqual(hearingOrder('auto', true), ['plan', 'listener', 'login', 'service', 'local']);
-    assert.deepEqual(hearingOrder('antigravity'), ['login', 'listener', 'service', 'local']);
+    assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'linked', 'local'], 'a service that bills nothing comes first');
+    assert.deepEqual(hearingOrder('auto', true), ['plan', 'listener', 'login', 'service', 'linked', 'local']);
+    assert.deepEqual(hearingOrder('antigravity'), ['login', 'listener', 'service', 'linked', 'local']);
     assert.deepEqual(hearingOrder('local'), ['local']);
     const withPlan = hearing(f, { accounts: [GOOGLE, PLAN], plan: async () => ({ text: 'by the plan' }) });
     assert.equal((await withPlan.stt.hearFile(FILE_ID, { purpose: 'file' })).by, 'plan');
