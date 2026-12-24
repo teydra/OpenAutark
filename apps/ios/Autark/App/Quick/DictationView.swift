@@ -35,9 +35,21 @@ final class Dictation: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var clientId = ""
     @Published private(set) var ready = false
     @Published private(set) var hasMore = false
+    @Published private(set) var takeLabel = ""
     /// A permission reply or a slow post belongs to exactly one appearance, even if SwiftUI reuses this object.
     private(set) var sheet: UUID?
     private let kept: KeptDictations
+
+    /// Snapshot when rendering the buttons. An interruption can offer a different take before a tap's Task runs.
+    struct Target: Equatable {
+        let sheet: UUID
+        let clientId: String
+    }
+
+    var target: Target? {
+        guard let sheet, let id = recording ? clientId : take?.clientId else { return nil }
+        return Target(sheet: sheet, clientId: id)
+    }
 
     init(kept: KeptDictations? = nil) {
         self.kept = kept ?? Dictation.keptOnPhone()
@@ -87,18 +99,31 @@ final class Dictation: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private func offer(prefer id: String? = nil, next: Bool = false) {
         let unsent = kept.unsent()
         hasMore = unsent.count > 1
-        if next, let index = unsent.firstIndex(where: { $0.clientId == take?.clientId }) {
-            take = unsent[(index + 1) % unsent.count]
-        } else {
-            take = unsent.first { $0.clientId == id } ?? unsent.first
+        guard !unsent.isEmpty else {
+            take = nil
+            takeLabel = ""
+            ready = false
+            line = "Tap the microphone to speak."
+            return
         }
-        ready = take.map { Self.playable($0.file) } ?? false
-        guard let take = take else { line = "Tap the microphone to speak."; return }
+        let index: Int
+        if next, let current = unsent.firstIndex(where: { $0.clientId == take?.clientId }) {
+            index = (current + 1) % unsent.count
+        } else {
+            index = unsent.firstIndex { $0.clientId == id } ?? 0
+        }
+        let selected = unsent[index]
+        take = selected
+        // Keep the label separate from status and error messages, even for two unreadable takes.
+        let date = try? selected.file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        takeLabel = "Recording \(index + 1) of \(unsent.count) · #\(selected.clientId.suffix(5))"
+            + (date.map { "\n" + $0.formatted(date: .abbreviated, time: .standard) } ?? "")
+        ready = Self.playable(selected.file)
         guard ready else {
             line = "This recording cannot be played. It stays on the phone. Tap the microphone for a new one."
             return
         }
-        line = "Not sent yet: a dictation of \(take.seconds) s" + (hasMore ? ", and \(unsent.count - 1) more" : "") + ". Send it, discard it, or tap the microphone for a new one."
+        line = "Not sent yet: a dictation of \(selected.seconds) s. Send it, discard it, or tap the microphone for a new one."
     }
 
     func nextTake() {
@@ -190,40 +215,38 @@ final class Dictation: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
     /// The take as a task: kept in the inbox with the take's client id (the recording file goes then; the inbox holds its copy), sent
     /// at once when the PC answers. Only the sheet that initiated it may be dismissed or release its screen lock.
-    func send(from sheet: UUID,
+    func send(_ target: Target,
               post: @MainActor (String, [OutFile], String, @Sendable () -> Void) async throws -> Bool = QuickCenter.post) async -> Bool {
-        guard self.sheet == sheet, !busy else { return false }
-        if recording {
-            stop()
-            guard take?.clientId == clientId else { return false } // stopped before a word: never an older one in its place
-        }
-        guard let take = take else { line = "Nothing recorded yet."; return false }
+        guard self.target == target, !busy else { return false }
+        if recording { stop() }
+        // stop() itself can also fall back to an older take when the requested recording was empty.
+        guard let take, take.clientId == target.clientId else { return false }
         guard ready, Self.playable(take.file), let data = try? Data(contentsOf: take.file), !data.isEmpty else {
             ready = false
             line = "This recording could not be read. It stays on the phone."
             return false
         }
         busy = true
-        defer { if self.sheet == sheet { busy = false } }
+        defer { if self.sheet == target.sheet { busy = false } }
         line = "Sending to Autark…"
         do {
             let audio = OutFile(name: QuickSend.dictationName(seconds: take.seconds), mime: "audio/wav", data: Bytes(data))
             let went = try await post("", [audio], take.clientId, { [kept] in kept.drop(take.clientId) })
-            guard self.sheet == sheet else { return false }
+            guard self.sheet == target.sheet else { return false }
             self.take = nil
             line = went ? "Sent to Autark as a task." : QuickCenter.keptNote
             return true
         } catch {
-            guard self.sheet == sheet else { return false }
+            guard self.sheet == target.sheet else { return false }
             line = (error as? AutarkError)?.message ?? error.localizedDescription
             return false
         }
     }
 
     /// Only the explicit destructive button discards an unsent take.
-    func discard() {
-        guard !recording, !busy, let take else { return }
-        kept.drop(take.clientId)
+    func discard(_ target: Target) {
+        guard self.target == target, !recording, !busy else { return }
+        kept.drop(target.clientId)
         offer()
     }
 }
@@ -233,6 +256,7 @@ struct DictationView: View {
     @StateObject private var dictation = Dictation()
 
     var body: some View {
+        let target = dictation.target
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
@@ -243,13 +267,17 @@ struct DictationView: View {
                 }
                 .accessibilityLabel(dictation.recording ? "Stop" : "Record")
                 .disabled(dictation.busy)
-                Text(dictation.recording ? "\(dictation.seconds) s" : " ").font(.title3.monospacedDigit())
-                Text(dictation.line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if dictation.take != nil {
+                    Text(dictation.takeLabel).font(.headline).multilineTextAlignment(.center)
+                } else {
+                    Text(dictation.recording ? "\(dictation.seconds) s" : " ").font(.title3.monospacedDigit())
+                }
+                Text(dictation.line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if dictation.take != nil, let target {
                     if dictation.hasMore {
                         Button("Next unsent recording", action: dictation.nextTake).disabled(dictation.busy)
                     }
-                    Button("Discard", role: .destructive, action: dictation.discard).disabled(dictation.busy)
+                    Button("Discard", role: .destructive) { dictation.discard(target) }.disabled(dictation.busy)
                 }
                 Spacer()
             }
@@ -265,9 +293,9 @@ struct DictationView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Senden") {
-                        guard let sheet = dictation.sheet else { return }
+                        guard let target else { return }
                         Task { [dictation] in
-                            if await dictation.send(from: sheet), dictation.sheet == sheet { model.dictating = false }
+                            if await dictation.send(target), dictation.sheet == target.sheet { model.dictating = false }
                         }
                     }
                     .disabled(dictation.busy || (!dictation.recording && !dictation.ready))
