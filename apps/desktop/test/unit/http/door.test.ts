@@ -12,7 +12,7 @@ import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { createPhoneNets, type PhoneNet, type PhoneNets } from '../../../src/runtime/devices/phone-nets.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { ADDRESS_SOCKETS, DOOR_ASKERS, DOOR_ASKS, DOOR_MS, DOOR_TRIES, Door } from '../../../src/runtime/http/door.ts';
+import { ADDRESS_SOCKETS, DOOR_ASKERS, DOOR_ASKS, DOOR_MS, DOOR_SOCKETS, DOOR_TRIES, Door } from '../../../src/runtime/http/door.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
 import { until } from '../phones/rig.ts';
@@ -72,9 +72,10 @@ const listens = (address: string): Promise<boolean> => new Promise((resolve) => 
   socket.on('error', () => resolve(false));
 });
 
-/** A connection that says `words` (or nothing) and never answers: the first line it hears, and when it is cut. */
-function stranger(t: TestContext, address: string, words?: string): { said: Promise<string>; cut: Promise<true>; gone: () => boolean } {
-  const socket = net.connect(portOf(address), '127.0.0.1', () => { if (words) socket.write(words); });
+/** A connection that says `words` (or nothing) and never answers: the first line it hears, and when it is cut. `from`: another
+ * of this computer's own 127.x addresses, as a second device in the network would have. */
+function stranger(t: TestContext, address: string, words?: string, from = '127.0.0.1'): { said: Promise<string>; cut: Promise<true>; gone: () => boolean } {
+  const socket = net.connect({ port: portOf(address), host: '127.0.0.1', localAddress: from }, () => { if (words) socket.write(words); });
   let gone = false;
   t.after(() => { socket.destroy(); });
   socket.on('error', () => undefined);
@@ -145,7 +146,10 @@ test('a key gets three doors without a link, then none until this phone has othe
   a.take([WIFI, { name: 'rmnet0', kind: 'cellular', addresses: ['10.1.2.3/30'] }]);
   assert.equal(await round(), 0, 'mobile data coming up is no other network to open in');
   a.take([WIFI, { name: 'ap0', kind: 'hotspot', addresses: ['192.0.2.1/24'] }]);
-  assert.equal(await round(), 1);
+  for (let i = 0; i < DOOR_TRIES; i++) assert.equal(await round(), 1);
+  assert.equal(await round(), 0);
+  a.take([{ ...WIFI, gateway: '127.0.0.253' }, { name: 'ap0', kind: 'hotspot', addresses: ['192.0.2.1/24'] }]);
+  assert.equal(await round(), 1, 'another Wi-Fi that gave this phone the same address');
 });
 
 test('a link takes the doors before it off the count', async (t) => {
@@ -175,7 +179,7 @@ test('a PC opens no door', async (t) => {
 test('without a common network, or with one no door belongs in, the answer is empty', async (t) => {
   const a = await runtime(t), b = await a.phone('B');
   assert.deepEqual(await b.ask(['192.168.1.0/24']), NOTHING);
-  assert.deepEqual(await b.ask(['0.0.0.0/0', '::/0', '::1/128']), NOTHING, 'a net that names every address is none');
+  assert.deepEqual(await b.ask(['0.0.0.0/0', '126.0.0.0/7', '::/0', '::1/128']), NOTHING, 'a net that names every address, or half the world, is none');
   assert.deepEqual(await b.ask([]), NOTHING);
   for (const kind of ['cellular', 'vpn', 'other'] as const) {
     a.app.list = [{ ...WIFI, kind }];
@@ -242,6 +246,26 @@ test('silent connections: four of an address have a seat, and closing the door e
   assert.deepEqual(silent.map((each) => each.gone()), Array(ADDRESS_SOCKETS).fill(false));
   assert.equal(await soon(Promise.all(silent.map((each) => each.cut)).then(() => true)), true, 'and with the door all of them are gone');
   await until(() => a.held() === 0, 'awake to be given back');
+});
+
+test('eight connections for the whole door, whatever addresses they come from', { skip: process.platform === 'darwin' && 'a Mac has only 127.0.0.1' }, async (t) => {
+  const a = await runtime(t, { openMs: 2_000 }), b = await a.phone('B');
+  const [address] = (await b.ask()).addresses;
+  const seated = [];
+  for (let i = 0; i < DOOR_SOCKETS; i++) { seated.push(stranger(t, address!, undefined, i < ADDRESS_SOCKETS ? '127.0.0.2' : '127.0.0.3')); await delay(20); }
+  const ninth = stranger(t, address!, undefined, '127.0.0.4');
+  assert.equal(await soon(ninth.cut, 500), true, 'a third address gets no seat any more');
+  assert.deepEqual(seated.map((each) => each.gone()), Array(DOOR_SOCKETS).fill(false));
+});
+
+test('asking again for a network where nothing can listen leaves the door that stands for this phone', async (t) => {
+  const hotspot: PhoneNet = { name: 'ap0', kind: 'hotspot', addresses: ['192.0.2.1/24'] };
+  const a = await runtime(t, { list: [WIFI, hotspot], openMs: 3_000 }), b = await a.phone('B');
+  const first = await b.ask();
+  assert.equal(first.addresses.length, 1);
+  assert.deepEqual(await b.ask(['192.0.2.0/24']), NOTHING);
+  assert.equal(await listens(first.addresses[0]!), true, 'its time is not over and nobody is linked');
+  assert.deepEqual((await b.ask()).addresses, first.addresses);
 });
 
 test('an address nothing can listen on is left out; without any the answer is empty', async (t) => {

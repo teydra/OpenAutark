@@ -141,14 +141,15 @@ export class Door implements DoorApi {
     // before anything opens: an opening nobody asked for would never close
     if (!asks?.has(key) && (tries >= DOOR_TRIES || (asks?.size ?? 0) >= DOOR_ASKERS)) return nothing();
     const opening = this.opening ??= { at: new Map(), asks: new Map(), sockets: new Set(), release: this.deps.keepAwake('a phone connects directly') };
-    if (!opening.asks.has(key)) {
+    const added = !opening.asks.has(key);
+    if (added) {
       this.tries.set(key, tries + 1);
       const timer = setTimeout(() => this.leave(opening, key, 'its time is over'), this.openMs);
       opening.asks.set(key, { ends: performance.now() + this.openMs, timer });
     }
     await Promise.all(mine.map((address) => this.listen(opening, address)));
     const standing = this.opening === opening ? this.standing(key, mine.map((address) => `${address}/32`)) : undefined;
-    if (!standing) this.leave(opening, key, 'no address to listen on');
+    if (!standing && added) this.leave(opening, key, 'no address to listen on'); // asked again for another network: the door it was given stays
     return standing ?? nothing();
   }
 
