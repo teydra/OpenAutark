@@ -25,8 +25,11 @@ final class NetList {
         Known(String kind, String gateway) { this.kind = kind; this.gateway = gateway; }
     }
 
-    /** No network of Android's own stands on the interface a phone gives its Wi-Fi on with; its name says so. A mobile network is not taken for one: that one may have a 10.x address too. */
-    private static final Pattern HOTSPOT = Pattern.compile("(?:wlan|swlan|ap|softap)\\d+");
+    /**
+     * No network of Android's own stands on the interface a phone gives its Wi-Fi on with; its name says so (on two bands at once it is a
+     * bridge, "ap_br_" and the first interface). A mobile network is not taken for one: that one may have a 10.x address too.
+     */
+    private static final Pattern HOTSPOT = Pattern.compile("(?:ap_br_)?(?:wlan|swlan|ap|softap)\\d+");
     /** What the runtime takes, too; with it nothing in the list needs a JSON escape. */
     private static final Pattern NAME = Pattern.compile("[\\w.:-]{1,32}"), ADDRESS = Pattern.compile("[0-9A-Fa-f.:]+");
 
@@ -34,21 +37,30 @@ final class NetList {
 
     /** Every interface that is up, with its addresses and their prefix ("192.168.1.23/24"), by name; loopback is none. Null: they could not be read. */
     static Map<String, List<String>> up() {
+        try { return each(NetworkInterface.getNetworkInterfaces(), NetList::add); }
+        catch (SocketException | RuntimeException e) { return null; } // a phone that does not say
+    }
+
+    /** Puts one interface into the list, if it belongs there. */
+    interface Reader<T> { void add(T one, Map<String, List<String>> found) throws SocketException; }
+
+    /** All of them, read one by one. One that leaves while it is read (a change of network is just when that happens) is no network any more: the others still count. */
+    static <T> Map<String, List<String>> each(Enumeration<T> all, Reader<T> reader) {
         Map<String, List<String>> found = new LinkedHashMap<>();
-        try {
-            Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
-            while (all != null && all.hasMoreElements()) {
-                NetworkInterface one = all.nextElement();
-                if (!one.isUp() || one.isLoopback()) continue;
-                List<String> addresses = new ArrayList<>();
-                for (InterfaceAddress at : one.getInterfaceAddresses()) {
-                    String address = text(at.getAddress());
-                    if (address != null && at.getNetworkPrefixLength() >= 0) addresses.add(address + "/" + at.getNetworkPrefixLength());
-                }
-                if (!addresses.isEmpty()) found.put(one.getName(), addresses);
-            }
-        } catch (SocketException | RuntimeException e) { return null; } // an interface that left meanwhile, or a phone that does not say
+        while (all != null && all.hasMoreElements()) {
+            try { reader.add(all.nextElement(), found); } catch (SocketException left) { /* the next one */ }
+        }
         return found;
+    }
+
+    private static void add(NetworkInterface one, Map<String, List<String>> found) throws SocketException {
+        if (!one.isUp() || one.isLoopback()) return;
+        List<String> addresses = new ArrayList<>();
+        for (InterfaceAddress at : one.getInterfaceAddresses()) {
+            String address = text(at.getAddress());
+            if (address != null && at.getNetworkPrefixLength() >= 0) addresses.add(address + "/" + at.getNetworkPrefixLength());
+        }
+        if (!addresses.isEmpty()) found.put(one.getName(), addresses);
     }
 
     /**
