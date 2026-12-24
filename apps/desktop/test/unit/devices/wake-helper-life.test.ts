@@ -79,7 +79,7 @@ test('keepWakeFile: written at start, again after a device change (bundled, only
     write: (_dir, file) => { writes.push(file); return Boolean(file); },
     timers: { set: (fn, ms) => { assert.equal(ms, WAKE_KEEP_DELAY_MS); timers.push(fn); return timers.length; }, clear: () => undefined },
   });
-  assert.deepEqual(writes, [undefined], 'nobody linked yet: no file (removed)');
+  assert.deepEqual(writes.map((file) => file?.pins), [[]], '12.1.21: nobody linked yet: the file is there, and names nobody who could wake this PC');
   const record = tower();
   new DevicesRepo(s.db).upsert(record as never);
   bus.emit('device.upserted', record as never);

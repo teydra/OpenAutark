@@ -560,7 +560,7 @@ for (const twin of ['native', 'node'] as const) {
     await startedOnce(open);
     const later = await session(t, { twin, unlinked: true });
     const due = Date.now() + 9_000;
-    put(later, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() });
+    put(later, 'run-state.json', { state: 'quit', by: 'person', at: LONG_AGO }); // a due time waits five minutes after the person's quit
     put(later, 'work-state.json', workState(false, due));
     startHelper(later);
     await waitFor('its mark', () => existsSync(path.join(later.data, 'sleeper.json')), 20_000);
