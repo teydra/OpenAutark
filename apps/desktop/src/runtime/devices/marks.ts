@@ -171,6 +171,9 @@ export class DeviceMarks {
 
   private rows(numbers: Numbers, key: string): DeviceEntry[] { return numbers.devices({ withRemoved: true }).filter((device) => device.key === key); }
 
+  /** When this key first came in: one paired again under it is no later entry, because another PC may not have heard of that yet. */
+  private came(numbers: Numbers, key: string): { key: string; addedAt: number } { return { key, addedAt: Math.min(...this.rows(numbers, key).map((row) => row.addedAt)) }; }
+
   /** The key of the row that took the place of this key's present one, listed here or not. */
   private into(numbers: Numbers | undefined, key: string): string | undefined {
     const kept = this.of(key);
@@ -350,11 +353,11 @@ export class DeviceMarks {
     if (!others.length) return true;
     const pair = `${old.key}|${kept.key}`;
     const now = this.deps.clock.now();
-    if (now < (this.asked.get(pair) ?? -Infinity) + ASK_AGAIN_MS || !others.every((pc) => pc.ref !== undefined && this.deps.mesh.online(pc.ref))) return false;
+    if (Math.abs(now - (this.asked.get(pair) ?? -Infinity)) < ASK_AGAIN_MS || !others.every((pc) => pc.ref !== undefined && this.deps.mesh.online(pc.ref))) return false;
     this.asked.set(pair, now);
     void Promise.all(others.map((pc) => this.ask(pc.ref!, old.key!, kept.key!))).then((words) => {
       if (words.every(Boolean) && !this.stopped) this.merge(pair);
-    }).catch((error: unknown) => this.deps.log.debug('one device keeps both entries: a PC gave no word', { error: String((error as Error)?.message ?? error) }));
+    }).catch((error: unknown) => this.deps.log.debug('one device keeps both entries for now', { error: String((error as Error)?.message ?? error) }));
     return false;
   }
 
@@ -391,7 +394,7 @@ export class DeviceMarks {
       const old = liveDevice(numbers, end);
       const kept = liveDevice(numbers, into);
       if (!old?.ref || !kept?.ref || !saysRemoved(numbers.user(self.user), old)) continue; // a CEO's device does it
-      if (cameLater({ addedAt: old.addedAt, key: end }, { addedAt: kept.addedAt, key: into }) && agreed !== `${end}|${into}` && !this.agreed(numbers, old, kept)) continue;
+      if (cameLater(this.came(numbers, end), this.came(numbers, into)) && agreed !== `${end}|${into}` && !this.agreed(numbers, old, kept)) continue;
       if (old.kind === 'pc' && !this.deps.agentsFollow(old.ref, kept.ref)) continue;
       if (this.into(numbers, end) !== into) this.went(end, into, old);
       this.deps.log.info('one device had two entries: the one it no longer uses ends', { kind: old.kind, ended: old.n, stays: kept.n });

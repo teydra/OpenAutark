@@ -55,12 +55,13 @@ function left(old: TwinRow, kept: TwinRow): boolean {
   return kept.linkedAt > Math.max(old.addedAt, old.knownAt ?? 0) + SETTLE_MS;
 }
 
-/** Whether `one` came after `other`: read from the lists alone, so it is the same answer on every PC. */
+/** Whether `one` came after `other`, by when each key first came in (marks.ts came): read from the lists alone, so it is the same answer on every PC. */
 export const cameLater = (one: Pick<TwinRow, 'addedAt' | 'key'>, other: Pick<TwinRow, 'addedAt' | 'key'>): boolean =>
   one.addedAt > other.addedAt || (one.addedAt === other.addedAt && one.key > other.key);
 
-/** Whether `row` stays beside `other` whatever comes, also if the device turns up on `other` this moment. */
-export const staysBeside = (row: TwinRow, other: TwinRow, now: number): boolean => row.self === true || !left({ ...row, online: false }, { ...other, linkedAt: now + 1 });
+/** Whether `row` stays beside `other` whatever comes, also if the device turns up on `other` this moment. One no use is known of may go later. */
+export const staysBeside = (row: TwinRow, other: TwinRow, now: number): boolean =>
+  row.self === true || ((row.linkedAt ?? row.seenAt) !== undefined && !left({ ...row, online: false }, { ...other, linkedAt: now + 1 }));
 
 /** The rows that end, each with the row that stays for the same device; the same answer on every PC that knows the same. */
 export function mergesOf(rows: readonly TwinRow[]): Merge[] {

@@ -10,6 +10,7 @@ import { EVERY_LINK } from '../../../src/runtime/devices/mesh.ts';
 import { cameLater, SETTLE_MS, staysBeside, type TwinRow } from '../../../src/runtime/devices/twins.ts';
 import { markOf } from '../../../src/shared/company/index.ts';
 import { apart, join, level, link, makePc, pair, phonesOf, row, together, unlink, type Pc } from './pcs.ts';
+import { phoneKeys } from './phone.ts';
 import { World } from './rig.ts';
 
 const MINUTE = 60_000;
@@ -23,14 +24,29 @@ async function twice() {
   const laptop = await makePc(world, 'Laptop', 'http://10.0.0.3:47812');
   await join(laptop, desk);
   const mark = await markOf('android', 'one');
-  const first = await pair(desk, { about: { mark } });
+  const keys = phoneKeys();
+  const first = await pair(desk, { about: { mark }, keys });
   await level(desk, laptop);
   later(MINUTE, desk, laptop);
   const second = await pair(laptop, { about: { mark } });
   await level(desk, laptop);
   assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]], 'both PCs list both');
   later(SETTLE_MS + MINUTE, desk, laptop);
-  return { world, desk, laptop, mark, first, second };
+  return { world, desk, laptop, mark, keys, first, second };
+}
+
+/** From now on this PC answers a question about two entries with what `reply` makes of its own answer; how often it was asked. */
+function answering(pc: Pc, reply: (own: { ok: boolean; keeps?: boolean }) => unknown): { asked: number } {
+  const marks = pc.entries!.marks as unknown as { hear(params: unknown, from: string): void; word(ask: unknown): { keeps?: boolean } };
+  const count = { asked: 0 };
+  pc.dev.mesh.register(MARKS_METHOD, async (params, from) => {
+    const { ask } = params as { ask?: unknown };
+    marks.hear(params, from);
+    if (!ask) return { ok: true };
+    count.asked += 1;
+    return reply({ ok: true, ...marks.word(ask) });
+  }, EVERY_LINK);
+  return count;
 }
 
 test('both entries of one phone link at the same moment, each with another PC: one is left, on both', async () => {
@@ -61,16 +77,65 @@ test('the later entry that nothing uses still goes – once the other PC can be 
   assert.deepEqual(listed(desk, laptop), [[first], [first]]);
 });
 
-test('a PC that does not know the question gives no word: both entries stay', async () => {
+for (const [what, answer] of [['does not know the question', { ok: true }], ['says no', { ok: true, keeps: false }]] as const) {
+  test(`a PC that ${what}: both entries stay, and a minute later it is asked again`, async () => {
+    const { desk, laptop, mark, first, second } = await twice();
+    let agrees = false;
+    const count = answering(laptop, (own) => (agrees ? own : answer));
+    await link(desk, first, mark);
+    await level(desk, laptop);
+    assert.equal(count.asked, 1, 'it was asked, once');
+    assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]]);
+    await link(desk, first, mark);
+    assert.equal(count.asked, 1, 'and not at every link');
+    agrees = true;
+    later(MINUTE, desk, laptop);
+    await link(desk, first, mark);
+    await level(desk, laptop);
+    assert.equal(count.asked, 2);
+    assert.deepEqual(listed(desk, laptop), [[first], [first]]);
+  });
+}
+
+test('a clock that was far ahead when it asked and is right again does not keep the question from being asked', async () => {
+  const { desk, laptop, mark, first } = await twice();
+  const count = answering(laptop, () => ({ ok: true }));
+  later(24 * 60 * MINUTE, desk);
+  await link(desk, first, mark);
+  assert.equal(count.asked, 1);
+  later(-24 * 60 * MINUTE + 2 * MINUTE, desk);
+  await link(desk, first, mark);
+  assert.equal(count.asked, 2);
+});
+
+test('the phone turns up on the later entry right after that PC gave its word: the first one stays, on both', async () => {
   const { desk, laptop, mark, first, second } = await twice();
-  let asked = 0;
-  laptop.dev.mesh.register(MARKS_METHOD, async (params) => { if ((params as { ask?: unknown }).ask) asked += 1; return { ok: true }; }, EVERY_LINK);
+  const count = answering(laptop, async (own) => {
+    assert.equal(own.keeps, true, 'it will keep the first one');
+    await link(laptop, second, mark);
+    return own;
+  });
   await link(desk, first, mark);
   await level(desk, laptop);
-  assert.equal(asked, 1, 'it was asked, once');
-  assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]]);
-  await link(desk, first, mark);
-  assert.equal(asked, 1, 'and not at every link');
+  assert.ok(count.asked > 0);
+  assert.ok(phonesOf(laptop).includes(first), 'it keeps its word');
+  assert.deepEqual(phonesOf(desk), phonesOf(laptop));
+});
+
+test('the first entry was paired again under its key at a PC the other one does not reach: one is left', async () => {
+  const { desk, laptop, mark, keys, first, second } = await twice();
+  await apart(desk, laptop);
+  const fresh = await pair(desk, { about: { mark }, keys });
+  assert.notEqual(fresh, first);
+  later(SETTLE_MS + MINUTE, desk, laptop);
+  await link(desk, fresh, mark);
+  assert.deepEqual(phonesOf(desk), [second, fresh], 'its key came first, also under its new number: the other one is not ended alone');
+  later(MINUTE, desk, laptop);
+  await link(laptop, second, mark);
+  assert.deepEqual(phonesOf(laptop), [second]);
+  later(MINUTE, desk, laptop);
+  await together(desk, laptop);
+  assert.deepEqual(listed(desk, laptop), [[second], [second]]);
 });
 
 test('a phone that stands twice: the other PCs hear at once that a link began, and keep that entry', async () => {
@@ -99,6 +164,7 @@ test('which entry came later is the same everywhere, and a PC gives its word onl
 
   const now = 1000 + 5 * SETTLE_MS;
   assert.equal(staysBeside(one, two, now), false, 'never used here: it would go as soon as the other one links');
+  assert.equal(staysBeside(one, two, 1001), false, 'never used here, only too new to go yet: no word on that');
   assert.equal(staysBeside({ ...one, linkedAt: 1000 + SETTLE_MS }, two, now), false, 'used only while the other one was new');
   assert.equal(staysBeside({ ...one, linkedAt: 1000 + SETTLE_MS, online: true }, two, now), false, 'a link that is open now ends some day');
   assert.equal(staysBeside({ ...one, linkedAt: 1001 + SETTLE_MS }, two, now), true);
