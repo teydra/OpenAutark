@@ -9,6 +9,7 @@ export const SAID = {
   unreadable: 'It cannot be read now.',
   busy: 'It is in use by another program.',
   away: 'No device that has this version can be reached now.',
+  idle: 'This folder does not run there now.',
   internet: 'Without a direct link between the devices, about 45 MB of files go over the internet per day. This one comes on one of the next days, or at once when both devices are in the same Wi-Fi or on one phone’s hotspot.',
   lists: 'Without a direct link between the devices, about 45 MB of files go over the internet per day, and today they are used up. What changed on this device since then comes tomorrow, or at once when both devices are in the same Wi-Fi or on one phone’s hotspot.',
   broken: 'It changed while it was on its way.',

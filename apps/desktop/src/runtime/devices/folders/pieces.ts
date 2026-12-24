@@ -4,12 +4,14 @@
 // - Over the meeting server only the day's allowance goes (allowance.ts); the asker hears why the rest waits.
 // Owns: this way. Never: decides what is wanted (engine.ts), or keeps a content.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Piece } from '../files/index.ts';
 import { selfId } from '../sync/home.ts';
 import { allowanceOf, type Allowance } from './allowance.ts';
 import type { Engine } from './engine.ts';
 import type { Way } from './phone-source.ts';
+import { SAID } from './said.ts';
 import type { FolderStore } from './store.ts';
 
 const ASK_MS = 60_000;
@@ -71,7 +73,11 @@ export class Pieces {
       const near = await own?.piece(sha, offset).catch(() => undefined); // it rests: the phone still has it
       if (near) return near;
       if (own?.brings(sha)) return 'later';
-      return over(phone, async () => this.d.engine(folder, member)?.piece(sha, offset));
+      return over(phone, async () => {
+        const engine = this.d.engine(folder, member);
+        if (!engine) throw new WorkforceError('unavailable', SAID.idle); // true for all of its files, so nobody asks for each
+        return engine.piece(sha, offset);
+      });
     });
   }
 
