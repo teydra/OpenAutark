@@ -11,10 +11,12 @@
 // - library   signatures on which libraries do not agree. Keys and signatures here pass `spelling`, and still only the ordinary one
 //             holds: the app refuses the others by itself, also with a library that says yes to all of them. `exact`: what a
 //             library says that compares both sides as they are (the PC's does)
-// - takes     what a device makes of a list from another one (`list`: the numbers it holds then, `refused`: how many did not hold;
-//             null: it takes nothing)
+// - points    bytes that lie in the main group of the curve (`inside`) and bytes that do not (`outside`)
+// - takes     what a device makes of a list from another one (`list`: the numbers it holds then, `refused`: how many were looked at
+//             and did not hold, `stopped`: too many of them, so the looking ended; null: it takes nothing)
 // - joins     what a device makes of the first list it gets (`held`: its own from before, `told`: what others answered): the numbers
 //             it holds then, or "refused" (no list for it), or "removed" (it or the one that let it in is out)
+// - looks     in takes, joins and hears: how often the library may be asked about a signature at most
 // - gives     what `me` says to `to` when they meet: a list, a notice, or null for nothing
 // - hears     what a device that is told it is out makes of it (the numbers it holds then; null: nothing changes)
 // - asks      the question before a removal, and the removal for the ticks
@@ -30,15 +32,15 @@ import { fingerprintOf, fromB64url } from '../../src/runtime/devices/keys.ts';
 import {
   addText, entryOk, fallsWith, firstList, firstText, give, hear, idOf, isJoin, isKey, isSig, joinList, joinText, longOf, noticeFor, openText, personNumberOf, proofOf,
   proofOk, removalOf, removeText, standingOf, take,
-  type Entries, type Entry,
+  type Entries, type Entry, type Verify,
 } from '../../src/shared/person/index.ts';
 import { add, joinOf, key, leave, listOf, open, remove, said, verify, type Key } from '../unit/person/people.ts';
-import { besideThePoint, fromPointOne, mixedKey, withOrder } from './odd-signatures.ts';
+import { inMainGroup } from '../../src/shared/person/main-group.ts';
+import { atOrder, besideThePoint, fromPointOne, mixedKey, orderOf, pointCases, SMALL_ONES, withOrder } from './odd-signatures.ts';
 
 export const PERSON_VECTORS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'person-v1.json');
 
 const R = key('R');
-const ORDERS = [2, 4, 8] as const;
 const NAMES = ['R', 'R2', 'A', 'B', 'C', 'D', 'E', 'N', 'P', 'T', 'U', 'X'];
 const nameOf = (pub: string): string => NAMES.find((name) => key(name).pub === pub) ?? pub;
 const sorted = (pubs: Iterable<string>): string[] => [...pubs].map(nameOf).sort();
@@ -47,6 +49,13 @@ const sorted = (pubs: Iterable<string>): string[] => [...pubs].map(nameOf).sort(
 const opened = (root: string, by: Key, first: string): Entry => ({ t: 'open', root, key: first, yes: R.sign(openText(root, first)), sig: by.sign(firstText(root, first)) });
 const added = (by: Key, pub: string, join = joinOf('A B')): Entry => ({ t: 'add', root: R.pub, by: key('A').pub, key: pub, join, yes: key('A').sign(addText(R.pub, key('A').pub, pub, join)), sig: by.sign(joinText(R.pub, key('A').pub, pub, join)) });
 const removed = (by: Key, out: string[], stay: string[] = []): Entry => ({ t: 'remove', root: R.pub, by: by.pub, out, stay, sig: by.sign(removeText(R.pub, by.pub, out, stay)) });
+/** The same entry, but the last signature in it is none of the one who has to sign. */
+const wrong = (entry: Entry): Entry => ({ ...entry, sig: key('X').sign('another text') });
+/** The library, and how often it was asked. */
+function counted(): { ask: Verify; looks: () => number } {
+  let looks = 0;
+  return { ask: (...given) => { looks++; return verify(...given); }, looks: () => looks };
+}
 /** Spelled like a key, but no point of the curve. */
 const NO_POINT = `Ag${'A'.repeat(41)}`;
 
@@ -152,16 +161,23 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'an ordinary one', key: A, text, sig, exact: true, holds: true },
     { why: 'the group order added to the second half', key: A, text, sig: withOrder(sig), exact: false, holds: false },
     { why: 'it begins with bytes that are no point of the curve', key: A, text, sig: startsWith(sig, NO_POINT), exact: false, holds: false },
-    ...ORDERS.flatMap((order) => [
-      { why: `a point of order ${order} added to the point it begins with: only a library that multiplies by 8 takes it`, key: A, text, sig: besideThePoint(key('A'), text, order), exact: false, holds: false },
-      { why: `a key with a point of order ${order} added, where that point falls out: every library takes it`, ...mixedKey(key('A'), leaveOf, true, order), exact: true, holds: false },
-      { why: 'the same key, where it does not: only a library that multiplies by 8 takes it', ...mixedKey(key('A'), leaveOf, false, order), exact: false, holds: false },
+    ...SMALL_ONES.map((one, i) => ({ one, point: `${i < 3 ? 'a' : 'another'} point of order ${orderOf(one)}` })).flatMap(({ one, point }) => [
+      { why: `${point} added to the point it begins with: only a library that multiplies by 8 takes it`, key: A, text, sig: besideThePoint(key('A'), text, one), exact: false, holds: false },
+      { why: `a key with ${point} added, where that point falls out: every library takes it`, ...mixedKey(key('A'), leaveOf, true, one), exact: true, holds: false },
+      { why: 'the same key, where it does not: only a library that multiplies by 8 takes it', ...mixedKey(key('A'), leaveOf, false, one), exact: false, holds: false },
     ]),
+    { why: 'the second half is exactly the group order', key: A, text, sig: atOrder(sig), exact: false, holds: false },
   ];
+  const points = pointCases().map(({ why, points: some }) => {
+    const which = (is: boolean): string[] => some.filter((point) => inMainGroup(point) === is).map((point) => point.toString('base64url'));
+    return { why, inside: which(true), outside: which(false) };
+  });
 
   const start = said('R:A A+B A+C');
   const lying = said('T-A')[0];
   const mixed = mixedKey(key('B'), (pub) => addText(R.pub, pub, c, joinOf('odd')), true);
+  const wrongs = said('B-A B-C B-D B-E B-N B-P B-T B-U B-X B-AC B-AD').map(wrong); // eleven: the one that ends it is the last
+  const cut = [...said('B+D'), ...wrongs, ...said('B-C')];
   const takes = [
     { why: 'from one that is in', me: 'A', from: 'B', holds: start, given: said('B+D') },
     { why: 'from one that was never in', me: 'A', from: 'X', holds: start, given: said('B+D') },
@@ -175,9 +191,19 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'a removal by a device that is out by now counts', me: 'A', from: 'C', holds: said('R:A A+B A+C A+D A-B'), given: said('B-D') },
     { why: 'one it holds already is not looked at again, also with a signature that does not hold', me: 'A', from: 'B', holds: start, given: [{ ...plain, sig: withOrder(plain.sig) }] },
     { why: 'a removal may name any 32 bytes, a key with a small part and no point at all: they sign nothing here', me: 'A', from: 'B', holds: start, given: [removed(key('B'), [mixed.key, NO_POINT].sort()), ...said('B-C')] },
+    { why: 'what would not count anyway is not looked at: another person, a signer who was never in, a second beginning', me: 'A', from: 'B', holds: start, given: [...said('A+D B-A', key('R2')), ...said('X+T T-A X!'), open(R, key('T'))].map(wrong) },
+    { why: 'a wrong copy before the right one', me: 'A', from: 'B', holds: start, given: [wrong(said('B+D')[0]), ...said('B+D')] },
+    { why: 'nothing below a wrong one is looked at', me: 'A', from: 'B', holds: start, given: [...said('T-A T+U U-B U+E'), wrong(said('B+T')[0])] },
+    { why: 'ten wrong ones: all that holds is taken', me: 'A', from: 'B', holds: start, given: [...said('B+D'), ...wrongs.slice(1), ...said('B-C')] },
+    { why: 'eleven wrong ones: there it ends, what was right by then stays, and a right one behind them is not taken', me: 'A', from: 'B', holds: start, given: cut },
+    { why: 'the same list once more costs only the wrong ones', me: 'A', from: 'B', holds: [...start, ...said('B+D')], given: cut },
   ].map(({ why, me, from, holds, given }) => {
-    const got = take(listOf(holds), { me: key(me).pub, from: key(from).pub }, given, verify);
-    return { why, me, from, holds: holds.map(numberOf), given: given.map(numberOf), list: got ? got.entries.map(numberOf) : null, refused: got ? got.refused : null, in: got ? sorted(standingOf(got.entries).in) : null };
+    const { ask, looks } = counted();
+    const got = take(listOf(holds), { me: key(me).pub, from: key(from).pub }, given, ask);
+    return {
+      why, me, from, holds: holds.map(numberOf), given: given.map(numberOf), list: got ? got.entries.map(numberOf) : null, refused: got ? got.refused : null, in: got ? sorted(standingOf(got.entries).in) : null,
+      stopped: got ? got.stopped : null, looks: looks(),
+    };
   });
 
   const joins = [
@@ -193,11 +219,20 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'what others tell is not kept', me: 'N', by: 'A', given: [...start, ...said('A+N')], told: [said('B-C B+D')] },
     { why: 'a stranger tells of a removal', me: 'N', by: 'B', given: [...start, ...said('B+N')], told: [said('X-B')] },
     { why: 'a list with two beginnings, the other one first', me: 'N', by: 'B', given: [open(R, key('T')), ...start, ...said('B+N')] },
+    { why: 'a wrong beginning before the right one', me: 'N', by: 'B', given: [wrong(open(R, key('T'))), ...start, ...said('B+N')] },
+    { why: 'a list with ten wrong ones', me: 'N', by: 'B', given: [...wrongs.slice(1), ...start, ...said('B+N')] },
+    { why: 'a list with eleven wrong ones', me: 'N', by: 'B', given: [...wrongs, ...start, ...said('B+N')] },
+    { why: 'eleven wrong ones, a beginning among them', me: 'N', by: 'B', given: [wrong(open(R, key('T'))), ...wrongs.slice(1), ...start, ...said('B+N')] },
+    { why: 'another device tells of a removal that is not signed by the one it names', me: 'N', by: 'B', given: [...start, ...said('B+N')], told: [[wrong(said('A-B')[0])]] },
+    { why: 'ten wrong ones and a right removal in an answer', me: 'N', by: 'A', given: [...start, ...said('A+N')], told: [[...wrongs.slice(1), ...said('B-A')]] },
+    { why: 'an answer with eleven wrong ones counts as none, though a right removal stands in it', me: 'N', by: 'A', given: [...start, ...said('A+N')], told: [[...said('B-A'), ...wrongs.slice(1), wrong(said('B-AE')[0])]] },
+    { why: 'the answer after it counts all the same', me: 'N', by: 'A', given: [...start, ...said('A+N')], told: [wrongs, said('B-A')] },
   ].map(({ why, me, by, given, held = [], told = [] }: { why: string; me: string; by: string; given: Entry[]; held?: Entry[]; told?: Entry[][] }) => {
     const who = { me: key(me).pub, by: key(by).pub };
-    const first = firstList(given, { root: R.pub, ...who }, verify);
-    const got = first ? joinList(first, who, { held: held.length ? listOf(held) : undefined, told }, verify) : 'refused';
-    return { why, root: 'R', me, by, given: given.map(numberOf), held: held.map(numberOf), told: told.map((one) => one.map(numberOf)), list: typeof got === 'string' ? got : got.map(numberOf) };
+    const { ask, looks } = counted();
+    const first = firstList(given, { root: R.pub, ...who }, ask);
+    const got = first ? joinList(first, who, { held: held.length ? listOf(held) : undefined, told }, ask) : 'refused';
+    return { why, root: 'R', me, by, given: given.map(numberOf), held: held.map(numberOf), told: told.map((one) => one.map(numberOf)), list: typeof got === 'string' ? got : got.map(numberOf), looks: looks() };
   });
 
   const gives = [
@@ -219,6 +254,9 @@ export async function personVectors(): Promise<Record<string, unknown>> {
 
   const known = listOf([...start, ...said('B+D D-C')]);
   const told = noticeFor(known, key('C').pub)!;
+  // A thief's devices may stand deeper than an honest one lets anybody in: what they remove is out, and it has to hear of it.
+  const row = ['T', ...Array.from({ length: 33 }, (_, i) => `row ${i}`)].map(key);
+  const deep = noticeFor(listOf([...start, ...said('A+T'), ...row.slice(1).map((one, i) => add(R, row[i], one)), remove(R, row.at(-1)!, [key('C')])]), key('C').pub)!;
   const hears = [
     { why: 'with the way to a signer it did not know', me: 'C', from: 'B', holds: start, notice: told },
     { why: 'told by that signer itself', me: 'C', from: 'D', holds: start, notice: told },
@@ -226,9 +264,15 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'without the way to the signer', me: 'C', from: 'B', holds: start, notice: { ...told, chain: told.chain.slice(0, 2) } },
     { why: 'a removal of somebody else', me: 'C', from: 'B', holds: start, notice: { chain: told.chain, removal: said('D-B')[0] } },
     { why: 'told by one that is out, with a new key it made', me: 'A', from: 'U', holds: said('R:A A+T A-T'), notice: { chain: said('R:A A+T T+U'), removal: said('U-A')[0] } },
+    { why: 'with a way of 35 steps, all of them right', me: 'C', from: 'B', holds: start, notice: deep },
+    { why: 'a wrong step beside the way', me: 'C', from: 'B', holds: start, notice: { chain: [wrong(said('A+E')[0]), ...told.chain], removal: told.removal } },
+    { why: 'a removal that is not signed by the one it names, and right steps beside it', me: 'C', from: 'B', holds: start, notice: { chain: said('R:A A+D A+E A+T'), removal: wrong(said('B-C')[0]) } },
+    { why: 'a stranger with right steps before the wrong one on his own way', me: 'C', from: 'X', holds: start, notice: { chain: [...said('R:A A+D A+E A+T'), wrong(said('A+X')[0])], removal: said('X-C')[0] } },
+    { why: 'a stranger further down: his way is looked at from the top', me: 'C', from: 'X', holds: start, notice: { chain: [...said('R:A U+X T+U'), wrong(said('A+T')[0])], removal: said('X-C')[0] } },
   ].map(({ why, me, from, holds, notice }) => {
-    const got = hear(listOf(holds), { me: key(me).pub, from: key(from).pub }, notice, verify);
-    return { why, me, from, holds: holds.map(numberOf), chain: notice.chain.map(numberOf), removal: numberOf(notice.removal), list: got ? got.map(numberOf) : null };
+    const { ask, looks } = counted();
+    const got = hear(listOf(holds), { me: key(me).pub, from: key(from).pub }, notice, ask);
+    return { why, me, from, holds: holds.map(numberOf), chain: notice.chain.map(numberOf), removal: numberOf(notice.removal), list: got ? got.map(numberOf) : null, looks: looks() };
   });
 
   const asked = listOf(said('R:A A+B B+C C+D B+E'));
@@ -274,7 +318,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     keys: Object.fromEntries(NAMES.map((name) => [name, { seed: key(name).seed.toString('hex'), pub: key(name).pub }])),
     limits,
     entries: entries.map((entry) => ({ entry, texts: textsOf(entry), holds: Boolean(entryOk(entry, verify)) })),
-    lists, refused, spelling, library, takes, joins, gives, hears, asks, proofs, shown, people,
+    lists, refused, spelling, library, points, takes, joins, gives, hears, asks, proofs, shown, people,
   };
 }
 

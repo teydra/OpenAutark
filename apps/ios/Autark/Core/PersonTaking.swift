@@ -8,31 +8,58 @@
 //   while this device was off may say it, a device this one removed and all that came by it may not.
 // - So a thief who is faster stays listed on the devices he reached first, until Remove is pressed there as well. There is no rule
 //   against it on purpose.
+// - Looking at a signature is what costs here, and whoever sends may be a phone that was stolen and is still listed. So each of these first
+//   decides as if every signature held, and looks only at those that would then count: what comes out is the same. With the eleventh wrong
+//   one in a list the looking ends. A device holds only what it checked itself, so an honest one never sends a single wrong one. In which
+//   order they are looked at is part of the rule: every device does it the same.
 // Owns: these decisions. Never: who is on the other end (the connection proves the key), signing, storage.
 import Foundation
 
 extension PersonList {
     /// The longest list a device can hold: one `open`, a `leave` for every device. More is refused before anything is checked.
     static let maxEntries = 1 + PersonEntry.maxAdds + maxRemovalsInAll + PersonEntry.maxDevices
+    /// So many entries of one list may turn out wrong; with the next one the looking ends.
+    static let maxWrong = 10
 
     private var ids: Set<String> { Set(entries.map(\.id)) }
 
     // MARK: taking a list
 
-    /// The entries of `given` that hold, those already in `known` without checking them again. `newer`: it has a kind this version does not know.
+    /// The well-formed entries of `given` without those in `known`; no signature is looked at. `newer`: one has a kind this version does not know.
     private static func read(_ given: [Any], known: Set<String> = []) -> (entries: [PersonEntry], refused: Int, newer: Bool) {
         var entries = [PersonEntry]()
         var refused = 0
         var newer = false
         for value in given {
             if let entry = PersonEntry(shape: value) {
-                if known.contains(entry.id) { continue }
-                if entry.signaturesOk { entries.append(entry); continue }
+                if !known.contains(entry.id) { entries.append(entry) }
+                continue
             }
             refused += 1
             if let kind = (value as? JSONObject)?["t"] as? String, PersonEntry.kinds[kind] == nil { newer = true }
         }
         return (entries, refused, newer)
+    }
+
+    /// This list with everything of `given` that belongs to it and holds. Only what `joined` would take is looked at, in the order it puts
+    /// them: so an entry is looked at only when every step down to its signer is known or was found right. A wrong one is struck out and
+    /// `joined` is asked again at once: that entry, not its id, for a wrong copy may stand before the right one. `wrong`: how many there were,
+    /// with those from `before`. `stopped`: more than maxWrong, and then only what was found right by then is in it. If that were forgotten,
+    /// the same list would cost the same again and again.
+    private func settled(_ given: [PersonEntry], _ library: PersonKey.Library, before: Int = 0) -> (list: PersonList, wrong: Int, stopped: Bool) {
+        var left = given.map { (entry: $0, right: false) }
+        var wrong = before
+        while wrong <= PersonList.maxWrong {
+            var bad: Int?
+            for place in places(in: left.map { $0.entry }) where !left[place].right {
+                guard left[place].entry.signaturesOk(library) else { bad = place; break }
+                left[place].right = true
+            }
+            guard let strike = bad else { return (joined(left.map { $0.entry }), wrong, false) }
+            left.remove(at: strike)
+            wrong += 1
+        }
+        return (joined(left.filter { $0.right }.map { $0.entry }), wrong, true)
     }
 
     /// The list another device sent, as Json reads it; nil when it is none or longer than any list can be.
@@ -41,33 +68,43 @@ extension PersonList {
         return list
     }
 
-    /// `list` is the list from now on.
+    /// `list` is the list from now on. `refused`: how many were not well-formed, or looked at and wrong. `stopped`: too many were wrong. What is
+    /// in `list` holds then too, but nothing more is to be taken from that device now.
     struct Taken {
         let list: PersonList
         let refused: Int
         let newer: Bool
+        let stopped: Bool
     }
 
     /// What device `me` makes of the list `given` by device `from`; nil: it takes nothing from that one.
-    func take(_ given: Any?, me: PersonKey, from: PersonKey) -> Taken? {
+    func take(_ given: Any?, me: PersonKey, from: PersonKey, library: PersonKey.Library = PersonKey.library) -> Taken? {
         guard let given = PersonList.given(given), standing.together(me, from) else { return nil }
         let read = PersonList.read(given, known: ids)
-        return Taken(list: joined(read.entries), refused: read.refused, newer: read.newer)
+        let news = settled(read.entries, library)
+        return Taken(list: news.list, refused: read.refused + news.wrong, newer: read.newer, stopped: news.stopped)
     }
 
     /// The first list of device `me`, given by `by`, the device that let it in: of the person `root`, whole, not finished, and both of them
     /// in. Else nil, and the device joins nobody.
-    static func first(_ given: Any?, root: PersonKey, me: PersonKey, by: PersonKey) -> PersonList? {
+    static func first(_ given: Any?, root: PersonKey, me: PersonKey, by: PersonKey, library: PersonKey.Library = PersonKey.library) -> PersonList? {
         guard let given = PersonList.given(given) else { return nil }
         let entries = read(given).entries
-        let opens = entries.compactMap { entry -> PersonEntry.Open? in
-            guard case .open(let open) = entry, open.root == root else { return nil }
-            return open
+        var begun: PersonList?
+        var wrong = 0
+        for entry in entries {
+            guard case .open(let open) = entry, open.root == root else { continue }
+            guard entry.signaturesOk(library) else {
+                wrong += 1
+                if wrong > maxWrong { return nil }
+                continue
+            }
+            if begun != nil { return nil } // two beginnings
+            begun = PersonList(open)
         }
-        guard opens.count == 1 else { return nil }
-        let list = PersonList(opens[0]).joined(entries)
-        guard list.standing.together(me, by), lets(list.entries)[by]?.contains(where: { $0.key == me }) == true else { return nil }
-        return list
+        guard let whole = begun?.settled(entries, library, before: wrong), !whole.stopped, whole.list.standing.together(me, by),
+              lets(whole.list.entries)[by]?.contains(where: { $0.key == me }) == true else { return nil }
+        return whole.list
     }
 
     // MARK: joining a person
@@ -77,8 +114,9 @@ extension PersonList {
 
     /// The list of device `me` once `first` has read what `by` gave it. `held`: what this device still has of the same person from before; it
     /// belongs to its list again. `told`: what other devices answered when it asked for removals, each a list of entries. Those only decide
-    /// whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join this way, no more.
-    func joinList(me: PersonKey, by: PersonKey, held: PersonList? = nil, told: [Any] = []) -> Result<PersonList, NoJoin> {
+    /// whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join this way, no more. An answer
+    /// with too many wrong ones counts as none.
+    func joinList(me: PersonKey, by: PersonKey, held: PersonList? = nil, told: [Any] = [], library: PersonKey.Library = PersonKey.library) -> Result<PersonList, NoJoin> {
         let all = held?.joined(entries) ?? self
         let standing = all.standing
         if standing.finished != nil { return .failure(.finished) }
@@ -86,7 +124,10 @@ extension PersonList {
         let known = all.ids
         for answer in told {
             guard let given = PersonList.given(answer) else { continue }
-            if !all.joined(PersonList.read(given, known: known).entries).standing.together(me, by) { return .failure(.removed) }
+            let entries = PersonList.read(given, known: known).entries
+            if all.joined(entries).standing.together(me, by) { continue } // it would not spoil it even if every signature in it held
+            let after = all.settled(entries, library)
+            if !after.stopped, !after.list.standing.together(me, by) { return .failure(.removed) }
         }
         return .success(all)
     }
@@ -142,17 +183,25 @@ extension PersonList {
         return notice(for: to).map(Given.notice)
     }
 
-    /// The list of device `me` after `from` told it that it is out; nil: that does not hold, and nothing changes.
-    func hear(_ notice: Any?, me: PersonKey, from: PersonKey) -> PersonList? {
+    /// The list of device `me` after `from` told it that it is out; nil: that does not hold, and nothing changes. Everything in the notice has to
+    /// be right, and the first wrong one ends it. The way to `from` is looked at first, from the top: a stranger has to make up a step of it.
+    /// The chain may be longer than `cannotLetIn` allows: a thief's devices do not ask that.
+    func hear(_ notice: Any?, me: PersonKey, from: PersonKey, library: PersonKey.Library = PersonKey.library) -> PersonList? {
         guard let notice = notice as? JSONObject, let chain = notice["chain"] as? [Any], chain.count <= PersonEntry.maxDevices,
-              let said = PersonEntry(notice["removal"]), case .remove(let removal) = said else { return nil }
-        let way = PersonList.read(chain, known: ids)
-        guard way.refused == 0, way.entries.allSatisfy({ if case .add = $0 { return true } else { return false } }) else { return nil } // another `open` is another person
-        let wider = joined(way.entries)
-        guard wider.standing.together(me, from) else { return nil }
+              let said = PersonEntry(shape: notice["removal"]), case .remove(let removal) = said else { return nil }
+        let read = PersonList.read(chain, known: ids)
+        guard read.refused == 0, read.entries.allSatisfy({ if case .add = $0 { return true } else { return false } }) else { return nil } // another `open` is another person
+        let wider = joined(read.entries)
+        guard wider.standing.together(me, from), let steps = wider.chain(to: from)?.entries else { return nil }
         let next = wider.joined([said])
         guard next.entries.count > wider.entries.count, PersonList.effect(of: removal, PersonList.lets(next.entries)).contains(me) else { return nil }
-        return next
+        var rest = read.entries
+        var way = [PersonEntry]()
+        for step in steps {
+            guard let place = rest.firstIndex(of: step) else { continue } // this device has it already
+            way.append(rest.remove(at: place))
+        }
+        return (way + [said] + rest).allSatisfy { $0.signaturesOk(library) } ? next : nil
     }
 
     // MARK: what the person presses

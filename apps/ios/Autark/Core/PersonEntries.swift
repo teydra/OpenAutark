@@ -138,19 +138,21 @@ enum PersonEntry: Equatable {
         return keys
     }
 
-    /// Whether everybody who has to sign this entry did.
-    var signaturesOk: Bool {
+    /// Whether everybody who has to sign this entry did. Where two sign, `yes` is looked at first, on every device alike.
+    func signaturesOk(_ library: PersonKey.Library = PersonKey.library) -> Bool {
         switch self {
-        case .open(let e): return e.root.signed(PersonEntry.openText(e.root, e.key), e.yes) && e.key.signed(PersonEntry.firstText(e.root, e.key), e.sig)
-        case .add(let e): return e.by.signed(id, e.yes) && e.key.signed(PersonEntry.joinText(e.root, by: e.by, key: e.key, join: e.join), e.sig)
-        case .remove(let e): return e.by.signed(id, e.sig)
-        case .leave(let e): return e.by.signed(id, e.sig)
+        case .open(let e):
+            return e.root.signed(id, e.yes, library: library) && e.key.signed(PersonEntry.firstText(e.root, e.key), e.sig, library: library)
+        case .add(let e):
+            return e.by.signed(id, e.yes, library: library) && e.key.signed(PersonEntry.joinText(e.root, by: e.by, key: e.key, join: e.join), e.sig, library: library)
+        case .remove(let e): return e.by.signed(id, e.sig, library: library)
+        case .leave(let e): return e.by.signed(id, e.sig, library: library)
         }
     }
 
     /// The entry when it is well-formed and signed by all who must; else nil. Whether its signer was ever in is PersonList's.
     init?(_ value: Any?) {
-        guard let entry = PersonEntry(shape: value), entry.signaturesOk else { return nil }
+        guard let entry = PersonEntry(shape: value), entry.signaturesOk() else { return nil }
         self = entry
     }
 

@@ -187,33 +187,39 @@ struct PersonList: Equatable {
         }
     }
 
-    /// This list with everything of `given` that belongs to it. Left out as well: what was signed by a device that was never in. Both
-    /// sides must hold checked entries. It is the same list when there is nothing new, and when it is finished.
+    /// This list with everything of `given` that belongs to it. Left out as well: what was signed by a device that was never in. It looks at
+    /// no signature: whoever keeps what comes out has checked it. It is the same list when there is nothing new, and when it is finished.
     func joined(_ given: [PersonEntry]) -> PersonList {
+        var all = self
+        all.entries += places(in: given).map { given[$0] }
+        return all
+    }
+
+    /// Where in `given` that stands which `joined` takes, in the order it comes into the list. Of two with one id the first one counts, and
+    /// their signatures may differ: so whoever strikes a wrong one out goes by its place.
+    func places(in given: [PersonEntry]) -> [Int] {
         var count = Count(entries)
-        if count.reached != nil { return self }
+        if count.reached != nil { return [] }
         var known = Set(entries.map(\.id))
-        var news = [PersonEntry]()
-        for entry in given where belongs(entry) {
-            if known.insert(entry.id).inserted { news.append(entry) }
-        }
-        let ever = Walk(from: [open.key], PersonList.lets(entries + news))
-        let lets = PersonList.lets(news)
-        // Nearest first, so that a list cut off at a limit is closed as well.
-        var next = ever.order.flatMap { lets[$0] ?? [] }.map(PersonEntry.add)
-        for entry in news {
-            switch entry {
-            case .remove(let removal): if ever.contains(removal.by) { next.append(entry) }
-            case .leave(let leave): if ever.contains(leave.by) { next.append(entry) }
-            case .open, .add: break
+        let news = given.indices.filter { belongs(given[$0]) && known.insert(given[$0].id).inserted }
+        let ever = Walk(from: [open.key], PersonList.lets(entries + news.map { given[$0] }))
+        var adds = [PersonKey: [Int]]()
+        var others = [Int]()
+        for place in news {
+            switch given[place] {
+            case .open: break
+            case .add(let add): adds[add.by, default: []].append(place)
+            case .remove(let removal): if ever.contains(removal.by) { others.append(place) }
+            case .leave(let leave): if ever.contains(leave.by) { others.append(place) }
             }
         }
-        var all = self
-        for entry in next {
-            all.entries.append(entry)
-            count.count(entry)
+        // Nearest first, so that a list cut off at a limit is closed as well.
+        var places = [Int]()
+        for place in ever.order.flatMap({ adds[$0] ?? [] }) + others {
+            places.append(place)
+            count.count(given[place])
             if count.reached != nil { break }
         }
-        return all
+        return places
     }
 }

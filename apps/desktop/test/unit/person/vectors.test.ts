@@ -4,15 +4,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { entryOk, isKey, isSig, proofOk, type Entry } from '../../../src/shared/person/index.ts';
 import { signedBy } from '../../../src/shared/person/keys.ts';
+import { inMainGroup } from '../../../src/shared/person/main-group.ts';
 import * as server from '../../../../../services/remote-relay/src/numbers.ts';
+import { pointCases } from '../../link-vectors/odd-signatures.ts';
 import { PERSON_VECTORS_FILE, personVectors, textsOf } from '../../link-vectors/person.ts';
 import { key, listOf, model, shuffled, randomFrom, standingNames, verify } from './people.ts';
 
 const file = JSON.parse(readFileSync(PERSON_VECTORS_FILE, 'utf8'));
 const entry = (n: number): Entry => file.entries[n].entry;
+/** What @noble/curves says to the same question. The sign it judges more strictly: x = 0 has only one there. */
+function nobles(raw: Uint8Array): boolean {
+  if (raw.length !== 32) return false;
+  const plain = Uint8Array.from(raw);
+  plain[31] &= 0x7f;
+  try { return ed25519.Point.fromBytes(plain, false).isTorsionFree(); } catch { return false; }
+}
 /** Who signs an entry, each with the signature: the one whose text comes first stands first. */
 const signers = (one: Entry): Array<[pub: string, sig: string]> => (one.t === 'open' ? [[one.root, one.yes], [one.key, one.sig]] : one.t === 'add' ? [[one.by, one.yes], [one.key, one.sig]] : [[one.by, one.sig]]);
 
@@ -42,12 +52,26 @@ test('the key of small order and the signature that begins with one are refused 
 });
 
 test('Same list everywhere: of the signatures on which libraries do not agree only the ordinary one holds, whatever the library says', () => {
-  assert.deepEqual(file.library.map(({ holds }: { holds: boolean }) => holds), [true, ...Array(11).fill(false)]);
+  assert.deepEqual(file.library.map(({ holds }: { holds: boolean }) => holds), [true, ...Array(24).fill(false)]);
   for (const { why, key: pub, text, sig, exact, holds } of file.library) {
     assert.deepEqual([isKey(pub), isSig(sig)], [true, true], why);
     assert.equal(verify(fromB64url(pub), text, fromB64url(sig)), exact, why); // what the library here says to it
     for (const library of [verify, () => true]) assert.equal(signedBy(library, pub, text, sig), holds, why);
     assert.equal(signedBy(() => false, pub, text, sig), false, 'and never against the library');
+  }
+});
+
+test('Same list everywhere: which points lie in the main group, by how they were made and by another library', () => {
+  const cases = pointCases();
+  assert.equal(file.points.length, cases.length);
+  for (const [i, { why, inside, outside }] of file.points.entries()) {
+    const { wants, points } = cases[i];
+    assert.equal(inside.length + outside.length, points.length, why);
+    if (wants !== undefined) assert.equal((wants ? outside : inside).length, 0, why);
+    for (const [texts, is] of [[inside, true], [outside, false]] as const) for (const text of texts) {
+      const raw = fromB64url(text);
+      assert.deepEqual([inMainGroup(raw), nobles(raw)], [is, is], `${why}: ${text}`);
+    }
   }
 });
 
@@ -73,16 +97,25 @@ test('the lists are the model\'s, in any order', () => {
 // Written here by hand, from the design: the file itself comes out of the code it checks.
 test('who joins, who does not, and what a device says to another one', () => {
   assert.deepEqual(file.joins.map(({ list }: { list: unknown }) => (Array.isArray(list) ? 'in' : list)),
-    ['in', 'refused', 'refused', 'refused', 'refused', 'refused', 'in', 'removed', 'removed', 'in', 'in', 'refused']);
+    ['in', 'refused', 'refused', 'refused', 'refused', 'refused', 'in', 'removed', 'removed', 'in', 'in', 'refused', 'in', 'in', 'refused', 'refused', 'in', 'removed', 'in', 'removed']);
   const names = (n: number) => standingNames(file.joins[n].list.map(entry)).in;
   assert.deepEqual([names(0), names(6), names(9)], [['A', 'B', 'C', 'N'], ['A', 'N'], ['A', 'B', 'C', 'N']]);
   const signs = ({ says }: { says: { list?: number[]; removal?: number } | null }) => (!says ? undefined : says.list ? says.list.length : key('A').pub === (entry(says.removal!) as { by: string }).by ? 'A' : 'D');
   assert.deepEqual(file.gives.map(signs), [3, undefined, 'A', 'D', 'A', undefined, 1, undefined, undefined, 'A']);
   assert.deepEqual(file.takes.map(({ in: now, refused }: { in: string[] | null; refused: number | null }) => (now ? `${now.join('')} ${refused}` : now)),
-    ['ABCD 0', null, null, null, 'AC 0', null, 'ABCE 1', 'AB 0', 'ABC 0', 'AC 0', 'ABC 0', 'AB 0']);
+    ['ABCD 0', null, null, null, 'AC 0', null, 'ABCE 1', 'AB 0', 'ABC 0', 'AC 0', 'ABC 0', 'AB 0', 'ABC 0', 'ABCD 1', 'ABC 1', 'ABD 10', 'ABCD 11', 'ABCD 11']);
+  assert.deepEqual(file.takes.filter(({ stopped }: { stopped: boolean | null }) => stopped).map(({ why }: { why: string }) => why.split(' ').slice(0, 3).join(' ')), ['eleven wrong ones:', 'the same list']);
   assert.deepEqual(file.asks.map(({ falls, out, stay }: { falls: Array<{ key: string; by: string }>; out: string[]; stay: string[] }) => [falls.map(({ key: one, by }) => by + one).join(' '), [...out].sort().join(''), [...stay].sort().join('')]), [
     ['BC BE CD', 'BCDE', ''], ['BC BE CD', 'BDE', 'C'], ['BC BE CD', 'BCE', 'D'], ['BC BE CD', 'B', 'CDE'], ['', 'A', ''], ['BC BD', 'BCD', ''],
   ]);
+});
+
+// An `add` has two signatures and `yes` is looked at first; what is known, does not count or cannot change the answer costs nothing.
+test('how often the library is asked at most', () => {
+  const looks = (section: string): number[] => file[section].map((one: { looks: number }) => one.looks);
+  assert.deepEqual(looks('takes'), [2, 0, 0, 0, 1, 0, 1 + 2, 1, 0, 1, 0, 2, 0, 2 + 2, 2, 10 + 2 + 1, 2 + 11, 11]);
+  assert.deepEqual(looks('joins'), [8, 8, 6, 9, 0, 4, 8, 8, 8 + 1, 8, 8, 4, 2 + 8, 10 + 8, 8 + 11, 2 + 8 + 10, 8 + 1, 8 + 11, 8 + 1 + 11, 8 + 11 + 1]);
+  assert.deepEqual(looks('hears'), [3, 3, 0, 0, 0, 0, 34 * 2 + 1, 2 + 1, 1, 2, 2]);
 });
 
 test('the meeting server takes the proofs and gives the same person', () => {

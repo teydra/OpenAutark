@@ -1,7 +1,7 @@
 // Owns: the proof that the iPhone's rule for a person's device list (My ID: PersonKeys, PersonPoint, PersonEntries, PersonList,
 // PersonTaking, PersonProof) answers as the desktop's. It runs every section of the desktop's person-v1.json (embedded, PersonVectors.swift;
-// its head, test/link-vectors/person.ts, says what each section is). What that file does not hold is in PersonEntryTests, PersonListTests
-// and PersonTakingTests. Never: a network test.
+// its head, test/link-vectors/person.ts, says what each section is). What that file does not hold is in PersonEntryTests, PersonListTests,
+// PersonTakingTests and PersonLooksTests. Never: a network test.
 import Foundation
 import XCTest
 @testable import AutarkCore
@@ -27,17 +27,19 @@ final class PersonVectorTests: XCTestCase {
     }
     /// The same as they stand in the file, also one that does not hold.
     private func lines(_ value: Any?) throws -> [Any] {
-        let all = try rows("entries", 58)
+        let all = try rows("entries", 122)
         return try XCTUnwrap(wanted(value)).map { try XCTUnwrap(all[$0]["entry"]) }
     }
     private func list(_ value: Any?) throws -> PersonList { listOf(try numbered(value)) }
     /// The numbers of the entries a list holds, in its own order.
     private func numbers(_ list: PersonList?) -> [Int]? { list.map { $0.entries.map { entry in entries.firstIndex(of: entry) ?? -1 } } }
     private func wanted(_ value: Any?) -> [Int]? { (value as? [Any])?.map { Int(($0 as? Double) ?? -2) } }
+    /// The file says how often the library may be asked at most.
+    private func assertLooks(_ looks: Int, _ row: JSONObject) throws { XCTAssertLessThanOrEqual(looks, Int(try XCTUnwrap(row["looks"] as? Double, why(row))), "looks: \(why(row))") }
 
     func testTheKeysAndTheLimits() throws {
         let keys = try XCTUnwrap(v["keys"] as? JSONObject)
-        XCTAssertGreaterThanOrEqual(keys.count, 11)
+        XCTAssertGreaterThanOrEqual(keys.count, 12)
         for (name, value) in keys {
             let one = try XCTUnwrap(value as? JSONObject, name)
             XCTAssertEqual(Crypto.b64url(Crypto.ed25519Public(seed: hexBytes(Json.str(one, "seed") ?? ""))), Json.str(one, "pub"), name)
@@ -56,7 +58,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testEveryEntryAndWhatItSigns() throws {
-        for (i, row) in try rows("entries", 58).enumerated() {
+        for (i, row) in try rows("entries", 122).enumerated() {
             XCTAssertEqual(entries[i] != nil, row["holds"] as? Bool, "\(i)")
             guard let entry = entries[i] else { continue }
             XCTAssertEqual(Json.write(entry.json), Json.write(row["entry"]), "\(i)")
@@ -103,7 +105,7 @@ final class PersonVectorTests: XCTestCase {
     /// Libraries answer differently to these signatures, and this test runs on Linux, not with Apple's library. So the rule has to give the
     /// answer whatever the library says to the odd ones: here with the library as it is and with one that takes everything.
     func testSignaturesOnWhichLibrariesDiffer() throws {
-        let cases = try rows("library", 12)
+        let cases = try rows("library", 25)
         XCTAssertEqual(cases.filter { $0["holds"] as? Bool == true }.count, 1, "only the ordinary one")
         for row in cases {
             let key = try XCTUnwrap(PersonKey(row["key"]), why(row)), signature = try XCTUnwrap(PersonSignature(row["sig"]), why(row))
@@ -114,9 +116,26 @@ final class PersonVectorTests: XCTestCase {
         }
     }
 
+    /// What the group order times a point shows, for every kind of point there is: our own arithmetic stands behind every signature.
+    func testWhichPointsLieInTheMainGroup() throws {
+        var count = 0
+        for row in try rows("points", 9) {
+            for (side, isIn) in [("inside", true), ("outside", false)] {
+                for text in try XCTUnwrap(row[side] as? [String], why(row)) {
+                    XCTAssertEqual(PersonPoint.isInMainGroup(try XCTUnwrap(Crypto.fromB64url(text), text)), isIn, "\(why(row)): \(text)")
+                    count += 1
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(count, 413)
+    }
+
     func testWhatADeviceTakes() throws {
-        for row in try rows("takes", 12) {
-            let taken = try list(row["holds"]).take(try lines(row["given"]), me: try key(row, "me"), from: try key(row, "from"))
+        for row in try rows("takes", 18) {
+            let held = try list(row["holds"]), given = try lines(row["given"]), me = try key(row, "me"), from = try key(row, "from")
+            let (taken, looks) = cost { held.take(given, me: me, from: from, library: $0) }
+            try assertLooks(looks, row)
+            XCTAssertEqual(taken?.stopped, row["stopped"] as? Bool, why(row))
             XCTAssertEqual(numbers(taken?.list), wanted(row["list"]), why(row))
             XCTAssertEqual(taken.map { Double($0.refused) }, row["refused"] as? Double, why(row))
             XCTAssertEqual(taken.map { nameList($0.list.standing.now) }, row["in"] as? [String], why(row))
@@ -124,11 +143,15 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testJoiningAPerson() throws {
-        for row in try rows("joins", 12) {
-            let me = try key(row, "me"), by = try key(row, "by"), held = try numbered(row["held"])
+        for row in try rows("joins", 20) {
+            let me = try key(row, "me"), by = try key(row, "by"), root = try key(row, "root"), given = try lines(row["given"])
+            let had = try numbered(row["held"]), held = had.isEmpty ? nil : listOf(had)
             let told = try XCTUnwrap(row["told"] as? [Any]).map { try lines($0) }
-            let first = PersonList.first(try lines(row["given"]), root: try key(row, "root"), me: me, by: by)
-            switch first?.joinList(me: me, by: by, held: held.isEmpty ? nil : listOf(held), told: told) {
+            let (joined, looks) = cost { library in
+                PersonList.first(given, root: root, me: me, by: by, library: library)?.joinList(me: me, by: by, held: held, told: told, library: library)
+            }
+            try assertLooks(looks, row)
+            switch joined {
             case nil: XCTAssertEqual(row["list"] as? String, "refused", why(row))
             case .failure(let reason)?: XCTAssertEqual(row["list"] as? String, reason.rawValue, why(row))
             case .success(let list)?: XCTAssertEqual(numbers(list), wanted(row["list"]), why(row))
@@ -151,9 +174,11 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatADeviceHears() throws {
-        for row in try rows("hears", 6) {
+        for row in try rows("hears", 11) {
             let notice: JSONObject = ["chain": try lines(row["chain"]), "removal": try XCTUnwrap(try lines([try XCTUnwrap(row["removal"])]).first)]
-            let heard = try list(row["holds"]).hear(notice, me: try key(row, "me"), from: try key(row, "from"))
+            let held = try list(row["holds"]), me = try key(row, "me"), from = try key(row, "from")
+            let (heard, looks) = cost { held.hear(notice, me: me, from: from, library: $0) }
+            try assertLooks(looks, row)
             XCTAssertEqual(numbers(heard), wanted(row["list"]), why(row))
         }
     }
@@ -193,6 +218,6 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testNoSectionIsLeftOut() {
-        XCTAssertEqual(v.keys.sorted(), ["asks", "entries", "gives", "hears", "joins", "keys", "library", "limits", "lists", "people", "proofs", "refused", "shown", "spelling", "takes"])
+        XCTAssertEqual(v.keys.sorted(), ["asks", "entries", "gives", "hears", "joins", "keys", "library", "limits", "lists", "people", "points", "proofs", "refused", "shown", "spelling", "takes"])
     }
 }

@@ -115,6 +115,16 @@ func names(_ list: PersonList?) -> String? { list.map { nameList($0.standing.now
 /// As it is read out of a line from another device.
 func overTheLine(_ value: Any) -> Any? { try? Json.parse(Json.write(value)) }
 
+/// What one call with the library costs: its answer, and how often the library was asked.
+func cost<T>(_ call: (PersonKey.Library) throws -> T) rethrows -> (got: T, looks: Int) {
+    var looks = 0
+    let got = try call { key, text, signature in
+        looks += 1
+        return PersonKey.library(key, text, signature)
+    }
+    return (got, looks)
+}
+
 /// Numbers that come the same way for the same seed.
 struct Dice: RandomNumberGenerator {
     private var state: UInt64
