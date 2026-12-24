@@ -31,7 +31,7 @@ import { callHolder, callSignal, type CallDevice } from '../../../shared/model/c
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { autoCall } from '../../calls/auto-target.ts';
-import { callMeansJoin } from '../../calls/call-attach.ts';
+import { callMeansJoin, soundOnOther } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
@@ -168,7 +168,7 @@ export function register(table: HandlerTable): void {
       const record = log.record(conversationId, callId);
       const voice = voiceOffer(ctx.services, engine);
       return {
-        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}),
+        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(soundOnOther(record, device, holder) ? { own: true as const } : {}) } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
       };
     };

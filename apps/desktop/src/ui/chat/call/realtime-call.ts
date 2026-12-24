@@ -17,7 +17,7 @@ import { REALTIME_RATE, TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
-import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
+import { CALL_LOST, ON_OTHER_DEVICE } from '../../../shared/voice/conversation-parts.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
@@ -255,15 +255,17 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
 /** The engines whose voice a device carries over WebRTC (shared/model/call-live.ts TRANSPORT 'webrtc'). */
 const WEBRTC: readonly VoiceEngineId[] = ['codex-live', 'gpt-live'];
 
-/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). `beside`: no voice was tried – another device holds the call, this one is in it beside that one. */
+/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). `beside`: no voice was tried – another device holds the call, this one is in it beside that one; `own` (7.1.14): that is the person's own other device, and no voice is tried after it either. */
 export class LiveFailed extends Error {
   readonly callId: string;
   readonly beside: boolean;
-  constructor(message: string, callId: string, beside = false) {
+  readonly own: boolean;
+  constructor(message: string, callId: string, beside = false, own = false) {
     super(message);
     this.name = 'LiveFailed';
     this.callId = callId;
     this.beside = beside;
+    this.own = own;
   }
 }
 
@@ -348,7 +350,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
     opening++;
     try { started = await open(); } finally { opening--; }
     if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
-    if (started.joined) throw new LiveFailed('This device is in the call beside another one.', started.callId, true);
+    if (started.joined) throw new LiveFailed(started.own ? ON_OTHER_DEVICE : 'This device is in the call beside another one.', started.callId, true, started.own);
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   } catch (error) {
     clearBefore();
