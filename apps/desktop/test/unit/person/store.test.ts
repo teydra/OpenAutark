@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { b64url, importPrivate, rawPublic, verifyEd25519, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { personStore, PersonStore } from '../../../src/runtime/person/index.ts';
-import { idOf, joinText, leaveText, MAX_REMOVALS_ALL, proofOk, standingOf } from '../../../src/shared/person/index.ts';
+import { idOf, joinText, leaveText, MAX_REMOVALS_ALL, proofOk, standingOf, type Notice } from '../../../src/shared/person/index.ts';
 import { add, joinOf, key as madeUp, remove, verify, type Key } from './people.ts';
 import { BEGIN, DAY, joins, letIn, meet, pc, removes, seal, sent, type Pc } from './pcs.ts';
 
@@ -157,6 +157,24 @@ test('"All thrown out": one begins a new My ID, the other comes to it, and the t
   assert.notEqual(a.store.look().root, first);
   assert.equal(a.speaker.trusts(b.me) && b.speaker.trusts(a.me), true);
   assert.equal(a.speaker.trusts(thief.me) || a.speaker.give(thief.me) !== undefined || a.speaker.take(thief.me, thief.store.look().list) !== undefined, false);
+});
+
+test('a notice that does not hold: the way in it that is right stays, and is not checked again with the next one', async (t) => {
+  const [office, phone, laptop, later] = [await pc(t, 'office'), await pc(t, 'phone'), await pc(t, 'laptop'), await pc(t, 'later')];
+  await office.speaker.begin();
+  assert.deepEqual([await joins(phone, office), await joins(laptop, office)], ['in', 'in']);
+  meet(office, phone);
+  assert.equal(await joins(later, phone), 'in');
+  removes(later, laptop.me);
+  const { notice } = sent(later.speaker.give(laptop.me)) as { notice: Notice };
+  const wrong = { ...notice, removal: { ...notice.removal, sig: randomBytes(64).toString('base64url') } };
+  assert.equal(laptop.speaker.trusts(later.me), false, 'it never heard of that one');
+  assert.deepEqual(laptop.speaker.hear(phone.me, wrong), { holds: false, news: 1, useless: 1 });
+  assert.equal(laptop.speaker.trusts(later.me), true);
+  assert.deepEqual(laptop.speaker.hear(phone.me, wrong), { holds: false, news: 0, useless: 1 });
+  assert.equal(laptop.is, 'in');
+  assert.deepEqual(laptop.speaker.hear(later.me, notice), { holds: true, news: 1, useless: 0 });
+  assert.equal(laptop.is, 'out');
 });
 
 test('two that remove each other have nothing to say to each other any more', async (t) => {

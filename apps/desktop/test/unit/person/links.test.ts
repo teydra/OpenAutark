@@ -10,7 +10,7 @@ import { connectSecure, type SecureChannel, type SocketLike } from '../../../src
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { HEAVY, KNOCKS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
-import { CALM, FIRST_MS, LONGEST_MS } from '../../../src/runtime/person/patience.ts';
+import { BACK_MS, CALM, FIRST_MS, LONGEST_MS } from '../../../src/runtime/person/patience.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { BEGIN, joins, pc, removes, type Pc } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
@@ -23,8 +23,8 @@ const fpOf = (key: string): string => fingerprintOf(fromB64url(key));
 interface Site {
   pc: Pc;
   links: Links;
-  /** How often the list was read, a connection was signed for, and something changed here. */
-  seen: { looks: number; signs: number; changed: number };
+  /** How often the list was read, one was to be written down, a connection was signed for, and something changed here. */
+  seen: { looks: number; takes: number; signs: number; changed: number };
   /** What fails here while it is set. */
   fails: { give?: string; take?: boolean };
   notes: Notes;
@@ -60,14 +60,14 @@ function net(): Net {
 function site(t: TestContext, { time, at }: Net, one: Pc): Site {
   one.now = time.now;
   const { store, speaker } = one;
-  const seen = { looks: 0, signs: 0, changed: 0 };
+  const seen = { looks: 0, takes: 0, signs: 0, changed: 0 };
   const fails: Site['fails'] = {};
   const notes = new Notes(store.notes);
   const links: Links = new Links({
     store: { look: () => { seen.looks++; return store.look(); } },
     speaker: {
       give: (to) => { if (fails.give === to) throw new Error('cannot be read'); return speaker.give(to); },
-      take: (from, given) => { if (fails.take) throw new Error('the disk is full'); return speaker.take(from, given); },
+      take: (from, given) => { seen.takes++; if (fails.take) throw new Error('the disk is full'); return speaker.take(from, given); },
       hear: (from, notice) => speaker.hear(from, notice),
     },
     notes, clock: { now: time.now } as LinksDeps['clock'], timers: time.timers, card: () => ({ name: one.mark ?? 'PC', kind: 'pc' }),
@@ -241,13 +241,17 @@ test('new keys that a stolen device lets in are no new beginning', async (t) => 
   await at.pass(2_000);
   assert.ok(his.every((one) => has(office, one.pc)));
   const checked = office.speaker.looks;
-  const end = at.time.at + 60 * MINUTE;
-  while (at.time.at < end) {
-    for (const one of his) (await one.open(office))?.channel.send(one.says(one.wrong()));
-    await at.pass(MINUTE / 2);
-  }
-  // One first list each; after it the shared account, which gives one back each five seconds, and the wait of each that doubles.
-  assert.ok(office.speaker.looks - checked <= his.length * WRONG * 7, `${office.speaker.looks - checked} checked`);
+  const tries = async (ms: number) => {
+    for (const end = at.time.at + ms; at.time.at < end; await at.pass(MINUTE / 2)) for (const one of his) (await one.open(office))?.channel.send(one.says(one.wrong()));
+    return office.speaker.looks - checked;
+  };
+  // One first list each. After it all of them have only what the account they share gives back, however many they are; the last
+  // one it let in may owe a list, and so may one that came in beside it.
+  const [soon, back] = [await tries(10 * MINUTE), 10 * MINUTE / BACK_MS];
+  assert.ok(soon <= (his.length + 2) * WRONG + back, `${soon} checked in ten minutes`);
+  // And the wait of each doubles: in an hour none has more than six lists after its first.
+  const hour = await tries(50 * MINUTE);
+  assert.ok(hour <= his.length * WRONG * 7, `${hour} checked in an hour`);
   assert.ok(a.links.online(laptop.me), 'the laptop never noticed');
   removes(laptop, phone.me, his.map(({ pc: one }) => one.me));
   b.links.tell();
@@ -255,7 +259,7 @@ test('new keys that a stolen device lets in are no new beginning', async (t) => 
   assert.ok(!has(office, phone) && his.every((one) => !has(office, one.pc)), 'Remove ends all of them');
 });
 
-test('a removal lifts the wait: the device that was shut out for an hour hears it within minutes', async (t) => {
+for (const who of ['this device opens the line', 'the other one opens it'] as const) test(`a removal lifts the wait: the device that was shut out for an hour hears it within minutes, ${who}`, async (t) => {
   const { office, phone } = await people(t, ['office'], ['phone', 'office']) as Record<'office' | 'phone', Pc>;
   const at = net();
   const a = site(t, at, office);
@@ -269,10 +273,10 @@ test('a removal lifts the wait: the device that was shut out for an hour hears i
   }
   await at.pass(5 * MINUTE);
   assert.equal(await thief.open(office), undefined, 'it is in the middle of an hour');
+  const honest = site(t, at, phone); // answers, and opens nothing by itself
+  if (who === 'the other one opens it') { at.at.delete(fpOf(phone.me)); honest.links.reach(); }
   removes(office, phone.me);
   a.links.tell();
-  const honest = site(t, at, phone);
-  honest.links.reach();
   await at.pass(3 * MINUTE);
   assert.equal(phone.is, 'out');
   assert.ok(3 * MINUTE < LONGEST_MS);
@@ -317,14 +321,17 @@ test('a list that cannot be told or written down now: the others hear theirs, an
   await at.pass(5 * MINUTE);
   assert.ok(a.links.online(laptop.me) && has(laptop, first));
 
-  // The disk of the laptop is full for half an hour: it does not try without end, and then it has everything.
+  // The disk of the laptop is full for half an hour: it does not try without end, and then it has everything. Each of the two
+  // others gets a line after 1, 2, 4 and 8 minutes. In between they knock, once a minute at most and quicker for the first five
+  // times; the laptop answers each knock with one signature and looks at no list.
   assert.equal(await joins(second, office), 'in');
   b.fails.take = true;
   a.links.tell();
-  const signs = b.seen.signs;
+  const { takes, signs } = b.seen;
   await at.pass(30 * MINUTE);
   assert.equal(has(laptop, second), false);
-  assert.ok(b.seen.signs - signs < 40, `${b.seen.signs - signs} connections in half an hour`);
+  assert.ok(b.seen.takes - takes <= 2 * 6, `${b.seen.takes - takes} lists in half an hour`);
+  assert.ok(b.seen.signs - signs <= 2 * (30 + 5 * 6), `${b.seen.signs - signs} handshakes in half an hour`);
   b.fails.take = false;
   await at.pass(65 * MINUTE);
   assert.ok(has(laptop, second) && b.links.online(office.me) && b.links.online(tablet.me));
