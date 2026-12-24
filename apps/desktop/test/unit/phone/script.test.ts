@@ -144,13 +144,18 @@ test('my own mistake in the code comes back as an error with its line, and says 
 
 test('the answer: shortened by the phone, nothing returned, null, a plain text; bounded, and refused when it has no plain ok', () => {
   const said = (raw: Record<string, unknown>) => scriptText(scriptAnswerOf(GALAXY, { log: [], ms: 1, ...raw }));
-  assert.match(said({ ok: true, result: 'abc', cut: true }), /\nabc\nThe phone shortened this answer \(it sends 256 KB at most\)/);
+  assert.match(said({ ok: true, result: 'abc', cut: true }), /\nabc\nThis answer is shortened \(at most 256 KB, and 200 log lines of 2000 characters\)/);
   assert.match(said({ ok: true }), /returned nothing/);
   assert.match(said({ ok: true, result: null }), /\nnull$/);
   assert.match(said({ ok: true, result: 'two\nlines' }), /\ntwo\nlines$/);
   assert.match(said({ ok: false }), /My code failed after 1 ms: no reason given/);
   const long = scriptAnswerOf(GALAXY, { ok: true, log: [...Array.from({ length: 500 }, () => 'x'.repeat(9000)), 7], ms: -4 });
-  assert.deepEqual([long.log.length, long.log[0].length, long.ms], [200, 2000, 0]);
+  assert.deepEqual([long.log.length, long.log[0].length, long.ms, long.cut], [200, 2000, 0, true]);
+  assert.equal(scriptAnswerOf(GALAXY, { ok: true, log: ['a', 7], ms: 1 }).cut, undefined, 'a log that fits is not called shortened');
+  // Set out in lines, a big list grows past the limit: then it comes compact and whole.
+  const list = Array.from({ length: 80_000 }, () => 1);
+  assert.ok(said({ ok: true, result: list }).endsWith(`\n${JSON.stringify(list)}`));
+  assert.match(said({ ok: true, result: 'y'.repeat(300_000) }), /y\nThis answer is shortened/);
   for (const bad of [null, 'ok', {}, { ok: 'yes', result: 1 }]) assert.throws(() => scriptAnswerOf(GALAXY, bad), { code: 'conflict', message: /may have run/ });
 });
 

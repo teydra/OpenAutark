@@ -22,6 +22,8 @@ export const SCRIPT_GRACE_S = 80;
 export const SCRIPT_ANSWER_MAX = 256 * 1024;
 const LOG_LINES = 200;
 const LOG_LINE_MAX = 2000;
+/** The phone keeps an error's message to 4,000 characters. */
+const MESSAGE_MAX = 4100;
 
 export interface ScriptArgs { code: string; seconds: number }
 
@@ -33,7 +35,7 @@ export interface ScriptAnswer {
   error?: { message: string; line?: number };
   log: string[];
   ms: number;
-  /** The phone shortened this answer. */
+  /** Something of this answer is missing: the phone shortened it, or this PC its log. */
   cut?: true;
 }
 
@@ -80,24 +82,28 @@ export async function runOnApp(app: ScriptLink, serial: string | undefined, args
 export function scriptAnswerOf(serial: string, raw: unknown): ScriptAnswer {
   const said = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   if (typeof said.ok !== 'boolean') throw new WorkforceError('conflict', UNREADABLE);
-  const log = (Array.isArray(said.log) ? said.log.slice(0, LOG_LINES) : []).filter((line): line is string => typeof line === 'string').map((line) => line.slice(0, LOG_LINE_MAX));
-  const base = { serial, log, ms: whole(said.ms) ?? 0, ...(said.cut === true ? { cut: true as const } : {}) };
+  const lines = (Array.isArray(said.log) ? said.log : []).filter((line): line is string => typeof line === 'string');
+  const log = lines.slice(0, LOG_LINES).map((line) => line.slice(0, LOG_LINE_MAX));
+  const cut = said.cut === true || lines.length > log.length || log.some((line, i) => line.length < lines[i]!.length);
+  const base = { serial, log, ms: whole(said.ms) ?? 0, ...(cut ? { cut: true as const } : {}) };
   if (said.ok) return { ...base, ok: true, ...(said.result === undefined ? {} : { result: said.result }) };
   const error = (said.error && typeof said.error === 'object' ? said.error : {}) as Record<string, unknown>;
   const line = whole(error.line);
-  return { ...base, ok: false, error: { message: typeof error.message === 'string' && error.message.trim() ? error.message.trim().slice(0, 2000) : 'no reason given', ...(line ? { line } : {}) } };
+  return { ...base, ok: false, error: { message: typeof error.message === 'string' && error.message.trim() ? error.message.trim().slice(0, MESSAGE_MAX) : 'no reason given', ...(line ? { line } : {}) } };
 }
 
 /** The tool's text. A failed code reads as my own mistake with its line; what it did before that line stays done. */
 export function scriptText(answer: ScriptAnswer): string {
   const log = answer.log.length ? `\nLog:\n${answer.log.join('\n')}` : '';
-  const cut = answer.cut ? `\nThe phone shortened this answer (it sends ${SCRIPT_ANSWER_MAX / 1024} KB at most): I return only the fields I need.` : '';
+  const short = `\nThis answer is shortened (at most ${SCRIPT_ANSWER_MAX / 1024} KB, and ${LOG_LINES} log lines of ${LOG_LINE_MAX} characters): I return only the fields I need.`;
+  const cut = answer.cut ? short : '';
   if (!answer.ok) {
     return `${UNTRUSTED_SCRIPT}\nMy code failed${answer.error?.line ? ` in line ${answer.error.line}` : ''} after ${answer.ms} ms: ${answer.error?.message}\nWhat it had done before that stays done.${log}${cut}`;
   }
   if (answer.result === undefined) return `${UNTRUSTED_SCRIPT}\nThe code ran (${answer.ms} ms) and returned nothing: only what it returns comes back.${log}${cut}`;
-  const shown = typeof answer.result === 'string' ? answer.result : JSON.stringify(answer.result, null, 1);
-  return `${UNTRUSTED_SCRIPT}\nResult (${answer.ms} ms):\n${shown.slice(0, SCRIPT_ANSWER_MAX)}${log}${cut}`;
+  const wide = typeof answer.result === 'string' ? answer.result : JSON.stringify(answer.result, null, 1);
+  const shown = wide.length > SCRIPT_ANSWER_MAX && typeof answer.result !== 'string' ? JSON.stringify(answer.result) : wide;
+  return `${UNTRUSTED_SCRIPT}\nResult (${answer.ms} ms):\n${shown.slice(0, SCRIPT_ANSWER_MAX)}${log}${shown.length > SCRIPT_ANSWER_MAX ? short : cut}`;
 }
 
 type Listed = { id: string; n?: number; name: string; caps?: { onPhone?: string } };

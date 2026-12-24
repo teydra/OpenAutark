@@ -98,7 +98,7 @@ return { count: found.length, found: found.slice(0, 100) };
 ## When it goes wrong
 - An error in the code comes with its line and with what `autark.log` wrote before. I mend it and run it again.
 - The time ran out: a longer `seconds` (120 at most) or less work per call. What was done before that stays done.
-- The answer is cut at 256 KB: I return counts and the fields I need, not whole tables.
+- The answer is cut at 256 KB and says so; a result that is too long then ends in the middle of its JSON. I return counts and the fields I need, not whole tables.
 
 ## Where a PC is
 A PC has no such tool; its shell asks the system. A PC mostly knows its place from the Wi-Fi around it, so it can be a few
