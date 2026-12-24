@@ -157,14 +157,14 @@ test('the live words hear what the take gets, and the stream itself once no such
   callVoiceHere.value = true;
   const one = await take();
   const heard: number[] = [];
-  const words = await liveDeps(one.stream).openMicrophone((samples) => heard.push(samples.length), new AbortController().signal);
+  const words = await liveDeps(one.stream).openMicrophone((samples) => heard.push(samples.length), new AbortController().signal, () => undefined);
   assert.equal(processors.length, 0);
   pcm(starts()[0].id, 8000, 512);
   words.close();
   pcm(starts()[0].id, 8000, 512);
   assert.deepEqual(heard, [512]);
   one.recorder.stop();
-  (await liveDeps(one.stream).openMicrophone(() => undefined, new AbortController().signal)).close();
+  (await liveDeps(one.stream).openMicrophone(() => undefined, new AbortController().signal, () => undefined)).close();
   assert.equal(processors.length, 1);
 });
 
