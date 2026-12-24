@@ -122,6 +122,8 @@ export class LocalPage {
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
     this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((entry) => (entry.taskId ? [entry.taskId] : []))); }));
     await this.firstScreen(run, along).catch((error: unknown) => console.warn('[local] the first screen could not be read', error));
+    // Whatever chat comes on screen from here on. A task's room is on no list, so nothing could open it before its chat is here.
+    if (run === this.run) this.stops.push(effect(() => { const id = shownConversationId.value; if (id && !this.ready) void this.bring(id); }));
     shown?.();
     let whole = { chats: 0, place: (): void => undefined };
     try {
@@ -129,13 +131,14 @@ export class LocalPage {
       if (run === this.run) whole = await this.readStore(run);
     } catch (error) { console.warn('[local] the store could not be read', error); } // its changes still come: the page fills as units arrive
     if (run !== this.run) return 0;
-    batch(() => {
-      try {
-        whole.place();
-        this.ready = true;
-        this.apply(this.early.splice(0));
-      } finally { this.ready = true; storeRead.value = true; }
-    });
+    try {
+      batch(() => {
+        try { whole.place(); } finally {
+          this.ready = true;
+          try { this.apply(this.early.splice(0)); } finally { storeRead.value = true; }
+        }
+      });
+    } catch (error) { console.warn('[local] the whole store did not take its place', error); } // the page goes on: later changes and the first screen's rows hang on what follows
     for (const held of [this.shownChats, this.shownTasks, this.shownLines, this.brought]) held.clear();
     this.stops.push(onListChange((id) => this.touch(id)));
     // Whose device this is decides whether read marks reach it (a person's phone gets none): every summary again when that turns out otherwise.
@@ -283,9 +286,8 @@ export class LocalPage {
     const make = (id: string): Made => {
       const here = messages.get(id)?.peek();
       const lines = this.merged(id, byChat.get(id) ?? [], complete);
-      const row = this.chats.get(id);
       const known = complete || lines.length > 0 || !conversationMap.peek().has(id);
-      return { here, lines, chat: row && known ? chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, tasks: views }) : undefined };
+      return { here, lines, chat: known ? this.summary(id, lines, { marks, open, tasks: views }) : undefined };
     };
     const ready = new Map<string, Made>();
     const turn = turns();
@@ -399,6 +401,14 @@ export class LocalPage {
     return here;
   }
 
+  /** A chat's summary from its row and `lines`; undefined: no row. One that cannot be read costs only its own chat the new summary. */
+  private summary(id: string, lines: readonly Message[], { marks, open, tasks }: { marks: boolean; open: ReadonlyMap<string, number>; tasks: ReadonlyMap<string, TaskView> }): ConversationSummary | undefined {
+    const row = this.chats.get(id);
+    try {
+      return row && chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, tasks });
+    } catch (error) { console.warn('[local] a chat\'s row could not be read', id, error); return undefined; }
+  }
+
   /** The summaries of the chats that changed, made again from their rows and what the store holds. */
   private flush(): void {
     if (!this.dirty.size) return;
@@ -407,9 +417,8 @@ export class LocalPage {
     const marks = hasMarks();
     const next = new Map(conversations.peek().map((chat) => [chat.id, chat]));
     for (const id of this.dirty) {
-      const row = this.chats.get(id);
-      const lines = messages.get(id)?.peek() ?? [];
-      if (row) next.set(id, chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, tasks: views }));
+      const chat = this.summary(id, messages.get(id)?.peek() ?? [], { marks, open, tasks: views });
+      if (chat) next.set(id, chat);
     }
     this.first.changed(this.dirty);
     this.dirty.clear();

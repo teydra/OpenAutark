@@ -8,12 +8,14 @@ import assert from 'node:assert/strict';
 import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import type { FeedPage, FeedRow } from '../../../src/shared/api/methods-receipts.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
-import { readLocal } from '../../../src/ui/lib/local-store.ts';
+import { readLocal, storeRead } from '../../../src/ui/lib/local-store.ts';
 import { route } from '../../../src/ui/lib/router.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, conversationMap, conversations, forgetChat, loadMessages, loadOlder, markRead, messages, messagesFor, putMessage } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
+import { captureStart, catchUp } from '../../../src/ui/chat/catch-up.ts';
+import { newId } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
 const START = Date.UTC(2026, 10, 1);
@@ -53,8 +55,9 @@ class Store implements UnitBackend {
   keys(prefix: string): string[] { return [...this.data.keys()].filter((key) => key.startsWith(prefix)).sort(); }
 }
 
-const lineId = (chat: string, n: number) => `msg_${chat}_${String(n).padStart(6, '0')}`;
 const timeOf = (n: number) => START + n * 60_000;
+/** A line's id as a PC makes it: its time, then what tells two of one tick apart (here its chat). */
+const lineId = (chat: string, n: number) => newId('msg', timeOf(n)).slice(0, 13) + chat.replace('_', '').padStart(8, '0');
 
 const lineRow = (chat: string, n: number, body = `line ${n} of ${chat}`) => ({
   id: lineId(chat, n), conversation_id: chat, author_id: 'ag_mara', author_kind: 'agent', kind: 'text', body, reply_to: null, run_id: null, task_id: null,
@@ -98,16 +101,18 @@ function phone(t: TestContext, store: Store, chat?: string) {
   if (chat) route.value = { view: 'chat', id: chat };
   t.mock.method(rpc, 'call', async (method: string) => { calls.push(method); throw new Error('no call here'); });
   t.after(() => { store.release(); for (const page of pages) page.stop(); readLocal(false); route.value = { view: 'tasks' }; blank(); });
-  /** The app is started anew on the same store. `stands`: whether the first screen came within a moment. */
+  /** The app is started anew on the same store. `stands`: whether the first screen came within a moment; `readFirst`: the rows read until then. */
   const open = () => {
     for (const page of pages) page.stop();
     blank();
     const page = new LocalPage(new PhoneUnits(store, async ({ after }): Promise<FeedPage> => ({ rows: feed.slice(after), next: feed.length, more: false, epoch: 'pc' })));
     pages.push(page);
     let shown: () => void = () => undefined;
-    const there = new Promise<boolean>((resolve) => { shown = () => resolve(true); });
+    const from = store.rows;
+    let rows = 0;
+    const there = new Promise<boolean>((resolve) => { shown = () => { rows = store.rows - from; resolve(true); }; });
     const whole = page.start({ shown });
-    return { page, whole, stands: () => Promise.race([there, pause(500).then(() => false)]) };
+    return { page, whole, stands: () => Promise.race([there, pause(500).then(() => false)]), readFirst: () => rows };
   };
   /** One start and the way out of the app: what the next start finds. */
   const usedBefore = async () => { const { page, whole } = open(); await whole; await page.leave(); };
@@ -169,6 +174,56 @@ test('a chat tapped while the history is still being read shows its newest lines
   assert.deepEqual(calls, []);
 });
 
+/** `id`, a task with a room of its own: its chat (the room has the id of its top task) and `lines` lines in it. */
+function room(store: Store, id: string, lines = 100): void {
+  store.data.set(`unit:conversations/${id}`, { l: 1, at: START, by: 'dev_a', s: chatRow(id) });
+  for (let n = 0; n < lines; n += 1) store.data.set(`unit:messages/${lineId(id, n)}`, { l: 1, at: START, by: 'dev_a', s: lineRow(id, n) });
+}
+
+test('a task tapped while the history is held shows its room\'s newest lines', async (t) => {
+  const store = new Store();
+  fill(store);
+  room(store, 'tsk_0');
+  const { open, usedBefore, calls } = phone(t, store);
+  await usedBefore();
+  store.hold();
+  const { whole, stands } = open();
+  assert.equal(await stands(), true);
+  assert.equal(taskViews.peek().has('tsk_0'), true, 'the list names the task');
+  assert.equal(chatOf('tsk_0'), undefined, 'and not its room');
+  route.value = { view: 'tasks', task: 'tsk_0' };
+  await pause(20);
+  assert.equal(chatOf('tsk_0')?.task, true, 'the room is a chat of the page: the task\'s view can draw it');
+  assert.deepEqual(bodies('tsk_0'), Array.from({ length: 40 }, (_, n) => `line ${n + 60} of tsk_0`));
+  store.release();
+  await whole;
+  assert.equal(bodies('tsk_0').length, 100);
+  assert.deepEqual(calls, []);
+});
+
+test('a step opened from a notification while the history is held shows the room of its quest', async (t) => {
+  const store = new Store();
+  fill(store);
+  room(store, 'tsk_quest');
+  const task = (id: string, extra: object) => store.data.set(`unit:tasks/${id}`, { l: 1, at: START, by: 'dev_a', s: { ...taskRow(id, 'ch_0'), assignee_kind: 'agent', assignee_id: 'ag_mara', ...extra } });
+  task('tsk_quest', { kind: 'quest' });
+  task('tsk_step', { parent_id: 'tsk_quest' });
+  const { open, usedBefore, calls } = phone(t, store);
+  await usedBefore();
+  store.hold();
+  const { whole, stands } = open();
+  assert.equal(await stands(), true);
+  assert.equal(taskViews.peek().has('tsk_step'), false, 'the list does not name it');
+  route.value = { view: 'tasks', task: 'tsk_step' };
+  await pause(20);
+  assert.equal(taskViews.peek().get('tsk_step')?.parentId, 'tsk_quest');
+  assert.equal(chatOf('tsk_quest')?.task, true);
+  assert.equal(bodies('tsk_quest').at(-1), 'line 99 of tsk_quest');
+  store.release();
+  await whole;
+  assert.deepEqual(calls, []);
+});
+
 test('what is read before the first screen does not grow with the history', async (t) => {
   const readFor = async (lines: number, tasks: number): Promise<number> => {
     const store = new Store();
@@ -176,13 +231,12 @@ test('what is read before the first screen does not grow with the history', asyn
     const { open, usedBefore } = phone(t, store, 'ch_3');
     await usedBefore();
     store.hold();
-    store.rows = 0;
-    const { whole, stands } = open();
+    const { page, whole, stands, readFirst } = open();
     assert.equal(await stands(), true);
-    const rows = store.rows;
     store.release();
     await whole;
-    return rows;
+    page.stop(); // the next phone of this test is alone with the page's lists
+    return readFirst();
   };
   const small = await readFor(60, 5);
   assert.equal(await readFor(600, 50), small, 'ten times the history, the same rows');
@@ -224,6 +278,23 @@ for (const when of ['before', 'after'] as const) {
   });
 }
 
+test('the "New messages" divider stands before the same line when the history takes its place', async (t) => {
+  const store = new Store();
+  fill(store);
+  const { open, usedBefore } = phone(t, store, 'ch_1');
+  await usedBefore();
+  store.hold();
+  const { whole, stands } = open();
+  assert.equal(await stands(), true);
+  const start = captureStart(chatOf('ch_1')!); // the chat's view takes it once, before it marks the chat read
+  const divider = () => catchUp(messagesFor('ch_1').peek(), start);
+  assert.deepEqual(divider(), { dividerBefore: lineId('ch_1', 98), count: 2 });
+  store.release();
+  await whole;
+  assert.deepEqual(divider(), { dividerBefore: lineId('ch_1', 98), count: 2 });
+  assert.deepEqual(captureStart(chatOf('ch_1')!), start, 'and whoever opens the chat now begins there too');
+});
+
 test('a chat read here while the history is read stays read; when the PC refuses it, it is unread again', async (t) => {
   const store = new Store();
   fill(store);
@@ -258,6 +329,58 @@ test('a line on its way stays through the start', async (t) => {
   await whole;
   assert.deepEqual(bodies('ch_1').slice(-2), ['line 99 of ch_1', 'on its way']);
   assert.equal(ids('ch_1').length, 101);
+});
+
+for (const [what, when, row] of [
+  ['a chat\'s row nobody can read', 'before', ['conversations', 'ch_2', { ...chatRow('ch_2'), members: [null] }]],
+  ['a task\'s row nobody can read', 'after', ['tasks', 'tsk_9', { ...taskRow('tsk_9', 'ch_0'), depends_on: 'null' }]],
+] as const) {
+  test(`${what} comes while the history is read: the start still ends, and the page lives on`, async (t) => {
+    const store = new Store();
+    fill(store);
+    const { open, usedBefore, says } = phone(t, store, 'ch_1');
+    await usedBefore();
+    store.hold(when);
+    const { page, whole, stands } = open();
+    assert.equal(await stands(), true);
+    await says(page, [row[0], row[1], row[2]]);
+    store.release();
+    assert.equal(await whole, 3);
+    assert.equal(storeRead.peek(), true, 'no view waits any longer');
+    assert.equal(bodies('ch_1').length, 100);
+    assert.equal(chatOf('ch_2')?.title, 'Chat ch_2', 'its chat stays on the list as it was');
+
+    await says(page, ['messages', lineId('ch_1', 100), lineRow('ch_1', 100, 'came later')]);
+    assert.equal(chatOf('ch_1')?.unread, 3, 'later changes still reach the list');
+    await page.leave();
+    store.hold();
+    assert.equal(await open().stands(), true);
+    assert.equal(bodies('ch_1').at(-1), 'came later', 'and the next start\'s first screen');
+  });
+}
+
+test('off the screen, what comes is in the next start\'s first screen soon: the phone may end the app any moment', async (t) => {
+  const store = new Store();
+  fill(store);
+  const { open, usedBefore, says } = phone(t, store, 'ch_1');
+  await usedBefore();
+  const { page, whole } = open();
+  await whole;
+  await page.leave();
+  const newest = () => (store.data.get('first:chat/ch_1') as { ids: string[] }).ids.at(-1);
+  const comes = (n: number) => says(page, ['messages', lineId('ch_1', n), lineRow('ch_1', n)]);
+
+  await comes(100);
+  await pause(700);
+  assert.equal(newest(), lineId('ch_1', 99), 'on the screen the changes are gathered');
+  await page.leave();
+  assert.equal(newest(), lineId('ch_1', 100));
+
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'hidden' } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'document'); });
+  await comes(101);
+  await pause(700);
+  assert.equal(newest(), lineId('ch_1', 101), 'off it they are written without anybody asking');
 });
 
 test('the store of the version before has no first screen: everything still comes, and the next start has one', async (t) => {

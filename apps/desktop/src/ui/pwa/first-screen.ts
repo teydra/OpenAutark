@@ -28,8 +28,9 @@ const CHATS = 200;
 const TODOS = 100;
 /** Of a preview line only its beginning is ever shown. */
 const TEXT = 400;
-/** Changes gathered into one write; leaving the screen writes at once. */
+/** Changes gathered into one write; leaving the screen writes at once, and off the screen a write comes soon: the phone may end the app any moment. */
 const GATHER_MS = 20_000;
+const HIDDEN_MS = 500;
 /** The comparison after a start waits until the page has settled, and goes in parts. */
 const CHECK_MS = 3000;
 const PART = 100;
@@ -115,7 +116,8 @@ export class FirstScreen {
     if (!this.on) return;
     for (const id of ids) this.chats.add(id);
     this.list = true;
-    this.timer ??= setTimeout(() => void this.save(), GATHER_MS);
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    this.timer ??= setTimeout(() => void this.save(), hidden ? HIDDEN_MS : GATHER_MS);
   }
 
   /** Writes what is gathered (the app leaves the screen, or the time is up). A write that fails is made good by the next start's comparison. */
