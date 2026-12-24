@@ -15,7 +15,7 @@ import { tempDir } from '../store/helpers.ts';
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');
 const judgment = readJudgment(SHIPPED);
 const shipped = Priors.load(SHIPPED);
-const JUDGEMENT_FIELDS = ['match', 'name', 'tier', 'smarts', 'strengths', 'note', 'caps', 'efforts', 'defaultEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCachedInputPerM', 'priceCacheWritePerM', 'relCost'] as const;
+const JUDGEMENT_FIELDS = ['match', 'name', 'tier', 'smarts', 'strengths', 'caps', 'efforts', 'defaultEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCachedInputPerM', 'priceCacheWritePerM', 'relCost'] as const;
 /** Any key of Artificial Analysis' own at any depth of the file. */
 const aaKeys = (value: unknown, at = ''): string[] => (!value || typeof value !== 'object' ? [] : Object.entries(value).flatMap(([key, inner]) => [...(/^aa/i.test(key) ? [`${at}${key}`] : []), ...aaKeys(inner, `${at}${key}.`)]));
 
@@ -30,6 +30,7 @@ const TABLE_JSON = {
     { key: 'deepseekv41flash 1017', overall: 40, taskCosts: [], solved: [] },
     { key: 'nothing', overall: 0, taskCosts: [], solved: [] },
   ],
+  notes: { claudeopus55: 'for leading; multimodal (pictures, files)', 'deepseekv41flash 1017': 'a dated snapshot', gpt62sol: ' \n' },
 };
 
 test('model names and our ids meet on one base; effort labels are read', () => {
@@ -44,7 +45,7 @@ test('model names and our ids meet on one base; effort labels are read', () => {
   assert.equal(effortOf('GPT-6 Luna'), undefined);
 });
 
-test('the built file: our judgement unchanged, prices and relCost ours, no AA field anywhere', () => {
+test('the built file: our judgement unchanged, prices and relCost ours, the texts from the table, no AA field anywhere', () => {
   const { feed, report } = buildFeed({ judgment, table: TABLE_JSON });
   assert.equal(feed.version, judgment.version, "the judgement's version: an app update with a newer judgement wins (review 14.11.)");
   assert.ok(feed.$source.startsWith(`Autark's model rating: our judgement (apps/desktop/resources/model-priors.json, version ${judgment.version}).`));
@@ -53,9 +54,11 @@ test('the built file: our judgement unchanged, prices and relCost ours, no AA fi
   for (const [index, entry] of feed.models.entries()) {
     for (const field of JUDGEMENT_FIELDS) assert.deepEqual(entry[field], judgment.models[index][field], `${String(entry.match)} ${field}`);
   }
-  assert.deepEqual(feed.models, judgment.models, 'no field is added to our judgement');
+  const texts = { claudeopus55: 'for leading; multimodal (pictures, files)' };
+  assert.deepEqual(feed.notes, texts, 'a dated snapshot and an empty text have none');
+  assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? (String(entry.match).startsWith('claude-opus-5-5') ? texts.claudeopus55 : '') })), "the only field added to our judgement is the table's text, where we say nothing ourselves");
   assert.deepEqual(aaKeys(feed), [], 'no aaIndex, no aaDetails, no AA score');
-  assert.deepEqual(report, ['Model table: 2 model bases']);
+  assert.deepEqual(report, ['Model table: 2 model bases, 1 texts']);
   const copy = feedCopy(feed);
   assert.ok(copy, 'the app takes it');
   assert.equal(copy.forModel('gpt-6.1-sol')!.relCost, shipped.forModel('gpt-6.1-sol')!.relCost);
@@ -65,7 +68,7 @@ test('the built file: our judgement unchanged, prices and relCost ours, no AA fi
 
 test('without a model table the file is our judgement alone', () => {
   const { feed, report } = buildFeed({ judgment });
-  assert.deepEqual(feed.models, judgment.models);
+  assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? '' })), 'a note always, as an app keeps its own old one where a copy has none');
   assert.equal(feed.scores, undefined);
   assert.deepEqual(report, ['No model table: the file carries our judgement alone.']);
   assert.ok(!feed.$source.includes('Artificial Analysis'), 'credits name only the sources used');
@@ -114,7 +117,7 @@ test('the command: --out is required, the table is read from --table or the comm
     assert.ok(feedCopy(written));
     assert.match(String(written.version), /^\d{4}-\d{2}-\d{2}$/);
     assert.deepEqual(Object.keys(written.scores), ['claudeopus55', 'gpt62sol']);
-    assert.deepEqual(lines, ['Model table: 2 model bases', `wrote ${out} (version ${judgment.version}, ${judgment.models.length} models)`]);
+    assert.deepEqual(lines, ['Model table: 2 model bases, 1 texts', `wrote ${out} (version ${judgment.version}, ${judgment.models.length} models)`]);
     await assert.rejects(main([], () => {}), /--out is required/);
     const run = spawnSync(process.execPath, [SCRIPT, '--out', out], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);

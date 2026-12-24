@@ -88,6 +88,17 @@ test('settings.schema.json carries the same keys, options, ranges, defaults and 
   }
 });
 
+test('profile.deviceUse: no initial advice, multiline text up to 4000 characters and explicit reset', () => {
+  const s = store();
+  assert.equal(s.get().profile.deviceUse, '');
+  assert.equal(s.update({ profile: { deviceUse: 'Phone: shared\r\nLaptop: mine' } }).profile.deviceUse, 'Phone: shared\nLaptop: mine');
+  assert.equal(s.update({ profile: { deviceUse: 'x'.repeat(4000) } }).profile.deviceUse?.length, 4000);
+  for (const deviceUse of ['x'.repeat(4001), 'bell \u0007', 'lone\rreturn', 42]) {
+    assert.throws(() => s.update({ profile: { deviceUse } } as never), /profile\.deviceUse/);
+  }
+  assert.equal(s.update({ profile: { deviceUse: null } } as never).profile.deviceUse, '');
+});
+
 test('B-078: profile.notes (up to 600 characters, line breaks fine) and library.publish (default on)', () => {
   assert.equal(defaults.profile.notes, '');
   assert.equal(defaults.library?.publish, true);

@@ -104,15 +104,11 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
-test('Android main button is Lite; Full is separate; Chrome and Android prompts are named', () => {
+test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
   assert.ok(html.includes(`href="${site.url}/get/android-full" data-dl="android-full"`));
-  assert.match(html, /The app you download here is the Lite version/);
-  assert.match(html, /installing it over a full installation removes phone control/);
-  assert.match(html, /tap <em>Download anyway<\/em>/);
-  assert.match(html, /tap <em>Scan app<\/em>/);
-  // Samsung Auto Blocker: two steps, English menu path plus the German names Stanislaus's tablet shows
+  // Samsung Auto Blocker: where to check, in English and German, not advice to disable it.
   assert.match(html, /Unbekannte App gesperrt/);
   assert.match(html, /Settings › Security and privacy › Auto Blocker/);
   assert.match(html, /Einstellungen › Sicherheit und Datenschutz › Automatische Sperre/);
@@ -316,7 +312,9 @@ test('every download page the built files and facts name was built, and so was t
 
 test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
   const pages = platformPages(rel);
-  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')));
+  const android = pages.find((p) => p.slug === 'download/android').html;
+  assert.ok(android.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
+  assert.doesNotMatch(android, /(?:disable|turn off|switch off) (?:Google )?(?:Play Protect|Auto Blocker)|switch it off/i);
   const win = pages.find((p) => p.slug === 'download/windows').html;
   assert.match(win, /Get-AuthenticodeSignature/);
   assert.match(win, /Status must be <strong>Valid<\/strong>/);

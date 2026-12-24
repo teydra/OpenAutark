@@ -6,8 +6,10 @@
 # sandbox helper and polkit update policy. AUTARK_FORMAT=appimage asks for the AppImage there too. Everywhere else:
 # it fetches the release AppImage (the same file as the download button), checks its SHA-256, puts it at
 # ~/Applications/Autark.AppImage, adds the app menu entry with the icon and starts it. Running it again installs the
-# newest version over the old one. The in-app updater replaces whatever file Autark was started from ($APPIMAGE), so it
-# keeps this one current; the name carries no version number so that it never moves.
+# version the website offers at that moment: the AppImage takes the place of whatever is there, also of a newer beta; a
+# newer installed package stays, because apt does not go back a version by itself. The in-app updater replaces whatever
+# file Autark was started from ($APPIMAGE), so it keeps this one current; the name carries no version number so that it
+# never moves.
 # Why it exists: a browser download is not executable, so a double-click on the AppImage does nothing.
 # On Ubuntu 23.10 and newer it also adds one AppArmor profile for that file (sudo once), so that Autark's browser sandbox
 # works; a refused password skips only this and says so.
@@ -143,10 +145,23 @@ use_deb() {
   return 1
 }
 
+# Prints the installed version when it is newer than the one in the package file.
+# Otherwise apt-get install -y would try to downgrade the newer package and fail.
+newer_installed() { # newer_installed <package file>
+  local have offered
+  have=$(dpkg-query -W -f '${db:Status-Status} ${Version}' autark 2>/dev/null) || return 1
+  case $have in 'installed '*) have=${have#installed } ;; *) return 1 ;; esac # a removed package can leave its record
+  offered=$(dpkg-deb -f "$1" Version) || return 1
+  dpkg --compare-versions "$have" gt "$offered" || return 1
+  printf '%s' "${have/\~/-}" # the package writes 1.2.3-beta.4 as 1.2.3~beta.4
+}
+
 install_deb() {
   local base=https://openautark.com/get
   local asset=autark-linux-x64.deb
-  has_command sudo || die "sudo is needed to install the package. Download $base/linux-deb and install it as root: apt-get install ./$asset"
+  has_command sudo || die "sudo is needed to install the package. Run these two lines as root:
+  wget -O $asset $base/linux-deb &&
+  apt-get install ./$asset"
 
   # Not in the home folder: apt reads the file as its own user and must be able to open it.
   work=$(mktemp -d)
@@ -163,6 +178,13 @@ install_deb() {
   [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
   echo 'Checksum OK (SHA-256 matches the published value).'
   chmod 644 "$work/$asset"
+
+  local newer
+  if newer=$(newer_installed "$work/$asset"); then
+    say "Autark $newer is already installed. It is newer than the version openautark.com offers, so it stays."
+    say 'Open it from your app menu. It updates itself from inside the app.'
+    return 0
+  fi
 
   say 'Installing Autark. Linux asks for your password once.'
   # </dev/null: apt must not read the rest of this script from the pipe. sudo asks on the terminal itself.

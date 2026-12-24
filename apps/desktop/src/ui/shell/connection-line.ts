@@ -19,6 +19,7 @@ import type { Refusal } from '../lib/refusal.ts';
 import { logTime, time } from '../lib/format.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
+import { storeFilled } from '../lib/local-store.ts';
 import { platform } from '../lib/platform.ts';
 import { shownConversationId, cachedAt, loadError, loaded, systemInfo, updateState } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
@@ -190,7 +191,7 @@ export const connectionStartLabel = computed(() => `${START} Autark on ${pcName(
 /**
  * What a list says instead of its empty words ("Nothing for you here", "No agents yet") while no data was ever shown –
  * neither a live load nor this device's copy (pwa/device-copy.ts): an empty list then would claim an empty company.
- * Null once data is shown.
+ * Null once data is shown. A phone app's lists come from its own store, so there it also takes that store's first whole pull.
  */
 export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 'down' | 'pc' | 'desktop'>): string | null {
   if (facts.loaded) return null;
@@ -198,8 +199,8 @@ export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists (tasks/TasksPage.tsx, team/TeamNav.tsx), or null once data is shown. */
-export const notLoaded = computed(() => (loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
+/** unloadedText for the lists while they are empty (tasks/TasksPage.tsx, team/TeamNav.tsx, workspace/NewTabPage.tsx), or null once data is shown. */
+export const notLoaded = computed(() => (loaded.value && storeFilled.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
 export function unsentToast(titles: readonly string[]): { title: string; body: string; tone: 'info' } | null {

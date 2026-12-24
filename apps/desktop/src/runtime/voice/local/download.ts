@@ -1,30 +1,20 @@
-// B-047 D14: downloads one local speech model into <data>/models/speech/<id> (store.ts) – the catalog's
-// HTTPS address only (GitHub release assets; redirects to GitHub's download host are followed, a plain
-// http hop is refused), streamed into .<id>.part while its SHA-256 is computed, resumed with a Range
-// request when an earlier download stopped (the bytes already there are hashed first; a server that
-// answers 200 instead of 206 starts it over), never larger than the catalog says, checked against the
-// catalog's SHA-256 (a mismatch deletes the part: the next try starts clean), then a tar.bz2 is unpacked
-// by the system's tar (Windows 10+ ships bsdtar in System32; it refuses '..' and absolute paths) into
-// .<id>.unpack, the model's files are checked, the folder is moved in place and the manifest is written
-// last. A download that sends nothing for IDLE_MS fails (a stalled connection never hangs forever). The
-// disk must hold the rest of the download plus the unpacked files. One install per model and data folder
-// at a time (installModel joins a running one).
-// Owns: the transfer, the hash, the unpack and the install order. Never: downloads anything outside the
-// catalog, runs anything from the archive, or reports a server's raw answer.
+// B-047 D14: download the catalog's pinned files over HTTPS. Resume each with Range, hashing the
+// bytes already on disk first. A 200 instead of 206 starts that file over; a bad checksum or
+// oversized response discards only that file. A stalled transfer times out after IDLE_MS.
+// One writer per model. The checked set becomes visible together, with its manifest, by rename.
+// Owns: transfer, verification and install order. Never: accepts file names from the network.
 
 import { createHash, type Hash } from 'node:crypto';
-import { execFile } from '../../../host/child-process.ts';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
+import type { LocalSpeechModel, SpeechFile } from '../../../shared/model/local-speech-models.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isInstalled, MANIFEST, modelDir, partFile, speechRoot, unpackDir } from './store.ts';
+import { isInstalled, MANIFEST, modelDir, modelHash, partFile, pendingDir, speechRoot, unpackDir } from './store.ts';
 
 export const IDLE_MS = 60_000;
 export const PROGRESS_MS = 500;
-const UNPACK_TIMEOUT_MS = 15 * 60_000;
 const DISK_MARGIN = 50_000_000;
 
 export type DownloadFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -32,10 +22,8 @@ export type DownloadFetch = (url: string, init: RequestInit) => Promise<Response
 export interface InstallDeps {
   dataDir: string;
   fetch?: DownloadFetch;
-  /** Bytes so far / in all while it downloads; 'unpacking' once the archive is complete. */
+  /** Bytes so far / in all while it downloads; 'unpacking' while installing the verified set. */
   progress?: (state: 'downloading' | 'unpacking', done: number, total: number) => void;
-  /** Unpacks a tar.bz2 into a folder (default: the system's tar). */
-  unpack?: (archive: string, into: string) => Promise<void>;
   /** Free bytes on the disk of `dir` (default: statfs; undefined = unknown, not checked). */
   freeDisk?: (dir: string) => Promise<number | undefined>;
   /** Disk space that must stay free after this install, besides the model's own files (default none). */
@@ -48,15 +36,6 @@ export interface InstallDeps {
 
 const fail = (message: string) => new WorkforceError('unavailable', message);
 const stopped = (model: LocalSpeechModel) => new WorkforceError('cancelled', `The download of ${model.label} was stopped.`);
-
-/** The system tar: %SystemRoot%\System32\tar.exe on Windows (never a tar of some other PATH entry), else tar. */
-export function systemTar(): string {
-  return process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-}
-
-const tarUnpack = (archive: string, into: string) => new Promise<void>((resolve, reject) => {
-  execFile(systemTar(), ['-xjf', archive, '-C', into], { windowsHide: true, timeout: UNPACK_TIMEOUT_MS, maxBuffer: 1 << 20 }, (error) => (error ? reject(error) : resolve()));
-});
 
 /** Free bytes on the disk of `dir` (statfs), undefined when unknown. */
 export async function diskFree(dir: string): Promise<number | undefined> {
@@ -73,8 +52,12 @@ async function hashInto(file: string, hash: Hash): Promise<void> {
 
 const running = new Map<string, Promise<void>>(); // part file → its install (any caller: voice pulls, the sound model, the auto download)
 
+export function installing(dataDir: string, model: LocalSpeechModel): boolean {
+  return running.has(partFile(dataDir, model));
+}
+
 /**
- * Downloads, verifies and unpacks `model` (nothing when it is installed already) – any catalog entry with a
+ * Downloads, verifies and installs `model` (nothing when it is installed already) – any catalog entry with a
  * download: speech to text, a voice, the VAD or (B-058) the audio tagger. A second call for the same model
  * and data folder joins the running one (two writers of one .part file break each other's checksum); only
  * the first caller gets progress.
@@ -93,51 +76,54 @@ async function installNow(model: LocalSpeechModel, deps: InstallDeps): Promise<v
   await mkdir(root, { recursive: true });
   if (isInstalled(deps.dataDir, model)) return;
   if (deps.signal?.aborted) throw stopped(model);
-  const part = partFile(deps.dataDir, model);
-  const total = model.download.bytes;
-  let have = await sizeOf(part);
-  if (have > total) { await rm(part, { force: true }); have = 0; }
+  const pending = partFile(deps.dataDir, model);
+  const stage = pendingDir(deps.dataDir, model);
+  // Never send a Range request based on an old archive or a different revision.
+  if (!(await stat(stage).catch(() => undefined))?.isDirectory()) {
+    await rm(pending, { force: true, recursive: true });
+    await mkdir(stage, { recursive: true });
+  }
+  await rm(unpackDir(deps.dataDir, model), { force: true, recursive: true });
+  const { parts, bytes: total } = model.download;
+  let remaining = total;
+  for (const file of parts) {
+    const part = path.join(stage, file.file);
+    const size = await sizeOf(part);
+    if (size > file.bytes) await rm(part, { force: true });
+    else remaining -= size;
+  }
   const free = await (deps.freeDisk ?? diskFree)(root);
-  const needed = total - have + model.sizeMb * 1_000_000 + DISK_MARGIN + (deps.keepFree ?? 0);
+  const needed = remaining + DISK_MARGIN + (deps.keepFree ?? 0);
   if (free !== undefined && free < needed) throw new WorkforceError('unavailable', `Not enough disk space for ${model.label}: it needs about ${Math.ceil(needed / 1_000_000)} MB, ${Math.floor(free / 1_000_000)} MB are free.`, { details: { disk: true } });
 
-  let hash = createHash('sha256');
-  if (have > 0) await hashInto(part, hash);
-  if (have < total) hash = await fetchInto(model, part, have, hash, deps);
-  if (hash.digest('hex') !== model.download.sha256) {
-    await rm(part, { force: true });
-    throw fail(`The download of ${model.label} was damaged (its checksum does not match). Try again.`);
+  let verified = 0;
+  for (const file of parts) {
+    if (deps.signal?.aborted) throw stopped(model);
+    const part = path.join(stage, file.file);
+    const have = await sizeOf(part);
+    let hash = createHash('sha256');
+    if (have > 0) await hashInto(part, hash);
+    if (deps.signal?.aborted) throw stopped(model);
+    if (have < file.bytes) hash = await fetchInto(model, file, part, have, hash, deps, verified);
+    if (hash.digest('hex') !== file.sha256) {
+      await rm(part, { force: true });
+      throw fail(`The download of ${model.label} was damaged (its checksum does not match). Try again.`);
+    }
+    verified += file.bytes;
   }
+  if (deps.signal?.aborted) throw stopped(model);
   deps.progress?.('unpacking', total, total);
   const dir = modelDir(deps.dataDir, model);
-  if (model.download.format === 'file') {
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(dir, { recursive: true });
-    await rename(part, path.join(dir, model.download.file ?? model.files[0]));
-  } else {
-    const into = unpackDir(deps.dataDir, model);
-    await rm(into, { recursive: true, force: true });
-    await mkdir(into, { recursive: true });
-    try {
-      await (deps.unpack ?? tarUnpack)(part, into);
-      const source = path.join(into, model.download.folder ?? '');
-      for (const file of model.files) if (!(await sizeOf(path.join(source, file)))) throw fail(`The download of ${model.label} is missing ${file}.`);
-      await rm(dir, { recursive: true, force: true });
-      await rename(source, dir);
-    } catch (error) {
-      await rm(into, { recursive: true, force: true });
-      if (error instanceof WorkforceError) { await rm(part, { force: true }); throw error; }
-      throw fail(`${model.label} could not be unpacked on this PC.`);
-    }
-    await rm(into, { recursive: true, force: true });
-    await rm(part, { force: true });
-  }
-  await writeFile(path.join(dir, MANIFEST), JSON.stringify({ id: model.id, sha256: model.download.sha256, installedAt: (deps.now ?? Date.now)() }));
+  await writeFile(path.join(stage, MANIFEST), JSON.stringify({ id: model.id, sha256: modelHash(model), installedAt: (deps.now ?? Date.now)() }));
+  await rm(dir, { recursive: true, force: true });
+  await rename(stage, dir);
+  await rm(pending, { recursive: true, force: true });
 }
 
-/** Streams the rest of the archive into `part` (Range from `have`); returns the hash over the whole file. */
-async function fetchInto(model: LocalSpeechModel, part: string, have: number, hash: Hash, deps: InstallDeps): Promise<Hash> {
-  const total = model.download.bytes;
+/** Range and checksum are per file; progress covers the whole set. */
+async function fetchInto(model: LocalSpeechModel, file: SpeechFile, part: string, have: number, hash: Hash, deps: InstallDeps, verified: number): Promise<Hash> {
+  const total = file.bytes;
+  const report = (done: number) => deps.progress?.('downloading', verified + done, model.download.bytes);
   const controller = new AbortController();
   const idleMs = deps.idleMs ?? IDLE_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -155,10 +141,10 @@ async function fetchInto(model: LocalSpeechModel, part: string, have: number, ha
   try {
     const headers: Record<string, string> = { Accept: 'application/octet-stream' };
     if (have > 0) headers.Range = `bytes=${have}-`;
-    let response = await (deps.fetch ?? fetch)(model.download.url, { headers, redirect: 'follow', signal: controller.signal });
+    let response = await (deps.fetch ?? fetch)(file.url, { headers, redirect: 'follow', signal: controller.signal });
     if (response.status === 416 && have > 0) { // the part is not what the server has: start over
       await response.body?.cancel().catch(() => undefined);
-      response = await (deps.fetch ?? fetch)(model.download.url, { headers: { Accept: 'application/octet-stream' }, redirect: 'follow', signal: controller.signal });
+      response = await (deps.fetch ?? fetch)(file.url, { headers: { Accept: 'application/octet-stream' }, redirect: 'follow', signal: controller.signal });
       have = 0;
     }
     if (response.url && !response.url.startsWith('https://')) { await response.body?.cancel().catch(() => undefined); throw fail(`The download of ${model.label} was redirected away from HTTPS.`); }
@@ -174,7 +160,7 @@ async function fetchInto(model: LocalSpeechModel, part: string, have: number, ha
     await opened;
     let done = have;
     let shown = 0;
-    deps.progress?.('downloading', done, total);
+    report(done);
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
       alive();
       done += chunk.byteLength;
@@ -182,12 +168,12 @@ async function fetchInto(model: LocalSpeechModel, part: string, have: number, ha
       hash.update(chunk);
       if (sink.errored) throw sink.errored; // review fix: a failed write (disk full, locked file) never drains – waiting for it hung the pull for good
       if (!sink.write(chunk)) await once(sink, 'drain'); // rejects on the stream's 'error'
-      if (now() - shown >= PROGRESS_MS) { shown = now(); deps.progress?.('downloading', done, total); }
+      if (now() - shown >= PROGRESS_MS) { shown = now(); report(done); }
     }
     await new Promise<void>((resolve, reject) => sink.end((error?: Error | null) => (error ? reject(error) : resolve())));
     output = undefined;
     if (done !== total) throw fail(`The download of ${model.label} stopped before it finished. Try again – it continues where it stopped.`);
-    deps.progress?.('downloading', done, total);
+    report(done);
     return hash;
   } catch (error) {
     if (deps.signal?.aborted) throw stopped(model);
