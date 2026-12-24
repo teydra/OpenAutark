@@ -1,6 +1,6 @@
 // A person's own devices (My ID, 23.12.2026): a short signed list that lives on those devices only. Whoever gets into it
 // wrongly can load every company of that person, so each rule here has a test that fails without it.
-// - keys.ts     one spelling for a key and a signature
+// - keys.ts     one spelling for a key and a signature; what counts beside a library's answer (main-group.ts: the points for it)
 // - entries.ts  open, add, remove, leave: their signed texts and their check
 // - list.ts     who was ever in, who is in, joining two lists, the limits
 // - taking.ts   from whom entries are taken, what a device that is out hears, what a removal takes along

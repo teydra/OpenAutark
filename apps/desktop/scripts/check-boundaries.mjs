@@ -86,6 +86,7 @@ export const KNOWN_ORPHANS = {
   'src/shared/person/index.ts': 'My ID: used by runtime/person',
   'src/shared/person/keys.ts': 'My ID: used by runtime/person',
   'src/shared/person/list.ts': 'My ID: used by runtime/person',
+ 'src/shared/person/main-group.ts': 'My ID: used by runtime/person',
   'src/shared/person/proof.ts': 'My ID: used by runtime/person',
   'src/shared/person/taking.ts': 'My ID: used by runtime/person',
 };

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { entryOk, isKey, isSig, proofOk, type Entry } from '../../../src/shared/person/index.ts';
+import { signedBy } from '../../../src/shared/person/keys.ts';
 import * as server from '../../../../../services/remote-relay/src/numbers.ts';
 import { PERSON_VECTORS_FILE, personVectors } from '../../link-vectors/person.ts';
 import { key, listOf, model, shuffled, randomFrom, standingNames, verify } from './people.ts';
@@ -37,11 +38,13 @@ test('the key of small order and the signature that begins with one are refused 
   for (const one of [weak, begins]) assert.equal(entryOk(one, () => true), undefined);
 });
 
-test('the library here answers to the odd signatures as every app\'s has to', () => {
-  assert.deepEqual(file.library.map(({ holds }: { holds: boolean }) => holds), [true, false, false, true, false]);
-  for (const { why, key: pub, text, sig, holds } of file.library) {
-    assert.equal(isKey(pub), true, why);
-    assert.equal(verify(fromB64url(pub), text, fromB64url(sig)), holds, why);
+test('Same list everywhere: of the signatures on which libraries do not agree only the ordinary one holds, whatever the library says', () => {
+  assert.deepEqual(file.library.map(({ holds }: { holds: boolean }) => holds), [true, ...Array(11).fill(false)]);
+  for (const { why, key: pub, text, sig, exact, holds } of file.library) {
+    assert.deepEqual([isKey(pub), isSig(sig)], [true, true], why);
+    assert.equal(verify(fromB64url(pub), text, fromB64url(sig)), exact, why); // what the library here says to it
+    for (const library of [verify, () => true]) assert.equal(signedBy(library, pub, text, sig), holds, why);
+    assert.equal(signedBy(() => false, pub, text, sig), false, 'and never against the library');
   }
 });
 

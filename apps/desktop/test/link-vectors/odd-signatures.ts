@@ -1,6 +1,6 @@
 // Signatures on which Ed25519 libraries do not all agree (My ID, 24.12.2026), made with a test key: OpenSSL 3.5.7 takes some that
 // 3.5.9 and Electron refuse, and a library that multiplies by the cofactor 8 takes others that none of these three takes. A
-// person's list has to be the same on every device, so each app has to answer to them as the test cases say (person.ts).
+// person's list has to be the same on every device, so each app refuses them by itself, whatever its library says (person.ts).
 // Owns: making them. Never: which of them holds.
 
 import { createHash } from 'node:crypto';
@@ -66,18 +66,22 @@ const BASE = pointAt(mod(4n * inverse(5n)));
 /** A point of order 8. */
 const SMALL = pointAt(numberIn(Buffer.from('26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05', 'hex')));
 
+export type Small = 2 | 4 | 8;
+/** A point of that order. */
+const small = (order: Small): Point => times(8n / BigInt(order), SMALL);
+
 /** A signature of `by` whose point has a small one added: the two sides differ by it, and only times 8 they are the same. */
-export const besideThePoint = (by: Key, text: string): string => signature(by, by.pub, text, 7n, written(plus(times(7n, BASE), SMALL)));
+export const besideThePoint = (by: Key, text: string, order: Small = 8): string => signature(by, by.pub, text, 7n, written(plus(times(7n, BASE), small(order))));
 
 /**
  * The key of `by` with a point of small order added, and a signature of it over `text`. It fits exactly when the hash divides
- * by 8 (`fits`), for then the small point falls out; otherwise the two sides again are the same only times 8.
+ * by that order (`fits`), for then the small point falls out; otherwise the two sides again are the same only times 8.
  */
-export function mixedKey(by: Key, textFor: (pub: string) => string, fits: boolean): { key: string; text: string; sig: string } {
-  const key = written(plus(times(secretOf(by) % ORDER, BASE), SMALL)).toString('base64url');
+export function mixedKey(by: Key, textFor: (pub: string) => string, fits: boolean, order: Small = 8): { key: string; text: string; sig: string } {
+  const key = written(plus(times(secretOf(by) % ORDER, BASE), small(order))).toString('base64url');
   const text = textFor(key);
   for (let random = 1n; ; random++) {
     const point = written(times(random, BASE));
-    if ((hashOf(point, key, text) % 8n === 0n) === fits) return { key, text, sig: signature(by, key, text, random, point) };
+    if ((hashOf(point, key, text) % BigInt(order) === 0n) === fits) return { key, text, sig: signature(by, key, text, random, point) };
   }
 }
