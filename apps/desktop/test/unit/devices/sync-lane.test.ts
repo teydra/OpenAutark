@@ -346,8 +346,12 @@ test('a waiting file that is put in place while a newer version is on its way do
   await writeFile(path.join(a.data, 'theme.css'), small);
   a.h.bus.emit('theme.updated', { css: small });
   await until(() => smallAsked, 'the newer version asked for');
+  const { core } = b.sync;
+  const apply = core.apply.bind(core);
+  let behind = false;
+  core.apply = (...args) => { behind = true; return apply(...args); };
   lastGoes.resolve();
-  await calm(); // the large one is whole and waits for its turn behind the newer version
+  await until(() => behind, 'the large one, whole now, put in place'); // it stands behind the newer version, 5 s at most (files.ts TURN_MS): no calm() here, that takes longer on Windows
   smallGoes.resolve();
   await until(async () => !(await share(b, 'waiting')).length, 'nothing waits');
   await calm();
