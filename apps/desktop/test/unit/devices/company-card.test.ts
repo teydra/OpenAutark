@@ -55,7 +55,12 @@ async function pair(t: TestContext, { seat = true, own = false } = {}) {
   return { a, b, company, member, quiet, relink };
 }
 
-const join = (member: Node, company: Node) => new DevicesRepo(member.db).patch(idOf(company), { joinedAs: 'employee' });
+/** The member's PC joined the company: its link says so, and the company's lists date its own row and name who accepted it (numbers/lists.ts join). */
+function join(member: Node, company: Node): void {
+  new DevicesRepo(member.db).patch(idOf(company), { joinedAs: 'employee' });
+  const now = member.clock.now();
+  member.db.run('UPDATE devices SET added_by = (SELECT n FROM devices WHERE id = ?), added_at = ?, paired_at = ? WHERE self = 1', [idOf(company), now, now]);
+}
 /** What the member's PC hears when the company's lists arrived. */
 const lists = (member: Node) => member.bus.emit('numbers.changed', {} as never);
 
