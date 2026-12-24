@@ -3,9 +3,7 @@
 // answered is this device's row 'owner-draft:<chat>' (pwa/idb.ts): it goes again after every (re)connect, and after a reload it
 // is the field again (startDraftSaves), so an emptied field never comes back from an older save.
 // A member's draft is browser-only (ui.saveDraft is not open to members): its row 'person-draft:<person>:<chat>' is the only copy.
-// Two windows of this device share these rows, and neither sees the other's field. So every save has a revision, and a window
-// removes or empties only what it knows: its own saves, the row its field came from, and what the PC held when it asked. Which save
-// the PC took last stays as 'draft-answered:<row>' (its revision and time, no words). Between two texts the later write wins.
+// Two windows of this device share these rows; which of them a window may empty or remove: draft-rows.ts.
 // A Send hands this very Draft to the chat outbox (composer/send.ts, chat/pending-sends.ts). A 'local:' key (the quick
 // composer) is kept in memory only. Dictated text keeps its hidden marks in memory (draft-marks.ts); a text change moves them, and a
 // recording of the old words is no longer theirs (draft-speech.ts).
@@ -18,16 +16,16 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { SessionInfo } from '../../../shared/api/methods.ts';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
-import { newId } from '../../../shared/ids.ts';
-import { serialQueue } from '../../../shared/serial.ts';
-import { idbChange } from '../../pwa/idb.ts';
 import { authorConnected, localAuthor } from '../../lib/draft-author.ts';
 import { platform } from '../../lib/platform.ts';
 import { can, negotiated, session } from '../../lib/session.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
+import { draftRows, isBlank, isSave, savedPart, type DraftSave, type Seen } from './draft-rows.ts';
 import { forgetRecording } from './draft-speech.ts';
+
+export { isBlank } from './draft-rows.ts';
 
 /** Saved drafts per chat, as ui.state and this device's copy give them. */
 export interface SavedDrafts {
@@ -53,9 +51,6 @@ export interface Draft {
   /** 3.1.185: why the last Send was refused, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
   notSent?: string;
 }
-
-/** What this page knew of a chat's saved draft when its field was first changed here: all the PC held at `asOf`, and the row it came from. */
-interface Seen { asOf: number; rev?: string }
 
 /** Keep fields, pending timers and recovery in the same scope: a reconnect must never replay a member's
  * field with an owner's queued save for the same chat. A paired device shares its owner's drafts. */
@@ -186,80 +181,8 @@ export function heldDrafts(): Required<SavedDrafts> {
   return held;
 }
 
-/** A saved draft as this device keeps it: the owner's until the PC answers, a member's for good. */
-interface DraftSave {
-  conversationId: string;
-  at: number;
-  /** Which save this is, across windows; rows of older versions have none. */
-  rev?: string;
-  text: string;
-  attachments: Attachment[];
-  secrets?: string[];
-}
-const isSave = (value: unknown): value is DraftSave => {
-  const save = value as Partial<DraftSave> | null | undefined;
-  return typeof save?.conversationId === 'string' && typeof save.text === 'string' && Array.isArray(save.attachments);
-};
-
-/** The save the PC took last from this device, in place of its row. */
-interface Answered { rev: string; at: number }
-
-const PAGE = newId('req') + '/';
-let count = 0;
-const revOf = (save: DraftSave): string => save.rev ?? `at:${save.at}`;
-
-/** Whether this page may empty or remove what is saved. Otherwise it is newer than the page's field: another window wrote it. */
-function knows(seen: Seen | undefined, row: DraftSave | undefined, answered: Answered | undefined): boolean {
-  const mine = (rev: string) => rev.startsWith(PAGE) || rev === seen?.rev;
-  if (row) return mine(revOf(row));
-  return !answered || mine(answered.rev) || answered.at < (seen?.asOf ?? 0);
-}
-
-/** This page's writes of draft rows, one after another. */
-const inLine = serialQueue();
-
-/** Reads rows, then writes (undefined: deletes) or declines, with no other window in between. A test's map has no transactions. */
-async function change(keys: string[], choose: (rows: unknown[]) => Array<[string, unknown]> | undefined): Promise<void> {
-  if (typeof globalThis.indexedDB?.open === 'function') return void await idbChange(keys, choose);
-  if (!pageStorage) return;
-  const rows: unknown[] = [];
-  for (const key of keys) rows.push(await pageStorage.get(key));
-  for (const [key, value] of choose(rows) ?? []) await (value === undefined ? pageStorage.remove(key) : pageStorage.set(key, value));
-}
-
-const rowKey = (scope: Fields, conversationId: string) => scope.prefix + conversationId;
-const answeredKey = (scope: Fields, conversationId: string) => 'draft-answered:' + rowKey(scope, conversationId);
-const isAnswered = (value: unknown): value is Answered => typeof (value as Answered | undefined)?.rev === 'string';
-
-/** Saves this device's storage took: only of these a missing or foreign row says that another window went on. */
-const stored = new WeakSet<DraftSave>();
-
-/**
- * Keeps a save on this device. An emptied field empties only a draft this page knows: 'newer' leaves another window's words and
- * files where they are, here and on the PC. 'failed': the storage refused.
- */
-async function store(scope: Fields, save: DraftSave): Promise<'kept' | 'newer' | 'failed'> {
-  if (!pageStorage) return 'kept';
-  const kv = pageStorage, id = save.conversationId, key = rowKey(scope, id), seen = scope.seen.get(id);
-  let newer = false;
-  try {
-    await inLine(() => !isBlank(save) ? kv.set(key, save) : change([key, answeredKey(scope, id)], ([row, answered]) => {
-      const there = isSave(row) ? row : undefined;
-      newer = !(there && isBlank(there)) && !knows(seen, there, isAnswered(answered) ? answered : undefined);
-      return newer ? undefined : [[key, save]];
-    }));
-  } catch {
-    return 'failed';
-  }
-  if (newer) return 'newer';
-  stored.add(save);
-  return 'kept';
-}
-
-/** What of a draft is saved. */
-const savedPart = (draft: Pick<Draft, 'text' | 'attachments' | 'secrets'>) => ({ text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) });
-
-const saveOf = (conversationId: string, draft: Draft): DraftSave => ({ conversationId, at: Date.now(), rev: PAGE + ++count, ...savedPart(draft) });
+/** This page's hand on the rows this device keeps. */
+const rows = draftRows();
 
 /** The owner's newest save of each chat that no PC has answered: a try for an older one never removes it. */
 const latest = new Map<string, DraftSave>();
@@ -290,20 +213,8 @@ async function trySave(save: DraftSave): Promise<{ outcome: Delivered; confirmed
   return { outcome, confirmed };
 }
 
-/** The PC answered: the row goes, unless this page or another window wrote a newer one meanwhile. */
-async function settle(save: DraftSave, confirmed: boolean): Promise<void> {
-  if (!pageStorage) return;
-  const id = save.conversationId, key = rowKey(owner, id), mark = answeredKey(owner, id);
-  const remove = (answered: boolean) => inLine(() => change([key, mark], ([row, last]) => {
-    const seen = owner.seen.get(id);
-    if (latest.has(id) || isSave(row) && !knows(seen, row, undefined)) return undefined;
-    // This answer may be a late one: a draft the PC took from another window since this save was written is the newer, and stays unknown here.
-    const passed = isAnswered(last) && last.at >= save.at && !knows(seen, undefined, last);
-    return [[key, undefined], ...(answered && !passed ? [[mark, { rev: revOf(save), at: Date.now() } satisfies Answered] as [string, unknown]] : [])];
-  }));
-  // A full storage may refuse even the mark; the row must go all the same, or it would come back as the field.
-  await remove(confirmed).catch(() => remove(false)).catch(() => undefined);
-}
+/** The PC answered: the row goes, unless a newer one was written meanwhile. */
+const settle = (save: DraftSave, confirmed: boolean) => rows.settle(owner, save, confirmed, () => latest.has(save.conversationId));
 
 /** Tries a save now; true once the PC has it. */
 function deliver(save: DraftSave): Promise<boolean> {
@@ -313,22 +224,10 @@ function deliver(save: DraftSave): Promise<boolean> {
   }, () => false);
 }
 
-/** While this save waited for a connection, another window kept or delivered a newer draft of the chat. */
-async function overtaken(save: DraftSave): Promise<boolean> {
-  if (!pageStorage || !stored.has(save)) return false;
-  try {
-    const id = save.conversationId;
-    const row = await pageStorage.get(rowKey(owner, id)), answered = await pageStorage.get(answeredKey(owner, id));
-    return !knows(owner.seen.get(id), isSave(row) ? row : undefined, isAnswered(answered) ? answered : undefined);
-  } catch {
-    return false;
-  }
-}
-
-// Only the owner's saves have a delivery loop. It keeps nothing itself: the rows change in `store` and `settle` alone.
+// Only the owner's saves have a delivery loop. It keeps nothing itself: the rows change in draft-rows.ts alone.
 // Replay only after restore has identified this page's pending entries. A chat with a pending change saves it anyway.
 const sender = new Outbox<DraftSave>({ prefix: owner.prefix, key: (save) => save.conversationId, at: (save) => save.at, valid: isSave }, null).delivery(async (save) => {
-  if (await overtaken(save)) {
+  if (await rows.overtaken(owner, save)) {
     forget(save);
     return 'refused';
   }
@@ -349,9 +248,9 @@ function persist(conversationId: string, scope = active.peek(), leaving = false)
   scope.timers.delete(conversationId);
   const draft = scope.map.get(conversationId)?.peek();
   if (!draft || scope.person === '' || conversationId.startsWith(LOCAL_PREFIX)) return Promise.resolve(false); // 'local:' is no chat: the drafts table would refuse it
-  const save = saveOf(conversationId, draft);
+  const save = rows.saveOf(conversationId, draft);
   if (scope === owner) latest.set(conversationId, save);
-  const kept = store(scope, save); // before anything goes out: a reload or a lost link must not lose it
+  const kept = rows.store(scope, save); // before anything goes out: a reload or a lost link must not lose it
   // The local entry, including an emptied field, wins over a stale device snapshot at the next start.
   if (scope !== owner) return kept.then((outcome) => !!pageStorage && outcome === 'kept');
   if (leaving || !pageStorage || !isBlank(save)) return deliver(save);
@@ -375,9 +274,9 @@ export async function saveDraftLocally(conversationId: string): Promise<boolean>
   timers.delete(conversationId);
   const draft = map.get(conversationId)?.peek();
   if (!draft || person === '' || conversationId.startsWith(LOCAL_PREFIX)) return false;
-  const save = saveOf(conversationId, draft);
+  const save = rows.saveOf(conversationId, draft);
   if (scope === owner) latest.set(conversationId, save);
-  const outcome = await store(scope, save);
+  const outcome = await rows.store(scope, save);
   if (outcome === 'newer') forget(save); // an empty field: nothing of it is lost
   if (scope === owner) void sender.run().catch(() => undefined);
   return outcome !== 'failed';
@@ -399,19 +298,17 @@ export function startDraftSaves(): void {
   if (savesStarted) return;
   savesStarted = true;
   const restore = async (scope: Fields) => {
-    const rows = await pageStorage?.values(scope.prefix).catch(() => []) ?? []; // not in line: a slow read holds no save back
-    const { map, untouched, seen } = scope;
+    const kept = await rows.left(scope);
+    const { map, untouched } = scope;
     if (active.peek() !== scope) return;
-    const kept = rows.filter(isSave).sort((a, b) => a.at - b.at);
     for (const save of kept) {
       const id = save.conversationId;
       if (map.has(id) && !untouched.has(id)) continue; // changed here since start (a save of it may be answered already): it wins
-      stored.add(save);
+      rows.restored(scope, save);
       if (scope === owner) latest.set(id, save);
       const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [] };
       const entry = map.get(id);
       untouched.delete(id);
-      seen.set(id, { asOf: scope.asOf, rev: revOf(save) });
       if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
       else addDraft(id, draft);
     }
@@ -488,9 +385,6 @@ export function emptyForSend(conversationId: string): () => void {
     }
   };
 }
-
-/** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */
-export const isBlank = (draft: Pick<Draft, 'text' | 'attachments' | 'secrets'>): boolean => !draft.text.trim() && !draft.attachments.length && !draft.secrets?.length;
 
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {

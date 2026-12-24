@@ -478,8 +478,8 @@ watcher's ring and morning-pass timers §4.3).
   with state `sending` (drawn with the clock by `MessageItem.tsx`; no separate renderer, no filter of unsent lines), the
   field is free at once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a
   PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
-  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
-  entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
+  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is
+  this device's row `owner-draft:<chat>` (`ui/chat/composer/draft-rows.ts`), so after a reload nothing compares saved drafts with waiting
   lines: the lines show again as `sending` and the emptied field reaches the PC with them. A chat's draft lives only in
   its field's signal (Einfach-Runde 2, `ui/chat/composer/draft.ts`): the PC's saved drafts (ui.state) and this device's copy
   fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
