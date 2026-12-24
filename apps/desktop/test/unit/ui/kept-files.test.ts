@@ -21,6 +21,16 @@ const mine = () => [...idb.rows.keys()].filter((key) => key.startsWith('file')).
 const bytesOf = (prefix = '') => mine().filter((key) => key.startsWith(`file:${prefix}`)).map((key) => key.slice(5));
 const picture = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/png' });
 const voice = (size: number) => new Blob([new Uint8Array(size)], { type: 'audio/webm' });
+const MB = 1024 * 1024;
+/** Nothing of anybody else fits as long as this file is there. */
+const fullWith = (id: string, request = false) => { idb.fault = { name: 'QuotaExceededError', request, when: (key) => !key.startsWith('file') && idb.rows.has(`file:${id}`) }; };
+/** The storage answers for this key once the returned one is called. */
+const slowFor = (slow: string) => {
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === slow ? held : undefined);
+  return () => answer();
+};
 const ref = (id: string, size = 10) => ({ id, name: `${id}.mp4`, mime: 'video/mp4', size, createdAt: 1 });
 
 /** A phone with an empty store (beside what others keep there). `grant` 4000 gives each share 400 bytes, a single file 100. */
@@ -148,10 +158,7 @@ test('the disk fills up in the middle of a write: no half file, a little room is
 
 test('a full disk: an unsent recording and a line on its way get the room of files a PC can give again, and no more than they need', async () => {
   const { own, idle } = phone();
-  const MB = 1024 * 1024;
   for (const id of ['v1', 'v2', 'v3', 'v4']) { own.now += HOUR; await keepFile(id, voice(6 * MB)); }
-  /** Nothing fits as long as this file is there. */
-  const fullWith = (id: string) => { idb.fault = { name: 'QuotaExceededError', when: () => idb.rows.has(`file:${id}`) }; };
   const take = voice(MB);
   fullWith('v1');
   await saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
@@ -173,6 +180,85 @@ test('a full disk: an unsent recording and a line on its way get the room of fil
   while (await idle()) { /* until it rests */ }
   assert.deepEqual(bytesOf(), ['y']);
   othersStand();
+});
+
+test('a full disk: the room counts as made although a picture arrived meanwhile, or another refused line took the last files', async () => {
+  phone();
+  await keepFile('v1', voice(6 * MB));
+  fullWith('v1');
+  let answer = slowFor('delete:file:v1');
+  const take = voice(MB);
+  const saved = saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  await rest();
+  const came = keepFile('p1', picture(10));
+  await rest();
+  assert.deepEqual([holdsFile('v1'), holdsFile('p1')], [false, true], 'one goes, one comes: as many as before');
+  answer();
+  await Promise.all([saved, came]);
+  assert.equal((idb.rows.get('take:k2') as { blob: Blob } | undefined)?.blob, take, 'the recording is stored');
+  assert.deepEqual(bytesOf(), ['p1']);
+
+  phone();
+  await keepFile('v1', voice(6 * MB));
+  fullWith('v1');
+  answer = slowFor('delete:file:v1');
+  const first = pageStorage!.set('outbox:2', 'a second line');
+  await rest();
+  const second = pageStorage!.set('outbox:3', 'a third line'); // no file is left for it to take
+  await rest();
+  answer();
+  await Promise.all([first, second]);
+  assert.deepEqual([idb.rows.get('outbox:2'), idb.rows.get('outbox:3')], ['a second line', 'a third line']);
+  phone();
+});
+
+test('a full disk on a phone slow to list its files: a line waits for the list, but not for ever', async (t) => {
+  const { start } = phone();
+  await keepFile('v1', voice(6 * MB));
+  start();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pass = async (ms: number) => { await rest(); t.mock.timers.tick(ms); await rest(); };
+  fullWith('v1');
+  const answer = slowFor('file-facts:');
+  const line = pageStorage!.set('outbox:2', 'a second line');
+  await pass(2_000); // as long as a view waits
+  answer();
+  await line;
+  assert.deepEqual([idb.rows.get('outbox:2'), bytesOf()], ['a second line', []]);
+
+  start();
+  slowFor('file-facts:'); // and this time it never comes
+  idb.fault = { name: 'QuotaExceededError', when: () => true };
+  let said = '';
+  void pageStorage!.set('outbox:3', 'a third line').then(() => { said = 'stored'; }, (error: Error) => { said = error.name; });
+  await pass(2_000);
+  assert.equal(said, '', 'it still waits');
+  await pass(10_000);
+  assert.equal(said, 'QuotaExceededError');
+  phone();
+});
+
+test('a full disk: a dictated line gets room for all the sound it holds', async () => {
+  const { own } = phone();
+  for (const id of ['v1', 'v2', 'v3', 'v4']) { own.now += HOUR; await keepFile(id, voice(6 * MB)); }
+  fullWith('v3');
+  const line = { body: '', held: { a: voice(5 * MB), b: voice(5 * MB) } };
+  await pageStorage!.set('outbox:2', line);
+  assert.equal(idb.rows.get('outbox:2'), line);
+  assert.deepEqual(bytesOf(), ['v4'], 'no more than that went');
+});
+
+test('a write that fails for another reason costs no kept file and says its reason; a full disk is known by the request’s word, too', async () => {
+  phone();
+  await keepFile('v1', voice(10));
+  idb.fault = { name: 'UnknownError', request: true, when: (key) => key.startsWith('outbox:') };
+  await assert.rejects(pageStorage!.set('outbox:2', 'a second line'), { name: 'UnknownError' });
+  await rest();
+  assert.deepEqual([holdsFile('v1'), bytesOf()], [true, ['v1']]);
+  fullWith('v1', true);
+  await pageStorage!.set('outbox:2', 'a second line');
+  assert.deepEqual([idb.rows.get('outbox:2'), bytesOf()], ['a second line', []]);
+  phone();
 });
 
 test('the same file twice at once is written once; another file under the same id replaces it', async () => {
@@ -217,6 +303,27 @@ test('slow storage: an ask gives up after two seconds, and the file it asked for
     assert.deepEqual(came, [10], `after all: ${slow}`);
     assert.equal((await keptFile('a'))?.size, 10);
     assert.deepEqual(bytesOf(), ['a'], 'slow is not lost');
+  }
+  phone();
+});
+
+test('slow storage: what is known of a kept file comes after all, too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const slow of ['file-facts:', 'file-ref:a']) {
+    const { start } = phone();
+    await keepFile('a', voice(10), { ref: ref('a') });
+    start();
+    const answer = slowFor(slow);
+    const came: string[] = [];
+    let now: unknown = 'not said';
+    void keptRef('a', (known) => came.push(known.name)).then((known) => { now = known; });
+    await rest();
+    t.mock.timers.tick(2_000);
+    await rest();
+    assert.deepEqual([now, came], [undefined, []], slow);
+    answer();
+    await rest();
+    assert.deepEqual(came, ['a.mp4'], slow);
   }
   phone();
 });

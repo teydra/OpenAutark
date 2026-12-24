@@ -43,12 +43,14 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
     /** What a read of this file does before it answers, or its own answer. */
     instead: new Map<string, (offset: number) => Promise<{ data: string; size: number; mime: string } | void>>(),
     gone: new Set<string>(),
+    /** What files.get says of this file's size (SIZE without one), or how it fails. */
+    size: new Map<string, () => number>(),
   };
   idb.rows.clear();
   restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => clock.now });
   messages.clear();
   (rpc as unknown as { call: unknown }).call = async (method: string, { id, offset }: { id: string; offset: number }) => {
-    if (method === 'files.get') { if (pc.gone.has(id)) throw Object.assign(new Error('gone'), { code: 'not_found' }); return { id, name: id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
+    if (method === 'files.get') { if (pc.gone.has(id)) throw Object.assign(new Error('gone'), { code: 'not_found' }); return { id, name: id, mime: 'image/png', size: pc.size.get(id)?.() ?? SIZE, createdAt: 1 }; }
     assert.equal(method, 'files.piece');
     pc.asked.push(id);
     const own = await pc.instead.get(id)?.(offset);
@@ -170,6 +172,60 @@ test('at most so many a day: a new connection and a new start of the app do not 
   on.connect();
   assert.equal(await asked(on, 2 * AHEAD_FILES), 2 * AHEAD_FILES, 'a day later the next ones come');
   assert.equal(new Set(on.pc.asked).size, 2 * AHEAD_FILES, 'none of them twice');
+});
+
+test('storage slow to say how much was fetched today: nothing is fetched before it does, and the count goes on', async (t) => {
+  const on = phone(t);
+  t.after(() => { idb.late = undefined; });
+  const today = { since: NOW, files: AHEAD_FILES - 1, bytes: 5 };
+  idb.rows.set('file-ahead', today);
+  idb.late = (key) => (key === 'file-ahead' ? Promise.reject(new Error('this read fails')) : undefined);
+  on.lines(row('m1', 'c1', [picture('p1')], { created_at: NOW - 2 }));
+  await settle();
+  assert.deepEqual([on.pc.asked, idb.rows.get('file-ahead')], [[], today], 'a count that cannot be read is not begun anew');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-ahead' ? held : undefined);
+  on.lines(row('m2', 'c1', [picture('p2')], { created_at: NOW - 1 }), row('m3', 'c1', [picture('p3')]));
+  await settle();
+  await wait(2_200); // longer than a view would wait for the storage
+  await settle();
+  assert.deepEqual([on.pc.asked, idb.rows.get('file-ahead')], [[], today]);
+  answer();
+  await settle();
+  assert.deepEqual(on.pc.asked, ['p3'], 'the one the day still has room for');
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: AHEAD_FILES, bytes: 5 + SIZE });
+});
+
+test('a picture in an agent’s block takes no more of the day than it is big, also when its load breaks', async (t) => {
+  const on = phone(t);
+  const [b1, b2, big, no, cut] = ['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => id.padEnd(64, '0')) as [string, string, string, string, string];
+  const block = (id: string) => row(`m-${id}`, 'c1', [], { body: `\`\`\`ui\n${JSON.stringify({ type: 'media', src: 'out/chart.png', fileId: id })}\n\`\`\`` });
+  const half = async (offset: number) => ({ data: offset ? '' : Buffer.alloc(SIZE / 2).toString('base64'), size: SIZE, mime: 'image/png' });
+  for (const id of [b1, b2]) on.pc.instead.set(id, half);
+  on.lines(block(b1));
+  await settle();
+  assert.deepEqual([on.pc.asked, idb.rows.get('file-ahead')], [[b1, b1], { since: NOW, files: 1, bytes: SIZE }], 'its size, not the most a picture may have');
+  on.pc.size.set(b2, () => { throw new Error('no answer'); });
+  on.lines(block(b2));
+  await settle();
+  assert.deepEqual([on.pc.asked.slice(2), idb.rows.get('file-ahead')], [[b2, b2], { since: NOW, files: 2, bytes: SIZE + PREVIEW_MAX }], 'the PC does not say: the most');
+  on.pc.asked.length = 0;
+  on.pc.size.set(big, () => PREVIEW_MAX + 1);
+  on.pc.gone.add(no);
+  on.pc.size.set(cut, () => { on.cut(); throw new Error('the connection went'); });
+  on.lines(block(big));
+  await settle();
+  on.lines(block(no));
+  await settle();
+  on.lines(block(cut));
+  await settle();
+  assert.deepEqual([on.pc.asked, (idb.rows.get('file-ahead') as { files: number }).files], [[], 2], 'too big, not for this person, no connection: no bytes are asked for');
+  on.pc.size.clear();
+  on.pc.instead.clear();
+  on.connect();
+  await settle();
+  assert.deepEqual([b1, b2, big, no, cut].map(holdsFile), [true, true, false, false, true], 'the next connection brings what broke');
 });
 
 test('at most so many bytes a day, over all connections; a removed device forgets the count', async (t) => {

@@ -5,6 +5,7 @@
 
 interface Range { lower: string; upper: string }
 type Request = { result?: unknown; error?: unknown; onsuccess?: (() => void) | null; onerror?: (() => void) | null };
+type Change = (rows: Map<string, unknown>) => void;
 
 export interface MemoryIdb {
   /** What is stored now (committed writes only). */
@@ -13,11 +14,13 @@ export interface MemoryIdb {
   wrote: string[];
   /** The keys whose value was read one by one or in a range. */
   read: string[];
-  /** Named by a test: the next writes that put such a key abort with this error (a full disk: 'QuotaExceededError'). */
-  fault?: { name: string; when(key: string): boolean };
+  /** Named by a test: the next writes that put such a key abort with this error (a full disk: 'QuotaExceededError'). `request`:
+   *  the put itself fails first, as in a browser – its error is heard while the transaction names none yet. */
+  fault?: { name: string; when(key: string): boolean; request?: boolean };
   /** True: no request is ever answered. */
   silent?: boolean;
-  /** Named by a test: a read of this key, or of the range that starts with it, is answered only after that. */
+  /** Named by a test: a read of this key, or of the range that starts with it, is answered only after that (or fails with its
+   *  error); so is a delete, as 'delete:<key>'. */
   late?(key: string): Promise<void> | undefined;
 }
 
@@ -30,15 +33,18 @@ export function memoryIdb(): MemoryIdb {
   function transaction() {
     const mine = new Map(idb.rows);
     const put: string[] = [];
+    /** What this transaction does to the rows: done to a copy at once, and to the stored ones when it commits (two may run). */
+    const changes: Change[] = [];
+    const change = (one: Change) => { one(mine); changes.push(one); };
     let waiting = 0;
     let ended = false;
-    let changed = false;
-    const tx = { error: null as unknown, oncomplete: null as (() => void) | null, onerror: null as (() => void) | null, onabort: null as (() => void) | null, abort: () => end(new Error('aborted')), objectStore: () => store };
+    const tx = { error: null as unknown, oncomplete: null as (() => void) | null, onerror: null as ((event: { target: Request }) => void) | null, onabort: null as (() => void) | null, abort: () => end(new Error('aborted')), objectStore: () => store };
     const end = (error?: unknown) => {
       if (ended) return;
       ended = true;
       if (error) { tx.error = error; tx.onabort?.(); return; }
-      if (changed) { idb.rows.clear(); for (const [key, value] of mine) idb.rows.set(key, value); idb.wrote.push(...put); }
+      for (const one of changes) one(idb.rows);
+      idb.wrote.push(...put);
       tx.oncomplete?.();
     };
     const settle = () => { if (!waiting && !idb.silent) setImmediate(() => { if (!waiting) end(); }); };
@@ -47,13 +53,17 @@ export function memoryIdb(): MemoryIdb {
       waiting++;
       const answer = () => setImmediate(() => {
         if (idb.silent || ended) return;
-        try { req.result = work(); } catch (error) { end(error); return; }
+        try { req.result = work(); } catch (error) {
+          if (idb.fault?.request) { req.error = error; tx.onerror?.({ target: req }); }
+          end(error);
+          return;
+        }
         waiting--;
         req.onsuccess?.();
         settle();
       });
       const held = idb.late?.(key);
-      if (held) void held.then(answer); else answer();
+      if (held) void held.then(answer, (error: unknown) => { req.error = error; req.onerror?.(); }); else answer();
       return req;
     };
     const keys = (range: Range | string) => [...mine.keys()].filter(inRange(range)).sort();
@@ -62,9 +72,10 @@ export function memoryIdb(): MemoryIdb {
       get: (key: string) => request(() => { idb.read.push(key); return mine.get(key); }, key),
       put: (value: unknown, key: string) => request(() => {
         if (idb.fault?.when(key)) throw Object.assign(new Error('the disk is full'), { name: idb.fault.name });
-        mine.set(key, value); put.push(key); changed = true;
+        change((rows) => { rows.set(key, value); });
+        put.push(key);
       }),
-      delete: (range: Range | string) => request(() => { for (const key of keys(range)) { mine.delete(key); changed = true; } }),
+      delete: (range: Range | string) => request(() => { for (const key of keys(range)) change((rows) => { rows.delete(key); }); }, `delete:${typeof range === 'string' ? range : range.lower}`),
       getAllKeys: (range: Range) => request(() => keys(range), range.lower),
       getAll: (range: Range) => request(() => keys(range).map((key) => { idb.read.push(key); return mine.get(key); }), range.lower),
       openCursor: (range: Range) => {
@@ -76,7 +87,7 @@ export function memoryIdb(): MemoryIdb {
             waiting--;
             if (idb.silent || ended) return;
             const key = list[index];
-            req.result = key === undefined ? null : { key, value: mine.get(key), delete: () => { mine.delete(key); changed = true; }, continue: () => step(index + 1) };
+            req.result = key === undefined ? null : { key, value: mine.get(key), delete: () => change((rows) => { rows.delete(key); }), continue: () => step(index + 1) };
             req.onsuccess?.();
             settle();
           });

@@ -39,6 +39,8 @@ export const TIDY_FILES = 8;
 const WAITING_MAX = 64 * MB;
 /** Room made beyond what was asked for: the next few lines fit too. */
 const SPARE_ROOM = 8 * MB;
+/** The longest a refused recording or line waits for room: a slow storage gets its time, one that stands still holds nothing up. */
+const ROOM_WAIT_MS = 10_000;
 
 /** What the store stands on (the page's storage and clock; a test's own). */
 export interface FileStoreParts {
@@ -74,6 +76,8 @@ let slow = false;
 let limits: Promise<{ pictures: number; others: number }> | undefined;
 /** Bytes that have to go although no share is full: the disk was. */
 let owed = 0;
+/** Raised each time kept files were taken off the disk. */
+let cleared = 0;
 let tidying = false;
 /** Raised when everything is forgotten: what was under way then keeps nothing. */
 let era = 0;
@@ -229,12 +233,22 @@ function saveRef(ref: FileRef, onlyNew: boolean): void {
   }
 }
 
-/** What files.get or a chat line said of a file this phone holds, itself or as its light copy. */
-export async function keptRef(id: string): Promise<FileRef | undefined> {
-  if (!(await filesReady())) return undefined;
+/** What files.get or a chat line said of a file this phone holds, itself or as its light copy; `late` as with keptFile. */
+export async function keptRef(id: string, late?: (ref: FileRef) => void): Promise<FileRef | undefined> {
+  if (!onPhoneLink()) return undefined;
+  const ready = await filesReady();
+  const asked = findRef(id).catch(() => undefined);
+  const found = ready ? await within(asked) : SILENT;
+  if (found !== SILENT) return found;
+  if (late) void asked.then((ref) => { if (ref) late(ref); });
+  return undefined;
+}
+
+async function findRef(id: string): Promise<FileRef | undefined> {
+  if (!known && !(await reading)) return undefined;
   for (const held of keptFor(id)) {
-    const ref = refs.get(id) ?? await within(idbGet<FileRef>(REF + held));
-    if (ref !== SILENT && ref?.id === id) return ref;
+    const ref = refs.get(id) ?? await idbGet<FileRef>(REF + held);
+    if (ref?.id === id) return ref;
   }
   return undefined;
 }
@@ -266,7 +280,9 @@ export async function dropFiles(ids: readonly string[]): Promise<boolean> {
   if (!mine.length) return true;
   return serial(async () => {
     // One that was kept anew while this waited stays.
-    await idbDeleteAll(mine.filter((id) => !rows.has(id)).flatMap(keysOf));
+    const gone = mine.filter((id) => !rows.has(id));
+    await idbDeleteAll(gone.flatMap(keysOf));
+    if (gone.length) cleared++;
     return true;
   }).catch(() => false);
 }
@@ -355,10 +371,18 @@ function tidySoon(): void {
   });
 }
 
-/** A full disk refused something that exists only on this phone (idb.ts): as much as that needs goes now, not in an idle moment. */
+/**
+ * A full disk refused something that exists only on this phone (idb.ts): as much as that needs goes now, not in an idle moment.
+ * True when files went since then, whoever took them. Their number would not say it: a new one may have come meanwhile.
+ */
 async function makeRoom(bytes: number): Promise<boolean> {
-  if (!(await filesReady())) return false;
-  const held = rows.size;
+  const before = cleared;
+  await within(clearFor(bytes), ROOM_WAIT_MS);
+  return cleared !== before;
+}
+
+async function clearFor(bytes: number): Promise<void> {
+  if (!(await filesReady()) && !(await reading)) return; // the facts may come late, as in holdsLate
   owed = Math.max(owed, bytes + SPARE_ROOM);
   limits = undefined; // what the storage grants may be less now
   while (owed > 0) {
@@ -366,18 +390,16 @@ async function makeRoom(bytes: number): Promise<boolean> {
     if (!ids.length || !(await dropFiles(ids))) break;
   }
   await serial(async () => undefined); // what the idle cleaning, or room for another write, took meanwhile is off the disk too
-  return rows.size < held;
 }
 onFullDisk(makeRoom);
 
 // ------------------------------------------------------------------ what was fetched ahead
 
-/** What file-lines.ts fetched ahead before this start: a new start does not begin anew. */
+/** What file-lines.ts fetched ahead before this start: a new start does not begin anew. It takes as long as the storage takes,
+ *  and throws when the storage fails: nobody waits for it, and a count begun anew would be written over the real one. */
 export async function savedAhead(): Promise<Ahead | undefined> {
-  if (!(await filesReady())) return undefined;
-  const found = await within(idbGet<Partial<Ahead>>(AHEAD));
-  if (found === SILENT || !found) return undefined;
-  return [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
+  const found = await idbGet<Partial<Ahead>>(AHEAD);
+  return found && [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
 }
 
 export function saveAhead(count: Ahead): void {

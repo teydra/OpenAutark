@@ -253,6 +253,19 @@ test('a phone slow to read its own storage shows its kept picture without a conn
   await until('the picture', () => !!seen.image());
 });
 
+test('the same for a picture in an agent’s block, which asks for its size first', async (t) => {
+  const idb = memoryIdb();
+  start(t).block('picture-1');
+  await kept(idb, 'picture-1');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  const seen = start(t, { online: false, offlineKnown: true }).block('picture-1');
+  await until('nothing is known of it yet', () => seen.text() === ON_PC);
+  answer();
+  await until('the picture', () => !!seen.image());
+});
+
 test('a kept picture in an agent’s block is there without a connection, and no word says otherwise first', async (t) => {
   const idb = memoryIdb();
   start(t).block('picture-1');

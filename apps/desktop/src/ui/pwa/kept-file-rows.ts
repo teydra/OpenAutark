@@ -35,9 +35,9 @@ export interface Ahead { since: number; files: number; bytes: number }
 /** Storage that has not answered by then counts as empty for this ask: the file comes from the PC. */
 const READ_WAIT_MS = 2_000;
 export const SILENT = Symbol('the storage does not answer');
-export function within<T>(ask: Promise<T>): Promise<T | typeof SILENT> {
+export function within<T>(ask: Promise<T>, ms = READ_WAIT_MS): Promise<T | typeof SILENT> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(SILENT), READ_WAIT_MS);
+    const timer = setTimeout(() => resolve(SILENT), ms);
     const done = (value: T | typeof SILENT) => { clearTimeout(timer); resolve(value); };
     ask.then(done, () => done(SILENT));
   });

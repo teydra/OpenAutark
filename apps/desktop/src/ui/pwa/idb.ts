@@ -46,7 +46,8 @@ async function write(change: (store: IDBObjectStore) => void): Promise<void> {
       const tx = db.transaction(STORE, 'readwrite');
       change(tx.objectStore(STORE));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      // The request says what went wrong: the transaction itself names no reason before it ends.
+      tx.onerror = (event) => reject((event.target as IDBRequest | null)?.error ?? tx.error);
       tx.onabort = () => reject(tx.error); // e.g. the quota is full
     });
   } finally {
@@ -77,8 +78,13 @@ export function idbSet(key: string, value: unknown): Promise<void> {
 
 /** idbSet for what exists only on this device: an unsent recording, a line or piece that waits for a PC. */
 export function idbSetOnly(key: string, value: unknown): Promise<void> {
-  const blob = (value as { blob?: unknown } | null | undefined)?.blob;
-  return writeOnly(blob instanceof Blob ? blob.size : 0, (store) => { store.put(value, key); });
+  return writeOnly(soundIn(value), (store) => { store.put(value, key); });
+}
+
+/** The bytes of sound in such a value: a recording or piece (`blob`), or what a waiting chat line was dictated with (`held`). */
+function soundIn(value: unknown): number {
+  const { blob, held } = (value ?? {}) as { blob?: unknown; held?: object };
+  return [blob, ...Object.values(held ?? {})].reduce<number>((sum, part) => sum + (part instanceof Blob ? part.size : 0), 0);
 }
 
 export function idbDelete(key: string): Promise<void> {

@@ -12,7 +12,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { messages } from '../lib/chat-lines.ts';
-import { FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
+import { fileFacts, FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
 import { rpc } from '../lib/rpc.ts';
 import { viewKind } from '../workspace/media-facts.ts';
 import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine, saveAhead, savedAhead } from './kept-files.ts';
@@ -22,11 +22,12 @@ import type { PhoneUnits, UnitChange } from './units.ts';
 
 /** A picture of an older line is loaded when it is drawn. */
 export const AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
-/** The most fetched ahead in AHEAD_DAY_MS, whatever became of it (a very busy week held 40 pictures, 17 MB). The bytes are a
- *  phone's part of what the meeting server carries for its PC in a day (runtime/devices/rendezvous/phone-traffic.ts). */
+/** The most fetched ahead in AHEAD_DAY_MS, whatever became of it (a very busy week held 40 pictures, 17 MB). A phone is
+ *  marked once 64 MiB of a day went through the meeting server (runtime/devices/rendezvous/phone-traffic.ts), and bytes grow by
+ *  about a third on that way: 24 MiB are 32 there, so half stays for the chats and voice. */
 export const AHEAD_DAY_MS = 24 * 60 * 60 * 1000;
 export const AHEAD_FILES = 60;
-export const AHEAD_BYTES = 64 * 1024 * 1024;
+export const AHEAD_BYTES = 24 * 1024 * 1024;
 /** Lines come in pages: a moment later all of a page are known, and what is drawn right away has asked for itself. */
 const GATHER_MS = 1_000;
 
@@ -71,8 +72,8 @@ export interface FileLinesOptions {
 /** Follows the lines the phone takes from its PCs. Start it before the page reads its units: a deletion is looked up in the
  *  lists as they were before it. Returns the stop. */
 export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }: FileLinesOptions): () => void {
-  /** Pictures to fetch: file → its newest line's time and the bytes to allow (a block without a size: the most). */
-  const wanted = new Map<string, { at: number; bytes: number }>();
+  /** Pictures to fetch: file → its newest line's time and its size (none yet: an agent's block does not name it). */
+  const wanted = new Map<string, { at: number; bytes?: number }>();
   /** Fetched, or refused for good, since this start: not again. */
   const tried = new Set<string>();
   /** Kept a moment ago, not named yet. */
@@ -122,9 +123,22 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     if (now() - line.createdAt > AHEAD_MS) return;
     for (const { id, picture, ref } of filesOf(line)) {
       if (!picture || holdsFile(id) || tried.has(id)) continue;
-      const before = wanted.get(id);
-      const bytes = ref && ref.size > 0 ? ref.size : before?.bytes ?? PREVIEW_MAX;
-      wanted.set(id, { at: Math.max(before?.at ?? 0, line.createdAt), bytes });
+      const one = wanted.get(id) ?? { at: 0 };
+      one.at = Math.max(one.at, line.createdAt);
+      if (ref && ref.size > 0) one.bytes = ref.size;
+      wanted.set(id, one);
+    }
+  };
+
+  /** Asks the PC how big a picture without a size is. No size in its answer, or none came: the most is allowed. */
+  const measure = async (id: string, one: { bytes?: number }) => {
+    try {
+      const { size } = await fileFacts(id);
+      if (size > PREVIEW_MAX) tried.add(id);
+      one.bytes = size > 0 ? size : PREVIEW_MAX;
+    } catch (error) {
+      if (settled(error)) tried.add(id);
+      else if (rpc.status.peek() === 'open') one.bytes = PREVIEW_MAX; // else the next connection asks again
     }
   };
 
@@ -142,16 +156,17 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     void (async () => {
       await wait(GATHER_MS);
       if (!(await filesReady())) wanted.clear(); // nothing would be kept
-      else if (!counted) { counted = true; count = (await savedAhead()) ?? count; }
+      else if (!counted) { count = (await savedAhead()) ?? count; counted = true; }
       while (more()) {
         const max = Math.min(PREVIEW_MAX, AHEAD_BYTES - count.bytes);
-        let next: [string, { at: number; bytes: number }] | undefined;
+        let next: [string, { at: number; bytes?: number }] | undefined;
         for (const one of wanted) {
-          if (one[1].bytes > max || holdsFile(one[0]) || tried.has(one[0])) wanted.delete(one[0]);
+          if ((one[1].bytes ?? 0) > max || holdsFile(one[0]) || tried.has(one[0])) wanted.delete(one[0]);
           else if (!next || one[1].at > next[1].at) next = one;
         }
         if (!next) break;
         const [id, { bytes }] = next;
+        if (bytes === undefined) { await measure(id, next[1]); continue; }
         wanted.delete(id);
         count.files++;
         count.bytes += bytes; // reserve before asking: a broken link can cost bytes too

@@ -2821,8 +2821,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   loaded. The bytes lie in the page's own database (one per company), a file's id is the sha256 of its bytes, so nothing is
   ever out of date. Pictures have 256 MB, everything else 512 MB, each at most a tenth of what the storage grants; a file
   above 32 MB is not kept. Over that, or 90 days unused, a few files go at a time while the page is idle. `file-lines.ts`
-  fetches a picture when its line arrives and takes a file away with the last chat line that names it; a removed device
-  drops all. Voice, video and other files load when they are played or opened. What is not on the phone says so in words
+  fetches a picture when its line arrives (at most 60 and 24 MiB in a day, half of what a phone may take through the
+  meeting server) and takes a file away with the last chat line that names it; a removed device drops all. Voice, video and other files load when they are played or opened. What is not on the phone says so in words
   (`pwa/away.ts`) and loads by itself once the connection is back.
 * **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
   text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop

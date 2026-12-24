@@ -273,15 +273,18 @@ export async function storedPieces(fileId: string, max: number, take: (bytes: Ui
 
 /**
  * What is known of a stored file (files.get). A phone that holds the file says it at once, also without a connection, and
- * asks the PC behind it: a file the PC no longer gives this person leaves the phone.
+ * asks the PC behind it: a file the PC no longer gives this person leaves the phone. While its storage is slow the first of
+ * the two answers, as in readStored.
  */
 export async function fileFacts(fileId: string): Promise<FileRef> {
   const ask = () => rpc.call('files.get', { id: fileId }).then((ref) => { rememberRef(ref); return ref; }, (error: unknown) => {
     if (settled(error)) void dropFiles(keptFor(fileId));
     throw error;
   });
-  const held = await keptRef(fileId);
-  if (!held) return ask();
+  let came: (ref: FileRef) => void = () => undefined;
+  const late = new Promise<FileRef>((resolve) => { came = resolve; });
+  const held = await keptRef(fileId, came);
+  if (!held) return Promise.race([late, ask()]);
   if (rpc.status.peek() === 'open') ask().catch(() => undefined);
   return held;
 }
