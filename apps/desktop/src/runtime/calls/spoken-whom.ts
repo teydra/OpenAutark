@@ -291,13 +291,15 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
 /**
  * Whether more was said than to ring one of `among`: "Call Thomas and say the tiles come on Monday." That goes along with a question back, else
  * it is gone with the "no" to it (24.12.2026). Where no name was heard, and behind a "no", two words may be a bent one ("Hejoter kalla.", "No, way klarer.").
+ * The others of `among` and a misheard "no" say nothing of their own: "Call Thomas. Know, Clara."
  */
 export function saysMore(said: readonly string[], among: readonly CallTarget[]): boolean {
   const no = said.findIndex((word, n) => NO.test(word) && heardNames(said.slice(0, n), among).length > 0);
   const order = no < 0 ? said : said.slice(0, no), [hit] = heardNames(order, among);
   if (no >= 0 && own(said.slice(no)) > 2) return true;
   // one word ahead of the order is what was made of our name
-  return hit ? own(order.slice(hit.from + hit.count)) > 0 || own(order.slice(0, hit.from)) > 1 : own(order) > 2;
+  const names = new Set(heardNames(order, among).flatMap((one) => order.slice(one.from, one.from + one.count)));
+  return hit ? own(order.slice(hit.from + hit.count).filter((word) => !names.has(word) && !LIKE_NO.test(word))) > 0 || own(order.slice(0, hit.from)) > 1 : own(order) > 2;
 }
 
 /**
@@ -313,13 +315,13 @@ export function tellsOn(target: CallTarget, text: string): boolean {
   });
 }
 
-/** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */
+/** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said – or when it was, and it is theirs. */
 export function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[], said: readonly string[]): CallTarget[] {
   const target = all.find((one) => one.id === picked.id);
   if (!target) return []; // a task
   const first = (one: CallTarget) => soundOf(plain(one.name)[0] ?? '');
   const hits = heardNames(said, all.filter((one) => first(one) === first(target))).map((hit) => hit.target);
-  return all.filter((one) => one !== target && (soundOf(one.name) === soundOf(target.name) || (hits.includes(target) && hits.includes(one))));
+  return all.filter((one) => one !== target && (soundOf(one.name) === soundOf(target.name) || hits.includes(one)));
 }
 
 /**

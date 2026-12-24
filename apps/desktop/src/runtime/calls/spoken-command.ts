@@ -176,16 +176,17 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
   };
   /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back. All of them, when the order itself says more than to call (saysMore). */
-  const keptBy = (text: string, reading: SpokenReading, target?: CallTarget) => {
+  const keptBy = (text: string, reading: SpokenReading, target?: CallTarget, others: readonly CallTarget[] = []) => {
     if (!reading.back && !input.places) return '';
     const own = pieces(text), among = target ? [target] : [];
     const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0);
-    return !reading.back && saysMore(plain(own.slice(Math.max(0, from)).join('')), among) ? text : keptOf(text, reading, target);
+    return !reading.back && saysMore(plain(own.slice(Math.max(0, from)).join('')), [...among, ...others]) ? text : keptOf(text, reading, target);
   };
-  /** The call the model is sure of – unless nobody can hear which of two was meant. */
+  /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {
     const others = alike(target, all, plain(text)), { want } = reading;
-    const kept = (others.length && input.places ? keptBy : keptOf)(text, reading, target);
+    const tells = tellsOn(target, text) && plain(orderIn(text, target).after || text).length > KEEP_WORDS;
+    const kept = ((others.length || tells) && input.places ? keptBy : keptOf)(text, reading, target);
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
     return others.length ? ask(kindOf(target, want), [target, ...others], kept) : act(kindOf(target, want), target, kept);
   };
@@ -202,9 +203,9 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const whomOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand | undefined => {
     const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && uncalled(target, text) ? [] : undefined);
     if (!others) return undefined;
-    const kept = keptBy(text, reading, target);
+    const kept = keptBy(text, reading, target, others);
     if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
-    return ask(kindOf(target, reading.want), [...new Set([...others, target]), ...(others.length || !reading.second ? [] : [reading.second])], kept);
+    return ask(kindOf(target, reading.want), [...new Set([...others, target, ...alike(target, all, plain(text)), ...(others.length || !reading.second ? [] : [reading.second])])], kept);
   };
   /** Words on their way, with the place and the time the model is sure of. */
   const placed = <K extends 'send' | 'note'>(kind: K, text: string, reading?: SpokenReading) => {
@@ -229,7 +230,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     // of an order that was corrected only its own sentence counts: the reason behind it goes with it
     const order = own.slice(held.from, held.among.length > 1 && end >= 0 ? end + 1 : undefined).join('');
     const kept = saysMore(plain(order), held.among) ? text : keptOf(text, { ...reading, back: own.slice(held.from).map((piece, n) => ({ at: own.length - held.from - n, text: piece })) }, target);
-    return kept && !input.places ? {} : { asks: ask(kindOf(target, 'call'), held.among, kept) };
+    return kept && !input.places ? {} : { asks: ask(kindOf(target, 'call'), [...new Set([...held.among, ...alike(target, all, plain(text))])], kept) };
   };
   /** … and with the end word: it goes out, but to nobody by name. */
   const sending = (text: string, reading?: SpokenReading): SpokenCommand => {
