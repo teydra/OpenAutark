@@ -61,7 +61,7 @@ export const fingerprintOf = (pub: Uint8Array): string => createHash('sha256').u
 
 export const isFingerprint = (value: unknown): value is string => typeof value === 'string' && FP.test(value);
 
-function luhnDigit(payload: string): string {
+export function luhnDigit(payload: string): string {
   let sum = 0;
   for (let index = 0; index < payload.length; index++) {
     let digit = Number(payload[payload.length - 1 - index]);

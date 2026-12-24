@@ -120,12 +120,13 @@ public final class WakeSignalTest {
             mix(alone, taken(signal.sound(), loud), 16_000);
             check(!words(word, alone), signal + " at " + loud + " is not the words for the listener that comes back");
         }
-        // the person a few steps away; the thump comes 100 ms after the hit was noticed, and that up to REST_MS after the words
-        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int loud : new int[] { 1_000, 4_000, 12_000 }) for (int late : new int[] { 0, (int) LiveMic.REST_MS }) {
-            String where = name + ", thump at " + loud + ", " + late + " ms late: ";
+        // the person a few steps away; the thump comes 100 ms after the hit was noticed, and that up to REST_MS after the words, and
+        // after the look for a voice (VoiceGate), which the take knows of (MicSource.late)
+        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int loud : new int[] { 1_000, 4_000, 12_000 }) for (int look : new int[] { 0, 400 }) for (int late : new int[] { look, look + (int) LiveMic.REST_MS }) {
+            String where = name + ", thump at " + loud + ", " + late + " ms late, " + look + " of them for the look: ";
             short[] said = clip(name), own = taken(thump, loud);
             for (int i = 0; i < said.length; i++) said[i] /= 4;
-            int hit = said.length, at = hit + (100 + late) * 16, until = hit + SpokenAudio.samples(VoiceEar.HUM_MS);
+            int hit = said.length, at = hit + (100 + late) * 16, until = hit + SpokenAudio.samples(look + VoiceEar.HUM_MS);
             short[] pause = Arrays.copyOf(said, hit + 32_000);
             double quiet = last(ear, pause, 0, 0);
             mix(pause, own, at);
@@ -138,7 +139,7 @@ public final class WakeSignalTest {
                 mix(take, own, at);
                 double mixed = last(ear, take, hit, until);
                 check(Math.abs(mixed - clean) < 0.1, where + "what follows is heard to the same end: " + clean + ", " + mixed);
-                check(words(word, Arrays.copyOfRange(take, hit, take.length)), where + "words said right after it are still known, gap " + gap);
+                if (look == 0) check(words(word, Arrays.copyOfRange(take, hit, take.length)), where + "words said right after it are still known, gap " + gap); // later on the loudest thump may cover one of them
             }
         }
         System.out.println("WakeSignalTest: " + assertions + " assertions passed");

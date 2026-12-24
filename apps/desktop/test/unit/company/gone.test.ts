@@ -4,7 +4,7 @@
 // older than its new entry removes nothing; a device somebody took out stays "taken out", whatever it says later; the person
 // stays in the company after their last device; the company put back from the recycle bin; a phone's own goodbye; one that is
 // known from the list only; two PCs that cannot end the row tell each other once, not without end; nor do two whose lists of
-// goodbyes are full and not the same.
+// goodbyes are full and not the same. In a full list one that still has to end its row stays, and one dated far ahead holds no place.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -269,6 +269,51 @@ test('two PCs with as many goodbyes as a list holds, but not the same ones: once
   }
   const newest = all.slice(1).reverse().map((gone) => gone.ref);
   for (const keep of keeps) assert.deepEqual(keep.list().map((gone) => gone.ref), newest);
+});
+
+/** The goodbyes of one PC with a full list: `fill` of them, each of a row that ended at that time; `more`: rows to add. */
+function fullList(dev: Dev, by: Dev, now: number) {
+  const key = by.company.selfKey;
+  const rows = new Map<string, { ref: string; key: string; addedAt: number; removedAt?: number }>();
+  const numbers = { deviceByRef: (ref: string) => rows.get(ref) } as unknown as Numbers;
+  const gones = new Gones({ db: dev.db, selfKey: dev.company.selfKey, sign: () => '', now: () => now, removeHere: () => {} }); // its end waits, or fails
+  const add = (name: string, at: number, removedAt?: number) => {
+    const ref = `dev_${name.padStart(16, '0')}`;
+    rows.set(ref, { ref, key, addedAt: 0, ...(removedAt === undefined ? {} : { removedAt }) });
+    return signed(by, { ref, key, at });
+  };
+  const fill = async (count: number, from: number) => { for (let n = 0; n < count; n++) assert.equal(await gones.take(numbers, add(`full${from + n}`, from + n, from + n), 'pc'), 'ended'); };
+  return { gones, numbers, rows, add, fill, has: (gone: Gone) => gones.list().some((one) => one.ref === gone.ref) };
+}
+
+test('a goodbye older than a full list is kept while its row is still here: the next start can end it, and it still says how the device went', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, , c] = await three(stage);
+  const { gones, numbers, rows, add, fill, has } = fullList(a, c, DAY);
+  await fill(MAX_GONE, 10_000);
+  const [old, older] = [add('late1', 2_000), add('late2', 1_000)];
+  assert.equal(await gones.take(numbers, old, 'itself'), 'ended');
+  assert.equal(await gones.take(numbers, older, 'itself'), 'ended');
+  assert.ok(has(old) && has(older), 'neither takes the place of the other: both rows are still here');
+  assert.equal(gones.list().length, MAX_GONE);
+  assert.equal(await gones.take(numbers, older, 'pc'), 'known', 'and nothing about it is new the next time');
+  assert.ok(gones.itself(rows.get(older.ref)!, []), 'it went by itself');
+  for (const gone of [old, older]) rows.get(gone.ref)!.removedAt = gone.at;
+  await fill(1, 20_000);
+  assert.deepEqual([has(old), has(older)], [true, false], 'once its row ended it is one of the oldest again');
+});
+
+test('a goodbye dated far ahead holds no place in a full list for good', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, , c] = await three(stage);
+  const { gones, numbers, add, fill, has } = fullList(a, c, DAY);
+  const ahead = add('ahead', 400 * DAY, 400 * DAY);
+  assert.equal(await gones.take(numbers, ahead, 'pc'), 'ended');
+  await fill(MAX_GONE - 1, 10_000);
+  assert.ok(has(ahead), 'there was room');
+  await fill(1, 20_000);
+  assert.equal(has(ahead), false);
+  assert.equal(gones.list().length, MAX_GONE);
 });
 
 for (const [how, removeHere] of [

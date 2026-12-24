@@ -2,9 +2,10 @@
 // it, one never synced – and the menu showed it twice). A join (join.ts, grant.ts) – and already the look before "+" ›
 // Connect makes a new folder (service.ts find, find.ts refuseHeld) – is refused when another company folder
 // here already holds that company's key: its stored key row (kv 'company'/'key', company/keys.ts – the public half only)
-// names it. Each other folder is read read-only under its shared lease (company-keys.ts storedKey, the same read the
+// names it. Each other folder is read read-only under its shared lease (company-keys.ts heldKey, the same read the
 // account's PCs use to follow), as accounts/company-homes.ts reads accounts; this
-// very folder (a join again after a reset) and a removed one (REMOVED_FILE, root/companies.ts listCompanies) do not count,
+// very folder (a join again after a reset), a removed one (REMOVED_FILE, root/companies.ts listCompanies) and one whose
+// device was removed from the company (devices/removed-here.ts) do not count,
 // nor one that cannot be read right now – a busy file never blocks a join.
 // Owns: that look and its text. Never: changes another company's data (only SQLite's -wal/-shm files and the shared
 // lease's lock file may appear there, as for accounts/company-homes.ts), or reads its private half.
@@ -12,16 +13,16 @@
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { companyNames } from '../../shared/model/companies.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
-import { storedKey } from './company-keys.ts';
+import { heldKey } from './company-keys.ts';
 
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 
 /** What the person sees: the company named as the menu names it. */
 export const alreadyHereText = (name: string): string => `This company is already on this PC (${name}). Open it there; to join it again, remove that copy first.`;
 
-/** The public company key stored in the company folder `dir` (company-keys.ts storedKey); undefined when it holds none or cannot be read now. */
+/** The public company key stored in the company folder `dir` (company-keys.ts heldKey); undefined when it holds none or cannot be read now. */
 export function storedCompanyKey(dir: string): string | undefined {
-  return storedKey(dir) ?? undefined;
+  return heldKey(dir) ?? undefined;
 }
 
 /** Why this company folder may not join the company with key `company`: another folder here holds it already; else undefined. */

@@ -190,6 +190,23 @@ export class WakeQueueImpl implements WakeQueue {
     return removed;
   }
 
+  /** What was said under `coalesceKey` no longer holds. A wake no turn took goes. The row a turn has, or had when it was cut, is
+   *  that turn's next try and stays: it says `now`, or only that the turn was cut. */
+  outdateKey(agentId: string, coalesceKey: string, now?: string): void {
+    const id = coalesceId(agentId, coalesceKey);
+    this.db.tx(() => {
+      for (const row of this.db.all<Row>('SELECT * FROM wakes WHERE id = ? OR substr(id, 1, ?) IN (?, ?)', [id, id.length + 1, `${id}${CLAIMED}`, `${id}_`])) {
+        const { id: rowId, claimedAt, note } = toWake(row);
+        const cut = (note ?? '').split('\n\n').filter(isRestartNote);
+        const left = [...(claimedAt !== undefined && now ? [now] : []), ...cut].join('\n\n');
+        if (claimedAt === undefined && !left) { this.deleteWakes('id = ?', [rowId]); continue; }
+        this.db.run('UPDATE wakes SET note = ? WHERE id = ?', [left || null, rowId]);
+        this.forgetInitiator(rowId);
+      }
+    });
+    this.changed(agentId);
+  }
+
   /** Hands the unclaimed wake of `agentId` under `coalesceKey` to `to`, note and due time kept (merged into theirs). */
   moveKey(agentId: string, coalesceKey: string, to: string): void {
     const id = coalesceId(agentId, coalesceKey);
@@ -408,7 +425,7 @@ function withRestart(note: string | undefined, line: string): string {
 
 function joinNotes(a: string | undefined, b: string | undefined): string | undefined {
   if (!a) return b;
-  if (!b || a.split('\n\n').includes(b)) return a;
+  if (!b || `\n\n${a}\n\n`.includes(`\n\n${b}\n\n`)) return a; // whole notes: one may have empty lines in it
   const joined = `${a}\n\n${b}`;
   return joined.length > MAX_NOTE ? joined.slice(joined.length - MAX_NOTE) : joined;
 }
