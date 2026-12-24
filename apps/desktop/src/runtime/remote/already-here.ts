@@ -7,11 +7,12 @@
 // very folder (a join again after a reset), a removed one (REMOVED_FILE, root/companies.ts listCompanies) and one whose
 // device was removed from the company (devices/removed-here.ts) do not count,
 // nor one that cannot be read right now – a busy file never blocks a join.
-// Owns: that look and its text. Never: changes another company's data (only SQLite's -wal/-shm files and the shared
-// lease's lock file may appear there, as for accounts/company-homes.ts), or reads its private half.
+// Owns: that look, its text and which folder it is (heldBy). Never: changes another company's data (only SQLite's
+// -wal/-shm files and the shared lease's lock file may appear there, as for accounts/company-homes.ts), or reads its
+// private half.
 
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import { companyNames } from '../../shared/model/companies.ts';
+import { companyNames, type CompanyEntry } from '../../shared/model/companies.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { heldKey } from './company-keys.ts';
 
@@ -28,10 +29,19 @@ export function storedCompanyKey(dir: string): string | undefined {
 /** Why this company folder may not join the company with key `company`: another folder here holds it already; else undefined. */
 export function alreadyHere(app: CompanyApp, company: string, read: (dir: string) => string | undefined = storedCompanyKey): string | undefined {
   const entries = listCompanies(app);
-  const names = companyNames(entries);
-  const at = entries.findIndex((entry) => {
+  const at = holder(app, entries, company, read);
+  return at < 0 ? undefined : alreadyHereText(companyNames(entries)[at]);
+}
+
+/** The id of the other folder here that holds this company (null: the first one); without a key the id of this very folder. */
+export function heldBy(app: CompanyApp, company?: string): string | null | undefined {
+  const entries = listCompanies(app);
+  return entries[company === undefined ? entries.findIndex((entry) => entry.current) : holder(app, entries, company, storedCompanyKey)]?.id;
+}
+
+function holder(app: CompanyApp, entries: CompanyEntry[], company: string, read: (dir: string) => string | undefined): number {
+  return entries.findIndex((entry) => {
     const dir = entry.current ? undefined : companyFolder(app, entry.id);
     return dir !== undefined && read(dir) === company;
   });
-  return at < 0 ? undefined : alreadyHereText(names[at]);
 }

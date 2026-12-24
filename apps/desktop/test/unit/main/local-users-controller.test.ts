@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localUsersController } from '../../../src/main/local-users-controller.ts';
 import type { RpcClient } from '../../../src/main/runtime/rpc-client.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const first = { id: 'alice', name: 'Alex', username: 'private' };
 const second = { id: 'bob', name: 'Alex', photo: 'data:image/jpeg;base64,QQ==', photoOf: 'private' };
@@ -164,6 +165,29 @@ test('a failed lookup reveals nothing, can retry, and cancellation loses to disp
   started.resolve({ ok: true, id: 'private' });
   assert.deepEqual(await retry, { view: 'opened' });
   assert.equal(calls.length, 5);
+});
+
+test('a company this PC has already: only whether the picked user has it comes out, and the next code is looked up again', async () => {
+  const cases: [number, object | undefined, string][] = [
+    [0, { heldBy: null }, 'yours'], [0, { heldBy: 'other' }, 'yours'], [0, { heldBy: 'third' }, 'held'],
+    [1, { heldBy: null }, 'held'], [1, { heldBy: 'other' }, 'held'], [0, {}, 'held'], [0, undefined, 'held'],
+  ];
+  for (const [user, details, reason] of cases) {
+    const { handle, select, delay, methods } = picker();
+    await select(user);
+    const lookup = delay();
+    const pending = handle(join);
+    lookup.reject(new WorkforceError('conflict', 'Private company name', { details: details as Record<string, unknown> }));
+    assert.deepEqual(await pending, error(reason));
+    assert.deepEqual(methods(), ['localUsers.list', 'localUsers.home', 'remote.find']);
+    assert.deepEqual(await handle(join), { view: 'opened' });
+  }
+  const { handle, select, delay } = picker();
+  await select();
+  const lookup = delay();
+  const pending = handle(join);
+  lookup.reject(new WorkforceError('not_found', 'Private company name', { details: { heldBy: null } }));
+  assert.deepEqual(await pending, error('lookup'));
 });
 
 test('a lost create, open or start reply forces a fresh read without replay', async () => {

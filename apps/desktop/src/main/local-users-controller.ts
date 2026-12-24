@@ -2,9 +2,10 @@
 // Never: a global user, a company renderer RPC, a retry of a write or an error message from the runtime.
 
 import { randomUUID } from 'node:crypto';
+import { WorkforceError } from '../shared/errors.ts';
 import { companyNames, type LocalUserCard, type LocalUserHome } from '../shared/model/companies.ts';
 import type { PickerAction, PickerResult } from '../shared/model/local-user-picker.ts';
-import { validRemoteId } from '../shared/model/remote.ts';
+import { validRemoteId, type HeldHere } from '../shared/model/remote.ts';
 import type { RpcClient } from './runtime/rpc-client.ts';
 
 type Page =
@@ -13,7 +14,15 @@ type Page =
   | { view: 'reload'; profileId?: string };
 
 type Request = { phase: 'read' | 'lookup' | 'write' };
-const error = (reason: Extract<PickerResult, { view: 'error' }>['reason']): PickerResult => ({ view: 'error', reason });
+type Reason = Extract<PickerResult, { view: 'error' }>['reason'];
+const error = (reason: Reason): PickerResult => ({ view: 'error', reason });
+
+/** Why a lookup ended. A company this PC has already is told apart, by its folder's id alone: one of the picked user's (`rows`), or not. */
+function refused(failed: unknown, rows: Map<string, string | null>): Reason {
+  if (!(failed instanceof WorkforceError) || failed.code !== 'conflict') return 'lookup';
+  const { heldBy } = (failed.details ?? {}) as Partial<HeldHere>;
+  return heldBy !== undefined && [...rows.values()].includes(heldBy) ? 'yours' : 'held';
+}
 
 function name(value: unknown, limit: number): value is string {
   return typeof value === 'string' && value.length <= limit && !!value.trim() && !/[\u0000-\u001f]/.test(value);
@@ -139,9 +148,10 @@ export function localUsersController(rpc: Pick<RpcClient, 'call'>) {
       const result = await launch();
       if (active !== request) return error('cancelled');
       return result.ok === true ? { view: 'opened' } : error('reload');
-    } catch {
+    } catch (failed) {
       if (active !== request) return error('cancelled');
-      return error(request.phase === 'write' ? 'reload' : request.phase === 'lookup' ? 'lookup' : 'unavailable');
+      if (request.phase === 'lookup' && page.view === 'home') return error(refused(failed, page.rows));
+      return error(request.phase === 'write' ? 'reload' : 'unavailable');
     } finally {
       if (active === request) active = undefined;
     }

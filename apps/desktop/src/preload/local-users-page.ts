@@ -9,6 +9,13 @@ type List = Extract<PickerResult, { view: 'list' }>;
 type Home = Extract<PickerResult, { view: 'home' }>;
 type Failure = Extract<PickerResult, { view: 'error' }>;
 const title = 'Users on this device';
+/** What the open form itself says; its entry stays. Every other reason is a page of its own (failure). */
+const inForm: Partial<Record<Failure['reason'], string>> = {
+  invalid: 'Check your entry and try again.',
+  lookup: 'Could not connect. Check the code and try again.',
+  yours: 'You already have this company on this PC.',
+  held: 'This company is already on this PC, with another user. One PC holds each company once for now.',
+};
 const display = (name: string) => name.trim() || 'Unnamed user';
 
 function choices({ users }: List, send: (action: PickerAction) => void) {
@@ -127,8 +134,9 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
     active = undefined;
     looking = false;
     status.textContent = '';
-    if (result.view === 'error' && draft && (result.reason === 'lookup' || result.reason === 'invalid')) {
-      draft.progress(false, result.reason === 'lookup' ? 'Could not connect. Check the code and try again.' : 'Check your entry and try again.');
+    const problem = result.view === 'error' ? inForm[result.reason] : undefined;
+    if (draft && problem) {
+      draft.progress(false, problem);
       return;
     }
     draft = undefined;

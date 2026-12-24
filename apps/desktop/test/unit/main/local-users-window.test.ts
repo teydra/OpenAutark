@@ -96,7 +96,7 @@ function setup(overrides: Partial<Options> = {}) {
 }
 
 test('disabled, test or missing root: no capability or picker session', () => {
-  for (const options of [{ enabled: false }, { testMode: true }, { companies: undefined }, { companies: { first: 'first', dir: '' } }]) {
+  for (const options of [{ enabled: false }, { testMode: true }, { companies: undefined }, { companies: { first: 'first', dir: '' } }, { companies: { first: '', dir: 'dir' } }]) {
     const s = setup(options);
     assert.equal(s.picker, undefined);
     assert.equal(s.sessions, 0);
@@ -158,6 +158,21 @@ test('only the committed picker frame can invoke, even with a matching URL, befo
   assert.deepEqual(await waiting, denied);
   assert.deepEqual(await win.receive(win.event, ask), denied);
   assert.deepEqual(s.actions, [ask, ask]);
+});
+
+test('a runtime that is down and a page that is gone get no answer, also before their events come', async () => {
+  const link = { isUp: true, onChange: () => () => {} };
+  const s = setup({ link });
+  await s.picker!.show();
+  const [win] = s.windows;
+  link.isUp = false;
+  assert.deepEqual(await win.receive(win.event, ask), denied);
+  link.isUp = true;
+  win.destroyed = true;
+  assert.deepEqual(await win.receive(win.event, ask), denied);
+  assert.deepEqual(s.actions, []);
+  win.destroyed = false;
+  assert.deepEqual(await win.receive(win.event, ask), list);
 });
 
 test('loss of page, renderer or host revokes pending work synchronously; reopened picker starts fresh', async () => {

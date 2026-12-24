@@ -160,6 +160,30 @@ test('Escape cancels lookup. Switching users discards the entire draft, even whe
   assert.doesNotMatch(p.body.text, /code|Connect/);
 });
 
+test('a company this PC has already: one fixed sentence in the open form, which takes the next code', async () => {
+  const p = picker();
+  await p.select();
+  for (const [reason, words] of [
+    ['yours', 'You already have this company on this PC.'],
+    ['held', 'This company is already on this PC, with another user. One PC holds each company once for now.'],
+  ] as const) {
+    if (reason === 'held') {
+      p.back();
+      await p.reply('refresh', home);
+    }
+    join(p).answer({ view: 'error', reason });
+    await setImmediate();
+    assert.ok(p.body.text.includes(words));
+    assert.doesNotMatch(p.body.text, /remove|try again/i);
+    p.quiet();
+    p.submit();
+    p.next('join').answer({ view: 'error', reason: 'lookup' });
+    await setImmediate();
+    assert.ok(!p.body.text.includes(words));
+    assert.match(p.body.text, /Could not connect/);
+  }
+});
+
 test('Cancel loses the race to dispatch: consume the original result, read again, never replay', async () => {
   const p = picker();
   await p.select();

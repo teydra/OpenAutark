@@ -76,6 +76,7 @@ test('only the main port reaches the local picker, even in Trust AI mode', async
     { kind: 'device', deviceId: 'phone', secure: true }, { kind: 'peer', deviceId: 'pc' },
     { kind: 'person', deviceId: 'phone', personId: 'member', tokenId: 'session', secure: true },
     { kind: 'owner', main: true }, { kind: 'owner', main: true, person: true, agentId: 'helper' },
+    { kind: 'owner', main: true, person: true, agentName: 'helper' },
     { kind: 'owner', main: true, person: true, desktop: true }, { kind: 'owner', main: true, person: true, guest: true },
   ];
   for (const [method, params] of actions(randomUUID())) {

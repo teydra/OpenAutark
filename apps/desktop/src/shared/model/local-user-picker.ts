@@ -15,8 +15,9 @@ export type PickerAction =
   | { op: 'join'; code: string }
   | { op: 'cancel' };
 
+/** `yours`/`held`: the company of a code is on this PC already, with the picked user or with somebody else. */
 export type PickerResult =
   | { view: 'list'; users: { row: string; name: string; photo?: string }[] }
   | { view: 'home'; name: string; photo?: string; companies: { row: string; label: string }[] }
   | { view: 'opened' }
-  | { view: 'error'; reason: 'invalid' | 'unavailable' | 'lookup' | 'reload' | 'cancelled' | 'busy' };
+  | { view: 'error'; reason: 'invalid' | 'unavailable' | 'lookup' | 'yours' | 'held' | 'reload' | 'cancelled' | 'busy' };
