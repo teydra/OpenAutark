@@ -48,7 +48,7 @@ import { createHandlerTable } from './handlers/index.ts';
 import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
-import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
+import { OwnSettings, personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { HandlerContext, HandlerTable } from './table.ts';
 
@@ -94,6 +94,7 @@ export class RpcServer {
   private readonly offKept: Array<() => void> = [];
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
+  private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,
     services: () => this.deps.services(),
@@ -139,7 +140,7 @@ export class RpcServer {
         if (!this.clients.size) this.releaseBus();
       },
     };
-    if (scope.kind === 'person') client.rights = this.rightsOf(scope.personId);
+    if (scope.kind === 'person') { client.rights = this.rightsOf(scope.personId); this.ownSettings.look([client]); }
     this.clients.add(client);
     this.relinked(scope, client.abort.signal);
     this.ensureBus();
@@ -219,6 +220,7 @@ export class RpcServer {
     if (!before) return;
     this.sendKept(client, before);
     if (!before.has('org') && client.topics.has('org')) this.work.joined(client);
+    this.ownSettings.look([client]);
   }
 
   /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
@@ -277,6 +279,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {
       // Run items travel only on the insight stream of their agent (not to every 'org' subscriber).
