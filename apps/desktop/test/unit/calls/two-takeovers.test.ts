@@ -79,7 +79,7 @@ async function talking(options: { deaf?: boolean } = {}) {
   return { ...h, chat, log, voices, realtime, lines, start, news, wrote, a: { id, line: a.line }, record: () => callRecord(h.chats.message(row.id)!)! };
 }
 
-/** A is the call's voice: what it hears is a line of the chat, its page has the news, and the seam knows it. */
+/** A is the call's voice: what it hears is a line of the chat, its page has the news, and the seam knows it. words end with a full stop: open ones would go on the line before (live/utterance.ts). */
 async function assertTalks(h: Awaited<ReturnType<typeof talking>>, words: string) {
   const { next } = await h.news(h.a.id, PC);
   h.a.line.events.heard(words);
@@ -94,11 +94,11 @@ for (const [name, first, second] of [['the first, then the second', 0, 1], ['the
   test(`7.1.18: two devices take the call over at once and both fail – ${name}: the voice that ran talks on`, async () => {
     const h = await talking();
     const takers = [await h.start(PHONE), await h.start(TABLET)];
-    await assertTalks(h, 'While both connect');
+    await assertTalks(h, 'While both connect.');
     assert.match(await takers[first].fail(), /The provider refused/);
-    await assertTalks(h, 'One is left');
+    await assertTalks(h, 'One is left.');
     assert.match(await takers[second].fail(), /The provider refused/);
-    await assertTalks(h, 'Both are gone');
+    await assertTalks(h, 'Both are gone.');
     h.realtime.close(h.a.id, 'pc'); // and the person can still hang up
     assert.deepEqual([h.a.line.closed, h.voices.withVoice(), h.log.here()], [true, [], []]);
   });
@@ -153,7 +153,7 @@ test('7.1.18: a start that is refused does no harm to the same device\'s take-ov
   assert.deepEqual([h.wrote('Still my call'), (await h.news(id, PHONE)).closed, h.record().participant], [1, undefined, 'device:dev_phone']);
 });
 
-test('7.1.18: the voice that runs is lost while another device connects:its page hears it at once, and the other voice still comes', async () => {
+test('7.1.18: the voice that runs is lost while another device connects: its page hears it at once, and the other voice still comes', async () => {
   const h = await talking();
   const phone = await h.start(PHONE);
   h.a.line.events.closed('socket gone');
@@ -184,7 +184,7 @@ test('7.1.18: the device that takes the call leaves while its voice connects: th
   gone.abort();
   assert.equal(await phone.ready(), 'The device left.');
   assert.equal(phone.line.closed, true);
-  await assertTalks(h, 'Still here');
+  await assertTalks(h, 'Still here.');
 });
 
 test('7.1.18: a device whose stay is over when its voice stands does not get the call: the voice that ran talks on', async () => {
@@ -194,7 +194,7 @@ test('7.1.18: a device whose stay is over when its voice stands does not get the
   h.log.hangUp('call_ring', PHONE.key, 'stay_1'); // hung up on the phone before its voice came
   assert.match(await phone.ready(), /hung up already/);
   assert.equal(phone.line.closed, true);
-  await assertTalks(h, 'Nobody took it');
+  await assertTalks(h, 'Nobody took it.');
 });
 
 test('7.1.18: two people answer one ring at once: who stands first has the voice, the other is in the call beside it', async () => {
