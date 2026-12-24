@@ -1,0 +1,421 @@
+[
+ {
+  "lang": "de",
+  "name": "bare-lit",
+  "what": "lit: the misheard rest of a call: \"Thomas an.\"",
+  "expect": "calls",
+  "parts": [
+   "NAME. Thomas an."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "thomas",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "bare-locked",
+  "what": "locked: the misheard rest of a call: \"Thomas an.\"",
+  "expect": "call",
+  "parts": [
+   "NAME. Thomas an."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "de",
+  "name": "bare-bitte-lit",
+  "what": "lit: a name with only small words: \"den Thomas bitte an\"",
+  "expect": "calls",
+  "parts": [
+   "NAME, den Thomas bitte an."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "thomas",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "bare-bitte-locked",
+  "what": "locked: a name with only small words: \"den Thomas bitte an\"",
+  "expect": "call",
+  "parts": [
+   "NAME, den Thomas bitte an."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "thomas",
+  "asks": true
+ },
+ {
+  "lang": "de",
+  "name": "ne-clara-lit",
+  "what": "lit: a call, then: Ne, Clara warte.",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an. Ne, Clara warte."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "clara",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "ne-clara-locked",
+  "what": "locked: a call, then: Ne, Clara warte.",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Ne, Clara warte."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "clara",
+  "asks": true
+ },
+ {
+  "lang": "de",
+  "name": "say-yes-lit",
+  "what": "lit: a very short message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas ja."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "\\bja\\b"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "say-yes-locked",
+  "what": "locked: a very short message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas ja."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "\\bja\\b"
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "name-tiles-lit",
+  "what": "lit: a message that begins with the name",
+  "expect": "sent",
+  "parts": [
+   "NAME, Thomas, die Fliesen kommen am Montag."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "Fliesen"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "name-tiles-locked",
+  "what": "locked: a message that begins with the name",
+  "expect": "sent",
+  "parts": [
+   "NAME, Thomas, die Fliesen kommen am Montag."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "Fliesen"
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "say-yes-lit",
+  "what": "lit: a very short message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas yes."
+  ],
+  "job": 2,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "\\byes\\b"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "say-yes-locked",
+  "what": "locked: a very short message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas yes."
+  ],
+  "job": 3,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "\\byes\\b"
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "name-tiles-lit",
+  "what": "lit: a message that begins with the name",
+  "expect": "sent",
+  "parts": [
+   "NAME, Thomas, the tiles come on Monday."
+  ],
+  "job": 2,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "tiles"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "name-tiles-locked",
+  "what": "locked: a message that begins with the name",
+  "expect": "sent",
+  "parts": [
+   "NAME, Thomas, the tiles come on Monday."
+  ],
+  "job": 3,
+  "clear": true,
+  "to": "thomas",
+  "has": [
+   "tiles"
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "rather-locked",
+  "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Nein, lieber Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "rather-locked",
+  "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas. No, rather Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 3
+ },
+ {
+  "lang": "de",
+  "name": "called-locked",
+  "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Es geht um das Angebot für die neue Küche, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "called-locked",
+  "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, called Thomas. It is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "to": "clara",
+  "job": 3
+ },
+ {
+  "lang": "de",
+  "name": "rush2-locked",
+  "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an, es eilt nicht, ne?"
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "rush2-locked",
+  "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas, there's no hurry, okay?"
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "de",
+  "name": "closed-lit",
+  "what": "lit: a call while the app is closed",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "closed": true,
+  "job": 0
+ },
+ {
+  "lang": "en",
+  "name": "closed-lit",
+  "what": "lit: a call while the app is closed",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "closed": true,
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "say-thomas-lit",
+  "what": "lit: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Fliesen"
+  ],
+  "to": "thomas",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "en",
+  "name": "say-thomas-lit",
+  "what": "lit: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles"
+  ],
+  "to": "thomas",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "say-clara-lit",
+  "what": "lit: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, schreib Clara, ich komme eine Stunde später."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Stunde"
+  ],
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "en",
+  "name": "say-clara-lit",
+  "what": "lit: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Clara I will come an hour later."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "hour"
+  ],
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "say-thomas-locked",
+  "what": "locked: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas, die Fliesen kommen am Montag."
+  ],
+  "has": [
+   "Fliesen"
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "say-thomas-locked",
+  "what": "locked: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas the tiles come on Monday."
+  ],
+  "has": [
+   "tiles"
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "de",
+  "name": "say-clara-locked",
+  "what": "locked: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, schreib Clara, ich komme eine Stunde später."
+  ],
+  "has": [
+   "Stunde"
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "say-clara-locked",
+  "what": "locked: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Clara I will come an hour later."
+  ],
+  "has": [
+   "hour"
+  ],
+  "to": "clara",
+  "job": 3
+ }
+]
