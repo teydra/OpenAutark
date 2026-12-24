@@ -8,7 +8,7 @@
 import type { Attachment } from '../../shared/model/chat.ts';
 import { PlusCancel } from '../chat/composer/PlusCancel.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
-import { isLocalFile, saveLocalFile, stageFile } from '../lib/local-files.ts';
+import { holdChip, isLocalFile, stageFile } from '../lib/local-files.ts';
 import { toAttachment, useFileUrl } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -25,7 +25,11 @@ export function addLineFiles(line: Line, list: File[]): void {
       if (line.files.peek().length >= 20) throw new Error('A task takes up to 20 files.');
       const chip = stageFile(file);
       line.files.value = [...line.files.peek(), chip];
-      void saveLocalFile(chip.fileId).catch((error) => toastError(error, 'Not saved on this device'));
+      void holdChip(chip, () => {
+        const files = line.files.peek();
+        line.files.value = files.filter((other) => source(other) !== chip.fileId);
+        return line.files.peek().length < files.length; // else removed or given meanwhile
+      });
     } catch (error) { toastError(error, 'Could not add the file'); }
   }
 }

@@ -29,6 +29,8 @@ const hooks = {
 };
 let upload: { name: string; fileId: string };
 const saved = new Map<string, PromiseWithResolvers<void>>();
+/** What holdChip does with a chip that can't be read: it asks the field to let go of it. */
+const drops = new Map<string, () => boolean>();
 const stub: Record<string, unknown> = {
   'preact/hooks': hooks, '../lib/ui.tsx': { Icon: () => null }, '../lib/store.ts': { todoClock: { value: Date.now() }, isMobile: { value: false } },
   '../lib/day-store.ts': { dayZone: { value: 'UTC' } }, '../lib/field/MicCell.tsx': {}, '../lib/field/auto-height.ts': {},
@@ -42,7 +44,7 @@ const stub: Record<string, unknown> = {
       saved.set(item.name, Promise.withResolvers());
       return item;
     },
-    saveLocalFile: (id: string) => saved.get(id)!.promise,
+    holdChip: ({ fileId }: typeof upload, drop: () => boolean) => { drops.set(fileId, drop); return saved.get(fileId)!.promise; },
   },
   '../lib/toasts.ts': { toastError: (e: unknown) => { throw e; } },
 };
@@ -144,4 +146,16 @@ test('a file removed while it is being saved does not come back', async () => {
   assert.deepEqual(names(), []);
   saved.get('private.pdf')!.resolve(); await turn();
   assert.deepEqual(names(), []);
+});
+
+test('a file that cannot be read leaves the field alone, once: the words and the other file stay', async () => {
+  start('Send');
+  for (const name of ['bad', 'good']) {
+    upload = file(name);
+    nodes(extras.LinePlus({ line, mic: {} })).find((n) => n.props.label === 'Add files')!.props.onClick();
+    await turn();
+  }
+  assert.equal(drops.get('bad')!(), true);
+  assert.deepEqual([line.text.peek(), names()], ['Send', ['good']]);
+  assert.equal(drops.get('bad')!(), false, 'gone already: nothing to say');
 });

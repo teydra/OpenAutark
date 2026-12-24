@@ -34,7 +34,7 @@ import { composerPlaceholder } from '../lib/chat-naming.ts';
 import { enterSendsHere, isMobile } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
 import { toAttachment } from '../lib/files.ts';
-import { saveLocalFile, stageFile } from '../lib/local-files.ts';
+import { holdChip, stageFile } from '../lib/local-files.ts';
 import { pickedScope } from '../lib/local-file-store.ts';
 import { session } from '../lib/session.ts';
 import { COMPOSER_BUSY, composerFill, composerFillText } from '../lib/shell-state.ts';
@@ -159,7 +159,13 @@ export function Composer(props: { chat: ConversationSummary }) {
       try {
         const chip = stageFile(file, { conversationId: chat.id, media: isMedia(file) });
         added.push(chip);
-        void saveLocalFile(chip.fileId).catch((error) => toastError(error, 'Could not save this file on this device'));
+        void holdChip(chip, () => {
+          const { attachments } = draft.peek();
+          const left = attachments.filter((file) => file.fileId !== chip.fileId);
+          if (left.length === attachments.length) return false; // removed or sent meanwhile
+          updateDraft(chat.id, { attachments: left });
+          return true;
+        }, chat.id);
       } catch (error) { toastError(error, 'Upload failed'); }
     }
     if (added.length) {

@@ -1,13 +1,32 @@
 // A line the PC refused, back in its chat's field beside what the person wrote meanwhile.
-// Owns: merging the line into the field, and keeping the recordings of its chips there. Never: delivery, or the outbox's
+// Owns: merging the line into the field without the files this device lost, and keeping the recordings of its chips there. Never: delivery, or the outbox's
 // entries (pending-sends.ts – the refused entry stays the recovery copy until storage holds the field and its recordings).
 import type { Attachment } from '../../shared/model/chat.ts';
+import { unreadPicked } from '../lib/local-file-store.ts';
+import { isLocalFile, localFileBlob } from '../lib/local-files.ts';
 import { heldKey, takeStore } from '../lib/take-store.ts';
 import { draftFor, isBlank, updateDraft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { keepTake } from './composer/draft-takes.ts';
 import type { OutboxLine } from './outbox-line.ts';
+
+const BACK = ' Your message is back in the field.';
+
+/** Without the picked files this device can't read or no longer has: such a chip could never be sent, so the notice names them. */
+export async function withoutLost(line: OutboxLine): Promise<OutboxLine> {
+  const lost: Attachment[] = [];
+  for (const file of line.attachments) {
+    if (isLocalFile(file.fileId) && (unreadPicked(file.fileId) !== undefined || !(await localFileBlob(file.fileId)))) lost.push(file);
+  }
+  if (!lost.length) return line;
+  const left = { ...line, attachments: line.attachments.filter((file) => !lost.includes(file)) };
+  const refused = isBare(left) ? line.refused!.replace(BACK, '') : line.refused!;
+  return { ...left, refused: `${refused} Please add ${lost.map((file) => file.name).join(', ')} again.` };
+}
+
+/** Nothing of it is left to put into the field. */
+export const isBare = (line: OutboxLine): boolean => !line.text && !line.attachments.length && !line.secrets?.length;
 
 /** Its text, files, secrets and reply into the field; what the field already has of its files stays there once. */
 export function giveBack(line: OutboxLine): void {

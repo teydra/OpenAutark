@@ -32,7 +32,7 @@ const files = {
     staged.push(file.name);
     return { fileId: `picked/${file.name}`, name: file.name, mime: file.type, size: file.size };
   },
-  saveLocalFile: () => new Promise(() => {}), // still writing
+  holdChip: () => new Promise(() => {}), // still writing
 };
 const stub: Record<string, unknown> = {
   'preact/hooks': hooks, '../lib/ui.tsx': {}, '../lib/store.ts': { todoClock: { value: Date.now() }, isMobile: { value: false }, agentName: (id: string) => id },

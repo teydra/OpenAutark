@@ -11,7 +11,7 @@ import { session } from './session.ts';
 
 export interface Picked { blob: Blob; name: string; conversationId?: string; media?: boolean }
 type Scoped = Picked & { scope: string };
-interface Live { file: Scoped; saved: Promise<boolean>; snapped?: boolean }
+interface Live { file: Scoped; saved: Promise<boolean>; snapped?: boolean; /** The browser cannot read it: nothing to store or send. */ unread?: boolean }
 const live = new Map<string, Live>();
 const prefix = 'picked/';
 export const isLocalFile = (id: string): boolean => id.startsWith(prefix);
@@ -22,6 +22,15 @@ async function snapshot(blob: Blob): Promise<Blob> {
   const chunk = 4 * 1024 * 1024;
   for (let at = 0; at < blob.size; at += chunk) parts.push(new Blob([await blob.slice(at, at + chunk).arrayBuffer()]));
   return new Blob(parts, { type: blob.type });
+}
+
+/** A phone may still be writing the photo it has just given: how long to wait before each further read. */
+const READ_AGAIN = [300, 1000];
+async function readBytes(blob: Blob, waits: readonly number[]): Promise<Blob> {
+  for (const wait of waits) {
+    try { return await snapshot(blob); } catch { await new Promise((done) => setTimeout(done, wait)); }
+  }
+  return snapshot(blob);
 }
 
 // Device copies restore the last session offline. A different pairing or company member must never
@@ -75,11 +84,12 @@ export function keepPicked(pick: Picked): string {
 }
 
 async function persistPicked(id: string, entry: Live): Promise<boolean> {
+  if (!entry.snapped) {
+    try { entry.file.blob = await readBytes(entry.file.blob, entry.unread ? [] : READ_AGAIN); } catch { entry.unread = true; return false; }
+    entry.snapped = true;
+    entry.unread = false;
+  }
   try {
-    if (!entry.snapped) {
-      entry.file.blob = await snapshot(entry.file.blob);
-      entry.snapped = true;
-    }
     if (live.get(id) !== entry || !pageStorage) return false;
     await pageStorage.set(id, entry.file);
     return true;
@@ -100,6 +110,12 @@ export async function savedPicked(id: string): Promise<boolean> {
   // A full store may have room by the next Send. Share the retry with simultaneous callers.
   if (entry.saved === previous) entry.saved = persistPicked(id, entry);
   return entry.saved;
+}
+
+/** The name of a pick whose bytes the browser could not read, after the last savedPicked: gone, changed since, or never readable. */
+export function unreadPicked(id: string): string | undefined {
+  const entry = live.get(id);
+  return entry?.unread ? entry.file.name : undefined;
 }
 
 /**

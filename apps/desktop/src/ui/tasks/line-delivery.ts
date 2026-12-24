@@ -1,6 +1,6 @@
 // A file-bearing Give has its own durable record. It owns exactly the snapshot given,
 // not whatever the person types while it waits. The client id belongs to the snapshot, not to an attempt.
-// Owns: upload before Give, restoring refused lines and their time choice. Never: storage or retry timing.
+// Owns: upload before Give, what of a line this device can keep, restoring refused lines and their time choice. Never: storage or retry timing.
 
 import type { Attachment } from '../../shared/model/chat.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
@@ -27,6 +27,24 @@ export interface PendingLine extends DraftBody<Attachment> {
 export function source(file: Attachment & { localId?: string }): string | undefined {
   if (isLocalFile(file.fileId)) return file.fileId;
   return file.localId && isLocalFile(file.localId) ? file.localId : undefined;
+}
+
+/** The line as this device can keep it. A file it can't store is left out (one the PC has too stays as the PC's), so the words are kept all the same. */
+export async function storable(body: DraftBody<Attachment>): Promise<{ held: DraftBody<Attachment>; lost: boolean }> {
+  const attachments: Attachment[] = [];
+  let lost = false;
+  for (const file of body.attachments) {
+    const localId = source(file);
+    try {
+      if (localId) await saveLocalFile(localId);
+      attachments.push(file);
+    } catch (error) {
+      lost ||= !(error instanceof UploadRefused); // an unreadable one leaves the field with its own note
+      const { localId: _gone, ...onPc } = file as Attachment & { localId?: string };
+      if (localId !== file.fileId) attachments.push(onPc);
+    }
+  }
+  return { held: { ...body, attachments }, lost };
 }
 
 export async function uploaded(file: Attachment): Promise<Attachment & { localId?: string }> {

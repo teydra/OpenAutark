@@ -81,7 +81,7 @@
 .todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
 .todo-overview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
 .todo-meta .late, .todo-line-when.late { color: var(--warn); }
-.todo-only { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.todo-only { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .todo-news { display: inline-block; width: 7px; height: 7px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--badge-bg); vertical-align: middle; }
 
 /* ---------------------------------------------------------------- calendar */

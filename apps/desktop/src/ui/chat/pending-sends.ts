@@ -26,7 +26,7 @@ import { heldKey, takeStore } from '../lib/take-store.ts';
 import { draftFor, persistRestoredDraft, releaseChatFiles, startDraftSaves } from './composer/draft.ts';
 import { renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
-import { giveBack, returnPieces } from './refused-line.ts';
+import { giveBack, isBare, returnPieces, withoutLost } from './refused-line.ts';
 
 import { upgrade, valid, type EarlierLine, type OutboxLine } from './outbox-line.ts';
 export { upgrade, type OutboxLine } from './outbox-line.ts';
@@ -199,14 +199,21 @@ const returned = new Set<string>();
 const handbacks = box.delivery(async (stored) => {
   const line = upgrade(stored);
   if (!line.refused || !here(line)) return 'refused';
+  const back = await withoutLost(line);
+  if (!here(line)) return 'refused';
   leave(line); // another page may have heard the refusal: here it still showed as on its way
-  if (!returned.has(line.id) && !draftFor(line.conversationId).peek().returnedIds?.includes(line.id)) giveBack(line);
+  const bare = isBare(back);
+  if (!returned.has(line.id) && !draftFor(line.conversationId).peek().returnedIds?.includes(line.id)) {
+    if (!bare) giveBack(back);
+    else pushToast({ tone: 'error', title: 'This message could not be sent', body: back.refused, conversationId: line.conversationId }, 0);
+  }
   returned.add(line.id);
   const pieces = await returnPieces(line);
   if (!here(line)) return 'refused';
-  if (await persistRestoredDraft(line.conversationId) && pieces) {
+  if ((bare || await persistRestoredDraft(line.conversationId)) && pieces) {
     await box.remove(line.id);
     returned.delete(line.id);
+    releases.delete(line.id);
     void releaseChatFiles(line.attachments).catch(() => undefined);
   } else warnUnsaved(line);
   return 'refused';
@@ -244,7 +251,9 @@ async function hold(line: OutboxLine): Promise<boolean> {
       for (const file of line.attachments) if (isLocalFile(file.fileId)) await saveLocalFile(file.fileId);
       return box.put(line);
     });
-  } catch {
+  } catch (error) {
+    // A file nobody can read never goes out: the words are kept and come back to the field without it.
+    if (error instanceof UploadRefused) return box.put({ ...line, refused: line.refused ?? notSentText(error) });
     // Stay sendable here. Never release the draft or recordings on the strength of a dangling chip.
     box.keepHere(line);
     return false;
