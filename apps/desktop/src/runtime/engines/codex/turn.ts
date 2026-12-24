@@ -10,10 +10,8 @@
 // script ("exec-" id) is marked nested on its tool_start (code-mode.ts). B-058: recordings as `localAudio` for a model
 // that hears audio (G7, reads.ts; 2.1.84: at a copy named with its format's extension, audio-path.ts); a nested call's images steered into the running turn (G10, nestedImageSteer).
 // R63: a script that finds Codex's code-mode host full ends the turn as 'unavailable' (it runs again) and recycles the process.
-// A turn stopped before turn/start makes no model call (e.g. the emergency stop during a cold start).
-// A helper turn (engine.ts) whose model sends nothing for HELPER_SILENT_MS after turn/start answered is cut: a timeout, the call's own failure.
-// B-080: setTurnModel switches a started turn's model and effort (turn/settings/update, experimental: only 'applied' counts).
-// B-080: the final text holds the agent messages Codex completed – text of a sampling Codex dropped for a steered line or a
+// A turn stopped before turn/start makes no model call. A helper turn (engine.ts) whose model sends nothing for HELPER_SILENT_MS after turn/start answered is cut: a timeout, the call's own failure.
+// B-080: setTurnModel switches a started turn's model and effort (turn/settings/update, experimental: only 'applied' counts). The final text holds the agent messages Codex completed – text of a sampling Codex dropped for a steered line or a
 // stream retry never completes and stays out. turn/start waits for Codex's answer until the turn's signal ends the wait; a turn Codex starts after
 // that is stopped at once (interrupt.ts), so none runs unobserved. The connection closing during that wait is our own engine process (details.local), never an account's failure.
 // Managed agent threads have no native shell. A native command approval that still reaches us is checked before either mode answers. Never: starts processes or threads (engine.ts does).
@@ -21,7 +19,7 @@
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import { RpcError, type RpcClient } from './rpc.ts';
-import { interruptTurn, threadFree } from './interrupt.ts';
+import { followTurn } from './interrupt.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure } from './approvals.ts';
@@ -361,8 +359,9 @@ export async function runCodexTurn(args: {
 
   const unregister = server.register(threadId, { onNotification: handle, onServerRequest: serve });
   const endTurn = server.beginTurn();
+  const inCodex = followTurn(server, rpc, threadId);
   const onAbort = () => {
-    if (turnId) interruptTurn(rpc, threadId, turnId);
+    if (turnId) inCodex.stop(turnId);
     setTimeout(() => finish('interrupted', undefined), 10_000).unref?.(); // if Codex never confirms, do not hang the executor
   };
   input.signal.addEventListener('abort', onAbort, { once: true });
@@ -374,7 +373,7 @@ export async function runCodexTurn(args: {
     if (args.summary) params.summary = args.summary; // D5: TurnStartParams.summary (ReasoningSummary)
     if (input.outputSchema) params.outputSchema = input.outputSchema;
     const session = input.session ? { ...input.session, ref: threadId } : { ref: threadId, generation: 1 };
-    if (!(await threadFree(rpc, threadId, input.signal))) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session }; // stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop
+    if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session }; // stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop
     input.beforeDispatch?.();
     input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
     const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0); // waits for Codex without a timer; the turn signal still interrupts a late start
@@ -382,7 +381,7 @@ export async function runCodexTurn(args: {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);
     } catch (error) {
       if (!input.signal.aborted) return { text: '', stop: 'error', error: startError(error) };
-      interruptTurn(rpc, threadId, starting.then((late) => str(late?.turn?.id)));
+      inCodex.stop(starting.then((late) => str(late?.turn?.id)));
       return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
     }
     if (!turnId) return { text: '', stop: 'error', error: ERR.failed() };
@@ -427,6 +426,7 @@ export async function runCodexTurn(args: {
     clearTimeout(quiet);
     input.signal.removeEventListener('abort', onAbort);
     unregister();
+    inCodex.leave();
     endTurn();
     void audio.release();
   }
