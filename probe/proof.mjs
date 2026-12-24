@@ -156,7 +156,7 @@ const watch = () => page.eval(`void (() => {
   if (!window.proofClick) {
     window.proofClick = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = function () {
-      if (this.type === 'file') this.addEventListener('change', () => { window.proof.given = performance.now(); window.proof.files = [...this.files].map((file) => ({ name: file.name, size: file.size })); }, { once: true, capture: true });
+      if (this.type === 'file') this.addEventListener('change', () => { window.proof.given = performance.now(); window.proofKept = this.files[0]; window.proof.files = [...this.files].map((file) => ({ name: file.name, size: file.size, changed: file.lastModified })); }, { once: true, capture: true });
       return window.proofClick.call(this);
     };
   }
@@ -164,13 +164,13 @@ const watch = () => page.eval(`void (() => {
 })()`);
 const chips = () => page.eval(`[...document.querySelectorAll(${JSON.stringify(CHIP)})].map((el) => { const img = el.querySelector('img'); return { name: el.title || el.textContent.trim().slice(0, 60), picture: img ? img.complete && img.naturalWidth > 0 : null }; })`);
 /** One picture in Android's photo picker, or one file in its file picker. */
-const pick = async (picked, kind) => {
+const pick = async (picked, kind, during) => {
   await watch();
   if (kind === 'photo') { await touch(() => page.spot('.composer-plus'), 'the plus of the message field'); await touch(() => page.spot('[role="menuitem"]', 'Photos & videos'), 'Photos & videos'); }
   else await touch(() => page.spot('button.task-input-plus'), 'the plus of the task line');
   const other = await until(async () => { const at = await front(); return at && !at.startsWith(APP) ? at : undefined; }, 20_000);
   if (!check(other, `Android's own picker is open (${other})`)) return false;
-  await sleep(1500);
+  await sleep(1500); await during?.();
   if (kind === 'photo') {
     if (!(await tapText(/taken on|^(Photo|Image)\b.*\d/i, 25_000))) { say('in the picker:', await seen()); await shot('picker-without-picture'); throw new Error('no picture in the picker'); }
     await sleep(900); await shot('picker');
@@ -275,6 +275,55 @@ await step('1b chat, cut: sent, the app ended, the connection back, then opened'
   await openApp(); await arrives('the message', messagesWith, words, picked); await inChat(); await settled(words); await shot('1b-arrived');
 });
 
+// ===== 8. measuring only (measure.mjs lets the page take notes): when can a picked picture not be read, and what does the page answer?
+await step('8 measuring: pictures changed shortly before the pick, untouched ones, the camera', async () => {
+  const kinds = (process.env.MEASURE ?? '').split(',').filter(Boolean), tally = {}; let n = 0;
+  const fresh = async () => { n += 1; const name = `m-${n}.jpg`; writeFileSync(path.join(root, 'probe/out/files', name), Buffer.concat([readFileSync(path.join(root, 'probe/out/files/chat-one.jpg')), Buffer.alloc(n)])); return bring(name); };
+  const facts = async (picked) => { const where = picked.path ?? `/sdcard/DCIM/Camera/${picked.name}`; return `now ${await sh('date +%s.%N')} | file: ${await sh(`stat -c '%Y %y %s' ${where}`)} | ${await sh(`content query --uri content://media/external/images/media --projection _id:_size:date_modified:datetaken:generation_modified:is_pending --where "_display_name='${picked.name}'"`)}`; };
+  const again = () => page.eval(`(async () => { const all = []; for (const ms of [0, 1000, 5000]) { await new Promise((go) => setTimeout(go, ms)); try { all.push('ok ' + (await window.proofKept.arrayBuffer()).byteLength); } catch (error) { all.push(error.name + ': ' + error.message); } } return all; })()`);
+  const empty = async () => { await page.eval(`document.querySelectorAll('.composer-attachments button[aria-label^="Remove"]').forEach((one) => one.click())`); await sleep(1200); };
+  const once = async (kind, picked, during) => {
+    say(`[${kind}] before the pick:`, await facts(picked));
+    await page.eval('void (window.noted = [])'); if (!(await pick(picked, 'photo', during))) return undefined;
+    const noted = await until(() => page.eval('window.noted?.length ? window.noted : null'), 30_000, 100), given = await page.eval('window.proof');
+    const bad = !noted || noted.some((one) => one.save === 'failed');
+    (tally[kind] ??= []).push(bad ? 'FAILED' : 'ok');
+    say(`[${kind}] ${bad ? 'NOT STORED' : 'stored'}: ${JSON.stringify(noted)} the page got ${JSON.stringify(given?.files)} at ${Math.round(given?.given ?? 0)} (picked ${picked.size} bytes)`);
+    if (bad) {
+      say(`[${kind}] after it:`, await facts(picked)); say(`[${kind}] the same File read at once, 1 s and 6 s later:`, JSON.stringify(await again()));
+      say(`[${kind}] Android says:`, (await sh("logcat -d -t 1500 | grep -iE 'MediaProvider|PhotoPicker|FileNotFound|ContentUri|cr_|FuseDaemon' | grep -v CONSOLE | tail -25")).slice(0, 5000)); await shot(`8-${kind}`);
+    }
+    await empty(); return bad;
+  };
+  const measure = async (kind, picked, during) => { if (await once(kind, picked, during)) { await once(`${kind}, picked anew`, picked); await sleep(60_000); await once(`${kind}, picked anew a minute later`, picked); } };
+  const where = (picked) => `/sdcard/DCIM/Camera/${picked.name}`, scan = 'content call --uri content://media --method scan_volume --arg external_primary';
+  for (const [at, kind] of kinds.entries()) {
+    say(`=== ${at + 1} of ${kinds.length}: ${kind}`);
+    try {
+      if (cable.off && kind === 'recent') { await back(); await sleep(5000); }
+      let picked, during;
+      if (kind === 'camera') {
+        const newest = () => sh('ls -t /sdcard/DCIM/*/*.jpg 2>/dev/null | head -1'), old = await newest();
+        for (const app of ['com.android.camera2', 'com.google.android.GoogleCamera']) for (const right of ['CAMERA', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) await sh(`pm grant ${app} android.permission.${right}`);
+        await sh('am start -W -a android.media.action.STILL_IMAGE_CAMERA'); await sleep(4000); await tapText(/^(No thanks|Next|Got it|Deny|Skip)$/i, 2500); await sleep(1500); await sh('input keyevent 27');
+        const file = await until(async () => { const one = await newest(); return one && one !== old ? one : undefined; }, 20_000, 200);
+        if (!file) { say('the camera took no picture:', await front(), await seen()); await shot('8-no-camera'); await sh(`am start -n ${MAIN}`); await sleep(1500); continue; }
+        await sh(`am start -n ${MAIN}`); await sleep(800); picked = { name: path.posix.basename(file), path: file, size: Number(await sh(`stat -c %s ${file}`)) };
+      } else picked = await fresh();
+      await inChat(); if (!cable.off) await cut();
+      if (kind === 'untouched') await sleep(65_000);
+      if (kind === 'changed-meanwhile') { await sleep(3000); during = async () => { await sh(`touch ${where(picked)}`); }; }
+      if (kind === 'scanned-meanwhile') { await sleep(3000); during = async () => { await sh(`touch ${where(picked)}`); await sh(scan); await sleep(2000); }; }
+      await measure(kind, picked, during);
+    } catch (error) {
+      say(`[${kind}] broke:`, String(error?.message ?? error).slice(0, 300)); await shot(`8-${kind}-broke`);
+      for (let i = 0; i < 3 && !(await front()).startsWith(APP); i += 1) { await sh('input keyevent 4'); await sleep(1000); }
+      await openApp(); await inChat(); await empty();
+    }
+  }
+  for (const [kind, all] of Object.entries(tally)) say(`MEASURED ${kind}: ${all.join(' ')}`);
+});
+
 // ===== 2. only a draft
 await step('2 a draft, cut: the app ended and opened twice, then sent', async () => {
   const picked = await bring('draft.jpg'), words = 'Woodpecker behind the house'; await openApp(); await inChat(); await cut();
@@ -327,7 +376,11 @@ await step('3b the task line, cut: only a draft, the app ended and opened', asyn
 
 await step('7 the task line, cut: words only, given, the app ended and opened', async () => {
   const words = 'Water the young trees'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
-  await write('.task-input-field', words); await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await rowWaits(words, 'right after Give'); await sleep(2000); await shot('7-given');
+  await write('.task-input-field', words);
+  await page.eval(`void (window.noted = [], window.clicked = [], document.addEventListener('click', (event) => window.clicked.push({ on: (event.target.closest('button')?.className ?? event.target.tagName), at: Math.round(performance.now()) }), true))`);
+  const state = () => page.eval(`({ clicked: window.clicked, noted: window.noted, field: document.querySelector('.task-input-field')?.value ?? null, says: document.querySelector('.task-input-hint')?.textContent ?? null, notices: [...document.querySelectorAll('[role="status"], [role="alert"], .status-line')].map((one) => one.innerText.replace(/\\s+/g, ' ').trim()).filter(Boolean) })`);
+  await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await sleep(700); say('0.7 s after Give:', JSON.stringify(await state())); await shot('7-given-at-once');
+  await rowWaits(words, 'right after Give'); await sleep(2000); say('later:', JSON.stringify(await state())); await shot('7-given');
   await endApp(); await openApp(); await go('#/tasks'); await rowWaits(words, 'opened again, still cut'); await sleep(1500); await shot('7-opened-still-cut');
   check((await tasksWith(words)).length === 0, 'the PC does not have it yet');
   await back(); check(await until(async () => (await tasksWith(words)).length > 0, 150_000, 700), 'the task is on the PC'); await rowGone(words); await sleep(12_000);

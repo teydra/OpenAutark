@@ -15,7 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { of: change, only: '^(0|3|6|7) ' }
+          - { of: change, only: '^(0|7|8) ', measure: 'recent,recent,recent,recent,recent,recent,changed-meanwhile,changed-meanwhile,scanned-meanwhile,untouched,untouched,camera,camera' }
+          - { of: change-b, only: '^(0|7|8) ', measure: 'untouched,camera,camera,camera,untouched,scanned-meanwhile,scanned-meanwhile,changed-meanwhile,recent,recent,recent,recent' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -57,6 +58,9 @@ jobs:
           sed 's#autark.android.phonepc#autark.android.preview#' apps/android/tools/phonepc/emulator-page.mjs > apps/android/tools/phonepc/proof-page.mjs
           grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '90 \* 60_000' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
           grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java && grep -q 'android.preview' apps/android/tools/phonepc/proof-page.mjs && ! grep -q 'addFlags(WindowManager.LayoutParams.FLAG_SECURE' $A/phoneuse/BubbleTyping.java
+      - name: The page takes notes (measuring only)
+        if: matrix.measure != ''
+        run: node probe/measure.mjs "$GITHUB_WORKSPACE"
       - name: The PC
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
       - name: The app's build
@@ -73,6 +77,7 @@ jobs:
         env:
           OF: ${{ matrix.of }}
           ONLY: ${{ matrix.only }}
+          MEASURE: ${{ matrix.measure }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 400 adb wait-for-device
