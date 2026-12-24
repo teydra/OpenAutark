@@ -12,8 +12,8 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import {
-  addText, begun, cannotJoin, cannotLetIn, entryOk, fallsWith, firstList, firstText, give, hear, isJoin, isKey, joined, joinList, joinText, leaveText,
-  openText, proofOf, removalOf, removeText, standingOf, take,
+  addText, begun, cannotJoin, cannotLetIn, chainOf, entryOk, fallsWith, firstList, firstText, give, hear, isJoin, isKey, joined, joinList, joinText, leaveText,
+  meet, openText, proofOf, removalOf, removeText, standingOf, take,
   type Add, type Entries, type Entry, type Leave, type Notice, type NoRoom, type PersonProof, type Remove, type Verify,
 } from '../../shared/person/index.ts';
 import type { Clock } from '../contracts.ts';
@@ -220,6 +220,29 @@ export class Speaker {
       const kept = next ?? wider;
       keep(kept);
       return { holds: next !== undefined, news: kept.length - list.length, useless: this.#looks - before - signatures(kept) + signatures(list), ...(way?.stopped ? { stopped: true } : {}) };
+    });
+  }
+
+  /** Why this device could not come into `root` through `by`, as far as it knows by itself; asked before it leaves another My ID. */
+  mayJoin({ root, by }: { root: string; by: string }): 'removed' | 'finished' | undefined {
+    const held = this.#read().lists.get(root)?.list;
+    return held && cannotJoin(held, by);
+  }
+
+  /** The steps from the first device to this one, for a device that never heard of it (`meet` there); undefined: it is not in. */
+  way(): Entries | undefined {
+    const { list, me } = this.#mine(this.#read());
+    const { in: there, finished } = standingOf(list);
+    return !finished && there.has(me.key) ? chainOf(list, me.key) : undefined;
+  }
+
+  /** The device `from` stands nowhere in the list here and shows its way. What it gets for it; undefined: that way does not hold. */
+  meet(from: string, way: unknown): { list: Entries } | { notice: Notice } | undefined {
+    return this.#asMe((list, me, keep) => {
+      const wider = meet(list, { me: me.key, from }, way, this.#verify);
+      const given = wider && give(wider, { me: me.key, to: from });
+      if (wider && given && 'list' in given) keep(wider); // one that is out changes nothing here
+      return given;
     });
   }
 

@@ -187,6 +187,26 @@ export function hear(held: Entries, { me, from }: { me: string; from: string }, 
   return [...way, removal, ...rest].every((entry) => signaturesOk(entry, verify)) ? next : undefined;
 }
 
+// ------------------------------------------------------------------ a device that this one never heard of
+
+/**
+ * The list of device `me` after `from`, which stands nowhere in it, showed the steps from the first device down to itself;
+ * undefined: they do not hold, or lead to nobody new. Without this a device that came in while this one was off, by one that is
+ * gone since, would stay a stranger here for good, and a removal here would never reach it. Only `add`s are taken, and only
+ * those on its own way: so it can put nobody out. Whether `from` is in by the result is for `give` to say, and only then is
+ * the result kept: a device that is out would otherwise fill the list with keys it lets in.
+ */
+export function meet(held: Entries, { me, from }: { me: string; from: string }, way: unknown, verify: Verify): Entries | undefined {
+  if (!Array.isArray(way) || way.length > MAX_LINKS) return undefined;
+  const { in: now, ever, finished } = standingOf(held);
+  if (finished || !now.has(me) || ever.has(from)) return undefined;
+  const { entries, refused } = read(way, new Set(held.map(idOf)));
+  if (refused || entries.some((entry) => entry.t !== 'add')) return undefined; // another `open` is another person
+  const rest = new Set(entries);
+  const steps = chainOf(joined(held, entries), from)?.filter((entry): entry is Add => rest.delete(entry));
+  return steps?.length && steps.every((entry) => signaturesOk(entry, verify)) ? joined(held, steps) : undefined;
+}
+
 // ------------------------------------------------------------------ what the person presses
 
 /** Why device `me` cannot let `key` in. `known`: a key comes in once and never again, so the device makes a new one. */
