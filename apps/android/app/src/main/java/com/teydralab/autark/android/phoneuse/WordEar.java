@@ -1,6 +1,6 @@
 // Owns: hearing "Hey Autark" in 16 kHz sound, on the phone itself – every 20 ms 40 numbers of how the sound is spread over
 // the pitches, set against how loud it was just before (so a whisper and a shout look alike), then a small net
-// (res/raw/hey_autark.bin; apps/android/hotword/train.py made it) that looks back about 1.6 s and says how likely the words
+// (res/raw/hey_autark.bin; apps/android/hotword/train.py made it) that looks back about 1.7 s and says how likely the words
 // just ended. Pure Java: nothing to load, nothing leaves the phone, host-tested with sound (WordEarTest).
 // Never: keeps sound, touches Android, or is used by two threads at once. The numbers must stay those of hotword/front.py.
 package com.teydralab.autark.android.phoneuse;
@@ -10,6 +10,12 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 final class WordEar implements WakeEar.Spotter {
+    /** The limit on the locked phone, lower than the file's 0.66. A wrong reaction there opens nothing and says nothing (the text
+     *  check folds it away, WakeCheck), while a miss leaves the person talking to a phone they cannot tap. Measured 23.12.2026,
+     *  360 German calls of computer voices: 94 instead of 93 of 100 heard, for 9.0 instead of 6.1 wrong reactions in an
+     *  hour of talk and music; the text check let 0 of all 77 through. Each one sends four seconds of the room to the hearing,
+     *  parts of them more than once (WakeCheck.CUTS; hotword/README.md). */
+    static final float LOCKED = 0.56f;
     static final int HOP = 320;
     static final int WINDOW = 512;
     static final int MELS = 40;
@@ -89,6 +95,8 @@ final class WordEar implements WakeEar.Spotter {
         return out;
     }
 
+    /** So many of the latest rows decide what next() answers; whatever came before them is forgotten. */
+    final int reach;
     private final float limit;
     private final Layer first, last;
     private final Layer[] depth, point;
@@ -100,11 +108,15 @@ final class WordEar implements WakeEar.Spotter {
     private final float[] lately = new float[3];
     private int rows;
 
-    /** `net`: hey_autark.bin. */
-    WordEar(byte[] net) {
+    /** `net`: hey_autark.bin, at the limit in it. */
+    WordEar(byte[] net) { this(net, 0); }
+
+    /** `limit`: from how likely on the words count (0 to 1); 0: the file's own. */
+    WordEar(byte[] net, float limit) {
         ByteBuffer file = ByteBuffer.wrap(net).order(ByteOrder.LITTLE_ENDIAN);
         if (file.get() != 'H' || file.get() != 'A' || file.get() != '0' || file.get() != '1') throw new IllegalArgumentException("not hey_autark.bin");
-        limit = file.getFloat();
+        float own = file.getFloat();
+        this.limit = limit > 0 ? limit : own;
         int channels = file.getInt();
         int[] steps = new int[file.getInt()];
         for (int i = 0; i < steps.length; i++) steps[i] = file.getInt();
@@ -116,6 +128,9 @@ final class WordEar implements WakeEar.Spotter {
             point[i] = new Layer(file, channels, 1, 1, false);
         }
         last = new Layer(file, channels, 1, 1, false);
+        int back = first.past.length + lately.length - 1;
+        for (Layer layer : depth) back += layer.past.length - 1;
+        reach = back;
     }
 
     /** The next samples; true when the words just ended in them. */
@@ -140,16 +155,21 @@ final class WordEar implements WakeEar.Spotter {
 
     /**
      * How likely the words just ended (0 to 1): the mean of the last three rows, so one odd row opens nothing. The first row
-     * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.5 s.
+     * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.7 s.
      */
     float next(float[] numbers) {
-        if (rows == 0) {
-            int back = first.past.length;
-            for (Layer layer : depth) back += layer.past.length - 1;
-            for (int i = 0; i < back; i++) likely(numbers);
-        }
+        if (rows == 0) for (int i = 0; i < reach; i++) likely(numbers);
         lately[rows++ % lately.length] = likely(numbers);
         return (lately[0] + lately[1] + lately[2]) / 3;
+    }
+
+    /**
+     * SoundGate's: whether the words just ended in row `at` of a ring, the newest, when next() was spared the `missed` rows
+     * before it. It is given those of them its answer hangs on first, so the answer is the one it would have had all along.
+     */
+    boolean heard(float[][] ring, int at, int missed) {
+        for (int back = Math.min(missed, reach - 1); back > 0; back--) next(ring[(at + ring.length - back) % ring.length]);
+        return next(ring[at]) >= limit;
     }
 
     private float likely(float[] numbers) {

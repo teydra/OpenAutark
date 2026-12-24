@@ -73,7 +73,7 @@ export interface SettingsService {
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
   drainAdopted?(): string[];
-  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the picture the person chose here (CARRIED). */
+  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the person's picture, time zone and notes changed here (CARRIED). */
   drainCarried?(): string[];
   /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
   valueBefore?(key: string): unknown;
@@ -186,6 +186,8 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
+  /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
+  newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -215,17 +217,20 @@ export interface OwnershipService {
   spentCheck?(taskId: string): void;
   /**
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
-   * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – the task pauses.
+   * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – `stopped` paused the task then.
    * 'limit' / 'unavailable': no model or account could run it – no stall; the turn's own wake goes back (Einfach-Runde 2
-   * point 3, agents/dispatch-runs.ts), nothing is planned here.
+   * point 3, agents/dispatch-runs.ts), nothing is planned here. `taken`: 'stopped' only because the task was ended or given
+   * away (Dispatcher.interrupt), no person's Stop – what the turn left running on a done task goes on.
    */
   afterTurn(input: {
     agentId: string; taskId: string; runId: string; progressed: boolean;
-    outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
+    outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; taken?: boolean; note?: string;
     approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
-  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
-  recover(input?: { interruptedRuns?: readonly string[] }): number;
+  /** The person pressed Stop on this agent's turn on the task, at that moment: an open task pauses, and what its work left running ends. */
+  stopped(input: { agentId: string; taskId: string }): void;
+  /** On startup: one pass over task owners and waits, cut-off turns woken, a `stuck` task paused (agents/turn-wakes.ts); returns how many turns go on, of tasks and chats. */
+  recover(input?: { interruptedRuns?: readonly string[]; stuck?: readonly { taskId: string; times: number }[] }): number;
 }
 // ------------------------------------------------------------------ the clock & wakes
 
@@ -249,8 +254,9 @@ export interface Dispatcher {
   start(): void;
   stop(): Promise<void>;
   /** Interrupt the running turn of an agent (optionally only for one chat). A human stop (T02:
-   *  TurnControl.stopKind 'human'): a task turn ends 'stopped' and the task pauses. */
-  interrupt(agentId: string, conversationId?: string): Promise<void>;
+   *  TurnControl.stopKind 'human'): a task turn ends 'stopped' and the task pauses. `taken`: no Stop, its task was
+   *  ended or given away (TurnControl.taken); a person's Stop before or after it counts more. */
+  interrupt(agentId: string, conversationId?: string, taken?: boolean): Promise<void>;
   /** Important message: steer if supported, otherwise interrupt and re-run with priority. */
   urgent(agentId: string, conversationId: string): Promise<void>;
   activity(): AgentActivity[];
@@ -259,6 +265,8 @@ export interface Dispatcher {
   accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
   tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<unknown>;
+  /** A person waits on the running turn `runId` (awaited-line.ts): its heavy commands never queue for memory (agents/heavy-queue.ts). */
+  awaited?(runId: string): boolean;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
@@ -269,14 +277,10 @@ export interface Dispatcher {
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
   relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
-  /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
-  hold?(agentId: string, key: string, ms?: number): void;
-  /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */
-  release?(agentId: string, key: string): boolean;
   /** The person's emergency stop (agents/work-stop.ts): no new turn while halted. */
   setHalted?(halted: boolean): void;
-  /** Aborts every running turn at once as the person's Stop; their runs and when they ended. */
-  haltAll?(reason: string): { runIds: string[]; settled: Promise<void> };
+  /** Aborts every running turn at once as the person's Stop; their runs and when they ended. `endWork`, once every job was told: their tasks' work ends. */
+  haltAll?(reason: string): { runIds: string[]; settled: Promise<void>; endWork?: () => void };
   /**
    * B-048 E4.2 (ROUTING hunk): model.set now – the running turn `runId` of the agent ends at its next tool
    * boundary (the urgent interrupt path: its wakes are kept) and its chat (task) runs again at once with
@@ -341,6 +345,12 @@ export interface RuntimeServices {
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
+  /** Notices a command that shows no sign of work (compose/pc-memory.ts); absent in narrow tests: nobody does. */
+  quietCommands?: import('./agents/quiet-commands.ts').QuietCommands;
+  /** On a phone only: Android's rules for an app's programs (system/phone-programs.ts). */
+  phonePrograms?: import('./system/phone-programs.ts').PhonePrograms;
+  /** When a build, a test or a type check of an agent may start (compose/pc-memory.ts); absent in narrow tests: at once. */
+  heavyCommands?: import('./agents/heavy-queue.ts').HeavyQueue;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

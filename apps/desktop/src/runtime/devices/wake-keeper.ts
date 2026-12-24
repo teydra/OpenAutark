@@ -9,6 +9,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { meetingAddress } from './meeting-address.ts';
+import { removedHere } from './removed-here.ts';
 import { DevicesRepo } from './repo.ts';
 import { ownRow } from './sync/home.ts';
 import { wakeFileFor, wakeKey, writeWakeFile } from './wake.ts';
@@ -19,10 +20,10 @@ export const WAKE_KEEP_DELAY_MS = 2_000;
 /** "Wake while closed" (absent = on). */
 export const wakeHelperOn = (settings: Pick<Settings, 'devices'>): boolean => settings.devices?.wakeHelper !== false;
 
-/** The helper's file as it should be now: undefined when the waker is off, no meeting server is set or nobody could wake this PC. */
+/** The helper's file as it should be now: undefined when the waker is off, no meeting server is set, nobody could wake this PC, or it was removed from the company. */
 export function currentWakeFile(s: Pick<RuntimeServices, 'settings' | 'db' | 'clock'>): WakeFile | undefined {
   const settings = s.settings.get();
-  if (!wakeHelperOn(settings)) return undefined;
+  if (!wakeHelperOn(settings) || removedHere(s.db)) return undefined;
   const relay = relayAddress(meetingAddress(settings.devices.relay) ?? '');
   return wakeFileFor({ relay, key: wakeKey(s.db, s.clock.now()), devices: new DevicesRepo(s.db).list({ kinds: ['pc', 'phone'] }).filter((record) => ownRow(s.db, record.id)) }); // W: my phones wake it too
 }
@@ -53,7 +54,7 @@ export function keepWakeFile(deps: WakeKeeperDeps): () => void {
     }
   };
   const later = () => { if (pending === undefined) pending = timers.set(flush, WAKE_KEEP_DELAY_MS); };
-  const offs = [s.bus.on('device.upserted', later), s.bus.on('settings.updated', later)];
+  const offs = [s.bus.on('device.upserted', later), s.bus.on('settings.updated', later), s.bus.on('numbers.changed', later)];
   flush();
   return () => {
     for (const off of offs) off();

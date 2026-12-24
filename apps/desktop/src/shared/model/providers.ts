@@ -273,7 +273,9 @@ export interface ModelInfo {
   smarts?: number;
   /** 20.12.2026: the model table's row (the daily feed, scripts/model-priors/table.mts); undefined when it has no row for the model. */
   scores?: ModelScores;
-  /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
+  /** 23.12.2026: its release day ("2026-12-21", from the public price list); undefined when that list does not know the model. */
+  released?: string;
+  /** 08.12.2026: our own practice line for the model (the priors' note); for one we have not tried, what the public list says of it. */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;
@@ -332,39 +334,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-/**
- * A CLI sign-in not used here yet. Only the person's Use makes an account.
- * A known source company is named; profile-wide homes have no single owning company.
- * Declined sign-ins stay available at the bottom of My plans.
- */
-export interface FoundLogin {
-  key: string; // opaque: what accounts.useFound and accounts.declineFound take
-  provider: ProviderId;
-  where: 'this-pc' | 'other-company';
-  company?: string;
-  email?: string;
-  declined?: true;
-}
-
-/** What fetching a CLI into Autark's Linux on a phone takes, in MB: over the network, and kept on the phone. */
-export interface CliDownload { fetchMb: number; keepMb: number }
-/** Task 2.1.101: measured 22.12.2026 (Claude Code 2.1.354, Codex 0.179.0, arm64), for the question before the first install on a phone. */
-export const PHONE_CLI_DOWNLOADS: Readonly<Partial<Record<ProviderId, CliDownload>>> = { claude: { fetchMb: 160, keepMb: 330 }, codex: { fetchMb: 155, keepMb: 415 } };
-/** A CLI on its way into a phone's Linux (event 'account.installing'): bytes so far and in all (0: not known yet), then how it ended. */
-export interface CliInstalling { provider: ProviderId; state: 'downloading' | 'unpacking' | 'done' | 'failed'; done: number; total: number; error?: string }
-
-/** `clis[].download`: this runtime is on a phone and the program is not there – the person is asked before it is fetched. */
-export interface DetectionReport {
-  // `dismissed` (PR5): the person removed this login or server – detection no longer adds it ("Add again").
-  clis: Array<{ provider: 'codex' | 'claude' | 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli' | 'grok-cli'; path?: string; version?: string; loggedIn?: boolean; method?: string; dismissed?: boolean; download?: CliDownload }>;
-  localServers: Array<{ provider: 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm'; baseUrl: string; models: string[]; dismissed?: boolean }>;
-  envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
-  found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
-  tailscale?: { running: boolean; dnsName?: string };
-  /** Task 2.1.101: this runtime is Autark's Linux on a phone – of the plan programs only those in PHONE_CLI_DOWNLOADS run there. */
-  phone?: true;
-  checkedAt: number;
-}
+export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type PlanPcs } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

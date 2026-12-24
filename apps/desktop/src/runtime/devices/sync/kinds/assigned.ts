@@ -8,6 +8,7 @@
 // A device's state also says who gave it away and what they had left then (`from`, `keep`: ../keep-one.ts reads it).
 // Of a newer word about a device that is not taken here (access.ts notTheirs) only its count is noted: the device was decided
 // anew since, so an older gift is not undone (company/give.ts) and the next decision made here counts above it (pull.ts).
+// Of a phone it names the pairing it is about (`pairing`): paired again under its key, whoever had it before is no word on it (5.1.8).
 // Owns: the kind, its keys and these notes. Never: who may decide (company/rules.ts) or whose decision is taken (access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -15,6 +16,7 @@ import { HUMAN_ID } from '../../../../shared/ids.ts';
 import { cleanScopes } from '../../../../shared/model/from-row.ts';
 import { CEO_SCOPES, NEW_PERSON_SCOPES, type PersonScopes } from '../../../../shared/model/people.ts';
 import { json, type Db } from '../../../db/database.ts';
+import { pairedLater, pairingOf, type Pairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { Feed } from '../feed.ts';
@@ -47,6 +49,10 @@ export const leftOut = (db: Db, key: string): number => new KvRepo(db).get<numbe
 export function noteLeftOut(db: Db, key: string, l: number, at: number): void {
   if (l > leftOut(db, key) && l < 2 ** 40) new KvRepo(db).set(ASSIGNED, LEFT_OUT + key, l, at);
 }
+
+/** When a CEO gave the device of this key to whom it belongs now, the same time on every device; undefined for one that never changed hands. */
+export const givenAt = (db: Db, key: string): number | undefined =>
+  giftOf(db, key).from === undefined ? undefined : new Feed(db, Date.now).get(ASSIGNED, key)?.at;
 
 /** The keys of the devices a user is left with `without` these; a browser is none. */
 export const leftWith = (numbers: Numbers, user: number, without: ReadonlySet<number> = new Set()): string[] =>
@@ -94,7 +100,8 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     const device = deviceOf(numbers, key);
     if (device) {
       const owner = numbers.user(device.user);
-      return owner && { user: owner.ref, ...giftOf(s.db, key) };
+      const pairing = device.kind === 'phone' ? { pairing: pairingOf(device) } : {};
+      return owner && { user: owner.ref, ...giftOf(s.db, key), ...pairing };
     }
     const user = personOf(numbers, key);
     if (!user) return undefined;
@@ -109,6 +116,9 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     const owner = numbers.userOf(String(state.user));
     const device = deviceOf(numbers, key);
     if (!owner || !device) throw new Error('that device or its person is not here yet');
+    const about = device.kind === 'phone' && state.pairing && typeof state.pairing === 'object' ? state.pairing as Pairing : undefined; // none: an app before 5.1.8
+    if (about && pairedLater(device, about)) return; // about an earlier pairing: its version is noted, the person stays
+    if (about && pairedLater(about, device)) throw new Error('that pairing of the phone is not here yet');
     const keep = Array.isArray(state.keep) ? state.keep.filter((item): item is string => typeof item === 'string') : undefined;
     noteGift(s.db, key, { ...(typeof state.from === 'string' ? { from: state.from } : {}), ...(keep ? { keep } : {}) }, at);
     if (device.user !== owner.n) numbers.put({ list: 'devices', entry: { ...device, user: owner.n } });
@@ -140,6 +150,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     name: ASSIGNED,
     read,
     has: (key) => read(key) !== undefined,
+    compared: ({ pairing: _pairing, ...rest }) => rest, // which pairing it is about is no decision
     keys: () => [
       ...numbers.devices({ withRemoved: true }).map(deviceKey),
       ...numbers.users().filter((user) => user.kind === 'human' && user.ref !== HUMAN_ID).flatMap((user) => [personKey(user.ref), rightsKey(user.ref)]),

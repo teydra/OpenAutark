@@ -40,7 +40,7 @@ function setup() {
   const services = {
     db,
     paths: { data: data.dir },
-    host: { app: { companies: { first: data.dir, dir: data.dir } } },
+    host: { app: { dataDir: data.dir, companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
@@ -84,7 +84,7 @@ function setup() {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
     policies: { set: record('policies.set') },
     mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
-    company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), setCommOnly: record('company.setCommOnly'), give: record('company.give'), giveBack: record('company.giveBack'), given: record('company.given', {}) },
+    company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), removeSelf: recordAsync('company.removeSelf'), setCommOnly: record('company.setCommOnly'), give: record('company.give'), giveBack: record('company.giveBack'), given: record('company.given', {}) },
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
       enable: recordAsync('pwa.enable', { enabled: true }),
@@ -128,6 +128,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.loginReturn', 'accounts.pendingLogin', // 2.1.110: the page's own answer from the phone app (same test)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
+    'accounts.planPc', // 2.1.164: the person's word whether a PC is theirs (accounts/plan-offers.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'models.runnable', // 3.4.60: what the router could run now, for the "too small" card (routing/runnable-now.test.ts)
     'accounts.useReset', 'accounts.test', // B-044 (owner)
@@ -159,7 +160,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'routing.preview', 'computer.activity', 'computer.agentInput', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
-    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' ? { secure: true, person: 'ceo', personSecure: true } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
+    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
 });
@@ -268,7 +269,7 @@ test('models, policies and routing preview', async () => {
 });
 
 test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device with a key to the company; rename goes to the mesh', async () => {
-  const { call, named, companyKeys } = setup();
+  const { call, named, companyKeys, deviceRows } = setup();
   await call('devices.revoke', { id: 'dev_phone0000001' });
   await call('devices.revoke', { id: 'dev_laptop000001' });
   assert.deepEqual(named('pwa.revoke')[0], ['pwa.revoke', 'dev_phone0000001']);
@@ -278,6 +279,10 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device
   assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop']]);
   assert.equal(named('mesh.revoke').length, 1, 'the company removes it everywhere, the mesh is not asked again');
   await rejectsCode(call('devices.revoke', { id: 'dev_unknown00001' }), 'not_found');
+  deviceRows.push({ id: 'dev_self00000001', kind: 'pc', self: true }); // 5.1.20: for a person's window or phone, never for an agent
+  for (const scope of [OWNER, FULL_SECURE]) await call('devices.revoke', { id: 'dev_self00000001' }, scope);
+  for (const scope of [{ kind: 'owner' }, { ...OWNER, agentId: 'ag_01' }] as ClientScope[]) await rejectsCode(call('devices.revoke', { id: 'dev_self00000001' }, scope), 'forbidden');
+  assert.deepEqual(['company.removeSelf', 'company.remove', 'mesh.revoke'].map((name) => named(name).length), [2, 1, 1]);
   await call('devices.rename', { id: 'dev_laptop000001', name: 'Studio' });
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);
 });

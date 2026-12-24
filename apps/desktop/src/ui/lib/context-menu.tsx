@@ -10,10 +10,11 @@
 // long press then opens nothing of ours and the phone's own selection (handles, its copy bar) works as everywhere; the menu is the row's own button
 // (message tools "More"). The mouse's right click (and the keyboard's menu key) still opens it – and nothing else: Android's
 // WebView also fires `contextmenu` when a selection handle is dragged or tapped, with no pointerdown before it (09.12.2026).
-// Owns: where the menu opens, the touch long-press and its tick. Never: what an item does (the caller's builder).
+// Owns: where the menu opens, the touch long-press and its tick. Never: what an item does (the caller's builder), when a finger has rested long enough (long-press.ts).
 
 import { signal } from '@preact/signals';
 import { addBackLayer } from './back-layers.ts';
+import { longPress } from './long-press.ts';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Menu } from './popover.tsx';
@@ -24,7 +25,6 @@ interface OpenMenu { x: number; y: number; sections: MenuSection[]; opener?: HTM
 
 const current = signal<OpenMenu | null>(null);
 
-const LONG_PRESS_MS = 500;
 const MOVE_SLOP = 10;
 /** Native controls keep their own right-click (text fields, links inside messages keep copy/paste). */
 const NATIVE = 'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], select';
@@ -63,11 +63,11 @@ function dropTouchSelection(): void {
 
 /** Props for an element: right-click and touch long-press open `build()`'s sections. */
 export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options: { touchByButton?: boolean } = {}) {
-  const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const press = useRef<{ x: number; y: number; end: () => void } | null>(null);
   const fired = useRef(false);
   const touch = useRef(false); // the last press on this row was a finger (a long press's own contextmenu event comes too)
   const menuKey = useRef(false); // the keyboard asked: its contextmenu has no button, like a selection handle's
-  const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; };
+  const cancel = () => { press.current?.end(); press.current = null; };
   useEffect(() => cancel, []);
   const native = (event: Event) => Boolean((event.target as Element | null)?.closest?.(NATIVE));
   const open = (x: number, y: number, at: HTMLElement | null) => {
@@ -100,12 +100,12 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       if (!touch.current || native(event) || options.touchByButton) return;
       const { clientX: x, clientY: y } = event;
       const at = event.currentTarget as HTMLElement | null;
-      press.current = { x, y, timer: setTimeout(() => {
+      press.current = { x, y, end: longPress(() => {
         fired.current = true;
         press.current = null;
         open(x, y, at);
         if (current.peek()) buzz();
-      }, LONG_PRESS_MS) };
+      }) };
     },
     onPointerMove: (event: PointerEvent) => {
       const at = press.current;

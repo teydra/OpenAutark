@@ -48,6 +48,8 @@ import { sql as deviceSecurityAt } from './migrations/152-device-security-at.ts'
 import { sql as folderFilesAgain } from './migrations/153-folder-files-again.ts';
 import { sql as accountPersonKey } from './migrations/154-account-person-key.ts';
 import { sql as accountTone } from './migrations/155-account-tone.ts';
+import { sql as accountKeyCount } from './migrations/156-account-key-count.ts';
+import { sql as pendingEffects } from './migrations/157-pending-effects.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -127,6 +129,8 @@ const AFTER_BASELINE: Migration[] = [
   { version: 153, name: 'folder-files-again', sql: folderFilesAgain }, // 22.12.2026 (2.1.121): the synced folders are back (devices/folders)
   { version: 154, name: 'account-person-key', sql: accountPersonKey }, // 22.12.2026 (2.1.112): whose key it is (shared/model/charge.ts enteredKey)
   { version: 155, name: 'account-tone', sql: accountTone }, // 22.12.2026 (2.1.118): which of its kind's colours a login has (accounts/tones.ts)
+  { version: 156, name: 'account-key-count', sql: accountKeyCount }, // 22.12.2026 (3.1.42): which key the mark and the yes are for (accounts/new-key.ts keyWord)
+  { version: 157, name: 'pending-effects', sql: pendingEffects }, // 23.12.2026 (3.1.8): the start finds open effects without reading all of run_items (156 is 3.1.42's)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

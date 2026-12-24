@@ -1,6 +1,6 @@
 // B-084 (decision 7) the Android app's companies as the page sees them, over the native port (native-port.ts): the
-// 'companies' list (each pairing its own origin, the current one ticked) and the 'status' of the link ("<company> ·
-// <PC>" in the profile sheet, shell/ProfileMenu.tsx). A pick and "Add a company" are one message each; the app does the
+// 'companies' list (each pairing its own origin, the current one ticked; shell/ProfileMenu.tsx) and the 'status' of the link
+// (shell/connection-line.ts). A pick and "Add a company" are one message each; the app does the
 // switching. There is no PC picker (owner 27.11.2026: every PC of the company that is online is linked). Back to the
 // app go this company's card (company, person and both 64 px pictures) and the colours of the top row and the tab bar (decision 2: the app paints its
 // status and navigation strips with them; a card picture that did not load goes back as the app holds it, never as none) – on the port's arrival, on a theme or screen change and on 'resume'.
@@ -23,9 +23,11 @@ import { startKeyboardPaste } from './keyboard-paste.ts';
 export interface PhoneCompany { id: string; name: string; person?: string; avatar?: string; logo?: string; current: boolean; pc?: string }
 /** (Floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
 export interface PhoneFloor { side: 'app' | 'pc'; pc: string; app?: string }
-/** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown);
- *  `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
-export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number; limit?: number; floor?: PhoneFloor }
+/**
+ * `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none).
+ * `removed` (2.1.199): the company let this phone go; the app keeps that until a PC serves the phone or it is added again.
+ */
+export interface PhoneStatus { pc?: string; connected: boolean; limit?: number; floor?: PhoneFloor; removed?: true }
 
 /** The companies this phone is paired with (empty outside the Android app). */
 export const phoneCompanies = signal<PhoneCompany[]>([]);
@@ -35,7 +37,8 @@ export const phoneStatus = signal<PhoneStatus | null>(null);
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const AVATAR = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const AVATAR_MAX = 16 * 1024;
-const picture = (value: unknown) => typeof value === 'string' && value.length <= AVATAR_MAX && AVATAR.test(value) ? value : undefined;
+/** A picture the app sends: a small image data URL, or none. */
+export const picture = (value: unknown, max = AVATAR_MAX) => typeof value === 'string' && value.length <= max && AVATAR.test(value) ? value : undefined;
 
 /** The 'companies' message's list; rows without an id are skipped, a picture is kept only as a small image data URL. */
 export function parseCompanies(msg: Record<string, unknown>): PhoneCompany[] {
@@ -58,27 +61,20 @@ export function parseCompanies(msg: Record<string, unknown>): PhoneCompany[] {
 
 export function parseStatus(msg: Record<string, unknown>): PhoneStatus {
   const pc = text(msg.pc, 80);
-  const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 999 ? value : undefined);
-  const online = count(msg.online);
-  const total = count(msg.total);
   const limit = typeof msg.limit === 'number' && Number.isSafeInteger(msg.limit) && msg.limit > 0 ? msg.limit : undefined;
   const floorPc = text(msg.floorPc, 40);
   const floorApp = text(msg.floorApp, 40);
   const side = msg.floor === 'app' ? 'app' : msg.floor === 'pc' ? 'pc' : undefined;
   const floor: PhoneFloor | undefined = side && floorPc ? { side, pc: floorPc, ...(floorApp && side === 'app' ? { app: floorApp } : {}) } : undefined;
-  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(online !== undefined && total !== undefined && total > 0 && online <= total ? { online, total } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}) };
+  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}), ...(msg.removed === true ? { removed: true } : {}) };
 }
 
-/**
- * The profile sheet's one status line: "<company> · 2 of 3 PCs online" (no PC is named – none outranks another; a single
- * PC: "1 PC online"), the PC's name while the app counts none, or "Connecting…" while the link is down.
- */
-export function statusLine(company: string, status: PhoneStatus | null): string {
-  if (!status?.connected) return 'Connecting…';
-  if (status.online !== undefined && status.total !== undefined) {
-    return status.total === 1 ? `${company} · 1 PC online` : `${company} · ${status.online} of ${status.total} PCs online`;
-  }
-  return status.pc ? `${company} · ${status.pc}` : company;
+/** The app's word on the link. Removed is what a browser hears as 4403: the page shows its screen for it (App.tsx) and drops its
+ *  copy (device-copy.ts), until a PC answers (lib/rpc.ts). */
+export function takeStatus(msg: Record<string, unknown>): void {
+  const now = parseStatus(msg);
+  phoneStatus.value = now;
+  if (now.removed && !now.connected) rpc.refused.value = 4403;
 }
 
 /** The app's list, and what it holds of the company in front (lib/app-card.ts: the stand-in for its picture and names). */
@@ -174,7 +170,7 @@ export function startPhoneShell(): void {
   if (wired || typeof window === 'undefined') return;
   wired = true;
   onNative('companies', takeCompanies);
-  onNative('status', (msg) => { phoneStatus.value = parseStatus(msg); });
+  onNative('status', takeStatus);
   startShare();
   startKeyboardPaste(); // FCMWSZNH: a picture from the keyboard's clipboard row
   let card = '';

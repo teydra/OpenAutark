@@ -96,7 +96,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
 /** The floating bubble's End: this page's call in that chat ends (and a call still asked for does not start). */
 export function endCallHere(conversationId: string): void {
   if (callRequest.peek() === conversationId) callRequest.value = null;
-  if (realtimeChat.peek() === conversationId) stopRealtime();
+  stopRealtime(conversationId);
   void stopVoice(conversationId);
 }
 
@@ -105,8 +105,9 @@ export function endCallHere(conversationId: string): void {
  *  once all of it stopped. */
 export function stopAllVoice(): void {
   callRequest.value = null;
-  if (realtimeChat.peek()) stopRealtime();
+  stopRealtime();
   for (const chat of voiceSessions.peek()) void stopVoice(chat.conversationId);
+  void stopVoice(); // one whose microphone still opens is in no list yet
   const key = dictating.peek();
   const line = keepOf(key ?? undefined);
   if (key && line) void fieldTake(key, stopFieldTake(key, line.say), line.say); // the Tasks line's words go there
@@ -127,7 +128,7 @@ export function startDesktopBridge(): void {
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held);
     onNative('voice.stop', stopAllVoice);
     startSignInBack(); // 2.1.110: a plan sign-in confirmed in the phone's browser, and one still open after a reload
     // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own

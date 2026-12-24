@@ -14,7 +14,10 @@
 // says "detached"), and its calls waiting here end with LINK_DROPPED. While that phone is proving itself on another way
 // (`expect`) its connection waits for the outcome: an app that changes its way closes the old one as soon as it has sent the
 // proof, and signs on to nothing again (2.1.121). A connection the RPC server closes (a removed device, a person whose
-// rights changed) ends every channel of that phone: it links again with its new scope or is refused.
+// rights changed) ends every channel of that phone: it links again with its new scope or is refused. A phone that has no scope
+// here any more hears {t:'removed'} first (23.12.2026, 8.1.8): it lets go at once of what only a phone of this company may hold.
+// With gone:true (2.1.199) the company itself let it go (scope.ts phoneGone), not only this PC: its screen says so.
+// Where this PC itself was removed (5.1.20) its phones hear only the close: they are still the company's.
 // Owns: the phones' links, their connections, calls to them and the beat. Never: decides trust (the handshake did) or a
 // scope's rights (scope.ts, the RPC server), or retries a call (an effect must not run twice).
 
@@ -41,6 +44,10 @@ export interface PhoneLinksDeps {
   rpc: RpcAttach;
   /** The scope of a phone by its row (scope.ts); undefined: no longer accepted – its channel ends. */
   scope(deviceId: string): ClientScope | undefined;
+  /** Whether the company itself let that phone go (scope.ts phoneGone), not only this PC. */
+  gone(deviceId: string): boolean;
+  /** This PC itself is out of the company: it serves no phone, and says nothing about them – they go on with another PC. */
+  out?(): boolean;
   bus: Pick<Bus, 'on' | 'emit'>;
   log: Logger;
   timers?: Timers;
@@ -85,6 +92,8 @@ class PhoneLink {
     return undefined;
   }
 
+  get direct(): boolean { const channel = this.current(true); return channel !== undefined && this.paths.get(channel) === 'direct'; }
+
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
   send(frame: unknown): boolean {
     if (this.expected && !this.over && !this.current() && this.kept.length < KEPT) { this.kept.push(frame); return true; }
@@ -108,11 +117,11 @@ class PhoneLink {
     return channel;
   }
 
-  /** The RPC server's side of this phone. */
-  connection(): RpcConnection {
+  /** The RPC server's side of this phone; `bye`: what the phone hears last when the server ends it. */
+  connection(bye: () => unknown): RpcConnection {
     return {
       send: (frame) => { this.send(frame); },
-      close: () => { this.end(); }, // removed or new rights: it links again or is refused
+      close: () => { this.end(bye()); }, // removed or new rights: it links again or is refused
       onMessage: (listener) => { this.listeners.push(listener); },
       onClose: (listener) => { if (this.ended) listener(); else this.closers.push(listener); },
     };
@@ -127,10 +136,13 @@ class PhoneLink {
     for (const frame of this.kept.splice(0)) this.send(frame);
   }
 
-  /** Every channel ends, and with the last one the connection. */
-  end(): void {
+  /** Every channel ends, and with the last one the connection. `last` goes out on each before (close() lets it leave). */
+  end(last?: unknown): void {
     this.ending = true;
-    for (const channel of [...this.channels]) channel.close();
+    for (const channel of [...this.channels]) {
+      if (last !== undefined && !channel.closed) void channel.send(last).catch(() => undefined);
+      channel.close();
+    }
     this.settle();
   }
 
@@ -188,7 +200,7 @@ export class PhoneLinks {
 
   /** A phone's channel (any way); refused when its row gives no scope any more. True when it serves now. */
   add(channel: SecureChannel, deviceId: string, path?: 'direct' | 'relay'): boolean {
-    const scope = this.deps.scope(deviceId);
+    const scope = this.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
     const fresh = !link || link.over;
@@ -200,7 +212,7 @@ export class PhoneLinks {
     if (!link.live) return false;
     if (fresh) {
       link.scope = JSON.stringify(scope);
-      link.detach = this.deps.rpc.attach(link.connection(), scope);
+      link.detach = this.deps.rpc.attach(link.connection(() => this.bye(deviceId)), scope);
       this.armBeat();
       this.changed(deviceId, true);
     }
@@ -211,18 +223,33 @@ export class PhoneLinks {
   expect(deviceId: string): () => void { return this.links.get(deviceId)?.expect() ?? (() => {}); }
 
   /** Whether the phone's row gives it a scope here – asked in its handshake, so a phone without one (removed, or its person revoked) is refused there. */
-  may(deviceId: string): boolean { return this.deps.scope(deviceId) !== undefined; }
+  may(deviceId: string): boolean { return this.scope(deviceId) !== undefined; }
+
+  private scope(deviceId: string): ClientScope | undefined { return this.deps.out?.() ? undefined : this.deps.scope(deviceId); }
 
   /** The devices list changed: a phone whose row gives another scope now (its person changed, company/give.ts) loses its
    *  channels – it links again with the new one or is refused. */
   rescope(): void {
     for (const link of [...this.links.values()]) {
-      if (!link.over && JSON.stringify(this.deps.scope(link.deviceId)) !== link.scope) link.end();
+      if (!link.over && JSON.stringify(this.scope(link.deviceId)) !== link.scope) link.end(this.bye(link.deviceId));
     }
+  }
+
+  /** The last frame of a link that ends for its phone's rights: {t:'removed'} when the phone has none here any more, with
+   *  gone:true when the company let it go. Nothing when it has others now (it links again), when this PC is the one that is
+   *  out, and while the PC stops, also when its rows cannot be read any more. */
+  private bye(deviceId: string): unknown {
+    try {
+      if (this.deps.out?.() || this.deps.scope(deviceId)) return undefined;
+      return this.deps.gone(deviceId) ? { t: 'removed', gone: true } : { t: 'removed' };
+    } catch { return undefined; }
   }
 
   /** True while a phone has an open channel here. */
   online(deviceId: string): boolean { return Boolean(this.links.get(deviceId)?.live); }
+
+  /** A phone's bulk bytes (files, ADB) go over a direct channel now, not through the meeting server. */
+  direct(deviceId: string): boolean { return this.links.get(deviceId)?.direct ?? false; }
 
   /** The phones linked here now. */
   devices(): string[] { return [...this.links.values()].filter((link) => link.live).map((link) => link.deviceId); }
@@ -231,7 +258,8 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
-    const files = method === 'phoneUse.request' && (params as { op?: unknown } | null)?.op === 'files';
+    const op = method === 'phoneUse.request' ? (params as { op?: unknown } | null)?.op : undefined;
+    const files = op === 'files' || op === 'shell'; // bytes in bulk: directly where that goes, and they hear of the day's limit
     const meta: CallMeta = { method, channel: undefined, signal, files };
     return link.calls.call((id) => {
       meta.channel = link.sendOn({ id, method, params }, files);

@@ -1,7 +1,7 @@
 // The devices of this PC in a call (call-log.ts keeps the open calls): one leg per device, and what that device shows
 // there – its screen or camera (calls.share). That lives only here, in memory, on the leg: it goes when the leg goes
 // (calls.end, its connection closing, a take, the call's end) and is in no row, roster or calls.live.
-// Owns: the shapes of a call's legs, releasing them and reading or setting what each shows. Never: decides who is in a
+// Owns: the shapes of a call's legs, releasing them, reading or setting what each shows, and the small lists CallLog keeps (who went out, who listens). Never: decides who is in a
 // call, or sees a picture.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -58,6 +58,24 @@ export const legsOfKey = (key: string, calls: Iterable<OpenCall | Guest | undefi
   [...calls].flatMap((call) => !call ? [] : 'members' in call ? call.members : [call.holder, ...call.joined]).filter((member) => member.device.key === key);
 
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
+/** These legs without the one of device `key`, which is released. */
+export const without = (members: readonly Member[], key: string): Member[] => members.filter((member) => { if (member.device.key !== key) return true; member.off(); return false; });
+
+/** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
+export class Gone {
+  private entries: string[] = [];
+  has(callId: string, key: string): boolean { return this.entries.includes(`${callId} ${key}`); }
+  add(callId: string, key: string): void { this.drop(callId, key); this.entries = [...this.entries, `${callId} ${key}`].slice(-50); }
+  drop(callId: string, key: string): void { this.entries = this.entries.filter((entry) => entry !== `${callId} ${key}`); }
+}
+
+/** Who is told of one kind of event; a listener that throws (`failed`) keeps nobody else from hearing it. */
+export class Listeners<Told extends unknown[]> {
+  private all: Array<(...told: Told) => void> = [];
+  add(listener: (...told: Told) => void): () => void { this.all.push(listener); return () => { this.all = this.all.filter((other) => other !== listener); }; }
+  tell(failed: (error: unknown) => void, ...told: Told): void { for (const listener of this.all) { try { listener(...told); } catch (error) { failed(error); } } }
+  clear(): void { this.all = []; }
+}
 
 /** Sets what the device shows among `legs`; showing something without a leg there is refused, stopping never is. */
 export function setShare(legs: readonly Member[], deviceKey: string, kind: CallShareKind | null): void {

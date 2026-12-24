@@ -2,11 +2,12 @@
 # them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
 # On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
-# "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs).
+# "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
+# in an app on a screen of its own, while the person writes in theirs and while the phone is locked (screen.mjs).
 # The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – nine jobs a day instead of nine per change.
+# puts into its branch without any change here, the nightly run on main is the check – ten jobs a day instead of ten per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -17,6 +18,7 @@ on:
       - apps/android/app/src/phonepc/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
@@ -26,6 +28,7 @@ on:
       - apps/android/app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
+      - apps/desktop/resources/phone-display/**
       - apps/desktop/scripts/runtime-tarball.mjs
       - apps/desktop/scripts/build.mjs
       - apps/desktop/scripts/bundle-licences.mjs
@@ -36,11 +39,21 @@ on:
       - apps/desktop/src/runtime/engines/claude/permissions.ts
       - apps/desktop/src/runtime/engines/cli-own.ts
       - apps/desktop/src/runtime/engines/codex/approvals.ts
+      - apps/desktop/src/runtime/engines/git-signin.ts
       - apps/desktop/src/runtime/host-node.ts
+      - apps/desktop/src/runtime/phone/adb-exec.ts
+      - apps/desktop/src/runtime/phone/adb-here.ts
+      - apps/desktop/src/runtime/phone/app-shell.ts
+      - apps/desktop/src/runtime/phone/connect.ts
+      - apps/desktop/src/runtime/phone/second-screen*.ts
       - apps/desktop/src/runtime/remote/attended.ts
       - apps/desktop/src/runtime/remote/own-company.ts
       - apps/desktop/src/runtime/remote/phone-programs.ts
+      - apps/desktop/src/runtime/rpc/handlers/github-git.ts
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
+      - apps/desktop/src/runtime/system/phone-programs.ts
+      - apps/desktop/src/runtime/wf-cli/git-credential.ts
+      - apps/desktop/src/runtime/wakes/next-due.ts
       - apps/desktop/src/ui/lib/agents-phone.ts
       - apps/desktop/src/ui/lib/phone-pc.ts
       - apps/desktop/src/ui/settings/phone-clis.ts
@@ -84,8 +97,8 @@ jobs:
         run: |
           src=apps/android/app/src/site/java/com/teydralab/autark/android/phonepc
           mkdir -p "$RUNNER_TEMP/classes"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,PcRun}.java apps/android/test/phonepc/*.java
-          for test in PhonePcTest PcRunTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,PcRun,WorkFolders}.java apps/android/test/phonepc/*.java
+          for test in PhonePcTest PcRunTest WorkFoldersTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
       - name: proot for both processors
         run: |
           ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
@@ -100,7 +113,7 @@ jobs:
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
-          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,ui && node scripts/runtime-tarball.mjs
           ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
       # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).
@@ -126,6 +139,9 @@ jobs:
           cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
           ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
           for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do unzip -l "$out/phonepc.apk" "assets/phonepc/licenses/$text.txt" >/dev/null || { echo "$text.txt is not in the APK"; exit 1; }; done
+      - name: Two small apps for screen.mjs, the person's and the agent's
+        working-directory: apps/android
+        run: PATH="$JAVA_HOME_17_X64/bin:$PATH" bash tools/phonepc/probe/build.sh "$RUNNER_TEMP/out/probe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: phonepc
@@ -134,18 +150,19 @@ jobs:
           if-no-files-found: error
 
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
-  # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. Both on Android 16 alone: they
-  # are tapped on the page, own from the first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
+  # company's agents (Android 14 and newer). These three on Android 16 alone: they are tapped on the page, own and screen from the first
+  # questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75 # join restarts the phone and waits for it twice
     strategy:
       fail-fast: false
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -175,7 +192,7 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
-      - name: The phone becomes a PC of a company, its own switch refuses an agent, or it holds a company alone
+      - name: The phone becomes a PC of a company, its own switch refuses an agent, it holds a company alone, or its agent works on a second screen
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
@@ -222,7 +239,7 @@ jobs:
           case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
           got="$RUNNER_TEMP/phonepc"; chmod +x "$got/proot/$abi"/lib*.so # an artifact keeps no permissions
           java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
-          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,clis,speed}.mjs "$RUNNER_TEMP/assets/tools/"
+          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed,git,github}.mjs "$RUNNER_TEMP/assets/tools/"
           printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "${FOLDER:-%s}" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
           bash "$RUNNER_TEMP/linux-home" live || { tail -n 40 "$RUNNER_TEMP"/home/logs/*.log; exit 1; }
       - name: The same LinuxHome on a disk that fills up in every step
@@ -236,3 +253,6 @@ jobs:
           inside 'uname -srm; node --version; git --version; cd /opt/phonepc && node turn.mjs /opt/autark-runtime /root/work && node speed.mjs'
           inside 'cd /opt/phonepc && node clis.mjs /root/clis'
           inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
+          inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'
+          # adb as the runtime starts it on a phone (apps/desktop/src/runtime/phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
+          inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && test -r /proc/net/tcp && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'

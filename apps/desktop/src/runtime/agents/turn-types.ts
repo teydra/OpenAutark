@@ -10,7 +10,7 @@ import type { CacheTokens, EarlierTurn, Engine, EngineTurnResult, TurnInputItem 
 import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { Account, Effort, RouteDecision } from '../../shared/model/providers.ts';
+import type { Account, Effort, EngineId, RouteDecision } from '../../shared/model/providers.ts';
 import type { AgentActivity, RunStatus, WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
@@ -62,6 +62,8 @@ export interface TurnControl {
   /** Why the dispatcher aborted the turn (the first abort decides): the human pressed Stop or
    *  Cancel, an important message took over, or the runtime shuts down. */
   stopKind?: StopKind;
+  /** The 'human' abort came only because the turn's task was ended or given away (tasks/owners.ts); absent: a person pressed Stop. */
+  taken?: true;
 }
 
 /** One steered stretch of a chat: the lines after `after` up to `upTo`. */
@@ -105,6 +107,8 @@ export interface TurnRequest {
   onTool?(callId: string, running: boolean): void;
   /** B-048 E4.5: what the turn runs on – at route time and again after a renewal, rebuild or failover (turn.ts bindTurn). */
   onRoute?(route: TurnRoute): void;
+  /** The turn is about to run on this engine: resolves once there is a place for the engine's program (a phone allows few, dispatch-memory.ts program()). */
+  beforeEngine?(engine: EngineId): Promise<void>;
   /** B-057: set on a split's turn (reason 'split', its lane – no conversationId, no taskId; thread `split:<id>`). */
   split?: SplitTurn;
 }

@@ -41,6 +41,8 @@ import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake this PC for scheduled work" says when Windows blocks it
 import { diskAccessInfo } from '../../host/mac-disk-access.ts'; // 2.1.90: Settings › General says when macOS will keep asking for folders
 import { RestartPause } from './restart-pause.ts';
+import { callHub } from '../calls/live/hub-of.ts';
+import { restartReadiness } from './restart-readiness.ts';
 import { settingsTools } from '../settings/pages-tool.ts';
 import { createPcCleanup } from './pc-cleanup.ts';
 import type { PcCleanup } from '../system/pc-cleanup.ts';
@@ -127,6 +129,7 @@ export function createNetwork(options: NetworkOptions): Network {
     stop: () => core.dispatcher.stop(), start: () => core.dispatcher.start(), dropped: () => dropInstall(s),
     log: (message, data) => s.log.info(message, data),
   });
+  let typedAt = -Infinity; // 2.1.190: when a person last typed, on any device of theirs
   const cpuMark = { cpuMs: 0, uptimeMs: 0 }; // the previous system.resources read (MM9 runtime usage)
   const extras: RpcExtras = {
     media: core.media,
@@ -149,14 +152,8 @@ export function createNetwork(options: NetworkOptions): Network {
         processes: core.supervisor.leases().map((lease) => ({ kind: lease.owner.split(':')[0], pid: lease.pid ?? 0, idleMs: s.clock.now() - lease.lastActiveAt })),
         runtime: runtimeUsage(cpuMark),
       }),
-      restartReadiness: () => {
-        const working = core.dispatcher.activity();
-        // B-057: distinct agents (one entry per turn); their splits' lanes are counted apart, never as more agents.
-        const agents = new Set(working.filter((entry) => !entry.split).map((entry) => entry.agentId)).size;
-        const splits = working.filter((entry) => entry.split).length;
-        const reasons = [...(agents ? [`${agents} agent${agents === 1 ? ' is' : 's are'} working`] : []), ...(splits ? [`${splits} split${splits === 1 ? ' is' : 's are'} running`] : [])];
-        return { ready: reasons.length === 0, reasons };
-      },
+      restartReadiness: () => restartReadiness({ working: core.dispatcher.activity(), call: callHub(s)?.personCall() !== undefined, typedAt, now: s.clock.now() }),
+      personTyped: () => { typedAt = s.clock.now(); },
       prepareRestart: async (cancel, to) => {
         // B-080: the update's version is kept for the next start's answer (system/install-record.ts); a cancel answers and drops
         // the install that did not happen (the agent that started one hears it at once). 16.11.: a pause no restart
@@ -177,14 +174,18 @@ export function createNetwork(options: NetworkOptions): Network {
       return { models: status.models, fetchedAt: status.refreshedAt ?? s.clock.now() };
     },
     remote: devices.remote, // pairing devices to the company (Settings › Devices)
+    offers: devices.offers,
     company: { // identity-sync P5: removals everywhere, communication only
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
+      removeSelf: () => devices.company.removeSelf(),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
       marked: (key, mark, was) => devices.marks.sibling(key, mark, was),
+      leaveAlone: () => devices.leaving.alone(),
+      phoneGone: async (key, gone) => (await devices.company.takeGone([gone], key)) > 0,
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },

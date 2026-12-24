@@ -26,6 +26,7 @@ import type { SecurityLookup } from './codex/native-gate.ts';
 import type { FetchFn } from './http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineCwd } from '../system/paths.ts';
+import { gitConfigVars } from './git-signin.ts';
 import { agentEnv } from './wf-shim.ts';
 import type { ManagedPathStore } from './managed-path.ts';
 import type { ToolOutput } from '../tools/types.ts';
@@ -69,6 +70,9 @@ export class EngineRegistry implements EngineRegistryContract {
   }
 }
 
+/** How long an unused program of Codex or an ACP agent stays in a phone; elsewhere ten minutes (idleShutdown). */
+export const PHONE_IDLE_MS = 2 * 60_000;
+
 /** Default wiring used by the composition root. */
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
@@ -93,8 +97,10 @@ export function createEngineRegistry(deps: {
   void rm(path.join(deps.paths.data, 'engine-transcripts'), { recursive: true, force: true }).catch(() => undefined);
   let shared: NodeJS.ProcessEnv | undefined;
   const env = () => (shared ??= agentEnv(deps.paths.data));
+  // Android allows few programs at once (system/phone-programs.ts): in a phone one that nothing uses gives its place back soon.
+  const idleMs = deps.onPhone ? PHONE_IDLE_MS : undefined;
   const factories: EngineFactories = {
-    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone }),
+    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), shellEnv: gitConfigVars(env()), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone, idleMs }),
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
       security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle, onPhone: deps.onPhone,
@@ -102,7 +108,7 @@ export function createEngineRegistry(deps: {
     openai: () => new OpenAiEngine(http),
     anthropic: () => new AnthropicEngine(http),
     compatible: () => new CompatibleEngine(http),
-    acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security }),
+    acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security, idleMs }),
   };
   if (deps.fake) factories.fake = () => new FakeEngine();
   // Every model call's input passes the vault's redactor (below), reached through the security service.

@@ -22,6 +22,8 @@
 // part's model, effort and temperature (tune: its row, so its next start and "My parts" carry it – a running part also
 // switches inside its turn through the dispatcher) and leaves a note for a part that has not started yet (noteFor: read
 // with its input notes at its start; in memory – a restart drops it, the part's brief still holds its job).
+// 2.1.177: a background command a part started reports to that part, not to the agent (commandStarted, commandEnded – commands.ts);
+// so does a cloud job (cloud/jobs.ts).
 // Owns: the split lifecycle (create, start, settle, gather, stop, reconcile) on the split repo. Never: runs a turn itself
 // (the dispatcher's lanes do), touches the parent's native session, ledger or chat, or nests groups (depth stays 1).
 
@@ -37,6 +39,7 @@ import { workerNotes } from './results.ts';
 import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
 import type { SplitWaited } from './wait.ts';
+import type { StartedCommand } from './commands.ts';
 
 export type { SplitServiceDeps } from './core.ts';
 
@@ -53,6 +56,18 @@ declare module '../contracts/splits.ts' {
   interface SplitService {
     /** B-083: a note for a part that has not started yet – it reads it with its input at its start; false when it runs or ended. Optional for fakes. */
     noteFor?(splitId: string, text: string): boolean;
+    /** 2.1.177: this part started a background command or a cloud job; its end is then the part's (commandEnded). False: no such part. `stop` ends the command when the part is stopped. Optional for fakes. */
+    commandStarted?(splitId: string, command: StartedCommand): boolean;
+    /** 2.1.189: what a wait on that command says from now on ("Waiting for free memory to start tests", then "Waiting for tests"). Optional for fakes. */
+    commandSays?(splitId: string, id: string, line: string): void;
+    /** 2.1.177: that command ended; `note` is what the part reads, none when the part ended it itself. False when nobody waits for it here. Optional for fakes. */
+    commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
+    /** Its end cannot come before a person does something: the part reads `note` and waits for it no longer. False: no such part. */
+    commandHeld?(splitId: string, id: string, note: string): boolean;
+    /** The cloud jobs are back after a start (compose/cloud.ts): a part's row on one that brings no end any more is settled. Optional for fakes. */
+    settleCommands?(): void;
+    /** 2.1.204: word of that command while it runs on – it shows no sign of work, say. The part reads it at its next step; one that waits for the command goes on with it. Optional for fakes. */
+    commandNews?(splitId: string, id: string, news: string): void;
     /**
      * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
      * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
@@ -229,13 +244,31 @@ export class SplitServiceImpl implements SplitService {
     // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls);
     // Einfach-Runde 29.11.2026: so is a part that waited for an account (holds.note) – one wording, agents/restart-note.ts.
     const again = this.runner.restarted(splitId) ?? this.runner.holds.note(splitId);
-    return again ? [...notes, ...told, { text: again, at: this.core.now() }] : [...notes, ...told];
+    return [...notes, ...this.core.commands.input(splitId), ...told, ...(again ? [{ text: again, at: this.core.now() }] : [])];
   }
+
+  commandStarted(splitId: string, command: StartedCommand): boolean { return this.core.commands.started(splitId, command); }
+
+  commandSays(splitId: string, id: string, line: string): void {
+    const split = this.core.commands.says(splitId, id, line) ? this.core.repo.getSplit(splitId) : undefined;
+    if (split) this.core.emit([split.groupId]);
+  }
+
+  commandEnded(splitId: string, id: string, note: string | undefined): boolean {
+    const known = this.core.commands.ended(splitId, id, note);
+    this.pump(); // a part that waited for it goes on
+    return known;
+  }
+
+  commandHeld(splitId: string, id: string, note: string): boolean { const known = this.core.commands.held(splitId, id, note); this.pump(); return known; }
+  settleCommands(): void { this.core.commands.settle(); this.pump(); }
+  commandNews(splitId: string, id: string, news: string): void { this.core.commands.news(splitId, id, news); this.pump(); }
 
   noteFor(splitId: string, text: string): boolean {
     const split = this.core.repo.getSplit(splitId);
     if (!split || (split.status !== 'pending' && split.status !== 'queued')) return false;
     this.notes.set(splitId, [...(this.notes.get(splitId) ?? []), { text, at: this.core.now() }]);
+    this.runner.goOn(splitId); // one that waits for its background command reads it now
     return true;
   }
 
@@ -390,6 +423,7 @@ export class SplitServiceImpl implements SplitService {
   private endSettled(q: { agentId?: string; conversationId?: string }): void {
     try {
       const groups = this.core.repo.listGroups({ ...q, statuses: ['settled'] });
+      this.core.commands.dropAll(q, q.agentId ? 'Stopped: its agent was archived.' : CHAT_REMOVED); // also of parts whose result was read
       for (const group of groups) {
         this.core.repo.updateGroup(group.id, { status: 'stopped' });
         cancelSplitWakes(this.core, group);

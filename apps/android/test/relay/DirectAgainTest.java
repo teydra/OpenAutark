@@ -70,6 +70,13 @@ public final class DirectAgainTest {
         check(ordered.get(0).equals("http://10.0.0.91:60983") && ordered.subList(1, ordered.size()).equals(Arrays.asList("http://100.111.101.27:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net")), "the home LAN's address first, the rest in the PC's order: " + ordered);
         check(DirectPipe.nearFirst(pc, Collections.<int[]>emptyList()).equals(pc), "no own networks known: the PC's order");
         check(DirectPipe.nearFirst(pc, Collections.singletonList(new int[] { home, 0 })).equals(pc), "a /0 network matches nothing");
+        // a PC on this phone itself: its loopback address stays before one on this phone's own network, and no interface is read for it
+        List<int[]> real = DirectPipe.ownNets();
+        int own = real.isEmpty() ? home : real.get(0)[0];
+        List<String> here = Arrays.asList("http://127.0.0.1:40123", "http://" + (own >>> 24) + "." + (own >> 16 & 255) + "." + (own >> 8 & 255) + "." + (own & 255) + ":47812");
+        check(DirectPipe.nearFirst(here, DirectPipe.ownNets(here)).equals(here), "this phone's own PC is dialed at its loopback address first: " + here);
+        check(DirectPipe.ownNets(here).isEmpty() && DirectPipe.ownNets(here.subList(1, 2)).isEmpty() && DirectPipe.ownNets(Collections.<String>emptyList()).isEmpty(), "networks that change no order are not read");
+        check(DirectPipe.ownNets(pc).size() == real.size(), "several addresses of another PC are ordered by this phone's networks");
         check(DirectPipe.ipv4("http://300.1.1.1:1") == null && DirectPipe.ipv4("http://desk:1") == null && DirectPipe.ipv4("http://[::1]:1") == null, "only IPv4 literals are compared");
     }
 

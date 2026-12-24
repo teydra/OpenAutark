@@ -1,7 +1,7 @@
 // Hand check 07.12.2026 F2/F3/F5/F6: the last words before a hang-up still reach the agent (the sideband drains up to
 // LAST_WORDS_MS for their transcript, the hub and VoiceCalls wait for it before the end), a normal hang-up is unchanged; the
-// Audio Port says a plan login is busy instead of "turn it on"; a stop is answered "Stopped." and a caller's stop is never
-// claimed.
+// Audio Port says a plan login is busy instead of "turn it on"; no voice says that something is stopped, to the
+// person or to an outside caller.
 // Owns: these checks. Never: a real socket, a real call.
 
 import assert from 'node:assert/strict';
@@ -14,7 +14,6 @@ import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { noPortVoice } from '../../../src/runtime/calls/audio-port/server.ts';
-import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { CODEX_LIVE_MODEL, LiveSideband, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
@@ -46,7 +45,7 @@ function sideband() {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a heard line, then the drain ends; the voice says nothing more', async () => {
+test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a heard line; with no last turn to follow, the drain waits its time for more; the voice says nothing more', async () => {
   const { session, socket, log, timers, cuts } = sideband();
   let done = false;
   void session.drain(LAST_WORDS_MS).then(() => { done = true; });
@@ -58,7 +57,10 @@ test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a h
   socket.message({ type: 'session.output_transcript.delta', delta: 'Okay, ' });
   socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Und deploy es dann auf den Server.' } });
   await tick();
-  assert.equal(done, true, 'the drain ended with the line, before its timer');
+  assert.equal(done, false, 'a next sentence can still come, and nothing after the drain would catch it');
+  timers.at(-1)!.run();
+  await tick();
+  assert.equal(done, true);
   assert.deepEqual(log.filter((line) => line.startsWith('heard:')), ['heard:Und deploy es dann auf den Server']);
   assert.ok(!log.some((line) => line.startsWith('said:') || line === 'answer'), 'nothing said after the hang-up');
   assert.deepEqual(cuts, [true], 'the cut stays');
@@ -66,14 +68,18 @@ test('drain: the last words\' transcript 1.2 s after the hang-up goes out as a h
   assert.equal(log.at(-1), 'closed');
 });
 
-test('drain: the person\'s whole last turn ends the wait (turn.done), and a second drain is the same wait', async () => {
-  const { session, socket, log } = sideband();
-  const first = session.drain(LAST_WORDS_MS);
+test('drain: the person\'s whole last turn (turn.done) ends the wait when the last turn follows, and a second drain is the same wait', async () => {
+  const { session, socket, log, timers } = sideband();
+  const first = session.drain(LAST_WORDS_MS, () => 'The call has ended.');
   assert.equal(session.drain(LAST_WORDS_MS), first, 'idempotent');
+  const wait = timers.at(-1)!;
   socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Danke, tschüss.' } });
-  await first;
+  await tick();
+  assert.equal(wait.stopped, true, 'the wait is over');
+  assert.equal(socket.sent.length, 1, 'and the voice is told');
   assert.deepEqual(log, ['heard:Danke, tschüss.']);
   session.close();
+  await first;
 });
 
 test('drain: without a transcript it ends at LAST_WORDS_MS; a session already closed ends at once', async () => {
@@ -233,10 +239,10 @@ test('#605 review: the Audio Port line says each live voice\'s own reason, true 
   assert.match(line([], 'off'), /; GPT-Live · API key – paid voices are off – ask the AI to allow paid use\.$/);
 });
 
-test('F5/F6: a stop is answered with one word in the call\'s language; a caller\'s stop is never claimed', () => {
-  assert.ok(VOICE_RULES.some((rule) => rule.includes('"Stopped."') && rule.includes('"Gestoppt."')));
-  assert.match(STOPPED_RULE, /"Stopped\."/);
-  assert.match(STOPPED_RULE, /"Gestoppt\."/);
+test('F5/F6: "stop" is a sentence like any other to the voice: it never says something is stopped, to the person or to a caller', () => {
+  const rule = VOICE_RULES.find((one) => one.startsWith('"Stop" (or "Stopp") is a sentence like any other'));
+  assert.match(rule ?? '', /I never say that something is stopped or paused, unless the record shows it/);
+  assert.ok(!VOICE_RULES.some((one) => one.includes('"Stopped."') || one.includes('"Gestoppt."')), 'no word it says for a stop');
   const s = { settings: { get: () => ({ profile: { name: 'Ben' } }) }, org: { get: () => ({ name: 'Ava', role: 'Builder' }) } } as unknown as Pick<RuntimeServices, 'settings' | 'org'>;
   const text = outsideInstructions(s, 'ag_ava');
   assert.ok(text.includes(CALLER_STOP_RULE));

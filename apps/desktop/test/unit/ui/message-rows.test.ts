@@ -146,6 +146,11 @@ test('a person\'s line kept in a task\'s thread (details.quote): its own row, ne
   assert.equal(keptFolds('x'.repeat(400)), true, 'one long line folds too');
 });
 
+test('3.1.37: the line about a turn that waits for a tap is a row of its own – later status lines never fold its button away', () => {
+  const held = status(2, { held: { agentId: 'ag_tom', conversationId: 'cv_rows' } });
+  assert.deepEqual(groupRows([text(1), status(6), held, status(3), status(4), text(5)]).map((row) => row.kind), ['message', 'status', 'message', 'status', 'message']);
+});
+
 test('3.1.185: the line that says a message waits for a PC is a row of its own – status lines after it never fold it away', () => {
   const wait = { ...status(2), meta: { status: { type: 'note', text: "Lena works on office-pc, and that PC can't be reached right now. Your message waits and goes to Lena as soon as the PC is back.", details: { waiting: { away: 'dev_server', open: true } } } } } as Message;
   assert.equal(isWaitLine(wait), true);

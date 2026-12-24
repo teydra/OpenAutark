@@ -11,6 +11,7 @@ import type { Timers } from '../../flow/timers.ts';
 import type { CallLog } from '../call-log.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
 import type { Arrival } from './arrival.ts';
+import type { Goodbye, Speaking } from './hang-up.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
@@ -104,6 +105,17 @@ export interface Held {
   rules?: string;
   quiet?: boolean;
   informs: Map<string, string>;
+  /** Its call ended (parting.ts): it only waits for its last words and its last turn. */
+  leaving?: true;
+  /** An agent of ours ended the call itself: no last turn. */
+  byAgent?: true;
+  /** When somebody was last heard on its line. */
+  heardAt?: number;
+  /** It said that it hangs up, and the answer it is in (hang-up.ts). */
+  goodbye?: Goodbye;
+  speaking?: Speaking;
+  /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
+  lastTurn?: { handed: number; at?: number; none?: true };
 }
 
 /** A Held's fields that start empty. */

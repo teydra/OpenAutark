@@ -46,6 +46,16 @@ What it does:
   others online (with their key and certificate) without pins, and a device is found under its Company ID and those
   Personal IDs (each found entry carries its certificate and `as`, the user) – never under a Remote ID of its own. A
   client of protocol 1 is served exactly as before (pins, its Remote ID, chains) until the version floor removes it.
+- **Numbers of people ("My ID").** A device can take a 9-digit number for its person and then answers for it, on a
+  connection of its own (`numbers: 1` in the challenge; `src/numbers.ts`). The number follows from a root key of the
+  person; the device proves with a chain of signatures that it belongs to that person, and whoever searches the number
+  gets the same chains and checks them. A number from before never has the same digits. A new device asks one of the
+  found devices to let it in (`src/asks.ts`): the server only passes the messages on, for five minutes at most, and a
+  device holds two such requests at a time, from two addresses (scanned ones are not counted). **What is stored** is the number, the hash of the root
+  key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
+  memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
+  base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
+  answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
 - **A beat keeps a free host awake.** With every keepalive ping (`RELAY_PING_INTERVAL_MS`, 30 s) a registered
   device also gets the text frame `{"t":"beat"}` and echoes it as is – inbound data every 30 s, for a host that
   sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is
@@ -87,8 +97,8 @@ Cloudflare address, not the PC's.
 passes the WebSocket upgrades of one path to `relay.handleUpgrade(request, socket, head)`. The
 TeleCoding relay does this for `/autark` (`wss://telecoding-relay.onrender.com/autark`), with a copy
 of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2), `src/turn.ts` (new with the media
-relay) and `src/limits.ts` in its
-`apps/relay/src/autark/`. Every change here goes into that copy too (the files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
+relay), `src/numbers.ts`, `src/asks.ts` and `src/number-store.ts` (new with the numbers of people) and `src/limits.ts` in its
+`apps/relay/src/autark/`. That server also has to hand `numbersFromEnv(process.env, log)` to `createRelay` as `numbers`, as `src/main.ts` does. Every change here goes into that copy too (the files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
 
 **On one PC for tests.** `RELAY_PORT=8790 RELAY_HOST=127.0.0.1 node src/main.ts` and
 `"relay": "ws://127.0.0.1:8790"` (the e2e `test/e2e/runtime-remote.test.mjs` in `apps/desktop` does this).
@@ -98,7 +108,7 @@ relay) and `src/limits.ts` in its
 | Variable | Default | Meaning |
 |---|---|---|
 | `RELAY_MAX_CONNECTIONS` | 1000 | connections in total |
-| `RELAY_MAX_PER_IP` | 10 | connections per client address (IPv6: per /64) |
+| `RELAY_MAX_PER_IP` | 40 | connections per client address (IPv6: per /64); every company on every device holds one, and a home or an office shares one address |
 | `RELAY_REGISTRATIONS_PER_MINUTE` | 30 | new registrations per client address |
 | `RELAY_HELLO_TIMEOUT_MS` | 10000 | time to register after connecting |
 | `RELAY_MAX_TUNNELS` | 32 | open tunnels per device |
@@ -106,3 +116,12 @@ relay) and `src/limits.ts` in its
 | `RELAY_CONTROL_PER_SECOND` | 20 | control messages per device (burst 3 s) |
 | `RELAY_TURN_PER_DAY` | 30 | media relay logins per device key and per client address, per UTC day |
 | `RELAY_TURN_PER_DAY_TOTAL` | 200 | media relay logins in total, per UTC day |
+| `RELAY_NUMBERS_PER_HOUR` | 5 | new numbers of people per client address (here and below IPv6: per /56) |
+| `RELAY_NUMBERS_PER_DAY_TOTAL` | 2000 | new numbers in total, per UTC day |
+| `RELAY_NUMBER_COMMANDS_PER_MINUTE` | 30 | "take it" and "I have it" per client address |
+| `RELAY_MISSES_PER_HOUR` | 30 | searches for a number that nobody answers, per client address; after that it rests for an hour |
+| `RELAY_MAX_NAMED` | 8 | devices named for one number |
+| `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address |
+| `RELAY_ASKS_PER_DEVICE` | 2 | requests to join that a device holds at a time |
+| `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
+| `RELAY_ASK_MS` | 300000 | how long a request to join lasts |

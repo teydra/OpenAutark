@@ -77,8 +77,15 @@ export interface WakeQueue {
   /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
    *  (a provisional wake); false when none waits there (already claimed or gone). */
   cancelKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: what was said under a coalesce key no longer holds. A wake no turn took goes; a turn that took it, once
+   *  cut and started again, reads `now` in its place (none: only that it was cut). */
+  outdateKey?(agentId: string, coalesceKey: string, now?: string): void;
   /** Optional as cancelKey: hands the unclaimed wake under a coalesce key to another agent, its note and due time kept. */
   moveKey?(agentId: string, coalesceKey: string, to: string): void;
   /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
   hasKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: the rows that no longer start by themselves (agents/held-turns.ts). */
+  held?(): Wake[];
+  /** Optional as cancelKey: makes the held rows of the same chat, task or event due now (`agentId` absent: of every agent); how many. */
+  takeUp?(agentId: string | undefined, of: { conversationId?: string; taskId?: string; source?: string }): number;
 }

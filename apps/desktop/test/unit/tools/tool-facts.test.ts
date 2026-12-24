@@ -35,7 +35,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 /** Every tool the app registers from its own code (a connected app's tools come and go with the app: appNeeds). */
 function allTools(): ToolDef[] {
   return [
-    ...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub }),
+    ...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub, removal: stub }),
     signInTool(stub), ...settingsTools(stub),
   ];
 }

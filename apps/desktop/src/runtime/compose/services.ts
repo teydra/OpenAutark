@@ -72,6 +72,7 @@ import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
 import { programsFolder } from '../root/companies.ts';
+import { PhonePrograms } from '../system/phone-programs.ts';
 import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
@@ -220,7 +221,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
-  const supervisor = new Supervisor({ log });
+  if (host.noScreen) s.phonePrograms = new PhonePrograms();
+  const supervisor = new Supervisor({ log, phone: s.phonePrograms });
   // 22.12.2026: Autark's own CLI copies, shared by this PC's companies (accounts/programs.ts, engines/cli-update.ts)
   const programs = programsFolder({ dataDir: paths.data, companies: host.app.companies });
   const finder = new ExecutableFinder({ ...defaultFinderEnv(), programs });
@@ -264,7 +266,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
   s.ownership = new TaskOwnership(s);
-  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
+  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log, tell: host.nextDue }) }); // settled at the clock's stop
   s.scheduler = scheduler;
 
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
@@ -297,7 +299,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Accounts own CLI homes + API keys; keys go through the vault (agents never see them). The plans' homes live once per PC
   // in its logins folder (paths.accounts), shared by every company here (accounts/cli-homes.ts).
   const accounts = new AccountServiceImpl({
-    db, bus, clock, paths, app: host.app, log, finder, supervisor, demo: options.fakeEngine,
+    db, bus, clock, paths, app: host.app, numbers: s.numbers, log, finder, supervisor, demo: options.fakeEngine,
     version: options.version, // PR8: the client version ACP sign-in probes report
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
@@ -386,6 +388,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),
+      ...(s.phonePrograms ? { programs: () => s.phonePrograms!.count() } : {}),
       pc: createPcMemory(s, { readings, supervisor, companies: host.app.companies }), // 18.12.2026: one budget for all companies here
     },
   ));

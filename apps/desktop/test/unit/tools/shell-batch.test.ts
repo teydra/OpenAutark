@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { BATCH_SINCE, MAX_BATCH, MAX_PARALLEL } from '../../../src/runtime/tools/builtin/command-batch.ts';
-import { ShellOutput } from '../../../src/runtime/tools/builtin/command.ts';
+import { ShellOutput } from '../../../src/runtime/tools/builtin/shell-output.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 

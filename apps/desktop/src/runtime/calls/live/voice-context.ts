@@ -1,7 +1,7 @@
 // What a voice of a call is told: one text, built only here – who I am (the realtime brief with my SYSTEM.md), the call's
 // rules, the person's profile notes and word list, per `in` agent its role, top 5 open tasks and Digest line, and the chat's
-// last 16 lines (in the standing "Calls" chat only this call's). A voice opens with it (voice-calls.ts); a change of roles or
-// the end of a stop sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
+// last 16 lines (in the standing "Calls" chat only this call's). A voice opens with it (voice-calls.ts); a change of roles
+// sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
 // size; 'people' names who is in the call (live/speakers.ts callParticipants), so the transcript can name who speaks.
 // Owns: that text and its budget. Never: sends it.
 
@@ -18,6 +18,12 @@ import type { CallLive, LiveEntry } from './hub.ts';
 import { voiceAgent } from './roster.ts';
 import { callParticipants } from './speakers.ts';
 
+/** How the voice hangs up by itself: its own sentence does it (voice/hang-up.ts reads it), for GPT-Live over the plan has no tools. */
+export const HANG_UP_RULES = [
+  'I can hang up, and I do it with one sentence: "Ich lege jetzt auf." in a German talk, "I\'m hanging up now." in any other. The moment I have said it, the call ends. So it is the last thing I say, word for word, after a short goodbye ("Tschüss, bis später! Ich lege jetzt auf.") – with no tool and no hand_over.',
+  'I hang up when they ask me to, or when they clearly say goodbye to me ("Danke, tschüss", "Thanks, bye"). When the same words also ask for something, I hand that over first. Not after a "stop", a thank-you, a pause, or a goodbye they only tell me about; and when they ask whether I can hang up, I answer yes in other words, without that sentence.',
+] as const;
+
 /** The voice's standing rules (§5.4) – the same for every engine. */
 export const VOICE_RULES = [
   'I am the one voice of this call: only I speak in it.',
@@ -26,11 +32,13 @@ export const VOICE_RULES = [
   'A correction from the work wins over what I said: I say "Correction: …".',
   'The agent is "I" and I am its voice: first person, one name; with several agents in the call I name who speaks when it changes.',
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
-  // It said "Sure, pausing now." / "Okay, it's not working right now."
-  'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
+  // No word in a call stops anything (Stanislaus, 23.12.2026: a word list, then a spoken "Stopped.", had cut work nobody meant to stop).
+  '"Stop" (or "Stopp") is a sentence like any other: nothing stops by it, and I cannot stop work. The agents at work read every line of the call by themselves and decide what it means for them – stop, change or carry on; the Stop button in the chat is what stops at once. So I never say that something is stopped or paused, unless the record shows it.',
+  'When a "stop" is about how I talk, I am quiet and listen. When it is about the work, I say in a few words that the agent hears it, and I ask for no "continue".',
   // 7-1.1/7-3.4/7-1.6 (company-6 1.1.2: the voice lost what the call was for, went to work on "das ist nur ein Test", and left questions unanswered)
   'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
+  ...HANG_UP_RULES,
   'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
   // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
   'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',
@@ -74,7 +82,8 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
 
   const notes = quiet(() => s.settings.get().profile?.notes?.trim(), undefined);
   const words = realtimeVocabulary(s);
-  const about = [notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '', words ? `## Words and names to spell this way\n${words}` : ''].filter(Boolean).join('\n\n');
+  // the heading says what the list is for: asked for the word on a screen, a voice answered with one from it (22.12.2026)
+  const about = [notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '', words ? `## How names I hear are spelled (only that: none of them answers a question)\n${words}` : ''].filter(Boolean).join('\n\n');
   const agents = hub.withRole(entry, 'in').map((agent) => {
     const tasks = quiet(() => s.tasks.list({ assigneeKind: 'agent', assigneeId: agent.agentId, status: ['open', 'waiting'], limit: TASKS }), []);
     return [

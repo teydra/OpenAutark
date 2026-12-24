@@ -1,6 +1,6 @@
 // Owns: the phone's links to all PCs of its company on a host JVM (B-084 M1) with fake channels – every online PC gets
 // one (at most PcLinks.CAP), the page uses the first channel up and stays on it while it is open (owner 27.11.2026: no
-// PC picker, no PC outranks another), moves at once when its PC drops, a PC that refused the page is passed
+// PC picker, no PC outranks another) – only a ring's pin and the PC of a live voice (7.1.7) bring it back –, moves at once when its PC drops, a PC that refused the page is passed
 // over while another has not (each refuses once, the page never circles), a PC whose link protocol is below another
 // linked PC's is behind and passed over the same way – also when the page sits on it (11.12.2026), a failed PC waits its backoff (short while
 // the app is in front), and the pin comparison behind updatePcs.
@@ -27,6 +27,8 @@ public final class LinksTest {
         allOnlineLinked();
         firstStays();
         wanted();
+        held();
+        monotonicPin();
         failover();
         refusals();
         behind();
@@ -112,6 +114,58 @@ public final class LinksTest {
         expired.want("server", 10_000);
         expired.put("server", new Fake("server"));
         check(expired.pick(order, 10_000) == only, "a pin that ran out takes nothing");
+    }
+
+    /** 7.1.7: a live voice is held by the PC it began on, which reaches it only through a page there – so while it runs the page
+     *  returns to that PC once its channel is back, however long that took; without a voice it stays where it is (failover). */
+    private static void held() {
+        PcLinks<Fake> links = links();
+        List<String> order = Arrays.asList("notebook", "server");
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook, 0, 4);
+        links.put("server", server, 0, 4);
+        check(links.pick(order, 0) == notebook, "the page is on the notebook");
+        links.held("chat");
+        notebook.closed = true;
+        check(links.pick(order, 1_000) == server, "a voice on the notebook, its channel breaks: the page rides the server meanwhile");
+        links.held("chat");
+        links.want("server", 61_000);
+        Fake back = new Fake("notebook");
+        links.put("notebook", back, 6_000, 4);
+        check(links.pick(order, 6_000) == back && links.pick(order, 7_000) == back, "the notebook is back: the page returns and stays, though it told the voice again on the server and a ring pinned it there");
+        back.closed = true;
+        check(links.pick(order, 8_000) == server, "a second break");
+        links.held(null);
+        links.put("notebook", new Fake("notebook"), 9_000, 4);
+        check(links.pick(order, 9_000) == server, "the voice ended on the server: the page stays there");
+        links.held("chat");
+        check(links.pick(order, 70_000) == server, "the next voice in the same chat belongs to the server");
+        links.held("other");
+        check(links.pick(order, 71_000) == server, "and one in another chat to the PC the page is on as it begins");
+
+        PcLinks<Fake> old = links();
+        Fake behind = new Fake("notebook"), current = new Fake("server");
+        old.put("notebook", behind, 0, 3);
+        check(old.pick(order, 0) == behind, "the page is on a PC with an older version");
+        old.held("chat");
+        old.put("server", current, 1_000, 4);
+        check(old.pick(order, 1_000) == behind, "a newer PC does not take the page out of the voice");
+        old.refuse("notebook");
+        check(old.pick(order, 2_000) == current, "a PC that refused the page cannot hold it, voice or not");
+        old.held(null);
+        check(old.pick(order, 3_000) == current, "and nothing pulls it back afterwards");
+    }
+
+    /** A pin's minute runs on the clock that never jumps: setting the phone's time neither ends nor stretches it. */
+    private static void monotonicPin() {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake server = new Fake("server");
+        links.put("notebook", new Fake("notebook"));
+        links.pick(order);
+        links.put("server", server);
+        links.want("server", System.nanoTime() / 1_000_000 + 60_000);
+        check(links.pick(order) == server, "a minute from now on the clock that never jumps is not over");
     }
 
     private static void failover() {

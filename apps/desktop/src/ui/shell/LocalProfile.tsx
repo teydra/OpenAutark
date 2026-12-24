@@ -1,4 +1,4 @@
-// Owns: the person's own face, and the two forms behind "+" beside the company name (ProfileMenu.tsx), each with the local
+// Owns: the person's own face, and the two forms behind the profile menu's "+" (ProfileMenu.tsx), each with the local
 // profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
@@ -6,7 +6,7 @@
 // company's name and takes that user (knownUser).
 // Also JoinProfileForm: this company goes to another profile of the same person here (Settings › Profile).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { companyMenuName, knownUser, namedProfiles, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
 import { fileBlob, fileUrlReady } from '../lib/files.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
@@ -85,14 +85,6 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
   </div>;
 }
 
-/** This company's first, then the first with an id: the one runtime/root/profiles.ts (chosen) takes for it. */
-function namedProfiles(entries: CompanyEntry[]): Map<string, LocalProfile> {
-  const profiles = new Map<string, LocalProfile>();
-  for (const profile of [entries.find((entry) => entry.current)?.profile, ...entries.map((entry) => entry.profile)]) {
-    if (profile?.name && !profiles.has(profile.id)) profiles.set(profile.id, profile);
-  }
-  return profiles;
-}
 
 /** The profiles here this company could join: every named one but its own; none while its own is unknown. */
 export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
@@ -100,16 +92,6 @@ export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
   return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
 }
 
-/**
- * CEO 20.12.2026: the user a "New company" takes without asking – this company's own when it has a name, else the only
- * named user on this PC. Several others and none of them this company's: the person picks; nobody named yet: a new user.
- */
-export function knownUser(entries: CompanyEntry[]): LocalProfile | undefined {
-  const own = entries.find((entry) => entry.current)?.profile;
-  if (own?.name) return own;
-  const named = Array.from(namedProfiles(entries).values());
-  return named.length === 1 ? named[0] : undefined;
-}
 
 /** The companies here that use a profile: what tells two profiles of one name apart (CEO 19.12.2026: no id behind the name). */
 export const companiesOf = (entries: CompanyEntry[], id: string): string =>

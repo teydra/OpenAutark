@@ -1,9 +1,10 @@
 // Owns: executable checks of the kept wish on its way to a PC and of a leave on its way to the phone (2.1.118), over real
 // links to FakeMeeting: a PC takes phone.leave with the time of the wish, once; one that knows no `at` yet keeps the wish and
 // the next PC is asked; nobody there, a PC that turns the phone away, a PC that knows the leave already; the connection on
-// screen with the same device key keeps its one registration. And {t:'left'} a courier carries: the desktop's own signature
+// screen with the same device key keeps its one registration. {t:'removed'} counts from a pinned PC only (8.1.8). And {t:'left'} a courier carries: the desktop's own signature
 // sample, the wrong signer, an unpinned one, another phone's, a bare frame, and the answer {t:'leftHeard'}. The look at a
 // company behind the one on screen, and the leaves a PC names on the link on screen for companies with the same device key.
+// And one phone's own goodbye (23.12.2026): phone.forget {gone}, and once more without it for a PC from before.
 // Never: a real meeting server, or what the app deletes (LeaveWishesTest and LeaveTest).
 package com.teydralab.autark.android.relay;
 
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class LeaveTellerTest {
@@ -27,8 +29,10 @@ public final class LeaveTellerTest {
     public static void main(String[] args) throws Exception {
         taken();
         olderPc();
+        thisPhoneAlone();
         nobodyThere();
         turnedAway();
+        removed();
         alreadyLeft();
         oneRegistration();
         signature();
@@ -68,6 +72,26 @@ public final class LeaveTellerTest {
         }
     }
 
+    /** "Delete from this phone": phone.forget with the signed goodbye; a PC from before refuses it and hears the plain one at once. */
+    private static void thisPhoneAlone() throws Exception {
+        try (FakeMeeting meeting = new FakeMeeting()) {
+            FakeMeeting.Pc pc = new FakeMeeting.Pc(Crypto.newSeed());
+            meeting.online(pc);
+            PhoneConnection.Paired paired = paired(meeting, Crypto.newSeed(), null, pc);
+            check(tell(paired, true, () -> true).end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.TOLD && pc.calls.size() == 1, "a PC took it");
+            Map<String, Object> call = pc.calls.poll();
+            check("phone.forget".equals(call.get("method")), "it is one phone's goodbye, not a leave: " + call);
+            check(Json.write(call.get("params")).equals(Json.write(Json.map("gone", Proofs.gone(paired, WISHED)))), "with the entry, the old key and the time, signed");
+        }
+        for (boolean takesPlain : new boolean[] { true, false }) try (FakeMeeting meeting = new FakeMeeting()) {
+            FakeMeeting.Pc old = new FakeMeeting.Pc(Crypto.newSeed());
+            old.answers = call -> takesPlain && "{}".equals(Json.write(call.get("params"))) ? Json.map("result", Json.map("ok", true)) : Json.map("error", Json.map("code", "bad_request", "message", "unknown field: gone"));
+            meeting.online(old);
+            check(tell(paired(meeting, Crypto.newSeed(), null, old), true, () -> true).end.poll(20, TimeUnit.SECONDS) == (takesPlain ? LeaveTeller.End.TOLD : LeaveTeller.End.LATER), "an older PC that takes the plain one: " + takesPlain);
+            check(old.calls.size() == 2 && Json.write(old.calls.poll().get("params")).contains("gone") && "{}".equals(Json.write(old.calls.poll().get("params"))), "asked once more, without the goodbye");
+        }
+    }
+
     private static void nobodyThere() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting()) {
             FakeMeeting.Pc pc = new FakeMeeting.Pc(Crypto.newSeed());
@@ -91,9 +115,39 @@ public final class LeaveTellerTest {
             meeting.online(no);
             Told told = tell(paired(meeting, Crypto.newSeed(), null, no), () -> no.turned.get() < 2); // the second try says the first is through
             check(told.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.TURNED_AWAY && no.calls.isEmpty(), "an online PC that ends the handshake turns the phone away");
+            check(told.away.equals(Collections.singleton(no.pinned().fingerprint)), "and is named, so the wish waits for the company's other PCs");
             meeting.online(old);
             Told beside = tell(paired(meeting, Crypto.newSeed(), null, no, old), () -> true);
             check(beside.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.LATER && old.calls.size() == 1, "a PC of the company still lets it in: the wish stays");
+        }
+    }
+
+    /** 8.1.8: {t:'removed'} from a PC this phone pins runs the listener; from another device of the company, or with nobody listening,
+     *  nothing happens. 2.1.199: only with gone:true did the company let the phone go. */
+    private static void removed() throws Exception {
+        byte[] companySeed = Crypto.newSeed(), phoneSeed = seed(0x11);
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        Membership member = Membership.of(Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "k"), "name", "Teydra Lab"), "cert", cert(companySeed, 3, phone),
+                "row", Json.map("user", Json.map("name", "Ana", "ref", "per_other"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y"),
+                "me", Json.map("user", 2, "device", 3)))), phone);
+        for (String who : new String[] { "pinned", "gone", "mate", "unheard" }) {
+            FakeMeeting.Pc pinned = new FakeMeeting.Pc(Crypto.newSeed()), mate = new FakeMeeting.Pc(Crypto.newSeed()), says = who.equals("mate") ? mate : pinned;
+            mate.cert = cert(companySeed, 2, mate.pub);
+            says.says = who.equals("pinned") ? Json.map("t", "removed") : Json.map("t", "removed", "gone", true);
+            try (FakeMeeting meeting = new FakeMeeting()) {
+                meeting.online(says);
+                AtomicInteger heard = new AtomicInteger(), letGo = new AtomicInteger();
+                PhoneConnection link = new PhoneConnection(paired(meeting, phoneSeed, member, pinned), (text, connected) -> {});
+                if (!who.equals("unheard")) { link.onRemoved(heard::incrementAndGet); link.onLetGo(letGo::incrementAndGet); }
+                link.start();
+                check(waitFor(() -> says.channels.get() >= 1), who + ": the channel stands");
+                boolean counts = who.equals("pinned") || who.equals("gone");
+                if (counts) check(waitFor(() -> heard.get() == 1), who + ": the pinned PC's word reaches the listener");
+                if (who.equals("gone")) check(waitFor(() -> letGo.get() == 1), "gone:true: the company let this phone go");
+                else { Thread.sleep(1_000); check(letGo.get() == 0 && (counts || heard.get() == 0), who + ": the phone is not taken for removed"); }
+                check(waitFor(() -> link.pcName() != null), who + ": the link itself stays until the PC closes it");
+                link.stop();
+            }
         }
     }
 
@@ -124,7 +178,7 @@ public final class LeaveTellerTest {
             check(waitFor(() -> screen.pcName() != null), "the company on screen is connected");
             Told told = new Told();
             PhoneConnection.Paired gone = paired(meeting, seed, null, leaving);
-            start(() -> told.end.offer(LeaveTeller.tell(gone, WISHED, () -> screen, () -> true, line -> {})));
+            start(() -> told.end.offer(LeaveTeller.tell(gone, WISHED, false, new java.util.HashSet<>(), () -> screen, () -> true, line -> {})));
             check(told.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.TOLD && leaving.calls.size() == 1, "the PC of the other company takes the wish");
             check(meeting.registered.get() == 1 && meeting.replaced.get() == 0, "without a second registration of the key");
             Thread.sleep(300);
@@ -246,7 +300,13 @@ public final class LeaveTellerTest {
                 LinkedBlockingQueue<Runnable> answers = new LinkedBlockingQueue<>();
                 PhoneConnection link = new PhoneConnection(paired(meeting, phoneSeed, member, shown), (text, connected) -> {});
                 link.onOthers((left, answer) -> { answers.offer(answer); heard.offer(left); });
-                link.have(Collections.singletonList(company));
+                link.offers("Pixel", null, new Offers.Listener() {
+                    @Override public void offered() {}
+                    @Override public void added(String key, PhoneConnection.Paired paired) {}
+                    @Override public void ask(String key, String code) {}
+                    @Override public void off(String key, String on) {}
+                    @Override public void failed(String key) {}
+                });
                 link.start();
                 Map<String, Object> got = heard.poll(pinned ? 20 : 2, TimeUnit.SECONDS);
                 check(waitFor(() -> shown.channels.get() >= 1), "connected to the PC on screen");
@@ -266,11 +326,16 @@ public final class LeaveTellerTest {
 
     // ------------------------------------------------------------------ helpers
 
-    private static final class Told { final LinkedBlockingQueue<LeaveTeller.End> end = new LinkedBlockingQueue<>(); }
+    private static final class Told {
+        final LinkedBlockingQueue<LeaveTeller.End> end = new LinkedBlockingQueue<>();
+        final java.util.Set<String> away = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    }
 
-    private static Told tell(PhoneConnection.Paired paired, BooleanSupplier goOn) {
+    private static Told tell(PhoneConnection.Paired paired, BooleanSupplier goOn) { return tell(paired, false, goOn); }
+
+    private static Told tell(PhoneConnection.Paired paired, boolean alone, BooleanSupplier goOn) {
         Told told = new Told();
-        start(() -> told.end.offer(LeaveTeller.tell(paired, WISHED, () -> null, goOn, line -> {})));
+        start(() -> told.end.offer(LeaveTeller.tell(paired, WISHED, alone, told.away, () -> null, goOn, line -> {})));
         return told;
     }
 

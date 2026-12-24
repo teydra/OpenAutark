@@ -6,9 +6,9 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { FloorSettings, FloorState } from './call-floor.ts';
-import type { CallShare } from './call-share.ts';
+import type { CallVideos } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
-import type { VoiceMouth } from './call-voice-keys.ts';
+import type { VoiceHush, VoiceMouth } from './call-voice-keys.ts';
 import type { PhoneAnswerSettings } from './phone-answer.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -36,8 +36,6 @@ export interface CallAgentState {
   doing?: string;
   /** A main-lane turn of it runs now. */
   working?: boolean;
-  /** Its work is on hold after a stop in this call. */
-  held?: boolean;
   /** The voice speaks as this agent right now. */
   speaking?: boolean;
 }
@@ -90,10 +88,12 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { ARRIVAL, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
+export { ARRIVAL, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
-/** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
+/** Where a piece of audio came from. Only person-mic and person count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
+/** The person's own words, spoken here or on a device of theirs – no caller's and no other app's. */
+export const personSource = (source: AudioSource | undefined): boolean => source === 'person-mic' || source === 'person';
 
 export interface CallCaptionLine {
   at: number;
@@ -108,16 +108,7 @@ export interface CallCaptionLine {
   source?: AudioSource;
 }
 
-// ------------------------------------------------------------------ stop, Gate, media
-
-export interface CallStopState {
-  at: number;
-  by: 'word' | 'button' | 'voice';
-  /** The agents whose turns were stopped and are on hold. */
-  agents: string[];
-  /** What each was doing at the stop (its Digest "now"), for the resume note. */
-  doing: Record<string, string>;
-}
+// ------------------------------------------------------------------ Gate, media
 
 /** The card Luna reads per candidate agent (~40 tokens), built by code. */
 export interface RosterCard {
@@ -136,7 +127,7 @@ export interface CallMediaState {
 }
 
 /** The whole live state of a running call: every screen, the agents' "## Live call" section, the Bridge and the Gate read this one value. */
-export interface CallLiveState {
+export interface CallLiveState extends CallVideos {
   callId: string;
   conversationId: string;
   scope: CallScope['kind'];
@@ -147,8 +138,6 @@ export interface CallLiveState {
   agents: CallAgentState[];
   people: CallPersonState[];
   voice?: CallVoiceState;
-  /** Set while agents are on hold after a stop. */
-  stop?: CallStopState;
   /** Luna is deciding ("Luna is listening…"); who it picked shows on the agent (role by 'gate', why) and in floor.queue. */
   gate?: { pending: boolean };
   /** The newest ≤ 6 lines for the caption. */
@@ -156,8 +145,6 @@ export interface CallLiveState {
   media: CallMediaState;
   /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
   floor?: FloorState;
-  /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
-  shares?: CallShare[];
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -175,7 +162,7 @@ export interface CallSummary {
   engine?: VoiceEngineId;
   /** API engines: money at list price (an estimate). */
   costUsd?: number;
-  /** When the person stopped the work (ms timestamps). */
+  /** Older calls: when a spoken "Stop" stopped the work (ms timestamps). Words stop nothing any more, so new calls keep []. */
   stops: number[];
   /** The end verdict per agent name, one line each ("yes – moves the build to the server"). */
   verdicts?: Record<string, string>;
@@ -208,7 +195,6 @@ export interface CallDelta {
   /** "Also in: Clara. Listening: Paula, Lukas +8." */
   roster: string;
   wordsSpokenTotal: number;
-  stop?: CallStopState;
   mode: 'next' | 'now';
 }
 
@@ -217,7 +203,7 @@ export const CALL_DELTA_TOKENS = 600;
 
 // ------------------------------------------------------------------ the voice engine seam (runtime/calls/voice)
 
-export type VoiceToolName = 'pass_on' | 'resume' | 'agent_status' | 'bring_in' | 'rename_speaker';
+export type VoiceToolName = 'pass_on' | 'agent_status' | 'bring_in' | 'rename_speaker';
 
 export interface LiveVoiceConfig {
   engine: VoiceEngineId;
@@ -245,11 +231,12 @@ export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
   speaker?(label: string, heard: string, was?: string): void; // who spoke the turn heard (config.speakers); was: the placeholder it replaces
-  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/live-webrtc.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
+  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
   answerStarted(): void;
-  answerDelta?(): void; // a piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive
+  /** A piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive. */
+  answerDelta?(): void;
   answerDone(): void;
   /** The voice hands work to the agent: GPT-Live delegation, realtime hand_over. */
   delegated(request: string, mode: 'next' | 'now'): void;
@@ -260,7 +247,7 @@ export interface LiveVoiceEvents {
   closed(reason?: string): void;
 }
 
-export interface LiveVoiceSession {
+export interface LiveVoiceSession extends VoiceHush {
   readonly transport: VoiceTransport;
   /** socket engines: mic audio, PCM16 LE mono 24 kHz. */
   sendAudio?(pcm: Uint8Array): void;
@@ -275,8 +262,8 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. */
-  drain?(maxMs: number): Promise<void>;
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. `ask`, called after that line: the voice is told what it returns and gets a silent last turn, in which it can only hand work over (runtime/calls/voice/last-turn.ts); the promise resolves when that is over too. */
+  drain?(maxMs: number, ask?: () => string | undefined): Promise<void>;
   close(): void;
 }
 
@@ -300,6 +287,8 @@ export interface CallLiveHub {
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
+  /** A live voice is in the call now (state.voice stays after it left). */
+  hasVoice(callId: string): boolean;
   /** The standing text a voice of the call gets now (the shared one, or `agentId`'s mouth), in named sections; undefined: no such live call. */
   brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
@@ -359,7 +348,7 @@ export type AudioPortServerFrame =
   | { t: 'attached'; callId: string; conversationId: string; rate: typeof AUDIO_PORT_RATE; frameBytes: typeof AUDIO_PORT_FRAME_BYTES }
   | { t: 'speaking'; who: string | null }
   | { t: 'transcript'; who: string; text: string; final: boolean }
-  | { t: 'state'; state: Pick<CallLiveState, 'agents' | 'stop' | 'voice'> }
+  | { t: 'state'; state: Pick<CallLiveState, 'agents' | 'voice'> }
   | { t: 'error'; message: string }
   | { t: 'ended'; reason?: string };
 
@@ -382,8 +371,6 @@ export interface RecentCall {
 // ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)
 
 export interface CallSettings {
-  /** Unset: STOP_WORDS of every language (defaultCallWords). */
-  stopWords?: string[]; resumeWords?: string[];
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
@@ -391,19 +378,6 @@ export interface CallSettings {
   phone?: PhoneAnswerSettings; // 3.1.161: the AI answers the person's phone calls (phone-answer.ts); this PC's own
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { audioPort: false };
-/** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
-export const STOP_WORDS: Record<string, string[]> = {
-  de: ['stop', 'stopp', 'halt', 'warte', 'abbrechen', 'hör auf', 'mach das nicht', 'nicht machen'],
-  en: ['stop', 'wait', 'cancel', 'hold on', "don't do that", 'stop that'],
-};
-export const RESUME_WORDS: Record<string, string[]> = {
-  de: ['weiter', 'mach weiter', 'passt weiter'],
-  en: ['go on', 'continue', 'carry on'],
-};
-/** The default words: every language's together, whatever the app's language – people speak one in an app set to another. */
-export const defaultCallWords = (table: Record<string, string[]>): string[] => [...new Set(Object.values(table).flat())];
-/** How long a stop holds agents at most. */
-export const CALL_HOLD_MS = 10 * 60_000;
 /** Live sessions one ChatGPT login may carry at the same time (decision 07.12.2026). */
 export const PLAN_LIVE_PER_LOGIN = 2;
 
@@ -413,8 +387,6 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** P2. The call's live state. */
     'calls.state': { params: { callId: string }; result: CallLiveState };
-    /** P2. Continue after a stop; note: what the person typed, if anything. */
-    'calls.resume': { params: { callId: string; note?: string }; result: { resumed: string[] } };
     /** P3. The person's tap: bring in, send to background, remove, let a knocking agent in (in) or not (out). */
     'calls.role': { params: { callId: string; agentId: string; role: 'in' | 'listening' | 'out' }; result: CallLiveState };
     /** F2. The person's tap on a waiting agent in the call floor's queue: "Let speak" (grant) or "Not now" (dismiss). */

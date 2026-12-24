@@ -31,7 +31,7 @@ export interface CloudMachine {
 
 /** queued: waits here for the machine's earlier job. sent: handed over, no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
-export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused';
+export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused' | 'not_stopped';
 
 /** A file of a job on this PC: what goes in (path) or came out (path once it is written). */
 export interface CloudFile { name: string; path?: string; bytes?: number; problem?: string }
@@ -41,7 +41,11 @@ export interface CloudJob {
   machine: string;
   name: string;
   agentId: string;
+  /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
+  splitId?: string;
   taskId?: string;
+  /** The drop its task already had when the job was given (Task.completedAt); only a later one ends the job. */
+  drop?: number;
   conversationId?: string;
   at: number;
   minutes: number;
@@ -60,7 +64,11 @@ export interface CloudJob {
   results: CloudFile[];
   /** Its agent or the person wants it ended; the machine does not know yet. */
   stopping?: boolean;
-  /** Its agent was woken (or nobody has to be). */
+  /** Why somebody else stopped it, until whoever started it was told. */
+  notice?: string;
+  /** Its agent or part was told that it waits for the plan's sign-in: the time of that sign-out (CloudMachine.since). */
+  held?: number;
+  /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
 }
 

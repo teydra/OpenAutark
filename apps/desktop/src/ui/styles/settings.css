@@ -201,18 +201,10 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 }
 /* a time field never narrower than its "08:00" and the clock beside it */
 .set-input[type="time"] { min-width: 112px; }
-/* ---------------------------------------------------------------- the quota badges in the phone profile menu */
+/* ---------------------------------------------------------------- the quota badges in the phone's profile menu, right above Settings */
 .profile-quota:empty { display: none; }
-.profile-quota { margin: 0 0 4px; padding: 0 6px 6px; border-bottom: 1px solid var(--line); }
+.profile-quota { margin: 0 0 4px; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); }
 .profile-quota .usage-stack { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; max-height: none; overflow: visible; }
-/* the Android app's profile sheet (B-084, shell/ProfileMenu.tsx): photo, name, one fixed-height status line (words only),
-   the paired companies with a 24 px picture in the icon's place */
-.profile-head-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-.profile-status {
-  display: block; height: 32px; max-width: 100%; padding: 0; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(32px, calc(32px * var(--ui-text, 1))); text-align: left;
-}
-.menu-item > .company-pic { flex: none; width: 24px; height: 24px; font-size: calc(10px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- number field, the learned words (voice-words.tsx) */
 .set-input.narrow { width: 80px; }

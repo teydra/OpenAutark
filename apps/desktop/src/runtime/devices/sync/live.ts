@@ -43,7 +43,8 @@ function display(values: unknown[]): AgentActivity[] {
     for (const key of ['conversationId', 'taskId', 'model', 'modelName', 'effort', 'engine', 'queued']) {
       if (typeof value[key] === 'string') Object.assign(run, { [key]: value[key] });
     }
-    for (const key of ['fold', 'local', 'thinking'] as const) if (value[key] === true) run[key] = true;
+    if (run.step && typeof value.stepSince === 'number') run.stepSince = value.stepSince;
+    for (const key of ['fold', 'local', 'thinking', 'waiting'] as const) if (value[key] === true) run[key] = true;
     if (typeof value.temperature === 'number') run.temperature = value.temperature;
     if (typeof value.temperatureSent === 'boolean') run.temperatureSent = value.temperatureSent;
     if (plain(value.origin)) run.origin = { source: str(value.origin.source), label: str(value.origin.label) };

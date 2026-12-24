@@ -9,7 +9,7 @@ import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, whyOf, type Atte
 import type { HeadlessJoinResult } from '../../../src/runtime/remote/headless-join.ts';
 import { insideOf } from '../../../src/runtime/devices/list-tool.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
-import { insideGoes, insideHint } from '../../../src/ui/settings/connect-text.ts';
+import { insideGoes, insideHint, removeBody } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -31,7 +31,7 @@ function app(join: AttendedDeps['join'] = async () => 'joined', more: Partial<At
     }
   }
   const run = attend({
-    lines: lines(), say: (message) => { said.push(message); }, join, leave: async () => { did.push('leave'); }, reconnect: () => { did.push('reconnect'); }, log: (text) => { logs.push(text); }, ...more,
+    lines: lines(), say: (message) => { said.push(message); }, join, leave: async () => { did.push('leave'); }, reconnect: () => { did.push('reconnect'); }, due: () => { did.push('due'); }, log: (text) => { logs.push(text); }, ...more,
   });
   const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
   return {
@@ -85,6 +85,16 @@ test('while a join waits: a second code is not used, a changed network is heard,
   phone.end();
   await phone.run; // Stop does not wait for the join
   answer('joined');
+});
+
+test('the app\'s alarm for the next work is heard, also while a join waits, and gets no answer', async () => {
+  const phone = app(() => new Promise(() => {}));
+  await phone.send({ join: CODE });
+  await phone.send({ due: true });
+  await phone.send({ due: 1_800_000_000_000 }); // that is the runtime's own line, not the app's
+  assert.deepEqual([phone.did, phone.said], [['due'], []]);
+  phone.end();
+  await phone.run;
 });
 
 test('after a join that failed the next code is tried', async () => {
@@ -189,5 +199,14 @@ test('the PC inside a phone says which phone, to agents and in Settings › Devi
   assert.equal(insideHint(phone, [phone, inside]), '');
   assert.match(insideGoes(phone, [phone, inside]), /^S23 \(Linux\).*leaves with it\. $/);
   assert.equal(insideGoes(phone, [phone, { ...inside, status: 'revoked' }]), '');
+  assert.equal(insideGoes({ ...phone, user: 1 }, [phone, { ...inside, user: 2 }]), '', 'another person\'s PC that says so stays');
   assert.equal(insideGoes(inside, [phone, inside]), '');
+});
+
+test('the question before Remove: for the PC this page is connected to it says what stops there and that nothing on it is deleted', () => {
+  const pc = { id: 'dev_desk', kind: 'pc' as const, user: 1, self: false };
+  assert.equal(removeBody(pc, [], true), 'It leaves the company on every device at once. It comes back only after Accept on a device of the company.');
+  const window = 'It leaves the company on every device at once. Its agents stop. Nothing on it is deleted. It comes back only after Accept on a device of the company.';
+  assert.equal(removeBody({ ...pc, self: true }, [], false), window);
+  assert.equal(removeBody({ ...pc, self: true }, [], true), window.replace('It comes back', 'This phone goes on with another PC. It comes back'));
 });

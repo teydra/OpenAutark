@@ -34,6 +34,7 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, selfId } from '../devices/sync/home.ts';
+import { settleHeld } from './held-turns.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
@@ -91,9 +92,11 @@ export function movingMyself(s: RuntimeServices, agentId: string, runId: string)
   return () => { if (own.get(agentId) === runId) own.delete(agentId); };
 }
 
-/** The agent's due wakes are announced again: the dispatcher or sync/wakes.ts handOver takes them where it runs now. */
+/** The agent's due wakes are announced again: the dispatcher or sync/wakes.ts handOver takes them where it runs now. What was held here (held-turns.ts) goes along: it was this PC's app that kept stopping. */
 function announceWakes(s: RuntimeServices, agentId: string): void {
   try {
+    for (const wake of s.wakes.held?.() ?? []) if (wake.agentId === agentId) s.wakes.takeUp?.(agentId, { ...wake, source: wake.origin?.source });
+    settleHeld(s);
     const wakes = s.wakes.claim(agentId);
     if (wakes.length) s.wakes.release(wakes.map((wake) => wake.id), s.clock.now(), true);
   } catch (error) {

@@ -23,14 +23,16 @@
 
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
+import { pictureAgent } from './picture-leg.ts';
 
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
  * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
  * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or take its person's call (call-attach.ts).
  * `signs`: the page on this connection said that it shows when the meeting is recorded (calls.showsRecording).
+ * `says`: what the call's line about its next join or leave reads instead of "joined the call" (an agent's picture, pictures.ts).
  */
-export interface CallDevice { key: string; name: string; personId?: string; signs?: true }
+export interface CallDevice { key: string; name: string; personId?: string; signs?: true; says?: string }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {
@@ -83,6 +85,8 @@ export interface CallRecord extends CallLineMeta {
   pc?: string;
   startedAt: number;
   endedAt?: number;
+  /** The agent that hung up (its voice did, or tool call.leave): the call ended on purpose. */
+  hungUp?: string;
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;
@@ -146,6 +150,8 @@ export const RING_MS = 45_000;
 export const SHORT_CALL_WHY = 'a short call';
 /** B-081: why a device's part of a call ended when another device took it over (no fallback, no error). */
 export const TAKEN_OVER = 'The call goes on on another device.';
+/** Why a realtime session ended when its call did, and not by this device (its voice hung up): no fallback, no error. */
+export const CALL_ENDED = 'The call ended.';
 /**
  * Konrad 27.11.2026 (a call's voice is an AI voice – a clear notice says its speech is machine-generated; kept 17.12.2026
  * when the local voice went, for the cloud voices): the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).
@@ -153,6 +159,9 @@ export const TAKEN_OVER = 'The call goes on on another device.';
 export const AI_VOICE_NOTICE = 'AI voice (machine-generated)';
 /** C38: what everyone in a recorded meeting reads while it runs, guests too. */
 export const recordingNotice = (name: string): string => `${name} is recording this meeting`;
+
+/** What a person reads while agents see the camera or screen they show in a call (tool call.look). */
+export const seenNotice = (names: readonly string[], kind: 'camera' | 'screen'): string => `${names.join(' and ')} ${names.length > 1 ? 'see' : 'sees'} your ${kind}`;
 
 /** A ring notice's body (the PC's OS notice, the phones' push): the AI voice notice first – it stays when a long why is cut –, then why. */
 export function ringBody(why: string): string {
@@ -218,6 +227,10 @@ export const AUDIO_PORT_LEG = 'audio-port';
 /** The device key of the call's seat in a Meet, Teams or Zoom meeting (runtime/calls/outside/bridge.ts): it has sound, but is nobody's device – it never holds the call nor keeps it running. */
 export const OUTSIDE_LEG = 'outside';
 export const isOutsideLeg = (leg: Pick<CallJoin, 'participant'>): boolean => leg.participant === `device:${OUTSIDE_LEG}`;
+/** A leg that is nobody's device: the seat in an outside meeting, an agent's picture. It never holds the call nor keeps it running. */
+export const isNobodysLeg = (leg: Pick<CallJoin, 'participant'>): boolean => isOutsideLeg(leg) || pictureAgent(leg) !== undefined;
+/** The same by a device's key. */
+export const isNobodysKey = (key: string): boolean => isNobodysLeg({ participant: `device:${key}` });
 
 /** The catalog entry holding the Audio Port's token, which speaks as the person (security/policy.ts vaultRefusal keeps agents off it). */
 export const AUDIO_PORT_SECRET = 'autark-audio-port';
@@ -235,10 +248,10 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
   return (!record.holderOut && callHolder(record) === who) || (record.joined ?? []).some((device) => callHolder(device) === who);
 }
 
-/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). */
+/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). An agent's picture is no device: picture-leg.ts. */
 export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut' | 'signs'>>): CallJoin[] {
   const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
-  return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? [])];
+  return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? []).filter((leg) => pictureAgent(leg) === undefined)];
 }
 
 /**
@@ -276,6 +289,8 @@ export interface LiveCall {
   state: 'ringing' | 'running';
   /** Ringing: the ring as its 'notify' event said it – the Android app rebuilds a ring it missed from this (original `until`). */
   phoneRing?: PhoneRing;
+  /** Running: the agents that show something now (runtime/calls/pictures.ts), by id. */
+  pictures?: string[];
   /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
   members?: CallMember[];
   /** 3.1.182, running: the device the holder's sound is on (its other devices in the call are quiet legs), display only. */
@@ -299,8 +314,8 @@ export interface LiveCall {
   say?: string;
 }
 
-/** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */
-export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string };
+/** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). `stop`: a person ends the agent's picture it goes to. */
+export type CallSignal = { op: 'hello' | 'bye' | 'stop' } | { op: 'offer' | 'answer'; sdp: string };
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
 export interface CallPeer {
   id: string; name: string;
@@ -308,6 +323,8 @@ export interface CallPeer {
   own?: true;
   /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
   audio?: boolean;
+  /** This peer is the picture of the agent with this id: it only sends – what the agent shows, with a video's own sound. */
+  agent?: string;
 }
 /** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
 export const LEG_PERSON = 'leg:';
@@ -317,7 +334,7 @@ export const MAX_CALL_SDP = 12 * 1024;
 /** Team-Call: the signal a value is, else undefined (checked on both PCs). */
 export function callSignal(value: unknown): CallSignal | undefined {
   const o = value as { op?: unknown; sdp?: unknown } | null;
-  if (o?.op === 'hello' || o?.op === 'bye') return { op: o.op };
+  if (o?.op === 'hello' || o?.op === 'bye' || o?.op === 'stop') return { op: o.op };
   if ((o?.op === 'offer' || o?.op === 'answer') && typeof o.sdp === 'string' && o.sdp.length > 0 && o.sdp.length <= MAX_CALL_SDP) return { op: o.op, sdp: o.sdp };
   return undefined;
 }

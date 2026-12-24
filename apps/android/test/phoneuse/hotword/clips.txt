@@ -1,4 +1,4 @@
-# file, the sample where the words end (- = the words are not in it), what is said. Made by hotword/README.md's voices.
+# file, the sample where the words end (- = the words are not in it; ~ = nor in this one, but the ear takes it and the text check refuses it), what is said. Made by hotword/README.md's voices.
 # kerstin: CC0; vctk, libritts: CC BY 4.0 (CSTR VCTK, LibriTTS). No speaker here was trained on.
 kerstin-1.wav	20800	Hey Autark, was steht heute an?
 kerstin-room-3.wav	20800	Hey Autark, erinnere mich um acht an den Termin.
@@ -6,7 +6,7 @@ vctk-3.wav	20800	Hey Autark, call Peter.
 vctk-room-7.wav	20800	Hey Autark, can you help me?
 libritts-1.wav	20800	Hey Autark, can you help me?
 libritts-room-2.wav	20800	Hey Autark, new task.
-kerstin-other-9.wav	-	Das Haus ist völlig autark.
+kerstin-other-9.wav	~	Das Haus ist völlig autark.
 kerstin-other-room-31.wav	-	Hey Alter, was geht?
 libritts-other-10.wav	-	autark
 vctk-other-8.wav	-	Hey Utah.

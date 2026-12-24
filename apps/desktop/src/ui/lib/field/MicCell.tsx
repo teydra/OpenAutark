@@ -77,14 +77,16 @@ export function justStarted(key: string, now = Date.now()): boolean {
 
 function startHold(event: PointerEvent, key: string, start: () => unknown, end: () => void): void {
   if (event.button !== 0 || !event.isPrimary) return;
-  const down = { at: Date.now(), x: event.clientX, y: event.clientY };
+  // How long the finger rested is asked of the events themselves: the start of a take keeps a slow phone's page busy, the "up" is
+  // heard late, and by the page's clock a short tap would be a hold that sends (23.12.2026).
+  const down = { at: event.timeStamp, x: event.clientX, y: event.clientY };
   // 21.12.2026 (owner, S23): the take makes the draft sendable, so Send slides into the mic's place under the finger, and
   // Android hands the long press's contextmenu to it – its "Send as important" sheet opened mid-hold and took the finger.
   // No menu while held: on the window, capture, before any element's own handler (each hold its own, a quick second
   // hold's is never removed by the first one's grace).
   const noMenu = (menu: Event) => { menu.preventDefault(); menu.stopPropagation(); };
   window.addEventListener('contextmenu', noMenu, true);
-  startedTake = { key, at: down.at };
+  startedTake = { key, at: Date.now() };
   const started = Promise.resolve(start());
   handledPress = { key, until: Number.POSITIVE_INFINITY };
   // On the window: while the microphone opens the cell is a spinner, and a finger may slide off the button.
@@ -94,7 +96,7 @@ function startHold(event: PointerEvent, key: string, start: () => unknown, end: 
     window.removeEventListener('pointercancel', release);
     setTimeout(() => window.removeEventListener('contextmenu', noMenu, true), MENU_GRACE_MS);
     handledPress = { key, until: Date.now() + 500 };
-    const heldMs = Date.now() - down.at;
+    const heldMs = up.timeStamp - down.at;
     if (heldMs < HOLD_MS) startedTake = { key, at: Date.now() }; // a tap: a double tap's second one counts from here
     const slid = Math.hypot(up.clientX - down.x, up.clientY - down.y);
     if (!holdSends(heldMs, slid, up.type === 'pointercancel')) return;

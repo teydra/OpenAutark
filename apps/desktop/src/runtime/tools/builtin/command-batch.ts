@@ -9,13 +9,15 @@
 // before any starts; one refused command and nothing runs. A command gets its kind's soft wait as a single one does
 // (command-kinds.ts): still running then, it is held under its id, its block is the "Timeout reached" question, and no
 // further command of the list starts – so a list never keeps a call longer than its commands' soft waits one after another.
+// A heavy one that still waits for memory then (agents/heavy-queue.ts) is held too, and the list says it has not started yet.
 // Owns: a list's arguments (BATCH_PROPERTIES, BATCH_HINT), its step as the person is asked about it, the order, the cap on
 // commands at once, the blocks and their shares. Never: its own check of a command, or a spawn of its own.
 
 import type { ActionDescription, ToolContext, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { clip } from './util.ts';
-import { MAX_COMMAND_SECONDS, MAX_RESULT, runCommand, ShellOutput } from './command.ts';
+import { heldWaits, MAX_COMMAND_SECONDS, runCommand } from './command.ts';
+import { MAX_RESULT, ShellOutput } from './shell-output.ts';
 import type { ShellSpawn } from './files.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 
@@ -29,11 +31,11 @@ export interface ShellArgs {
   commands?: Array<{ command: string; cwd?: string; timeoutSeconds?: number }>; mode?: BatchMode; keepGoing?: boolean;
 }
 export interface BatchItem { command: string; cwd: string; timeoutSeconds?: number }
-/** One command's outcome; held: the id it runs on under after its soft wait (exit 'running'). */
+/** One command's outcome; held: the id it runs on under, or waits for memory under, after its soft wait (exit 'running'). */
 export interface BatchResult { index: number; exit: string; ms: number; ok: boolean; skipped?: string; held?: string }
 
 /** What shell.exec's description says of lists. */
-export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for steps that do not depend on each other – reads, searches, separate test files – at most ${MAX_PARALLEL} at once; "sequence" (the default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration; one that answers "Timeout reached" runs on, and no further command of the list starts – I wait on it, then send the rest.`;
+export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for steps that do not depend on each other – reads, searches, separate test files – at most ${MAX_PARALLEL} at once; "sequence" (the default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration; one that answers "Timeout reached" runs on, and no further command of the list starts – the rest I send once it ended, or at once when it does not need it.`;
 
 /** shell.exec's schema properties for a list. */
 export const BATCH_PROPERTIES = {
@@ -66,8 +68,8 @@ export function batchWire(args: ShellArgs): { name: string; args: Record<string,
 }
 
 /** Why a list does not start, as refusedNow says it before the gate: its shape or a phone command in it. */
-export function batchRefusal(args: ShellArgs): string | undefined {
-  return batchConflict(args) ?? args.commands?.map((item, index) => { const why = shellPhoneRefusal(item.command); return why ? `Command ${index + 1}: ${why}` : ''; }).find(Boolean);
+export function batchRefusal(args: ShellArgs, agentId?: string): string | undefined {
+  return batchConflict(args) ?? args.commands?.map((item, index) => { const why = shellPhoneRefusal(item.command, agentId); return why ? `Command ${index + 1}: ${why}` : ''; }).find(Boolean);
 }
 
 /** The folders a call names – its own cwd and each listed command's – as given. */
@@ -94,14 +96,14 @@ export async function runList(shell: ShellSpawn, ctx: ToolContext, args: ShellAr
     const refused = check.refusal(item.command, item.cwd);
     if (refused) return failure(`Nothing ran. Command ${index + 1}: ${refused}`);
   }
-  return runBatch(shell, ctx, { items, mode: args.mode ?? 'sequence', keepGoing: args.keepGoing, env: args.env });
+  return runBatch(shell, ctx, { items, mode: args.mode ?? 'sequence', keepGoing: args.keepGoing, env: args.env, why: args.why });
 }
 
 const clipLine = (command: string) => { const line = command.trim().split(/\r?\n/)[0]; return line.length > 120 || line !== command.trim() ? `${line.slice(0, 117)}…` : line; };
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const exitOf = (text: string) => /(?:^|\n)exit (\S+)\n?/.exec(text)?.[1] ?? '';
 
-export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { items: BatchItem[]; mode: BatchMode; keepGoing?: boolean; env?: Record<string, string> }): Promise<ToolOutput> {
+export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { items: BatchItem[]; mode: BatchMode; keepGoing?: boolean; env?: Record<string, string>; why?: string }): Promise<ToolOutput> {
   const { items, mode } = input;
   const share = Math.floor(MAX_RESULT / items.length);
   const blocks: string[] = new Array(items.length);
@@ -109,18 +111,18 @@ export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { ite
   const began = Date.now();
   const head = (index: number) => `[${index + 1}/${items.length}] ${clipLine(items[index].command)}`;
   const skip = (index: number, why: string) => { results[index] = { index: index + 1, exit: '', ms: 0, ok: false, skipped: why }; blocks[index] = `${head(index)} – not run: ${why}`; };
-  let held = 0; // the first command still running at its soft wait: from then on none starts
-  const blocked = () => (ctx.signal.aborted ? 'the run was stopped' : held ? `command ${held} still runs – I wait on it, then send the rest` : '');
+  let held: { nr: number; id: string } | undefined; // the first command not ended at its soft wait: from then on none starts
+  const blocked = () => (ctx.signal.aborted ? 'the run was stopped' : held ? `command ${held.nr} ${heldWaits(held.id) ? 'has not started yet, it waits for memory' : 'still runs'} – I wait on it, then send the rest` : '');
   const one = async (index: number): Promise<boolean> => {
     const why = blocked();
     if (why) { skip(index, why); return false; }
     const { command, cwd, timeoutSeconds } = items[index];
     const start = Date.now();
-    const out = await runCommand(shell, ctx, { command, cwd, soft: true, ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(input.env ? { env: input.env } : {}) });
+    const out = await runCommand(shell, ctx, { command, cwd, soft: true, why: input.why, ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(input.env ? { env: input.env } : {}) });
     const ms = Date.now() - start;
     const text = out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
     const id = (out.structured as { held?: string } | undefined)?.held;
-    if (id) held ||= index + 1;
+    if (id) held ??= { nr: index + 1, id };
     results[index] = id ? { index: index + 1, exit: 'running', ms, ok: false, held: id } : { index: index + 1, exit: exitOf(text), ms, ok: !out.isError };
     blocks[index] = `${head(index)} – ${seconds(ms)}\n${ShellOutput.cap(text, share)}`; // runCommand's text is masked already
     return !out.isError && !id;
@@ -139,10 +141,12 @@ export async function runBatch(shell: ShellSpawn, ctx: ToolContext, input: { ite
   }
   const ok = results.filter((item) => item.ok).length;
   const notRun = results.filter((item) => item.skipped).length;
-  const running = results.filter((item) => item.held).length;
-  const failures = items.length - ok - notRun - running;
+  const holds = results.filter((item) => item.held);
+  const waiting = holds.filter((item) => heldWaits(item.held!)).length;
+  const running = holds.length - waiting;
+  const failures = items.length - ok - notRun - holds.length;
   const how = mode === 'parallel' ? `side by side (at most ${MAX_PARALLEL} at once)` : 'one after another';
-  const summary = `${items.length} commands ${how}: ${ok} ok, ${failures} failed, ${running ? `${running} still running, ` : ''}${notRun} not run – ${seconds(Date.now() - began)} in all.`;
+  const summary = `${items.length} commands ${how}: ${ok} ok, ${failures} failed, ${running ? `${running} still running, ` : ''}${waiting ? `${waiting} not started yet, ` : ''}${notRun} not run – ${seconds(Date.now() - began)} in all.`;
   // a command that runs on has not failed (as a single one's "Timeout reached"); what its wait left unstarted neither
   return { content: [{ type: 'text', text: [summary, ...blocks].join('\n\n') }], isError: failures > 0 || (notRun > 0 && !held), structured: { mode, results } };
 }

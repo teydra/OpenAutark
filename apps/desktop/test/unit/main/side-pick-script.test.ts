@@ -26,7 +26,12 @@ class Root {
   constructor(host: El | null) { this.host = host; }
   appendChild(kid: El): El { kid.parentNode = this; this.children.push(kid); return kid; }
   elementFromPoint(x: number, y: number): El | null { return hitIn(this.children, x, y); }
-  querySelectorAll(sel: string): { length: number } { return { length: this.unique.has(sel) ? 1 : 3 }; }
+  /** All elements and all fields as a page gives them (the page script looks for secret fields in them); any other selector only counts. */
+  querySelectorAll(sel: string): ArrayLike<El> | { length: number } {
+    if (sel === '*') return below(this.children);
+    if (sel === 'input, textarea, select') return below(this.children).filter((item) => /^(?:input|textarea|select)$/i.test(item.tagName));
+    return { length: this.unique.has(sel) ? 1 : 3 };
+  }
 }
 
 class El {
@@ -51,6 +56,9 @@ class El {
   appendChild(kid: El): El { kid.parentNode = this; this.children.push(kid); return kid; }
   attachShadow(init: { mode: string }): Root { const root = (this.root = new Root(this)); if (init.mode === 'open') this.shadowRoot = root; return root; }
 }
+
+/** Every element under these in the document's order; what stands in a shadow root is not found, as in a page. */
+function below(list: readonly El[]): El[] { return list.flatMap((item) => [item, ...below(item.children)]); }
 
 function hitIn(list: readonly El[], x: number, y: number): El | null {
   for (let i = list.length - 1; i >= 0; i--) {

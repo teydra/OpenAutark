@@ -19,9 +19,9 @@ import { checkReason } from './check-result.ts';
 import { acpProvider, startAuthentication, type AcpSignInPort } from '../engines/acp/providers.ts';
 import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
-import type { SignIns } from './sign-in.ts';
+import type { SignInDeps, SignIns } from './sign-in.ts';
 import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
-import { withPage, type CliHomes } from './cli-homes.ts';
+import { loginFiles, withPage, type CliHomes } from './cli-homes.ts';
 import { loginKey, type DismissedLogins } from './dismissed.ts';
 
 export interface AcpPlanDeps {
@@ -34,6 +34,8 @@ export interface AcpPlanDeps {
   /** The account check whose failure shows (the monitor's queue); resolves when it is done. */
   check(id: string): Promise<void>;
   signIns: SignIns;
+  /** Who signs in to an account's home (signer.ts); not asked where the login lies in no file, as its end then proves nothing. */
+  marks?: Required<Pick<SignInDeps, 'signing' | 'exited' | 'signed'>>;
   /** The ACP engine (its authMethods / authenticate hooks). */
   engine(): unknown;
   /** Takes the CLI's one sign-in on this PC for this company's person; false: it is or may be another person's (home-access.ts claimDefault). */
@@ -112,20 +114,30 @@ export class AcpPlans {
     const who = { account: account.id, provider: account.provider };
     const over = (reason?: string) => this.deps.log?.info('sign-in ended', { ...who, result: reason ? 'failed' : 'ok', ...(reason ? { reason: checkReason(reason) } : {}) });
     this.deps.log?.info('sign-in started', who);
+    const marks = loginFiles(account.provider).length ? this.deps.marks : undefined;
+    marks?.signing(account);
+    /** Over, unless a newer one took its place (restart). */
+    const leave = (ok: boolean) => {
+      if (this.signingIn.get(account.id) !== ended) return;
+      this.signingIn.delete(account.id);
+      marks?.signed(account, ok, [device], false);
+    };
     const started = startAuthentication(this.deps.engine(), account, spec);
     const ended = started
       .then(({ done }) => done)
       .then(async (end) => {
+        marks?.exited(account);
         if (this.disposed) return;
         if (!end.ok && end.message) this.deps.failed?.(account.id, end.message);
         await this.deps.check(account.id);
+        leave(end.ok && ['ok', 'cooling'].includes(this.deps.repo.get(account.id)?.state ?? ''));
         over(end.ok ? undefined : end.message || 'the agent ended it');
       })
       .catch((error: unknown) => { over(String(error)); })
-      .finally(() => { if (this.signingIn.get(account.id) === ended) this.signingIn.delete(account.id); });
+      .finally(() => leave(false));
     this.signingIn.set(account.id, ended);
     try { await started; } catch (error) {
-      if (this.signingIn.get(account.id) === ended) this.signingIn.delete(account.id);
+      leave(false);
       throw error;
     }
     return { started: true };
@@ -133,9 +145,12 @@ export class AcpPlans {
 
   /** A sign-in still waiting ends with its agent process (no refusal is announced: it answers 'closed'), so a new one can start. */
   private async restart(account: Account): Promise<void> {
-    if (!this.signingIn.has(account.id)) return;
-    this.signingIn.delete(account.id);
+    const runs = this.signingIn.get(account.id);
+    if (!runs) return;
     await (this.deps.engine() as Partial<AcpSignInPort> | undefined)?.stopSignIn?.(account);
+    if (this.signingIn.get(account.id) !== runs) return; // it ended itself meanwhile (login's leave)
+    this.signingIn.delete(account.id);
+    this.deps.marks?.signed(account, false, []); // only now: until its process is gone it may still write a login
   }
 
   /** Sign-out stays with the CLI itself: Workforce only stops using the account (Remove). */

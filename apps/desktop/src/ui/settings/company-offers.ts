@@ -1,0 +1,203 @@
+// The companies the person has on their other devices and not here (Stanislaus 23.12.2026): what "Companies" at the bottom of
+// Settings › Devices (CompaniesField.tsx) and the tiles in the profile menu (shell/CompanyTiles.tsx) show, and what a tap does.
+// They come as an offer; one tap adds one, without a code.
+// - In the desktop window this PC's runtime finds and adds them (companies.offers, companies.addHere).
+// - In the phone app the app itself does (native-port.ts OFFERS), because a new company gets a key of its own there.
+// - One this device was taken out of on another device needs an Accept there: the ordinary join, with the code filled in.
+// Every text says "this device": a phone and a PC are equal here.
+// Owns: the rows as they stand, when to look again, what each tap came to, and the sentences. Never: decides who may add
+// (runtime/remote/company-offers.ts does), and never adds one by itself.
+
+import { signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
+import { knownUser } from '../../shared/model/companies.ts';
+import { deviceList } from '../lib/devices.ts';
+import { platform } from '../lib/platform.ts';
+import { errorText, rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { settings } from '../lib/store.ts';
+import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
+import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
+
+/** One company to add; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
+export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked; `digits`: what the other device shows beside its Accept), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
+export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
+type Steps = ReadonlyMap<string, OfferStep>;
+
+/** The rows (undefined until the first answer), why the last look failed, and the taps. */
+export const offerRows = signal<OfferRow[] | undefined>(undefined);
+export const offersFailed = signal<string | null>(null);
+export const offerSteps = signal<Steps>(new Map());
+
+const phone = (): boolean => platform !== 'desktop';
+/** Whether the phone app offers companies (its 'status' says offers:true; an older app shows none). */
+export const phoneOffers = (): boolean => phoneStatus.value !== null && nativeCan('offers');
+/** Whether this window may see and add them: the one condition for the field and the tiles. A colleague's browser session has neither. */
+export const offersHere = (): boolean => (platform === 'desktop' ? can('companies.offers') : phoneOffers());
+
+/** The rows hold still: what is shown keeps its place, and one just added stays with its "Open". */
+export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): OfferRow[] {
+  const now = new Map(offers.map((offer) => [offer.key, offer]));
+  const held = (key: string): boolean => ['busy', 'in'].includes(steps.get(key)?.at ?? '');
+  const kept = shown.filter(({ key }) => now.has(key) || held(key)).map((row) => now.get(row.key) ?? row);
+  const had = new Set(kept.map((row) => row.key));
+  return [...kept, ...offers.filter((offer) => !had.has(offer.key))];
+}
+
+/** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
+export function takeOffers(offers: OfferRow[]): void {
+  const offered = new Set(offers.map((offer) => offer.key));
+  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
+  offerRows.value = keepRows(offerRows.peek() ?? [], offers, steps);
+  offerSteps.value = steps;
+  offersFailed.value = null;
+}
+
+function step(key: string, to: OfferStep | undefined): void {
+  const steps = new Map(offerSteps.peek());
+  if (to) steps.set(key, to); else steps.delete(key);
+  offerSteps.value = steps;
+}
+
+/** After this long the row says that it takes longer. A device under load needs minutes to start one more company, and the tap waits for it. */
+const SLOW_MS = 20_000;
+function begin(key: string): void {
+  const busy: OfferStep = { at: 'busy' };
+  step(key, busy);
+  const timer = setTimeout(() => { if (offerSteps.peek().get(key) === busy) step(key, { at: 'busy', slow: true }); }, SLOW_MS) as unknown as { unref?(): void };
+  timer.unref?.(); // node only: a test does not wait for it
+}
+/** It is on its way: by a tap on this page, or by one before the page was opened anew. */
+export const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
+
+const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+/** As runtime/remote/company-offers.ts bounds them. */
+const MOST = 100;
+const ICON_MAX = 48_000;
+
+/** The app's 'offers' message; a row without a key or a name is skipped. */
+export function parseOffers(msg: Record<string, unknown>): OfferRow[] {
+  const out = new Map<string, OfferRow>();
+  for (const row of Array.isArray(msg.list) ? msg.list.slice(0, MOST) as unknown[] : []) {
+    const item = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
+    const key = text(item.key, 64);
+    const name = text(item.name, 80);
+    const on = text(item.on, 80);
+    const icon = picture(item.icon, ICON_MAX);
+    if (!key || !name || out.has(key)) continue;
+    out.set(key, { key, name, ...(icon ? { icon } : {}), ...(on ? { on } : {}), ...(item.off === true && on ? { off: true } : {}),
+      ...(item.ask === true ? { ask: true } : {}), ...(item.again === true ? { again: true } : {}) });
+  }
+  return [...out.values()];
+}
+
+const NOT_ADDED = 'This company could not be added now. Try again in a moment.';
+
+/** The app's word on a tap. */
+export function takeAdded(msg: Record<string, unknown>): void {
+  const key = text(msg.key, 64);
+  if (!key) return;
+  const on = text(msg.on, 80);
+  if (msg.ok === true) step(key, { at: 'in', id: text(msg.id, 64) });
+  else if (msg.asking === true) {
+    const digits = text(msg.digits, 8); // an older app says none
+    step(key, { at: 'asking', ...(/^\d{4}$/.test(digits) ? { digits } : {}) });
+  }
+  else if (msg.off === true && on) {
+    step(key, undefined);
+    offerRows.value = offerRows.peek()?.map((row) => (row.key === key ? { ...row, on, off: true } : row));
+  } else step(key, { at: 'failed', text: text(msg.error, 300) || NOT_ADDED });
+}
+
+let turn = 0;
+/** Looks again. The app answers with a message; on a PC the last look counts, so one that began before an add never brings the row back. */
+export async function lookForOffers(): Promise<void> {
+  if (phone()) { sendNative({ t: 'offers' }); return; }
+  const mine = ++turn;
+  try {
+    const { offers } = await rpc.call('companies.offers');
+    if (mine === turn) takeOffers(offers);
+  } catch (error) { if (mine === turn) offersFailed.value = errorText(error); }
+}
+
+/** While they are shown it looks again this often: nothing tells this device what changes on another one. */
+const LOOK_MS = 20_000;
+/** … and this often while a company is on its way that was tapped before this page opened. */
+const ADDING_LOOK_MS = 5_000;
+
+/** Keeps the rows fresh for one place that shows them: `shown` looks (again when a device comes or goes), `open` also runs the timer. */
+export function useOffers(shown: boolean, open = shown): void {
+  const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
+  useEffect(() => { if (shown) startOffers(); }, [shown]);
+  useEffect(() => { if (shown) void lookForOffers(); }, [shown, online, open]);
+  const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined) ?? false);
+  useEffect(() => {
+    if (!shown || !open) return undefined;
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void lookForOffers(); }, adding ? ADDING_LOOK_MS : LOOK_MS);
+    return () => clearInterval(timer);
+  }, [shown, open, adding]);
+}
+
+let wired = false;
+/** The page opens: the app's messages are heard from now on, and what an earlier visit left behind goes. */
+export function startOffers(): void {
+  const steps = offerSteps.peek();
+  offerRows.value = offerRows.peek()?.filter((row) => steps.get(row.key)?.at !== 'in');
+  offerSteps.value = new Map([...steps].filter(([, { at }]) => at === 'busy' || (at === 'asking' && phone())));
+  if (!phone() || wired) return;
+  wired = true;
+  onNative('offers', (msg) => takeOffers(parseOffers(msg)));
+  onNative('offerAdded', takeAdded);
+}
+
+/** The phone app adds one company at a time: while it does, the other buttons wait. */
+export const addingOne = (): boolean => phone() && [...offerSteps.value.values()].some(({ at }) => at === 'busy');
+
+/** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in. A window of its own opens and asks a device of the company. */
+async function askToJoin(code: string): Promise<void> {
+  const known = knownUser((await rpc.call('companies.list', { facts: true })).companies);
+  await rpc.call('profiles.createCompany', { start: 'join', code, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name ?? '' }) });
+}
+
+/** Whether "Add to this device" stands beside a company: not while its device is offline, an Accept is awaited or it is in. */
+export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean => !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
+
+/** "Add to this device". */
+export async function addOffer(row: OfferRow): Promise<void> {
+  const { key } = row;
+  const now = offerSteps.peek().get(key);
+  if (now?.at === 'asking' || isAdding(row, now) || addingOne()) return;
+  begin(key);
+  if (phone()) {
+    if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
+    return;
+  }
+  try {
+    const answer = await rpc.call('companies.addHere', { key });
+    if ('ask' in answer) await askToJoin(answer.code);
+    step(key, 'ask' in answer ? { at: 'window' } : { at: 'in', id: answer.id });
+  } catch (error) { step(key, { at: 'failed', text: errorText(error) }); }
+  void lookForOffers();
+}
+
+/** "Open" beside a company that is in now. */
+export async function openAdded(id: string): Promise<void> {
+  if (phone()) switchCompany(id);
+  else await rpc.call('companies.open', { id });
+}
+
+/** The line under a company's name, and in the strip of its tile. */
+export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
+  if (isAdding(row, now)) {
+    if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';
+    return phone() ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
+  }
+  if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.${now.digits ? ` It shows the same code: ${now.digits}` : ''}`;
+  if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
+  if (now?.at === 'in') return 'Added to this device';
+  if (row.off) return `${row.on} is offline. Turn it on to add ${row.name}.`;
+  if (now?.at === 'failed') return now.text;
+  if (row.ask) return `This device was removed from ${row.name}. Adding it again needs Accept on a device that is in it.`;
+  return row.on ? `On ${row.on}` : row.again ? 'You deleted it from this device' : '';
+}

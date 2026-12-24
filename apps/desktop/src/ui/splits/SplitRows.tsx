@@ -5,7 +5,9 @@
 // agent's run stream). Used by the parent's step line "Split · 3 of 5 done" (SplitStep, in run item lists), by a split
 // part's line in a chat's live bar (SplitGroupRows, LiveBarMore.tsx); the agent's activity log (Team › agent) shows the same step line, open
 // from the start and as columns – one per running part (SplitColumns, SplitLanes.tsx).
-// Rows open below fixed rows only; nothing above them moves.
+// A part that waits for a command it left running says for what and since when in a muted line under its row, closed or
+// open (2.1.189: a phone has no tooltip); long words wrap there, so that row is taller for as long as it waits.
+// A click opens a row below its own head and line only; nothing above it moves.
 // Owns: this markup and which rows are open. Never: polls, or shows a step the runtime did not journal.
 
 import { createContext } from 'preact';
@@ -17,12 +19,13 @@ import type { IconName } from '../lib/icons.tsx';
 import { activity, agentName } from '../lib/store.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { modelShortName } from '../lib/model-name.ts';
+import { time as clockTime } from '../lib/format.ts';
 import { RunItemList, useRunItems } from '../team/run-items.tsx';
 import { groupsOfRun, splitGroups, watchSplits } from './split-model.ts';
 import { SplitLanes } from './SplitLanes.tsx';
 import { splitMenu } from './split-menu.ts';
 import {
-  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, splitDuration, splitIconKind, splitModelParts,
+  SPLIT_STATUS_LABEL, groupDone, groupForCall, isLiveGroup, liveOfSplit, partLabel, partReason, shownStatus, splitDuration, splitIconKind, splitModelParts,
 } from './split-text.ts';
 import type { SplitIconKind } from './split-text.ts';
 
@@ -51,11 +54,12 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
   const { split, open } = props;
   const parts = splitModelParts(split, modelShortName, split.status === 'running' ? liveOfSplit(activity.value, split.id) : undefined);
   const model = [parts.name, parts.effort].filter(Boolean).join(' · ');
+  const reason = partReason(split, clockTime);
   const menu = useContextMenu(() => splitMenu(split));
   return (
     <li class={`split-row status-${split.status}`} {...menu}>
-      <button type="button" class="split-row-head" aria-expanded={open} onClick={props.onToggle} title={split.error ? `${split.title} – ${split.error}` : split.title}>
-        <SplitIcon status={split.status} />
+      <button type="button" class="split-row-head" aria-expanded={open} onClick={props.onToggle} title={reason ? `${split.title} – ${reason}` : split.title}>
+        <SplitIcon status={shownStatus(split)} />
         <span class="split-row-title">{partLabel(split)}</span>
         <span class="split-row-model tabular" title={model || undefined}>
           {parts.name && <span class="split-model-name">{parts.name}{parts.effort ? ' · ' : ''}</span>}
@@ -63,9 +67,10 @@ function SplitRow(props: { split: SplitView; agentId: string; open: boolean; onT
         </span>
         <span class="split-row-time tabular">{splitDuration(split)}</span>
       </button>
+      {split.waits && <p class="split-row-note split-row-waits">{reason}</p>}
       {open && (
         <div class="split-row-body">
-          {split.error && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{split.error}</p>}
+          {split.error && !split.waits && <p class={split.status === 'queued' ? 'split-row-note' : 'split-row-error'}>{reason}</p>}
           {split.run
             ? <SplitSteps runId={split.run.id} agentId={props.agentId} live={split.status === 'running'} quiet={!!split.error} />
             : <p class="split-row-note">{SPLIT_STATUS_LABEL[split.status]}</p>}

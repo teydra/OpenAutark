@@ -2,8 +2,7 @@
 //  - voiceSink: the events of the call's voice session (hub.attachVoice): partial and final transcripts, what the voice said
 //    and how much the person heard, hand-overs, voice tools, usage;
 //  - tapMessages: the call's chat rows while no session is attached: the person's live lines (meta.call), the voice's rows
-//    (meta.call.voice, taken when final) and the agents' posts. A typed line (no meta.call) is no call line; after a stop it
-//    is a resume.
+//    (meta.call.voice, taken when final) and the agents' posts. A typed line (no meta.call) is no call line.
 // A WebRTC voice runs between the device and the provider, so voiceSink stores its lines as the call's quiet chat rows – a
 // caller's or another app's words as system rows, never as the person's. With a floor the sink also tells it the person's
 // speech start and the voice's answer (started, deltas, done, the session's end).
@@ -13,7 +12,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { callRecord, type CallLineMeta } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
+import { SHARED_VOICE, personSource, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { legDevice, onlyAccountName, quiet } from '../call-row.ts';
@@ -21,9 +20,9 @@ import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { micTurns } from './mic-turns.ts';
-import { personSource } from './stop-detector.ts';
 import type { HeardLine } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
+import { sightHeard, sightPassed, sightSaid } from './voice-sight.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
 
@@ -96,6 +95,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (!hears() || !text.trim()) return;
       const mic = turns(source);
       if (onlyAccountName(hub.services(), text)) { mic?.drop(text.trim(), by); return; }
+      sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
       const shown = mic?.final(text.trim(), by);
       if (!mic) storeHeard(hub, entry, text.trim(), source);
@@ -103,12 +103,13 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     },
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
+      if (key === SHARED_VOICE) sightSaid(hub, entry, text, heard.unasked === true);
       turns('person-mic')?.said(text);
-      if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
       const name = agentId ? hub.nameOf(entry, agentId) : 'Voice';
       // without an agent in the call the words are the call's line only: a chat row needs an agent as its author
       if (agentId) store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
+      if (heard.unasked) return; // a spoken filler ("one moment…"): it stands in the call's transcript like all it says (2.1.211), and is no line for the agents
       hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, ...(agentId ? { agentId } : {}), text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
       hub.parts?.answered(entry);
     },
@@ -145,6 +146,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
+      sightPassed(hub, entry);
       hub.parts?.delegated(entry, agentId, request.trim(), mode);
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
@@ -199,9 +201,7 @@ function takeRow(hub: CallLive, message: Message): void {
       hub.heard(entry, message.body.trim(), 'person-mic', other);
       return;
     }
-    if (call) return; // another call's line
-    entry.seen.add(message.id);
-    if (entry.state.stop) hub.parts?.resume(entry, 'typed', message.body.trim()); // §5.5: a typed line after a stop goes on
+    if (!call) entry.seen.add(message.id); // typed, or another call's line: it reaches the agents by the chat
     return;
   }
   if (message.authorKind !== 'agent') return;

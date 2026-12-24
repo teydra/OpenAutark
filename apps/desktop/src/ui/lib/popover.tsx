@@ -12,10 +12,13 @@
 // pen press outside closes the top popover and its tap ends there (endTapHere); a mouse's press outside works as before.
 // 20.11.2026: a menu row may carry its own ⋯ (MenuItem.more) in a reserved slot at its end – shown on hover or keyboard
 // focus, always on touch; the arrows keep moving between the rows, Tab reaches it.
+// Stanislaus 23.12.2026: a menu can show a view in the place of its rows (Menu.view: the profile menu's account settings) – Escape
+// and the phone's Back then take one step back to the rows (onBack), a press outside still closes the whole. A part inside
+// can take a smaller step first (useBackStep: an open question closes, a half-typed name goes back to the saved one).
 // Owns: placement, dismissal, menu keyboard navigation. Never: holds business logic.
-import type { ComponentChildren, JSX } from 'preact';
+import { createContext, type ComponentChildren, type JSX } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import { Panel } from './panel.tsx';
@@ -32,12 +35,15 @@ export interface PopoverProps {
   returnFocusTo?: HTMLElement | null;
   open: boolean;
   onClose: () => void;
+  /** One step back inside it: while set, Escape and the phone's Back call this instead of closing; it places the focus itself. */
+  onBack?: () => void;
   placement?: Placement;
   class?: string;
   width?: number;
   children: ComponentChildren;
-  /** 'menu' floats at the anchor; anything else shows in the panel. */
+  /** 'menu' floats at the anchor; anything else shows in the panel, unless `floats`. */
   role?: string;
+  floats?: boolean;
   label?: string;
 }
 
@@ -71,8 +77,28 @@ function endTapHere(): void {
 /** Whether another popover is open over `element`: its anchor sits inside it. */
 const covered = (element: Node | null): boolean => openAnchors.some((anchor) => element?.contains(anchor));
 
+interface BackStep { escapeOnly: boolean; run: () => boolean }
+const BackSteps = createContext<BackStep[] | null>(null);
+
+/**
+ * A step back of a part inside a popover, taken before the popover's own (onBack, or closing): Escape and the phone's Back
+ * call the newest one first; `step` answers whether there was something to take back. `escapeOnly`: the phone's Back passes
+ * it by. Outside a popover it does nothing.
+ */
+export function useBackStep(step: () => boolean, escapeOnly = false): void {
+  const steps = useContext(BackSteps);
+  const newest = useRef(step);
+  newest.current = step;
+  useEffect(() => {
+    if (!steps) return undefined;
+    const mine: BackStep = { escapeOnly, run: () => newest.current() };
+    steps.push(mine);
+    return () => { steps.splice(steps.indexOf(mine), 1); };
+  }, [steps, escapeOnly]);
+}
+
 export function Popover(props: PopoverProps) {
-  if (props.role !== 'menu' && !props.anchor?.closest('.panel-view, .popover')) {
+  if (props.role !== 'menu' && !props.floats && !props.anchor?.closest('.panel-view, .popover')) {
     return <Panel open={props.open} onClose={props.onClose} title={props.label}><div class={props.class}>{props.children}</div></Panel>;
   }
   return <Floating {...props} />;
@@ -116,7 +142,11 @@ function Floating(props: PopoverProps) {
 
   const close = useRef(props.onClose); // Back calls the newest one
   close.current = props.onClose;
-  useEffect(() => (props.open ? addBackLayer({ open: () => !covered(ref.current), close: () => close.current(), floating: true }) : undefined), [props.open]);
+  const back = useRef(props.onBack);
+  back.current = props.onBack;
+  const steps = useRef<BackStep[]>([]);
+  const stepInside = (escape: boolean): boolean => [...steps.current].reverse().some((step) => (escape || !step.escapeOnly) && step.run());
+  useEffect(() => (props.open ? addBackLayer({ open: () => !covered(ref.current), close: () => close.current(), back: () => { if (!stepInside(false)) (back.current ?? close.current)(); }, floating: true }) : undefined), [props.open]);
 
   useEffect(() => {
     const anchor = props.anchor;
@@ -137,7 +167,10 @@ function Floating(props: PopoverProps) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || covered(ref.current)) return;
       // preventDefault: Escape closes only the popover, never the panel around it (like lib/select.tsx).
-      event.preventDefault(); event.stopPropagation(); close.current();
+      event.preventDefault(); event.stopPropagation();
+      if (stepInside(true)) return;
+      if (back.current) { back.current(); return; }
+      close.current();
       const target = props.returnFocusTo === undefined ? props.anchor : props.returnFocusTo;
       if (target?.isConnected) target.focus({ preventScroll: true });
     };
@@ -158,7 +191,7 @@ function Floating(props: PopoverProps) {
       aria-label={props.label}
       style={{ left: `${pos?.left ?? -9999}px`, top: `${pos?.top ?? -9999}px`, width: props.width ? `${props.width}px` : undefined }}
     >
-      {props.children}
+      <BackSteps.Provider value={steps.current}>{props.children}</BackSteps.Provider>
     </div>,
     document.body,
   );
@@ -171,6 +204,7 @@ export interface MenuItem {
   lead?: ComponentChildren;
   hint?: string; // small grey text right/below
   description?: string; // one line under the label
+  title?: string; // what the row says when pointed at
   checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
@@ -181,12 +215,19 @@ export interface MenuItem {
 
 export interface MenuSection {
   title?: string;
+  /** Drawn above its rows, no row itself (the plan badges above Settings in the phone's profile sheet). */
+  above?: ComponentChildren;
   items: MenuItem[];
+  /** Drawn after its rows (the tiles under the profile menu's companies); its buttons with role="menuitem" are reached by the arrows too. */
+  below?: ComponentChildren;
 }
 
-/** Keyboard-navigable menu inside a popover. */
-export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSection[]; header?: ComponentChildren; footer?: ComponentChildren }) {
+/** Keyboard-navigable menu inside a popover. `view`, while given, stands in the place of the rows, at least as tall as they
+ *  were: the header above it moves only where the view needs more room. */
+export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSection[]; header?: ComponentChildren; footer?: ComponentChildren; view?: ComponentChildren }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const rowsHeight = useRef(0);
+  useLayoutEffect(() => { if (listRef.current) rowsHeight.current = listRef.current.offsetHeight; });
   useEffect(() => {
     if (!props.open) return;
     const first = listRef.current?.querySelector<HTMLButtonElement>('button[role^=menuitem]:not(:disabled)');
@@ -203,12 +244,13 @@ export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSec
   };
 
   return (
-    <Popover {...props} role="menu" class={`menu${props.class ? ` ${props.class}` : ''}`}>
+    <Popover {...props} floats role={props.view ? 'dialog' : 'menu'} class={`menu${props.class ? ` ${props.class}` : ''}`}>
       {props.header}
-      <div ref={listRef} onKeyDown={onKeyDown}>
+      {props.view ? <div key="view" style={{ minHeight: `${rowsHeight.current}px` }}>{props.view}</div> : <div key="rows" ref={listRef} onKeyDown={onKeyDown}>
         {props.sections.map((section, sectionIndex) => (
           <div class="menu-section" key={sectionIndex}>
             {section.title && <div class="menu-title">{section.title}</div>}
+            {section.above}
             {section.items.map((item, index) => {
               const key = `${sectionIndex}:${index}`; // by place, not label: two rows can read the same (two companies of one name)
               const row = (
@@ -218,6 +260,7 @@ export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSec
                   aria-checked={item.checked}
                   class={`menu-item${item.danger ? ' danger' : ''}`}
                   disabled={item.disabled}
+                  title={item.title}
                   key={key}
                   onClick={() => { props.onClose(); item.onSelect(); }}
                 >
@@ -240,9 +283,10 @@ export function Menu(props: Omit<PopoverProps, 'children'> & { sections: MenuSec
                 </div>
               ) : row;
             })}
+            {section.below}
           </div>
         ))}
-      </div>
+      </div>}
       {props.footer}
     </Popover>
   );

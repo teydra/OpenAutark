@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { EVERY_LINK } from '../../../src/runtime/devices/mesh.ts';
-import { markSilent, SILENT_CLOSE, wrapWs, type SocketLike } from '../../../src/runtime/devices/channel.ts';
+import { acceptSecure, markSilent, SILENT_CLOSE, wrapWs, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from './socket-pair.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -116,6 +116,33 @@ test('B-077: network errors and code-less tunnel closes are retryable; only 4003
     assert.ok('refused' in result);
     assert.equal(result.refused, refused, `close code ${code}`);
   }
+});
+
+test('5.1.19: what refusing devices say is heard one by one until one is believed; believed by nobody it ends no retry, and a way that works is taken', async () => {
+  const { low, high } = await linkedPair({ connectOnPair: false });
+  high.down = true;
+  const wrong = (await makeNode('Wrong', 'http://10.9.9.8:1')).identity;
+  const saying = (n: number) => async () => {
+    const [mine, theirs] = socketPair();
+    void acceptSecure(theirs, wrong, () => undefined, undefined, () => ({ removed: n })).catch(() => undefined);
+    return mine;
+  };
+  const heard: unknown[] = [];
+  let believed: number | undefined;
+  low.mesh.setCompany({ rows: () => [], admit: async () => false, refused: async (said) => { const { removed } = said as { removed: number }; heard.push(removed); return removed === believed; } });
+  const dial = async () => {
+    heard.length = 0;
+    const error = await low.mesh.connect(idOf(high)).then(() => undefined, (failure: unknown) => failure as WorkforceError);
+    return [error?.details?.refused === true, [...heard], low.timers.count()];
+  };
+  low.mesh.setMeeting({ addresses: () => [], rtc: saying(1), tunnel: saying(2) });
+  assert.deepEqual(await dial(), [false, [1, 2], 1], 'none believed: dialed again later');
+  believed = 2;
+  assert.deepEqual(await dial(), [true, [1, 2], 0], 'the first one does not hide the true one');
+  believed = undefined;
+  low.mesh.setMeeting({ addresses: () => [], rtc: saying(1), tunnel: async () => { const [mine, theirs] = socketPair(); void high.mesh.accept(theirs); return mine; } });
+  assert.deepEqual(await dial(), [false, [], 0]);
+  await until(() => linkedBoth(low, high), 'the other end of that way');
 });
 
 test('revoke stops: the revoking PC never retries, the revoked one is refused', async () => {

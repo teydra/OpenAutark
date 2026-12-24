@@ -94,6 +94,12 @@ public final class CallConnectionService extends ConnectionService {
         if (connection != null) connection.active();
     }
 
+    /** The accepted call Telecom has, null without one: a call that began in the app, or a ring Telecom did not take. */
+    static AutarkConnection accepted() {
+        for (AutarkConnection connection : CONNECTIONS.values()) if (connection.accepted()) return connection;
+        return null;
+    }
+
     /** The call is over (CallSession.end): its connection ends, accepted or not. */
     static void ended(String callId) {
         PENDING.remove(callId);

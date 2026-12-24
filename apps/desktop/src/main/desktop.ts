@@ -28,7 +28,7 @@ import { MediaAnalyzer } from './media-analyzer.ts';
 import { electronAnalyzerWindows } from './media-analyzer-window.ts';
 import { MediaPreview } from './media-preview.ts';
 import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
-import { MeetingWindows } from './meeting-window.ts';
+import { callWindows } from './call-windows.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
@@ -139,7 +139,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     fromBitmap: (data, size) => nativeImage.createFromBitmap(Buffer.from(data.buffer, data.byteOffset, data.byteLength), size),
   });
 
-  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: async sourceOptions => { macRights?.mayLook(); return desktopCapturer.getSources(sourceOptions); } }); // 19.12.2026
+  const inCalls = callWindows({ ...hiddenElectron, screens: () => capture.screens(), getSources: async sourceOptions => { macRights?.mayLook(); return desktopCapturer.getSources(sourceOptions); } }, paths); // 19.12.2026
 
   // ---------------------------------------------------------------- tray, host services, runtime
   const tray = new AppTray({
@@ -221,7 +221,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
-    meeting: ask => meetings.ask(ask), macRights: macRights && (need => macRights.need(need)),
+    ...inCalls.asks, macRights: macRights && (need => macRights.need(need)),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => memoryTrail.read(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -274,7 +274,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (status.state === 'up') void workStop.start().catch(error => log.line(`agent work stop state not loaded: ${errorText(error)}`));
     if (status.state === 'up') void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); // B-081
     if (status.state === 'up') void companyMenus?.refresh(); // 07.12.2026: the companies in the taskbar, dock and tray
-    if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); }
+    if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); inCalls.endPictures(); }
   });
 
   // ---------------------------------------------------------------- updates
@@ -354,7 +354,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onTab: (id, contents) => sideDriver.tab(id, contents), guard: sideDriver.guardHooks(), // B-055 F1; 25.11.2026: Secure mode's guard (workspace-guard.ts)
     keep: id => caster.watched(id), // B-076: a page watched from another PC or a phone stays loaded
     pick: (id, on) => void sideDriver.pick(id, on), // B-081: the Pin button – the tab's element picker (side-driver/pick-script.ts)
-    tabsFile: path.join(paths.data, 'side-tabs.json'),
+    tabsFile: path.join(paths.data, 'side-tabs.json'), sitePreload: paths.sitePreload,
     oldTabsFile: path.join(paths.data, 'workspace-tabs.json'),
     historyFile: path.join(paths.data, 'browser-history.json'),
     zoomFile: path.join(paths.data, 'workspace-zoom.json'),
@@ -415,7 +415,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); meetings.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),

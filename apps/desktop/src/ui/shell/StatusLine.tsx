@@ -24,14 +24,17 @@ import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
+import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
+import { deleteCompanyHere } from './company-here.ts';
 import { registerComputerNotice } from './computer-notice.ts';
 import { registerMacRightsNotice } from './mac-rights-notice.ts';
+import { registerRemovedNotice } from './removed-notice.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
 import type { Notice, NoticeAction } from './notices.ts';
 import { resumeAllWork, watchWorkStop, workStop } from './work-stop.ts';
@@ -70,7 +73,7 @@ function realtimeNotice(): Notice | null {
   const id = realtimeChat.value;
   if (!id || shownConversationId.value === id) return null; // B-085: the open chat's call card shows it
   const actions: NoticeAction[] = [{ label: 'Open', run: () => navigate({ view: 'chat', id }) }];
-  actions.push({ label: 'End', run: () => stopRealtime() });
+  actions.push({ label: 'End', run: () => stopRealtime(id) });
   return { id: `realtime:${id}`, tone: 'info', text: `${chatName(id)} · realtime voice`, actions, priority: NOTICE_PRIORITY.call };
 }
 
@@ -101,12 +104,14 @@ export function registerShellNotices(): () => void {
     registerNotice(workStopNotice),
     registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
+    watchSeen(liveCalls, talking),
     registerNotice(guestNotices),
     registerNotice(recordingNotices),
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),
     registerMacRightsNotice(),
+    registerRemovedNotice(deleteCompanyHere),
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),

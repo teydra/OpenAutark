@@ -9,7 +9,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
-import { cropOf } from '../../../src/main/meeting-window.ts';
+import { cropOf } from '../../../src/main/capture-source.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-steps.ts';
 import { meetingPage, type Seat } from '../../../src/preload/meeting-page.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -18,6 +18,7 @@ import { callPeople, ownLeg } from '../../../src/runtime/calls/live/call-people.
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { OutsideSeats, type JoinAsk } from '../../../src/runtime/calls/outside/seats.ts';
 import { CallLimits, IDLE_GRACE_MS, IDLE_MS, PAID_MAX_MS, PAID_SOON_MS } from '../../../src/runtime/calls/voice/call-limits.ts';
+import { LAST_TURN_ASK } from '../../../src/runtime/calls/voice/last-turn.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { callOutsideTools } from '../../../src/runtime/tools/builtin/call-outside.ts';
@@ -142,7 +143,7 @@ function setup(t: { after(fn: () => void): void }, looks: MeetingTell[], paid = 
   });
   const done = () => asked.map((one) => one.do).filter((one) => one !== 'look');
   const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 3_000 && !check(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(check(), what); };
-  return { h, log, seats, ask, asked, done, later, chats, sources, until, timers, told, events: () => events! };
+  return { h, log, seats, ask, asked, done, later, chats, sources, until, timers, told, session, voice, events: () => events! };
 }
 
 test('a seat waits at the door, then gets its own call with the meeting as `app:` sound; it shares, stops and leaves', async (t) => {
@@ -163,6 +164,28 @@ test('a seat waits at the door, then gets its own call with the meeting as `app:
   assert.deepEqual(f.done().slice(-3), ['voice', 'unshare', 'close'], 'silent first, then the window goes');
   assert.deepEqual([f.log.running(), f.seats.state('ag_ava'), f.later], [[], undefined, []]);
   await assert.rejects(f.seats.share('ag_ava', {}, { pc: false, mic: false }), /in no outside meeting/);
+});
+
+test('2.1.197: the voice gets its silent last turn only when the meeting itself is over; the window waits for it, and an agent that leaves takes its voice along', async (t) => {
+  for (const how of ['over', 'left'] as const) {
+    const looks: MeetingTell[] = [{ phase: 'in' }];
+    const f = setup(t, looks);
+    let ask: (() => string | undefined) | undefined;
+    let release = () => {};
+    Object.assign(f.session, { drain: (_ms: number, wanted?: () => string | undefined) => { ask = wanted; return new Promise<void>((resolve) => { release = resolve; }); } });
+    await f.seats.join(f.ask());
+    await f.until(() => f.done().includes('voice'), 'the voice speaks');
+    f.events().heard('Ava, please send the notes', 'app:Google Meet meeting');
+    const left = how === 'left' ? f.seats.leave('ag_ava') : undefined;
+    if (how === 'over') looks[0] = { phase: 'ended' };
+    await f.until(() => f.log.running().length === 0, 'the call ended');
+    assert.equal(ask?.(), how === 'over' ? LAST_TURN_ASK : undefined, how);
+    for (let i = 0; i < 20; i++) await new Promise((r) => { setImmediate(r); });
+    assert.ok(!f.done().includes('close'), 'the window holds the connection until its voice is gone');
+    release();
+    await f.until(() => f.done().includes('close'), 'then it goes');
+    await left;
+  }
 });
 
 test('sharing that the service ended is no longer told as shared', async (t) => {
@@ -287,7 +310,7 @@ test('a paid voice renewed in its last five minutes does not tell the seat a sec
   const timers = new ClockTimers(clock);
   const limits = new CallLimits(timers, clock.now);
   const heard: string[] = [];
-  const seat = { soon: () => heard.push('soon'), ended: (limit: string) => heard.push(limit) };
+  const seat = { soon: () => heard.push('soon'), ended: (limit: string) => heard.push(limit), goodbye: () => heard.push('goodbye') };
   const call = { paid: true, seat, say: () => undefined, end: () => undefined };
   const first = limits.watch('call_1', call);
   timers.advance(PAID_MAX_MS - PAID_SOON_MS);

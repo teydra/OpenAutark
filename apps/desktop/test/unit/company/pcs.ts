@@ -60,7 +60,7 @@ export async function makePc(world: World, name: string, address: string, option
   const dev = await world.add(name, address, {
     setUp: options.setUp === true,
     on: {
-      s, removePhone: (id, at) => { void pwa.revoke(id, undefined, at); },
+      s, removePhone: (id, at) => { void pwa.revoke(id, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key),
       remote: (made) => {
         end = (record) => { if (record.kind === 'pc') made.mesh.revoke(record.id); else void pwa.revoke(record.id); };
         made.mesh.setPhones({ online: (id) => phones.has(id), call: async () => { throw new Error('not in these tests'); } });
@@ -71,7 +71,7 @@ export async function makePc(world: World, name: string, address: string, option
         if (options.old) entries.stop();
         return {
           addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), twins: (phone) => pwa.twinsOf(phone), endPhones: entries.end,
-          ...(options.old ? {} : { mark: (key, mark) => entries.marks.says(key, mark), mergedAway: (key) => entries.marks.mergedAway(key) }),
+          ...(options.old ? {} : { mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key: string, mark: string) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key) }),
         };
       },
     },

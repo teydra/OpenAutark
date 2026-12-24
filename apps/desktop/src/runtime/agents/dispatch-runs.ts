@@ -2,7 +2,7 @@
 // The main turn owns its wakes until settlement (turn-wakes.ts); splits have their own queue.
 // Owns: live turns, aborts and handing the lane back. Never: chooses what runs next.
 
-import { saveClaim, settleWakes } from './turn-wakes.ts';
+import { endStoppedWork, saveClaim, settleWakes } from './turn-wakes.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { verifyWakeInitiator } from '../chat/delivery-initiator.ts';
 import { roomOf } from '../tasks/thread.ts';
@@ -19,9 +19,11 @@ import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { personWaits } from './awaited-line.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
+import { settleHeld } from './held-turns.ts'; // 3.1.37
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, closeOpenRun, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import type { TurnMemoryGate } from './dispatch-memory.ts';
+import type { TurnMemoryGate, WaitNote } from './dispatch-memory.ts';
+import { CLI_ENGINES } from '../models/catalog.ts';
 import { QUEUE_WORDS, longWaitLine } from './wait-words.ts';
 import type { Timers } from '../flow/timers.ts';
 
@@ -30,7 +32,7 @@ export interface TurnDeps {
   services: () => RuntimeServices;
   executor: { execute(request: TurnRequest): Promise<TurnOutcome> };
   /** Main and split lanes share admission; their engine is not yet known when the dispatcher picks a wake. */
-  memoryGate?: Pick<TurnMemoryGate, 'acquire' | 'engineStarts'>;
+  memoryGate?: Pick<TurnMemoryGate, 'acquire' | 'engineStarts'> & Partial<Pick<TurnMemoryGate, 'program'>>;
   /** B-059 #18: how long an aborted main-lane turn may take to end before it is released (default RELEASE_MS; tests). */
   releaseMs?: number;
   /** The account gate's one timer (dispatch-gate.ts; tests pass fake timers). */
@@ -59,6 +61,8 @@ export interface RunEntry {
   attempts: number;
   controller: AbortController;
   control: TurnControl;
+  /** The person's Stop of this turn has not ended its task's work yet (turn-wakes.ts endStoppedWork). */
+  owed?: true;
   note: string;
   /** 11.12.2026: waits at the memory gate, not started (AgentActivity.queued). */
   queued?: AgentActivity['queued'];
@@ -156,6 +160,7 @@ export class RunningTurns {
       attempts: Math.max(0, ...group.wakes.map((wake) => wake.attempts ?? 0)), startedAt: now,
     });
     saveClaim(services, entry);
+    settleHeld(services); // what was held and begins again now needs no line
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     let snapshot: ClaimedWakeInitiator | undefined;
     try {
@@ -172,13 +177,17 @@ export class RunningTurns {
   }
 
   /** Runs `entry`'s turn on its lane (B-057: dispatch-lanes.ts starts split lanes here); the request gets the live hooks. */
-  launch(services: RuntimeServices, entry: RunEntry, base: Omit<TurnRequest, 'signal' | 'control' | 'onStatus' | 'onTool' | 'onRoute'>): void {
+  launch(services: RuntimeServices, entry: RunEntry, base: Omit<TurnRequest, 'signal' | 'control' | 'onStatus' | 'onTool' | 'onRoute' | 'beforeEngine'>): void {
     this.running.set(entry.lane, entry);
     const request: TurnRequest = {
       ...base, signal: entry.controller.signal, control: entry.control,
       onStatus: (note) => this.onStatus(entry, note),
       onTool: (callId, running) => entry.boundary.tool(callId, running),
       onRoute: (route) => this.onRoute(entry, route),
+      beforeEngine: async (engine) => {
+        const gate = this.deps.memoryGate;
+        if (gate?.program && CLI_ENGINES.has(engine)) await this.queued(services, entry, (report) => gate.program!(entry.runId, report));
+      },
     };
     // Nobody awaits a normal run: a failure in the bookkeeping must not become an unhandled rejection.
     entry.finished = this.execute(request, entry).catch((error: unknown) => {
@@ -188,22 +197,39 @@ export class RunningTurns {
     this.live.emit();
   }
 
+  /** Waits at the gate; while it is held, the turn's line says why. */
+  private async queued<T>(services: RuntimeServices, entry: RunEntry, wait: (report: (note: WaitNote) => void) => Promise<T>): Promise<T> {
+    let queued = false;
+    const got = await wait((note) => {
+      const hold = note.short === 'busy' || note.short === 'budget' || note.short === 'programs' ? note.short : 'memory';
+      const before = entry.queued;
+      entry.queued = hold;
+      if (hold === 'programs' && before !== hold) this.reclaim(services, entry);
+      if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
+      queued = true;
+      const said = hold === 'busy' ? 'turn waiting – autark is busy' : hold === 'programs' ? 'turn waiting for a place for its program' : 'turn waiting for memory headroom';
+      services.log.info(said, { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
+      this.onStatus(entry, QUEUE_WORDS[hold].line);
+    });
+    const placed = entry.queued === 'programs';
+    entry.queued = undefined;
+    if (placed) this.reclaim(services, entry);
+    if (queued && !entry.controller.signal.aborted) this.onStatus(entry, 'Starting turn');
+    return got;
+  }
+
+  /** Its claim says whether it waits for its program's place (turn-cuts.ts). A part has no claim, a released turn none any more. */
+  private reclaim(services: RuntimeServices, entry: RunEntry): void {
+    if (!entry.split && !entry.released) saveClaim(services, entry);
+  }
+
   private async execute(request: TurnRequest, entry: RunEntry): Promise<void> {
     await Promise.resolve(); // never run the executor (or finish) inside pump()
     const services = this.deps.services();
     try {
       if (!request.signal.aborted && this.deps.memoryGate) {
-        let queued = false;
-        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, engineLater: true, signal: request.signal }, (note) => {
-          const hold = note.short === 'busy' || note.short === 'budget' ? note.short : 'memory';
-          entry.queued = hold;
-          if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
-          queued = true;
-          services.log.info(hold === 'busy' ? 'turn waiting – autark is busy' : 'turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
-          this.onStatus(entry, QUEUE_WORDS[hold].line);
-        });
-        entry.queued = undefined;
-        if (queued && !request.signal.aborted) this.onStatus(entry, 'Starting turn');
+        const gate = this.deps.memoryGate;
+        entry.releaseMemory = await this.queued(services, entry, (report) => gate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, engineLater: true, signal: request.signal }, report));
       }
       if (request.signal.aborted) { // interrupted before it started
         if (entry.split) turnEndedEarly(services, entry.runId, entry.split, entry.control.stopKind === 'human' ? 'stopped' : 'cut');
@@ -245,7 +271,9 @@ export class RunningTurns {
     if (this.running.get(entry.lane) === entry) this.running.delete(entry.lane);
     if (!entry.split) { // B-057: a split lane has no wakes
       try {
+        endStoppedWork(services, entry); // once more, when it failed at the press: with the claim its mark goes
         settleWakes(services, entry, this.accountsUsable);
+        settleHeld(services); // a chat this turn read has its answer
       } catch (error) {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }

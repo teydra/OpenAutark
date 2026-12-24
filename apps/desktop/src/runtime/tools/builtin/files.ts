@@ -30,7 +30,8 @@ import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground, waitHeld } from './command.ts';
+import { runInBackground, stopBackground, toBackground, waitBackground, waitLine } from './background.ts';
+import { commandAction, DEFAULT_BACKGROUND_SECONDS, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_BACKGROUND_SECONDS, MAX_COMMAND_SECONDS, runCommand, waitHeld } from './command.ts';
 import { BATCH_HINT, BATCH_PROPERTIES, batchAction, batchFolders, batchRefusal, batchWire, runList, type ShellArgs } from './command-batch.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
@@ -165,9 +166,10 @@ function readAction(ctx: ToolContext, summary: string, given: string | undefined
   return { summary, resource: workspaceResource(ctx.services.paths.workspace, given), reversible: true, external: false };
 }
 
-export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv }) => {
+export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts), `gone`: what it left behind; default: its process group. */ killTree?: (pid: number, gone?: boolean) => void }) => {
+  readonly pid?: number;
   stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null;
-  on(event: 'close', listener: (code: number | null) => void): unknown;
+  on(event: 'close', listener: (code: number | null, signal?: NodeJS.Signals | null) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
   kill(): boolean;
 };
@@ -221,6 +223,8 @@ export const defaultShell = (command: string, options: Parameters<ShellSpawn>[1]
       // Compatibility for source runs and old/missing broker resources: don't target a PID after its exit.
       if (child.exitCode !== null || child.signalCode !== null) return;
       nodeSpawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => { child.kill(); });
+    } else if (options.killTree && child.pid) {
+      options.killTree(child.pid, child.exitCode !== null || child.signalCode !== null);
     } else {
       try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { child.kill('SIGKILL'); }
     }
@@ -239,7 +243,7 @@ function shellResource(command: string, cwd: string | undefined): string {
 
 /** Why a command does not start (a phone command, a kept folder's recursive delete, a browser profile's recursive search), else undefined. */
 function commandRefusal(ctx: ToolContext, command: string, cwd: string, env: Record<string, string> | undefined): string | undefined {
-  const phone = shellPhoneRefusal(command);
+  const phone = shellPhoneRefusal(command, ctx.agent?.id);
   if (phone) return phone;
   // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
   // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
@@ -388,40 +392,39 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       const { command: _none, ...rest } = args;
       return rest;
     },
-    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. A command still running after the time its kind gets (a search 30 s, a build or test 5 min, most others 2 min) is not stopped: the call answers "Timeout reached" with its output so far, and I wait on with wait or end it with stop. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret. ' + BATCH_HINT,
+    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. A command still running after the time its kind gets (a search 30 s, a build or test 5 min, most others 2 min) is not stopped: the call answers "Timeout reached" with its output so far, and I choose: hand it to the background and go on, wait a little more, or end it. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret. ' + BATCH_HINT,
     inputSchema: {
       type: 'object',
       properties: {
         command: { type: 'string', minLength: 1, maxLength: 8000, description: 'Up to 8,000 characters; a longer script I save as a file and run that. Not needed with stop or wait.' },
         ...BATCH_PROPERTIES,
-        why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they see it when the app asks them first.' },
+        why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they read it when the app asks them first and while I wait for it, e.g. "Runs the tests of the login page".' },
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. Before that, after the time its kind gets, the call answers with its output so far while it runs on. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
-        background: { type: 'boolean', description: 'true: it returns at once with an id and a log file, and I am woken with the exit code and last lines when it ends. The way for servers, builds and whatever outlasts the time limit.' },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_BACKGROUND_SECONDS, description: `The command is stopped after this long, at most ${MAX_COMMAND_SECONDS} (with background ${MAX_BACKGROUND_SECONDS}). Without it the limit is ${DEFAULT_COMMAND_SECONDS} (with background ${DEFAULT_BACKGROUND_SECONDS}), and a command that still works then goes on, up to that most. Before that, after the time its kind gets, the call answers with its output so far while it runs on.` }, env: { ...ENV_SCHEMA },
+        background: { type: 'boolean', description: 'true: it runs without me. The call returns at once with an id and a log file; I do other work or end my turn, and its exit code and last lines bring me back when it ends, a part of me too; so does a word when it shows no sign of work for 5 min, which stops nothing. The way for whatever takes minutes – builds, test runs, checks on GitHub – and for servers. With wait it takes over a command that already runs.' },
         stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, or of one a "Timeout reached" answer named, to end it.' },
-        wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named: waits on for that command\'s result.' },
-        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long to wait on; default the same time again.' },
+        wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named, or of a background command of mine: I stay here until its result, for a short rest. With background: true it runs on without me instead.' },
+        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long I stay; default the same time again, 2 min for a background command; a command that shows no sign of work for 5 min ends the stay early. Nothing else of mine moves meanwhile.' },
       },
       additionalProperties: false,
     },
     category: 'write_system', remote: true, waitsOn: 'screen', wire: batchWire,
     // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
-    refusedNow: (_ctx, args) => (args.commands !== undefined ? batchRefusal(args) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
+    refusedNow: (ctx, args) => (args.commands !== undefined ? batchRefusal(args, ctx.agent?.id) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '', ctx.agent?.id) : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
-    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? `Wait for command ${clip(args.wait, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? waitLine(args.wait, ctx.agent?.id ?? '', args.background) : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
-      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
-      if (args.wait) return waitHeld(args.wait, ctx, args.seconds);
+      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '', ctx.split?.splitId) ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
+      const away = args.background && (ctx.fromPc || !ctx.agent?.id) ? failure('A background command runs on its agent\'s own PC; run it there or without background.') : undefined;
+      if (args.wait) return args.background ? away ?? toBackground(args.wait, ctx, args.timeoutSeconds) : (await waitBackground(args.wait, ctx, args.seconds)) ?? waitHeld(args.wait, ctx, args.seconds);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);
       const cwd = commandCwd(ctx, args.cwd);
       const refused = commandRefusal(ctx, command, cwd, args.env);
       if (refused) return failure(refused);
-      const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
-      if (!args.background) return runCommand(shell, ctx, { ...input, soft: true });
-      if (ctx.fromPc || !ctx.agent?.id) return failure('A background command runs on its agent\'s own PC; run it there or without background.');
-      return runInBackground(shell, ctx, input);
+      const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env, why: args.why };
+      return args.background ? away ?? runInBackground(shell, ctx, input) : runCommand(shell, ctx, { ...input, soft: true });
     },
   });
 

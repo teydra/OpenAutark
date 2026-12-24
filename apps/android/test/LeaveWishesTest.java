@@ -3,7 +3,8 @@
 // the disk before the company goes, the company's row, name and key are gone from everything the app shows, the wish waits
 // for weeks with its own time, a process that ends in between finishes the deletion at the next start, a pairing with the
 // same company withdraws it, the company never comes along with another, and what ends a wish wipes its keys. And which
-// company of the list a leave named on the link on screen means (Companies.leftBy), and which companies stand behind.
+// company of the list a leave named on the link on screen means (Companies.leftBy), and which companies stand behind. And the
+// second kind, "Delete from this phone" (23.12.2026): told later with its old key, never in the way of the company's return.
 // Never: a phone, a connection (LeaveTellerTest) or the activity's wiring (LeaveTest).
 package com.teydralab.autark.android;
 
@@ -28,6 +29,7 @@ public final class LeaveWishesTest {
         joinedAgain();
         neverBackByItself();
         ends();
+        thisPhoneAlone();
         oneKey();
         named();
         System.out.println("LeaveWishesTest: " + checks + " checks passed");
@@ -108,7 +110,7 @@ public final class LeaveWishesTest {
         }
     }
 
-    /** What a PC offers along with another company (relay/MoreCompanies, or a pairing's extras) never brings it back while the wish is kept. */
+    /** What a PC gives along with another company (a pairing's extras) never brings it back while the wish is kept. */
     private static void neverBackByItself() {
         Phone phone = new Phone();
         String a = phone.rows().add(phone.a);
@@ -131,12 +133,25 @@ public final class LeaveWishesTest {
         wishes(phone).keep(a, phone.a, THEN);
         phone.rows().removeNow(a);
         long now = THEN;
-        for (int i = 0; i < 10; i++) wishes(phone).turnedAway(a, now + i * 60_000L);
+        List<String> pc = Arrays.asList(phone.a.pcs.get(0).fingerprint);
+        for (int i = 0; i < 10; i++) wishes(phone).turnedAway(a, pc, now + i * 60_000L);
         check(wishes(phone).due().size() == 1, "a PC that quits at that moment looks the same: ten times within an hour count as once");
-        wishes(phone).turnedAway(a, now += LeaveWishes.AWAY_GAP_MS);
+        wishes(phone).turnedAway(a, pc, now += LeaveWishes.AWAY_GAP_MS);
         check(wishes(phone).due().size() == 1, "twice: it stays");
-        wishes(phone).turnedAway(a, now + LeaveWishes.AWAY_GAP_MS);
+        wishes(phone).turnedAway(a, pc, now + LeaveWishes.AWAY_GAP_MS);
         check(phone.disk.get(LeaveWishes.KEY) == null, "three times, hours apart: the PCs removed this phone, the pairing is wiped");
+
+        // two PCs: one that turns the phone away may just not know it yet, or be a PC that left; the other still takes the wish
+        PhoneConnection.Pc one = phone.a.pcs.get(0), other = phone.b.pcs.get(0);
+        wishes(phone).keep(a, phone.a.withPcs(Arrays.asList(one, other)), THEN);
+        for (int i = 1; i <= 10; i++) wishes(phone).turnedAway(a, Arrays.asList(one.fingerprint), THEN + i * LeaveWishes.AWAY_GAP_MS);
+        check(wishes(phone).due().size() == 1, "one PC's refusals never end a wish another PC can still take");
+        for (int i = 11; i <= 13; i++) wishes(phone).turnedAway(a, Arrays.asList(other.fingerprint), THEN + i * LeaveWishes.AWAY_GAP_MS);
+        check(phone.disk.get(LeaveWishes.KEY) == null, "every PC turned it away: over");
+        wishes(phone).keep(a, phone.a, THEN);
+        phone.disk.put(LeaveWishes.KEY, phone.disk.get(LeaveWishes.KEY).replaceFirst("\\{", "{\"away\":2,\"awayAt\":1,"));
+        wishes(phone).turnedAway(a, pc, THEN);
+        check(wishes(phone).due().size() == 1, "a count from before each PC had its own starts again");
         wishes(phone).keep(a, phone.a, THEN);
         wishes(phone).tidy(THEN + LeaveWishes.KEEP_MS);
         check(wishes(phone).due().size() == 1, "a year is waited");
@@ -144,6 +159,65 @@ public final class LeaveWishesTest {
         check(wishes(phone).all().isEmpty(), "then nobody will come any more");
         phone.disk.put(LeaveWishes.KEY, "not json");
         check(wishes(phone).all().isEmpty() && wishes(phone).keep(a, phone.a, THEN), "a broken entry harms nothing");
+    }
+
+    /** "Delete from this phone": the goodbye of this phone alone is kept and told later, and the company can come back at any time. */
+    private static void thisPhoneAlone() {
+        Phone phone = new Phone();
+        String a = phone.rows().add(phone.a), b = phone.rows().add(phone.b);
+        check(wishes(phone).keepAlone(a, phone.a, THEN, "Teydra", "data:image/png;base64,AA", "Stani") && wishes(phone).alone(a), "kept");
+        check(wishes(phone).unfinished().size() == 1 && wishes(phone).again().isEmpty(), "until its deletion ran, the next start finishes it and nothing is offered");
+        check(forget(phone, a), "it goes from the phone, with no PC");
+        LeaveWishes.Wish due = wishes(phone).due().get(0);
+        check(due.id.equals(a) && due.alone && due.at == THEN && due.paired.seed.equals(phone.a.seed), "a PC hears it later");
+        Map<String, Object> gone = wishes(phone).gone(a);
+        check(Json.write(gone).equals(Json.write(Proofs.gone(phone.a, THEN))) && "dev_a".equals(gone.get("ref")), "it names this phone's entry, its key and the time, signed: " + gone.keySet());
+        LeaveWishes.Wish offered = wishes(phone).again().get(0);
+        check("Teydra".equals(offered.name) && "Stani".equals(offered.person) && offered.icon.endsWith("AA"), "what it is offered with again");
+        check(!wishes(phone).leaves(phone.a), "nothing keeps it away: a tap or a pairing brings it back");
+
+        // back before a PC heard the goodbye: it still goes out, for the old entry only
+        PhoneConnection.Paired again = new PhoneConnection.Paired(phone.a.relay, Crypto.b64url(Crypto.newSeed()), "dev_new", phone.a.pcs, phone.a.company);
+        String back = phone.rows().add(again);
+        check(wishes(phone).again().isEmpty() && wishes(phone).due().size() == 1, "it is not offered while it is here, and the old entry's goodbye still waits");
+        check(Json.write(wishes(phone).gone(a)).equals(Json.write(gone)) && wishes(phone).unfinished().isEmpty() && wishes(phone).gone(back) == null, "a late goodbye names the old entry and key, never the new one");
+        wishes(phone).told(a);
+        wishes(phone).tidy(THEN + 1);
+        check(phone.disk.get(LeaveWishes.KEY) == null && phone.rows().size() == 2 && phone.rows().current().seed.equals(again.seed), "told: it is over, the company stays");
+
+        // told while it is away: only the way back stays, for a year
+        wishes(phone).keepAlone(b, phone.b, THEN, null, null, null);
+        forget(phone, b);
+        wishes(phone).told(b);
+        wishes(phone).tidy(THEN + LeaveWishes.KEEP_MS);
+        check(wishes(phone).due().isEmpty() && wishes(phone).again().size() == 1 && wishes(phone).guests(phone.b).isEmpty(), "no PC is told again; it can come back");
+        phone.rows().add(phone.b);
+        check(phone.disk.get(LeaveWishes.KEY) == null, "back: nothing of it is left");
+        String c = phone.rows().currentId();
+        wishes(phone).keepAlone(c, phone.b, THEN, null, null, null);
+        forget(phone, c);
+        wishes(phone).told(c);
+        wishes(phone).tidy(THEN + LeaveWishes.KEEP_MS + 1);
+        check(wishes(phone).all().isEmpty(), "after a year it is no longer offered");
+
+        // left on all devices later: that wins, and is not offered
+        String d = phone.rows().add(phone.b);
+        wishes(phone).keepAlone(d, phone.b, THEN, null, null, null);
+        forget(phone, d);
+        String e = phone.rows().add(phone.b);
+        wishes(phone).keep(e, phone.b, THEN + 5);
+        check(wishes(phone).all().size() == 1 && !wishes(phone).alone(e) && wishes(phone).gone(e) == null, "one wish: the leave");
+        forget(phone, e);
+        check(wishes(phone).again().isEmpty() && wishes(phone).leaves(phone.b), "removed from the company: no way back by itself");
+
+        // a wish an older app kept has none of the new fields
+        Phone old = new Phone();
+        wishes(old).keep("c1", old.a, THEN);
+        check(!old.disk.get(LeaveWishes.KEY).contains("alone"), "its row is what it always was");
+        check(wishes(old).due().size() == 1 && !wishes(old).due().get(0).alone, "read as a leave on all devices");
+        wishes(old).keepAlone("c2", bare(old.b), THEN, null, null, null);
+        old.rows();
+        check(wishes(old).gone("c2") == null && wishes(old).again().isEmpty(), "a pairing that knows no company key signs no goodbye and offers no way back");
     }
 
     /** A second company a PC let this phone into has the same device key: the connection on screen lets the wish through its link. */

@@ -32,14 +32,18 @@ export async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
+/** The device a call comes from, whichever scope it has; none: this PC's own window or a program here. */
+const deviceOf = ({ scope }: HandlerContext): string | undefined => ('deviceId' in scope ? scope.deviceId : undefined);
+
 /**
  * 2.1.110: which phone asks for a sign-in, and whether its app can take the page's answer itself (`returns`). 2.1.101: whether it is
  * the phone this runtime runs in (`inside`): the page's answer then reaches the CLI by itself, in any browser there.
  */
 export function awayAsk(ctx: HandlerContext, o: Record<string, unknown>): { returns?: true; inside?: true; device?: string } {
-  if (ctx.scope.kind !== 'device') return {};
-  const device = ctx.scope.deviceId;
-  return { ...(optBool(o, 'returns') ? { returns: true as const } : {}), ...(ctx.services.devices?.self?.().caps?.onPhone === device ? { inside: true as const } : {}), device };
+  const device = deviceOf(ctx);
+  if (device === undefined) return {};
+  const returns = ctx.scope.kind === 'device' && optBool(o, 'returns');
+  return { ...(returns ? { returns: true as const } : {}), ...(ctx.services.devices?.self?.().caps?.onPhone === device ? { inside: true as const } : {}), device };
 }
 
 export function registerSignIns(table: HandlerTable): void {
@@ -57,7 +61,7 @@ export function registerSignIns(table: HandlerTable): void {
     const o = input(params);
     const code = text(o, 'code', { max: 4096 }); // never logged or echoed
     if (/[\u0000-\u001f\u007f]/.test(code)) bad('code', 'a code without control characters');
-    return ctx.services.accounts.loginCode?.(id(o), code) ?? notFound('Sign-in codes');
+    return ctx.services.accounts.loginCode?.(id(o), code, deviceOf(ctx)) ?? notFound('Sign-in codes');
   });
   table.add('accounts.loginReturn', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -66,7 +70,7 @@ export function registerSignIns(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.accounts.loginReturn?.(id(o), text(o, 'query', { max: RETURN_QUERY_MAX })) ?? notFound('Sign-in answers'); // never logged or echoed
+    return ctx.services.accounts.loginReturn?.(id(o), text(o, 'query', { max: RETURN_QUERY_MAX }), deviceOf(ctx)) ?? notFound('Sign-in answers'); // never logged or echoed
   });
   table.add('accounts.pendingLogin', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => (ctx.scope.kind === 'device' ? ctx.services.accounts.pendingLogin?.(ctx.scope.deviceId) : undefined) ?? null);
 }

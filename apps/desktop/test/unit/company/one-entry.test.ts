@@ -57,6 +57,26 @@ test('a phone installed again is one entry on every PC, with a new number, once 
   assert.equal(signed(a), 1, 'signed by the CEO\'s device: the old key stays out for good');
 });
 
+test('"Add to this device" on a phone the company still lists: its fresh key is one entry with the old one, once it links', async () => {
+  const { a, b } = await company();
+  const mark = await phone('one');
+  const old = await pair(a, { about: { mark } });
+  await link(a, old, mark);
+  await level(a, b);
+  later(HOUR, a, b);
+  await unlink(a, old);
+  const pub = phoneKeys().publicKey.export({ format: 'jwk' }).x!;
+  const info = { id: 'dev_freshfresh01', pub, kind: 'phone' as const, addresses: [], name: a.dev.numbers.device(old)!.name };
+  const grant = await a.dev.remote.linkPhone(info, { person: a.dev.numbers.user(1)!.name }, { mark });
+  assert.ok(grant, 'one tap');
+  await level(a, b);
+  const fresh = a.dev.numbers.deviceByKey(pub)!.n;
+  assert.deepEqual(phonesOf(a), [old, fresh], 'the old way in stays until the new one is in use');
+  later(1000, a, b);
+  await link(a, fresh, mark);
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [fresh], `${pc.dev.name}: one entry`);
+});
 test('the phone keeps the id it uses now when two entries become one, also when that is the older entry', async () => {
   const { a, b } = await company();
   const mark = await phone('one');
@@ -151,7 +171,51 @@ test('a PC that slept and notices a dead link late does not end the entry the ph
   const woken = await pairedTwice({ gap: 4 * MINUTE, noticed: true });
   assert.deepEqual(woken.listed, [[woken.used], [woken.used]], 'the one the phone left goes');
   const open = await pairedTwice({ gap: 4 * MINUTE, noticed: false });
-  for (const keys of open.listed) assert.ok(keys.includes(open.used), 'also while the dead link still looks open');
+  for (const keys of open.listed) {
+    assert.ok(keys.includes(open.used), 'also while the dead link still looks open');
+    assert.equal(keys.length, 2, 'the one whose link looks open stays too: it may be in use');
+  }
+});
+
+test('a phone installed again keeps its new entry while a PC still shows the old link as open', async () => {
+  const w = world();
+  const desk = await makePc(w, 'Desk', 'http://10.0.0.1:47812', { setUp: true });
+  const laptop = await makePc(w, 'Laptop', 'http://10.0.0.3:47812');
+  await join(laptop, desk);
+  const mark = await phone('one');
+  const old = await pair(laptop, { about: { mark } });
+  await link(laptop, old, mark); // this link dies, and the laptop does not notice
+  await level(desk, laptop);
+  later(HOUR, desk, laptop);
+  const fresh = await pair(desk, { about: { mark } });
+  await level(desk, laptop);
+  later(SETTLE_MS + 5 * MINUTE, desk, laptop); // the phone was offline since
+  await apart(desk, laptop);
+  await together(desk, laptop); // the laptop tells that the old one is linked
+  for (const pc of [desk, laptop]) assert.ok(phonesOf(pc).includes(fresh), `${pc.dev.name}: the new entry stays`);
+
+  await link(desk, fresh, mark);
+  await level(desk, laptop);
+  for (const pc of [desk, laptop]) assert.equal(row(pc, fresh)?.revokedAt, undefined, `${pc.dev.name}: and the phone links with it`);
+});
+
+test('two PCs from one copied disk stay two while both are linked', async () => {
+  const w = world();
+  const a = await makePc(w, 'Alpha', 'http://10.0.0.1:47812', { setUp: true });
+  const mark = await markOf('win32', 'the disk');
+  const one = await makePc(w, 'One', 'http://10.0.0.3:47812', { mark });
+  await join(one, a);
+  later(HOUR, a, one);
+  const two = await makePc(w, 'Two', 'http://10.0.0.4:47812', { mark });
+  later(2 * HOUR, two);
+  await join(two, a);
+  await level(a, one, two);
+  later(HOUR, a, one, two);
+  await apart(a, two);
+  await together(a, two);
+  await level(a, one, two);
+  assert.deepEqual(a.dev.numbers.devices().filter((device) => device.kind === 'pc').map((device) => device.ref),
+    [a, one, two].map((pc) => pc.dev.identity.deviceId));
 });
 
 test('two PCs whose clocks are minutes apart keep the entry the phone uses', async () => {
@@ -309,4 +373,35 @@ test('a sibling company ends the entry its phone never used, by its keys; one th
   await link(two, live);
   await level(one, two);
   assert.deepEqual(phonesOf(two), [alike, live], 'the leftover went, the other Pixel stays');
+});
+
+test('another phone took the place of one that never said its mark: a sibling company keeps the entry of the old one', async (t) => {
+  let second: Pc | undefined;
+  const two = await makePc(world(), 'Two', 'http://10.0.0.9:47812', { setUp: true });
+  const { app, siblings } = await account(t, two.dev, undefined, (key, mark, was) => second!.entries!.marks.sibling(key, mark, was));
+  second = two;
+  const one = await makePc(world(), 'One', 'http://10.0.0.1:47812', { setUp: true, siblings, app });
+  const mark = await phone('one');
+  const [keysOld, keysNew] = [phoneKeys(), phoneKeys()];
+
+  // an older app says no mark; its phone is listed in both companies and was never opened in the second one
+  const old = await pair(one, { keys: keysOld });
+  await link(one, old);
+  const waiting = await pair(two, { keys: keysOld });
+  await unlink(one, old);
+  later(HOUR, one, two);
+
+  // a new phone of the same model: "Replace the old …" was said in the first company, and only there
+  const fresh = await pair(one, { keys: keysNew, about: { mark }, replace: true });
+  assert.deepEqual(phonesOf(one), [fresh], 'replaced where the person said so');
+  const live = await pair(two, { keys: keysNew });
+  later(1000, one, two);
+  await link(two, live);
+  await link(one, fresh, mark);
+  await level(one, two);
+  later(SETTLE_MS + 1000, one, two);
+  await link(two, live);
+  await link(one, fresh, mark);
+  await level(one, two);
+  assert.deepEqual(phonesOf(two), [waiting, live], 'nobody took the old phone out of the second company');
 });

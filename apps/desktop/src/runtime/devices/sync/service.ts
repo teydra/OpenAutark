@@ -2,7 +2,8 @@
 // change list and the others pull it (feed.ts, pull.ts) – `feed.pull` and `feed.changed` on the mesh, `feed.pull` by RPC for
 // a phone or browser (rpc/handlers/receipts.ts). Beside it: the numbers lists (sync.lists), the wakes for agents that run
 // elsewhere (on feed.changed), the pieces of files ('sync.file'), another PC's paths, live runs, the side pane's positions.
-// Owns: this wiring. Never: decides who may have what (access.ts) or logs content.
+// firstPulled says when a PC that was off has what the person's other PCs changed meanwhile (accounts/monitor.ts waits for it).
+// Owns: this wiring and that wait. Never: decides who may have what (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
@@ -28,7 +29,7 @@ import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { isCeoPc } from './home.ts';
 import { DevicesRepo } from '../repo.ts';
 import { settleAll } from '../../company/rows.ts';
-import { errorText } from '../basics.ts';
+import { errorText, unref } from '../basics.ts';
 import { tellRemovals } from '../removals.ts';
 
 export interface SyncInput {
@@ -40,6 +41,20 @@ export interface SyncInput {
 }
 
 export interface Sync { stop(): void; core?: DeviceSync }
+
+const FIRST_PULL_MS = 10_000;
+
+/** After a start: until each of the user's own PCs was asked once for what is new, at most `ms` (one may be off); at once without any. */
+export function firstPulled(s: Pick<RuntimeServices, 'db'>, core: Pick<DeviceSync, 'onPulled'> | undefined, ms = FIRST_PULL_MS): Promise<void> {
+  const waits = new Set(new DevicesRepo(s.db).list().filter((device) => !device.self && device.kind === 'pc' && isCeoPc(s.db, device.id)).map(({ id }) => id));
+  if (!core || !waits.size) return Promise.resolve();
+  return new Promise((resolve) => {
+    const end = () => { clearTimeout(timer); off(); resolve(); };
+    const off = core.onPulled((peer) => { if (waits.delete(peer) && !waits.size) end(); });
+    const timer = setTimeout(end, ms);
+    unref(timer);
+  });
+}
 
 /** The change list and its peer methods; undefined while the numbers island is not wired. */
 export function startCore(s: RuntimeServices, register: SyncInput['mesh']['register'], tap?: WatcherTap): { core: DeviceSync; wakes: WakeHandOver; stop(): void } | undefined {

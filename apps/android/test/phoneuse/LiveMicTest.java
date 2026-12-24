@@ -18,7 +18,7 @@ public final class LiveMicTest {
         if (!ok) throw new AssertionError(what);
     }
 
-    private enum Kind { SOUND, ZEROS, NOTHING, BROKEN, REFUSED, STALLS, FALLS_SILENT }
+    private enum Kind { SOUND, ZEROS, NOTHING, BROKEN, REFUSED, STALLS, FALLS_SILENT, WAKES }
 
     /** One take over a row of recorders (the last kind repeats), on a clock that only a pause moves. */
     private static final class Take {
@@ -38,7 +38,7 @@ public final class LiveMicTest {
         int stopAtOpen;
         boolean heardAfterStop;
         private boolean stopped;
-        /** "Hey Autark"'s listener, not a take. */
+        /** "Hey Autark"'s listener, read seldom. */
         boolean listener;
         LiveMic mic;
 
@@ -61,7 +61,7 @@ public final class LiveMicTest {
                     if (kind == Kind.BROKEN) return -6;
                     if (kind == Kind.NOTHING || (kind == Kind.STALLS && now - from > 1_000)) return 0;
                     int ready = (int) Math.min(count, (now - from) * PER_MS - given);
-                    boolean silent = kind == Kind.ZEROS || (kind == Kind.FALLS_SILENT && now - from > 1_000);
+                    boolean silent = kind == Kind.ZEROS || (kind == Kind.FALLS_SILENT && now - from > 1_000) || (kind == Kind.WAKES && now - from < 60_000);
                     for (int i = 0; i < ready; i++) {
                         into[at + i] = (short) (silent ? 0 : next);
                         if (!silent) next = next % 20_000 + 1;
@@ -100,7 +100,7 @@ public final class LiveMicTest {
         deadAtStart();
         later();
         givesUp();
-        deafListener();
+        silenceEnds();
         stopped();
         wiring();
         System.out.println("LiveMicTest: " + assertions + " assertions passed");
@@ -146,23 +146,18 @@ public final class LiveMicTest {
         check(refused.mic.why().equals("could not be opened") && zeros.mic.why() == null, "the reason is kept for the log; a take on silence has none");
     }
 
-    /** Review of PR 837: Android hands a service that may not have the microphone digital silence. The listener heard
-     *  nothing then and stayed open, deaf, saying nothing – now it is lost after the tries, with its reason, closed. */
-    private static void deafListener() {
-        Take ear = new Take(120_000, Kind.ZEROS);
-        ear.listener = true;
-        ear.run();
-        check(ear.opens == 1 + LiveMic.TRIES && ear.lost == 1 && ear.open == 0, "a listener on silence: " + ear.opens + " recorders, lost " + ear.lost);
-        check("gave only silence".equals(ear.mic.why()), "its reason: " + ear.mic.why());
-        check(ear.now < 30_000, "given up within the tries, not at the end: " + ear.now);
-        Take heard = new Take(60_000, Kind.SOUND);
-        heard.listener = true;
-        heard.run();
-        check(heard.opens == 1 && heard.lost == 0 && heard.mic.why() == null, "a listener that hears is left alone");
-        Take quietRoom = new Take(60_000, Kind.FALLS_SILENT);
-        quietRoom.listener = true;
-        quietRoom.run();
-        check(quietRoom.opens == 1 && quietRoom.lost == 0, "a quiet room after sound is not a deaf microphone");
+    /** Run 51199462408 (23.12.2026): "Hey Autark"'s listener was closed for its silence and deaf for minutes after the sound
+     *  was back. The last recorder stays open, and hears what comes after a minute of zeros. */
+    private static void silenceEnds() {
+        for (boolean seldom : new boolean[] { false, true }) {
+            Take ear = new Take(120_000, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.WAKES);
+            ear.listener = seldom;
+            ear.run();
+            check(ear.opens == 1 + LiveMic.TRIES && ear.lost == 0 && ear.mic.why() == null, "silence is never a reason to close: " + ear.opens + " recorders, lost " + ear.lost);
+            check(ear.firstSound >= 60_000 && ear.firstSound < 69_000 + (seldom ? 5 * LiveMic.REST_MS : 0) && ear.ordered, "the sound that comes back is heard at once: " + ear.firstSound);
+        }
+        Take quietRoom = new Take(60_000, Kind.FALLS_SILENT).run();
+        check(quietRoom.opens == 1 && quietRoom.lost == 0, "nor after sound");
     }
 
     private static void stopped() {

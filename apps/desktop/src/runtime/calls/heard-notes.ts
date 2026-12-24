@@ -11,6 +11,7 @@ import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { noteCounts, type notedHere } from './call-peer.ts';
 import { callNotes, notedDevice } from './call-row.ts';
+import { phoneLegs } from './phone-legs.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
@@ -46,7 +47,9 @@ export class HeardNotes {
     const leg = placeOf(noted), newest = this.newest.get(leg);
     const late = newest !== undefined && !after(message, newest);
     if (newest && (newest.id === message.id ? !newest.open : late && (again || oneMaker(newest, message)))) return false;
-    const counts = noteCounts(s, message.conversationId, record, noted);
+    // a phone hung up on one PC leaves with every leg of it, also where the call names it on another PC only (phone-legs.ts)
+    const phone = record !== undefined && noted.left && noted.hungUp && phoneLegs(s, record, noted.device).length > 0;
+    const counts = phone || noteCounts(s, message.conversationId, record, noted);
     if ((counts || noted.left) && (!late || newest?.id === message.id)) this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
     return counts;
   }

@@ -10,7 +10,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Db } from '../../../src/runtime/db/database.ts';
 import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
+import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
 
 const CLI = fileURLToPath(new URL('../../../src/runtime/cli.ts', import.meta.url));
 const OWN = ['--attended', '--own', '--key-in', '--peer', 'self', '--name', 'S23 (Linux)', '--phone', 'dev_s23phoneapp'];
@@ -23,12 +25,12 @@ function folder(t: TestContext, seeded = true): string {
   return dir;
 }
 
-/** The app's side: `lines` go in as one write, `end` closes the pipe. */
-function start(dir: string, flags: string[], lines: unknown[] = []) {
+/** The app's side: `lines` go in as one write, `end` closes the pipe; `node` stands before the program. */
+function start(dir: string, flags: string[], lines: unknown[] = [], node: string[] = []) {
   const env = { ...process.env };
   delete env.WORKFORCE_TEST_DATA;
   delete env.AUTARK_JOIN;
-  const child = spawn(process.execPath, [CLI, '--data', dir, '--port', '0', '--relay', 'off', '--fake', '--resources', dir, '--ui', dir, ...flags], { env, windowsHide: true, timeout: 100_000 });
+  const child = spawn(process.execPath, [...node, CLI, '--data', dir, '--port', '0', '--relay', 'off', '--fake', '--resources', dir, '--ui', dir, ...flags], { env, windowsHide: true, timeout: 100_000 });
   let [out, err] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (text: string) => { out += text; });
   child.stderr.setEncoding('utf8').on('data', (text: string) => { err += text; });
@@ -68,11 +70,15 @@ test('the first start of a phone alone, everything written at once; the next sta
   }
   const company = (await first.heard('company')).company;
   assert.equal(typeof company, 'string');
-  // `awake` may come before it: "awake all day on mains" holds until the start has switched it off, for a joined phone too.
-  assert.deepEqual(first.said().filter((line) => !('awake' in line)).slice(0, 2).map((line) => Object.keys(line)), [['ready', 'port'], ['company']], 'today\'s order');
+  // `awake` may come before it: "awake all day on mains" holds until the start has switched it off, for a joined phone too. `due` does: the clock runs first.
+  assert.deepEqual(first.said().filter((line) => !('awake' in line) && !('due' in line)).slice(0, 2).map((line) => Object.keys(line)), [['ready', 'port'], ['company']], 'today\'s order');
   assert.equal(first.said().filter((line) => 'awake' in line).at(-1)?.awake ?? false, false, 'nothing works, so the phone may sleep');
+  await first.heard('due');
+  first.send({ due: true }); // the app's alarm: nothing is due, so it changes nothing and ends nothing
+  assert.ok(first.said().filter((line) => 'due' in line).every((line) => Object.keys(line).length === 1 && (line.due === null || Number.isInteger(line.due))), first.out());
   assert.ok(first.out().split('\n').filter((line) => line.includes('"grant"')).every((line) => line.startsWith('{"grant":')), 'the app knows the line by its beginning');
   assert.equal(await first.end(), 0);
+  assert.equal(first.said().filter((line) => 'due' in line).at(-1)?.due, JSON.parse(readFileSync(path.join(dir, 'next-due.json'), 'utf8')).at, 'the app hears what the file says');
   assert.equal(existsSync(path.join(dir, 'runtime.key')), false);
   const secret = Object.entries((grant.grant as { company: { key: Record<string, string> } }).company.key).filter(([name, value]) => name !== 'pub' && String(value).length >= 40).map(([, value]) => value);
   assert.ok(secret.length);
@@ -99,6 +105,72 @@ test('the first start of a phone alone, everything written at once; the next sta
   const fourth = start(dir, OWN, [{ key }, { phone }]);
   assert.equal(place(await fourth.heard('grant')), place(grant), 'the try with another key took nothing away');
   assert.equal(await fourth.end(), 0);
+});
+
+/** A phone that sleeps, as Node sees it: once `file` is there, the clock on the wall is an hour ahead and no timer set before that goes off any more
+ *  (they stand an hour behind). Until `file` is gone it sleeps: a timer set by what the start was still busy with waits too, as nothing runs on such a phone. */
+const slept = (file: string) => ['--import', `data:text/javascript,${encodeURIComponent(`
+  import { existsSync } from 'node:fs';
+  const { now } = Date;
+  let [ahead, asleep] = [0, false];
+  const look = setInterval(() => {
+    if (existsSync(${JSON.stringify(file)}) === asleep) return;
+    asleep = !asleep;
+    if (!asleep) return clearInterval(look);
+    ahead = 3_600_000;
+    console.error('[test] it slept for an hour');
+  }, 50).unref();
+  Date.now = () => now() + ahead;
+  for (const name of ['setTimeout', 'setInterval']) {
+    const real = globalThis[name];
+    globalThis[name] = Object.setPrototypeOf((run, ms, ...rest) => {
+      const set = ahead;
+      const timer = real((...given) => { if (set !== ahead) return; if (asleep) timer.refresh(); else run(...given); }, ms, ...rest);
+      return timer;
+    }, real);
+  }`)}`];
+
+test('the alarm begins the work that came due while the phone slept: the agent works, the person hears of theirs, and no timer did it', { timeout: 180_000 }, async (t) => {
+  const dir = folder(t);
+  const key = randomBytes(32).toString('base64');
+  const first = start(dir, OWN, [{ key }]);
+  await first.heard('company');
+  assert.equal(await first.end(), 0);
+
+  const now = Date.now();
+  const at = now + 900_000;
+  const db = new Db(path.join(dir, 'workforce.db'));
+  const manager = db.get<{ id: string }>('SELECT id FROM agents')!.id;
+  const row = { kind: 'todo', notes: '', status: 'open', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: now, updatedAt: now, at } as const;
+  new TaskRepo(db).insert({ ...row, id: 'task_agents', title: 'Read the morning list', assigneeKind: 'agent', assigneeId: manager });
+  new TaskRepo(db).insert({ ...row, id: 'task_persons', title: 'Call Paul', assigneeKind: 'human' });
+  db.close();
+
+  const asleep = path.join(dir, 'asleep');
+  const phone = start(dir, OWN, [{ key }], slept(asleep));
+  await phone.heard('company');
+  const of = (what: string) => phone.said().filter((line) => what in line).map((line) => line[what]);
+  assert.equal(of('due').at(-1), at, 'the app hears the time');
+  const before = of('awake').length;
+  writeFileSync(asleep, '');
+  for (const until = Date.now() + 10_000; !phone.err().includes('it slept for an hour');) {
+    assert.ok(Date.now() < until, 'the clock did not move');
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
+  // Something still under way looks at the clock, as the end of a slow start does (GitHub, 23.12.2026: the work began by it, before the alarm).
+  phone.send({ phone: { id: 'dev_s23phoneapp', name: 'S23', pub: b64url(rawPublic(generateEd25519().publicKey)), mark: 'a1b2' } });
+  await phone.heard('grant');
+  await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+  assert.equal(of('awake').length, before, 'without the alarm nothing begins');
+  assert.doesNotMatch(phone.err(), /\[notify\] Due/);
+  phone.send({ due: true });
+  assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works, and every timer still stands');
+  for (const until = Date.now() + 10_000; !/\[notify\] Due: Call Paul/.test(phone.err());) {
+    assert.ok(Date.now() < until, 'the person hears of theirs, by the alarm too');
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
+  rmSync(asleep);
+  assert.equal(await phone.end(), 0);
 });
 
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {

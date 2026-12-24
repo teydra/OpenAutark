@@ -1,0 +1,258 @@
+// "Add to this device" on a PC under load (23.12.2026; runtime/remote/follow-lock.ts): the tap waits as long as the company can
+// still start, says so meanwhile, and a second tap waits with the first; a start that really failed ends at once and leaves
+// no folder; what a restart broke off is tidied away. Two made-up PCs (account-rig.ts) on a clock of their own.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { heldSince, lockOf, takeLock, type Time } from '../../../src/runtime/remote/follow-lock.ts';
+import { FOLLOW_FILE, addingHere, claimByHand } from '../../../src/runtime/remote/profile-pc.ts';
+import { FIRST, Phone, SHOP, WINERY, hasMark, listed, loopback, twoPcs, type Pc } from './account-rig.ts';
+
+const NOT_NOW = /could not be added now/;
+interface Deps { startMs?: number; time?: Time; open(input: { id: string | null; create?: boolean }): Promise<unknown>; remove?: unknown }
+const depsOf = (pc: Pc, dir: string): Deps => (pc.offers(dir) as unknown as { deps: Deps }).deps;
+
+/** This PC starts a company only `after` ms on the clock here, and its app is too busy to answer `open` in time. `look` runs once on the way. */
+function slowly(pc: Pc, dir: string, after: number, look?: () => Promise<void>): { at(): number } {
+  const deps = depsOf(pc, dir);
+  let clock = 0;
+  let due: { at: number; run(): Promise<unknown> } | undefined;
+  let looked = look;
+  delete deps.startMs;
+  deps.open = async (input) => {
+    due = { at: clock + after, run: () => pc.run(pc.dir(input.id), input.create ? { setUp: false } : {}) };
+    throw new WorkforceError('timeout', 'The app did not answer (company.open).');
+  };
+  deps.time = {
+    now: () => clock,
+    wait: async (ms) => {
+      if (due) clock += ms; // it stands still once the company starts: what is real here takes real time
+      if (due && clock > after / 2) { const once = looked; looked = undefined; await once?.(); }
+      if (due && clock >= due.at) { const { run } = due; due = undefined; await run(); }
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    },
+  };
+  return { at: () => clock };
+}
+
+test('a company that needs two minutes to start is still added; meanwhile the list says so and a second tap waits with the first', async () => {
+  const { two, a2Dir, b } = await twoPcs('slow');
+  let second: Promise<unknown> | undefined;
+  const clock = slowly(two, a2Dir, 120_000, async () => {
+    const list = await two.list(a2Dir);
+    assert.equal(typeof list[SHOP]?.adding, 'number', 'a page opened anew sees that it is on its way');
+    assert.equal(list[WINERY]?.adding, undefined);
+    second = two.offers(a2Dir).addHere(b);
+  });
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ok: true, id: 'company-2' });
+  assert.ok(clock.at() >= 120_000, `it waited: ${clock.at()}`);
+  assert.deepEqual(await second, { ok: true, id: 'company-2' }, 'the same company, no error and no second folder');
+  assert.deepEqual(two.ids(), [null, 'company-2']);
+  assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY]);
+});
+
+test('a phone\'s tap waits too while the PC starts the company it asked for', async () => {
+  const { one, a1, a1Dir, c } = await twoPcs('slow-phone');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  const clock = slowly(one, a1Dir, 120_000);
+  assert.ok('grant' in await phone.tap(one, a1Dir, c));
+  assert.ok(clock.at() >= 120_000);
+});
+
+test('a phone taken out while the PC starts the company it asked for gets into neither', async () => {
+  const { one, a1, a1Dir, c } = await twoPcs('slow-phone-out');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  slowly(one, a1Dir, 120_000, async () => { a1.company.remove(Phone.pub(phone.keys.get(a1.company.keys.pub()!)!)); });
+  const added = await phone.tap(one, a1Dir, c);
+  assert.ok('error' in added, JSON.stringify(added));
+  assert.deepEqual(listed(a1, 'phone'), []);
+  assert.deepEqual(listed(one.dev('company-3'), 'phone'), []);
+});
+
+test('the folder of an add is nobody else\'s while it runs: nothing is set up or joined in it by hand', async () => {
+  const { two, a2Dir, b } = await twoPcs('by-hand');
+  let looked = false;
+  slowly(two, a2Dir, 120_000, async () => {
+    const app = two.app(two.dir(two.ids()[1]!));
+    assert.equal(addingHere(app), true, 'its first run shows the waiting card');
+    assert.throws(() => claimByHand(app), /being added here right now/);
+    looked = true;
+  });
+  const { id } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.ok(looked);
+  const app = two.app(two.dir(id));
+  assert.equal(addingHere(app), false);
+  claimByHand(app);
+  assert.equal(two.key(id), b, 'the company that was tapped is in it');
+});
+
+test('a folder left by an add that broke off is the person\'s once they use it by hand: no later add takes or removes it', async () => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-left');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  assert.equal(addingHere(app), false, 'its own first run shows again');
+  claimByHand(app);
+  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), false);
+  await two.offers(a2Dir).tidyNow();
+  const { id } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.notEqual(id, left);
+  assert.equal(hasMark(two, left), false);
+});
+
+test('a folder the person takes by hand in the moment the tidying looks at it stays', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-tidy');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  let taken = false;
+  const real = fs.existsSync;
+  t.mock.method(fs, 'existsSync', (file: string) => { // after the tidying read the mark, before it holds the lock
+    if (!taken && file === path.join(app.dataDir, REMOVED_FILE)) { taken = true; claimByHand(app); }
+    return real(file);
+  });
+  syncBuiltinESMExports();
+  try { await two.offers(a2Dir).tidyNow(); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(taken);
+  assert.ok(two.ids().includes(left), 'the folder is theirs');
+  assert.equal(hasMark(two, left), false);
+});
+
+test('the add ends in the moment the person takes its folder by hand: no error of the file system reaches them', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-ends');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const app = two.app(two.dir(two.ids()[1]!));
+  const mark = path.join(app.dataDir, FOLLOW_FILE);
+  assert.equal(existsSync(mark), true);
+  let ended = false;
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof real>) => { // after its mark was read, before the lock is held
+    if (!ended && String(args[0]).endsWith('.lock')) { ended = true; rmSync(mark); }
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  try { claimByHand(app); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(ended);
+  assert.equal(addingHere(app), false);
+});
+
+test('the mark of an add cannot be read or taken off now: the folder is not set up by hand, or it would be tidied away later with what is in it', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-busy');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const app = two.app(two.dir(two.ids()[1]!));
+  for (const call of ['readFileSync', 'unlinkSync'] as const) {
+    const real = fs[call] as (...args: unknown[]) => unknown;
+    t.mock.method(fs, call, ((...args: unknown[]) => {
+      if (String(args[0]).endsWith(FOLLOW_FILE)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return real(...args);
+    }) as never);
+    syncBuiltinESMExports();
+    try { assert.throws(() => claimByHand(app), /using this company's folder right now/, call); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+    assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
+  }
+  claimByHand(app); // free again
+  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), false);
+});
+
+test('a folder the tidying removed while it started is not set up by hand: what is done in it would go to the bin', async () => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-late');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  deps.remove = async ({ id }: { id: string }) => { writeFileSync(path.join(two.dir(id), REMOVED_FILE), '{}'); }; // it still starts: nothing ends it, the bin waits
+  try { await two.offers(a2Dir).tidyNow(); } finally { deps.remove = remove; }
+  assert.throws(() => claimByHand(app), /was removed from this PC/);
+  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
+  rmSync(path.join(app.dataDir, FOLLOW_FILE));
+  assert.throws(() => claimByHand(app), /was removed from this PC/, 'also without the mark of the add');
+});
+
+test('a folder that holds a company is never used for another one, also with a mark that was left in it', async () => {
+  const { two, a2Dir, b, c } = await twoPcs('held');
+  const { id: winery } = await two.offers(a2Dir).addHere(c) as { id: string };
+  writeFileSync(path.join(two.dir(winery), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST }));
+  const { id: shop } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.notEqual(shop, winery);
+  assert.deepEqual([two.key(winery), two.key(shop)], [c, b]);
+  assert.equal(hasMark(two, winery), false);
+});
+
+test('a start that really failed ends the tap at once and leaves no folder', async () => {
+  const { two, a2Dir, b } = await twoPcs('no-start');
+  const deps = depsOf(two, a2Dir);
+  const clock = slowly(two, a2Dir, 1e9);
+  const slow = deps.open;
+  deps.open = async () => { throw new WorkforceError('unavailable', 'The company could not start.'); };
+  await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW);
+  assert.equal(clock.at(), 0, 'nothing to wait for');
+  assert.deepEqual(two.ids(), [null]);
+
+  deps.open = async (input) => { writeFileSync(path.join(two.dir(input.id), REMOVED_FILE), '{}'); return slow(input); };
+  await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW);
+  assert.ok(clock.at() < 1000, 'its folder was removed meanwhile');
+
+  deps.open = slow;
+  await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW, 'one that never runs has five minutes');
+  assert.ok(clock.at() >= 300_000 && clock.at() < 310_000, `${clock.at()}`);
+  assert.deepEqual(two.ids(), [null]);
+});
+
+test('a restart in the middle: the lock of a process that is gone holds nobody up, and no empty company stays', async () => {
+  const { two, a2Dir, b, b1Dir, c } = await twoPcs('restart');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const [, left] = two.ids();
+  const lock = lockOf(two.companies.dir, b);
+
+  two.busy = two.dir(left!); // it starts just now: what it holds cannot be read, but its mark says which company it is for
+  assert.deepEqual(Object.keys(await two.list(a2Dir)).sort(), [SHOP, WINERY].sort());
+  assert.equal((await two.offers(a2Dir).addHere(c) as { ok?: true }).ok, true, 'another company is added meanwhile');
+  await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW, 'the same one not twice');
+  await two.offers(a2Dir).tidyNow();
+  assert.ok(existsSync(two.dir(left!)) && !hasMark(two, left!), 'and nothing unread goes');
+  two.busy = undefined;
+
+  assert.equal(takeLock(lock), true); // an add runs
+  await two.offers(a2Dir).tidyNow();
+  assert.equal(hasMark(two, left!), false);
+  writeFileSync(lock, JSON.stringify({ pid: 999_999_999 })); // its process is gone
+  assert.equal(heldSince(lock), undefined);
+  await two.offers(a2Dir).tidyNow();
+  assert.ok(hasMark(two, left!));
+  assert.equal(existsSync(lock), false);
+  assert.equal(two.ids().length, 2, 'only what joined is left');
+
+  const added = await two.offers(a2Dir).addHere(b) as { id: string };
+  writeFileSync(path.join(two.dir(added.id), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST })); // it joined, and its mark was left
+  await two.offers(a2Dir).tidyNow();
+  assert.equal(hasMark(two, added.id), false, 'a company that joined stays');
+});

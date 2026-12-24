@@ -5,6 +5,7 @@
 // phone app itself (secure transport, a phone row with its key); so are phoneUse.agents – the phone's own switch
 // "Agents may work on this phone", which the phone holds by itself (Android AgentsHere) and the devices list shows –,
 // phone.forget – the phone app removes its own row (its Forget) – and phone.leave (its person leaves the company everywhere).
+// These two also serve another user's phone (a member's, or another CEO's, on a CEO's PC): it ends itself there as well.
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
 // Owns: param checks. Never: drives the phone or decides what it does.
@@ -28,11 +29,21 @@ import type { RuntimeServices } from '../../contracts.ts';
  * http, never becomes a phone here – phone.act sends resolved secrets to the attached phone.
  */
 function deviceOf(ctx: HandlerContext): string {
-  const refuse = () => { throw new WorkforceError('forbidden', 'Only the phone app itself attaches for phone use.'); };
-  if (ctx.scope.kind !== 'device' || ctx.scope.secure !== true) return refuse();
-  const record = new DevicesRepo(ctx.services.db).get(ctx.scope.deviceId);
-  if (!record || record.revokedAt || record.kind !== 'phone' || !record.publicKey) return refuse();
-  return ctx.scope.deviceId;
+  return appOf(ctx, false).id;
+}
+
+/** The phone app itself, whoever of the company it belongs to: what it does here ends its own row or its own person's stay, nothing else. */
+function ownPhoneOf(ctx: HandlerContext): DeviceRecord & { publicKey: string } {
+  return appOf(ctx, true);
+}
+
+/** `others`: another user's phone counts too. */
+function appOf(ctx: HandlerContext, others: boolean): DeviceRecord & { publicKey: string } {
+  const { scope } = ctx;
+  const phone = scope.kind === 'device' || (others && scope.kind === 'person') ? scope : undefined;
+  const record = phone?.secure === true ? new DevicesRepo(ctx.services.db).get(phone.deviceId) : undefined;
+  if (!record?.publicKey || record.revokedAt || record.kind !== 'phone') throw new WorkforceError('forbidden', 'Only the phone app itself attaches for phone use.');
+  return { ...record, publicKey: record.publicKey };
 }
 
 /**
@@ -146,31 +157,34 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  // "Forget this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
+  // "Delete from this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
   // list carries the removed row to my other devices). The answer goes out before the removal closes the phone's connection
   // (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
-  table.add('phone.forget', { agent: 'setup', params: {
+  table.add('phone.forget', { agent: 'setup', person: 'member', personSecure: true, params: {
     type: 'object',
-    description: 'The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company.',
-    properties: {},
+    description: 'The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the company. gone: its signed goodbye.',
+    properties: { gone: { type: 'object' } },
     additionalProperties: false,
-  } }, async (_params, ctx) => {
-    const deviceId = deviceOf(ctx);
+  } }, async (params, ctx) => {
+    const phone = ownPhoneOf(ctx);
     const result = { ok: true as const };
     const { replyNow } = ctx;
-    await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
+    // 23.12.2026: its goodbye goes on to my other PCs, and says later that the phone went by itself (company/gone.ts)
+    if (params?.gone !== undefined && await ctx.extras.company.phoneGone(phone.publicKey, params.gone)) { replyNow?.(result); return result; }
+    await ctx.extras.pwa.revoke(phone.id, replyNow && (() => replyNow(result)));
     return result;
   });
 
-  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
-  // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
-  table.add('phone.leave', { agent: 'setup', params: {
+  // 21.12.2026: "Remove <person> from <company>" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
+  // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone). A phone that was given to
+  // another person is refused without `at`, or with one from before that: the wish may be of whoever had it before.
+  table.add('phone.leave', { agent: 'setup', person: 'member', personSecure: true, params: {
     type: 'object',
-    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
+    description: 'The paired phone itself: its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
     properties: { at: { type: 'integer', minimum: 0 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
-    const key = new DevicesRepo(ctx.services.db).get(deviceOf(ctx))!.publicKey!; // deviceOf: a phone row with its key
+    const key = ownPhoneOf(ctx).publicKey;
     const result = { ok: true as const };
     const { replyNow } = ctx;
     await ctx.extras.company.leaveForPhone(key, () => replyNow?.(result), params?.at);

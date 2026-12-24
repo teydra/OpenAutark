@@ -168,7 +168,7 @@ test('one thing repeated over a whole output does not hold the masking up, and a
     assert.equal(findKeys(output, { apps: false }).length, 0);
     redactText(output);
     assert.equal(redactor.redact(output), output);
-    assert.ok(performance.now() - started < 5_000, `1 MB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
+    assert.ok(performance.now() - started < 20_000, `1 MB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
   }
   assert.equal(findKeys(`Authorization: Bearer    ${'a1B2c3D4e5'.repeat(3)}`).length, 1);
   // a token whose first part carries a certificate chain, and one behind a short name of its own

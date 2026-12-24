@@ -118,8 +118,9 @@ the workspace of every company but the first is `<data>/workspace`, and `AUTARK_
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
 `folderOf`), so two companies of the same name are told apart. The profile menu (`ui/shell/ProfileMenu.tsx`, desktop)
-lists the companies (the label from the profile's company or name, the folder under a name another company shares),
-"New company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
+lists the companies (the label from the profile's company or name, under it only the person's name; two of the same name
+get no folder or number, their logos tell them apart); its plus offers "New company", "Connect to an existing company" and
+"Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
 first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
 `ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
@@ -129,7 +130,10 @@ company quits on a loopback request, and the sweep – after its runtime ended �
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
 removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
 and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+typed. **Delete from this device** also takes the device off the company's list (2.1.181, `runtime/company/gone.ts`): it signs a
+goodbye for its own row, hands it to a linked PC, and with none online leaves it as a parcel beside the companies; a goodbye
+ends only the row it names, never a person, and one that comes late never meets the row of a device added again.
+**Remove <person> from <company>** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
 devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
 so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
 leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
@@ -139,8 +143,11 @@ share one updater (18.12.2026, `updates/update-share.ts` over the local socket o
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
 when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
 has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
-most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
-streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
+most every 15 min), 30 s after a wake and every 6 h in the background, every hour with beta versions on (failed checks back
+off to 30 min and log once per streak; `updates/update-service.ts`, 30.11.2026); also while an update is ready, and once more
+right before the automatic restart, so a newer version takes its place. That restart (`updates/restart-gate.ts`, 23.12.2026)
+waits for the person as long as they use the PC, are in a call or type on any device (`compose/restart-readiness.ts`), and for
+agents at work at most 15 min: then their turns end cleanly and go on after the start; a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
 their linked PCs. The PC's one install has one channel: betas when any running company wants them, so the checking company
@@ -742,7 +749,13 @@ ends its turn with the call where the engine can; `end: "wake"` wakes the origin
 its next step or turn. The choice is the row's `notify`, which starts as the origin's wish (`agents.split` `notify`), so it
 survives a restart; plain last words follow that wish. A part that did not finish always wakes, and so does the group's last
 end (one wake with the counts). The origin calls a working part back early with `agents.split_tell {to: n, end}`: the part
-reads at its next step that it ends now with what it has. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+reads at its next step that it ends now with what it has. **A part's background command reports to that part**
+(`splits/commands.ts`, 2.1.177), never to the agent's main turn: at work it reads the end at its next step; with its turn
+over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
+ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
+result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
+keeps this over a restart. A cloud job a part started has such a row too and the same rules; since it runs on while Autark is off, a restart
+leaves the row as running and its real end comes later (`settle` compares rows and jobs once both are back). The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1007,7 +1020,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
 * **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
-  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
+  the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
+  text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
   go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
   hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
@@ -1209,6 +1224,16 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
+  - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
+    teammates (`knowledge/saved-runs.ts`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
+    take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
+    and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
+    task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
+    (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
+    whole, its output from the stored copy. A colleague's run shows its calls to the shell, files and the web whole
+    (`OPEN_TOOLS`); of every other call, also one of a new tool, only where it went: what it read or wrote there may be
+    for that agent alone.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
@@ -1593,9 +1618,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
-  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. And between two PCs that are
-  apart: an agent changes the value on one while the person marks or edits that account on the other; the account row is taken
-  whole and the newer one wins, so mark and yes then stand on the agent's value (3.1.42: the yes names the value's version).
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. Between two PCs that were apart
+  the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
+  about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
+  0.3.76-beta.7 counts nothing, so its newer row still brings them whole.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1612,7 +1638,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
+  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
+  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
+  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
@@ -1823,7 +1852,7 @@ that order, `tools/builtin/chat-update.ts`), `tasks.save`/`list`/`remind` (§4.3
 `knowledge.*`,
 `references.*`, `skills.*`, `modes.*`, `models.list`/`models.set`, `decide`, `files.*` and `shell.exec` (any absolute
 path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`, `spaces.*`, `app.status`,
-`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`,
+`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`/`devices.remove`,
 `companies.list`, `app.<connector>.<tool>`, `tools.find`/`tools.call`.
 
 **Web search** has two paths. The engines' own search comes first: Codex agent threads run with `web_search = "live"`
@@ -2083,8 +2112,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   **Link trust = the devices list** (`trust.ts`): a handshake succeeds when the other key is in my list and not removed; a
   device I have not heard of shows its own list row, signed by a device of my list that may bring it, and is taken. **Authority**
   (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept), renames itself and sets its
-  own switch "Agents may work on this device"; roles, managers of existing users and **removals** are taken only from a CEO
-  user's device. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
+  own switch "Agents may work on this device"; roles and managers of existing users are taken only from a CEO user's
+  device. **Removals** are taken from every device whose user is in the company, for any other device, a CEO's too (Stanislaus
+  23.12.2026: they trust each other). PCs before 0.3.76-beta.8 take one only from a CEO's device, so a CEO's PC signs a
+  member's removal again when it hears of it, and the older ones follow. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
   themselves (`addsOwn`). The entry of a device not held here is taken only from who may bring it – by the lists, the sync
   or a row in a hello (`mayPlace`). Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
@@ -2103,7 +2134,20 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
-  `devices.list` also shows `meetingServer` (connected | connecting | off).
+  `devices.list` also shows `meetingServer` (connected | connecting | off). They take a device out with `devices.remove {n}`
+  (`devices/remove-tool.ts`, gate `setup`), which goes the way of the page's Remove (`devices/remove.ts`: the PC inside a
+  phone's app goes with the phone, a browser without a key loses its token); the PC that answers asks a linked PC of the
+  company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
+  own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
+* **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
+  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
+  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
+  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
+  person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
+  (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
+  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
+  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
@@ -2139,8 +2183,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
   or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
-  kept folders; the job's agent is woken once at its end, and until then the job counts as its task's coming wake
-  (`tasks/ownership.ts`). Limits: 25 MB in, 5 MB out, no live screen.
+  kept folders; the job's agent is woken once at its end, or the part of it that started the job reads it (`splits/commands.ts`), and until then the job counts as its task's coming wake
+  (`tasks/ownership.ts`), except one that a finished part left running. Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
@@ -2200,7 +2244,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   version floor): a device registers with its company certificate, the server derives the Company ID and groups presence by
   company, finds devices under the Company ID and under the Personal IDs a device answers for (its user's; on a CEO user's
   device every user's, ≤ 256), and gives removed fingerprints (sent with the hello) no presence; pairing messages stay sealed
-  end to end. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
+  end to end. **Numbers of people** (23.12.2026, `numbers.ts`, `asks.ts`; off without `RELAY_NUMBERS_ACCOUNT`): a device takes a
+  9-digit number that follows from its person's root key, proves with a chain of signatures that it belongs to that person,
+  and is found under the number on a connection of its own; new devices ask it to be let in, the server only passes the
+  messages on. Stored (Firestore, `number-store.ts`): number, hash of the root key, state. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
@@ -2462,7 +2509,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
-  the meeting server's tunnel; `phone.forget` revokes its own row.
+  the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
   `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2577,11 +2624,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   of the company (`devices/phones/whose.ts`, by user number): `device` on that user's own PCs, `person` with the role
   'ceo' on another CEO's. The founder's phone has no scope on another CEO's PC, and with several CEOs a phone whose user
   is unknown has none anywhere: it is refused there as not connected (never as removed), keeps the company and goes to
-  the next PC. Links, device tokens, open connections and notifications all ask that one place. Methods registered with `person: 'ceo'` (`rpc/table.ts`;
+  the next PC. Links, device tokens, open connections and notifications all ask that one place. `devices.list` (this company's
+  devices, without the wake key) and `devices.revoke` are `person: 'member'` over a secure transport: every user of the
+  company, for its devices only. Methods registered with `person: 'ceo'` (`rpc/table.ts`;
   `personSecure` where a person reaches a method only over a secure transport; the one handlers in `rpc/handlers/org.ts`:
   `agents.templates/instructions/create/update/archive/restore`, `rpc/handlers/people.ts`:
-  `people.save/revoke/remove/removeDevice/audit/chats`; `devices.list` reads this company's devices without the wake
-  key) act on members only – never the owner's row,
+  `people.save/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
   another CEO's or their own – and keep off the setup of the owner's personal agents (`access.ts` `ownersOwnAgent`). A
   CEO reads every company chat – all but app-owned chats, people's own and the owner's own (alone or with one other;
   bridged `ext:` contacts do not count; one that grew into a group only from the third member's join, `companySince`) –
@@ -2644,7 +2692,8 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. Sound and pictures of a call that find no direct way go through a media relay (TURN) the server's operator names; the
+source. Sound and pictures of a call that find no direct way go through a PC of the company (`runtime/calls/relay`; off on a PC
+with `devices.meetingRelay: false`), else through a media relay (TURN) the server's operator names; for that one the
 server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`): to a device
 of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
 (`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
@@ -2876,6 +2925,16 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  `call.show` fills the agent's picture (22.12.2026): its look until then, one screen, window, area, image or video after.
+  Who may is who the people see there: an agent that is in, in a meeting also one that listens (`agentSeen`, `live/call-people.ts`).
+  `calls/pictures.ts` holds one picture per agent and call as a leg of its own, `picture-<agentId>` (`shared/model/picture-leg.ts`:
+  nobody's device, so no row, roster or recording counts it); `call-peer.ts` links it with every device in any kind of call,
+  phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
+  captures (`main/capture-source.ts`, shared with `call.outside`) and sends it as an ordinary participant's video; without a
+  source there is no window and no traffic. It ends with the video, the shown window, the agent's place in the call, the call,
+  or a person's Stop (signal `stop`). A video's sound goes to everyone in the call, also into an outside meeting the call has
+  joined; the picture itself does not go there. A bridge to another service reads it per agent among the call's members
+  (`bridge-page.ts`).
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
   takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
   wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.
@@ -2917,8 +2976,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       `phoneuse/BubblePull.java`). One bubble at a time.
     * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
       and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
-      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder), else by the
-      PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
+      at a link to a PC while it has less than five of its ten days left, `upToDate`; it goes with every Forget, before the
+      journal ends, when a pinned PC says `{t:'removed'}` before it closes the link (`phones/link.ts`: the phone has no access
+      there any more; with `gone:true` the company let it go, and the app says so: `RemovedMark.java`), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
@@ -2943,7 +3004,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 ## 10. Browser, the global pane and the areas
 
 **The person's browser** (desktop only): `main/workspace-browser.ts` hosts native website tabs
-(`WebContentsView`) in a separate persistent session – sandboxed, no preload, no Node, no runtime access. Tabs live in
+(`WebContentsView`) in a separate persistent session – sandboxed, no Node, no runtime access; their preload (`preload/site.ts`) only refuses a passkey window nobody clicked for. Tabs live in
 spaces in `<data>/side-tabs.json` (`workspace-tabs.ts`: `{version:2, spaces:{global, "chat:<id>", "agent:<id>"}}`;
 main reloads it when an AI or an editor writes it; a tab not shown is only an entry until used). **One shown tab per
 space** (`workspace-shown.ts`): the global pane, a chat's area and an agent's area each show their own native page at
@@ -3293,8 +3354,9 @@ area). On the phone, files open with the system app.
   split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
   most every 2 s, `useRunItems`).
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
-  the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`: the
-  companies, "New company", "Import a company", Settings – §3), plan quotas, update. Command palette: Ctrl/Cmd+K.
+  the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`, one menu for PC and phone: the user bar with
+  picture, name and gear, the plus for another company, the companies, Settings – §3; the gear shows `AccountView.tsx` in
+  their place: change picture and name, the own devices), plan quotas, update. Command palette: Ctrl/Cmd+K.
 * **Team** (`ui/team`): the Team page's second line per agent is its role and "· N reports" (`model.ts`
   `structureLine`; the sidebar and the phone's Team tab keep the live line); people who never joined sit in the
   sidebar's closed "Invited (n)" fold before Archived (§8); Add › Person opens the Add person page (§8).
@@ -3576,7 +3638,7 @@ All commands run in `code/apps/desktop`.
 | Bundle everything into `app/` | `npm run build` |
 | Start the desktop app | `npx electron .` (demo engine and an isolated profile: `WORKFORCE_FAKE_ENGINE=1 WORKFORCE_TEST_DATA=<dir>`) |
 | Headless runtime | `node app/runtime-cli.mjs --data <dir> [--port n] [--fake] [--log] [--peer lan\|tailscale\|off]` – prints `{port, token}` |
-| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
+| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |

@@ -2,9 +2,12 @@
 // {t:'left', left, rows, told} as the first and only one of a tunnel, sealed to this PC's box key like every tunnel text) and
 // this PC's answer {t:'leftHeard'}, sent once it keeps the leave. Who brings it does not count: the leave is signed by a
 // device of its person and names the devices it means (runtime/company/leave.ts).
+// 23.12.2026: the same frame brings the goodbye of a single device (runtime/company/gone.ts) in `left`; an older PC does not
+// know it, takes nothing and gives no answer.
 // Owns: this frame, its answer and hearing one. Never: decides whether a leave is trusted, or acts on it.
 
-import type { Leave, SignedRow } from '../../../shared/company/index.ts';
+import type { SignedRow } from '../../../shared/company/index.ts';
+import type { Parting } from '../../company/parcels.ts';
 import type { SocketLike } from '../channel.ts';
 
 export const LEFT_HEARD = 'leftHeard';
@@ -16,7 +19,7 @@ const CLOSE_MS = 10_000;
 export interface Carried { left: unknown; rows?: unknown; told?: unknown }
 
 /** The frame that brings `leave`; `rows` are left out where they do not fit (they help only a PC that does not know the signer). */
-export function carryFrame(leave: Leave, rows: readonly SignedRow[], told: readonly string[]): string {
+export function carryFrame(leave: Parting, rows: readonly SignedRow[], told: readonly string[]): string {
   const frame = JSON.stringify({ t: 'left', left: leave, rows, told });
   return frame.length <= MAX_FRAME ? frame : JSON.stringify({ t: 'left', left: leave });
 }

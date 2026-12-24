@@ -13,9 +13,11 @@
 // (REMOVED_FILE) keeps it out of every list and start until then; the first one may go too once another exists – a plain
 // start then opens the next one (main/company-remove.ts). companies.export writes a backup plus its secrets file into a
 // chosen folder, companies.import makes such an export a new company here (runtime/portability/company.ts).
-// Owns: the id and folder rules (the logins and person-memory folders beside the companies are none), the label and name rules, the runtime.json
-// rule, the removal mark's name and the methods' contract. Never: behaviour
+// Owns: the id and folder rules (the logins and person-memory folders beside the companies are none), the label and name rules, whose profile
+// a new company takes, the runtime.json rule, the removal mark's name and the methods' contract. Never: behaviour
 // (runtime/root/companies.ts lists and calls, main/companies.ts opens and stops, main/company-remove.ts removes).
+
+import type { Offer } from './remote.ts';
 
 /** A company's folder name: lower-case letters, digits and dashes ("company-2"). */
 export const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -102,8 +104,8 @@ export interface CompanyEntry {
    * that company names them – "Designer · Kim", "CEO · Kim" for a CEO member (runtime/devices/company-facts.ts). roleLine reads it.
    */
   title?: string;
-  /** B-075: its linked PCs (not removed or half-paired) and whether each is online – where `role` is named. */
-  linkedPcs?: Array<{ name: string; online: boolean }>;
+  /** B-075: its linked PCs (not removed or half-paired) and whether each is online – where `role` is named. `others`: another person's PC. */
+  linkedPcs?: Array<{ name: string; online: boolean; others?: true }>;
   /** 16.11.2026: only where the others' facts were asked – whether this other company runs now. */
   running?: boolean;
   /** B-078: only on the current entry – how it was asked for (devices/connect.ts askedStart; its first run opens that way). */
@@ -114,6 +116,24 @@ export interface CompanyEntry {
   created?: number;
 }
 
+/** This company's first, then the first with an id: the one runtime/root/profiles.ts (chosen) takes for it. */
+export function namedProfiles(entries: CompanyEntry[]): Map<string, LocalProfile> {
+  const profiles = new Map<string, LocalProfile>();
+  for (const profile of [entries.find((entry) => entry.current)?.profile, ...entries.map((entry) => entry.profile)]) {
+    if (profile?.name && !profiles.has(profile.id)) profiles.set(profile.id, profile);
+  }
+  return profiles;
+}
+/**
+ * CEO 20.12.2026: the user a "New company" takes without asking – this company's own when it has a name, else the only
+ * named user on this PC. Several others and none of them this company's: the person picks; nobody named yet: a new user.
+ */
+export function knownUser(entries: CompanyEntry[]): LocalProfile | undefined {
+  const own = entries.find((entry) => entry.current)?.profile;
+  if (own?.name) return own;
+  const named = Array.from(namedProfiles(entries).values());
+  return named.length === 1 ? named[0] : undefined;
+}
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
 /**
@@ -265,6 +285,13 @@ declare module '../api/methods.ts' {
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
+    /**
+     * 23.12.2026: the companies the person has on their other devices and not on this PC (Settings › Devices, "Companies", and the profile menu's tiles).
+     * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
+     */
+    'companies.offers': { params: void; result: { offers: Offer[] } };
+    /** "Add to this device": the company is on this PC then, in the background; `ask`: it was taken out on another device, so it asks there with this code (remote.connect). */
+    'companies.addHere': { params: { key: string }; result: { ok: true; id: string } | { ask: true; code: string } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
      * sign-in goes, and its folder moves to the recycle bin (the first one's: its data, not the app's own profile; its

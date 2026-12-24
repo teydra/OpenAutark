@@ -27,6 +27,7 @@ import { mediaRelayLogin, type MediaRelayLogin } from '../../../shared/model/med
 import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { realTimers } from '../../flow/timers.ts';
 import { MEETING_OFF, MEETING_UNREACHABLE, type Found } from '../../remote/find.ts';
 import type { SocketLike } from '../channel.ts';
 import type { DeviceIdentity } from '../identity.ts';
@@ -46,6 +47,11 @@ const MAX_PEERS = 64;
 export const RELAY_PREFIX = 'relay:';
 const WHO_TIMEOUT_MS = 5_000;
 const PHONE_DRAIN_MS = 2_000;
+/** A read that failed is tried again this often; what the server was told before stands for so many tries at the most. */
+export const UNREAD_RETRY_MS = 10_000;
+const UNREAD_TRIES = 6;
+/** The end of a removed PC's pin is waited for in steps of at most a day: a timer holds 24.8 days, a pin lasts longer. */
+export const PINS_LOOK_MS = 86_400_000;
 
 export type PostOptions = { timeoutMs: number; signal?: AbortSignal };
 
@@ -69,13 +75,17 @@ export interface MeetingDeps {
   /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
   phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
   /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
-  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void };
+  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string; until: number }[] }; // pins: PCs removed lately, each until its time (company/removed.ts)
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
   /** 22.12.2026: a leave brought here by a device this PC has no link to (carry.ts): whether it is kept (runtime/company takeCarried). */
   carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
 }
+
+/** What the server is told about this PC, each part read on its own (stillTold). */
+interface Told { pinned: DeviceRecord[]; removed: { fp: string; pub: string; until: number }[]; findable: boolean; company: RelayCompany | undefined }
+const NOTHING: Told = { pinned: [], removed: [], findable: false, company: undefined };
 
 const linkedPc = (record: DeviceRecord | undefined): record is DeviceRecord =>
   Boolean(record && record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.publicKey);
@@ -92,6 +102,15 @@ export class Meeting {
   /** Phones pinned at the last sync, and removed ones still pinned for PHONE_DRAIN_MS. */
   private phonePins = new Map<string, string>();
   private readonly leaving = new Map<string, string>();
+  /** What the server was told last on this connection, which parts could not be read since, and the next try (readAgain). */
+  private told: Told = NOTHING;
+  private readonly unread = new Set<keyof Told>();
+  private readonly timers: Timers;
+  private again?: unknown;
+  /** The next look at the removed PCs' pins (removedPins). */
+  private pinsEnd?: unknown;
+  private tries = 0;
+  private stopped = false;
   /** Lookups waiting for the server connection (woken by its state changes). */
   private readonly waiters = new Set<() => void>();
 
@@ -100,6 +119,7 @@ export class Meeting {
 
   constructor(deps: MeetingDeps) {
     this.deps = deps;
+    this.timers = deps.timers ?? realTimers;
     const stun = deps.stun;
     if (stun) {
       this.pcRtc = new PcRtc({
@@ -113,6 +133,8 @@ export class Meeting {
       identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket,
       events: {
         changed: () => this.changed(),
+        // A new connection says only what can be read now: an old certificate or removed list would show this PC to a removed device again.
+        hello: () => { this.told = NOTHING; this.syncPeers(); },
         presence: (fp, online) => this.presence(fp, online),
         incoming: (tunnel) => this.incoming(tunnel),
         pair: (from, body, source) => this.pairIn(from, body, source),
@@ -128,7 +150,7 @@ export class Meeting {
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
     this.offs.push(
-      this.deps.company?.onChange(() => this.syncPeers()) ?? (() => undefined),
+      this.deps.company?.onChange(() => { this.syncPeers(); this.configure(); }) ?? (() => undefined), // configure: a removed PC is off the server
       bus.on('settings.updated', () => { this.syncPeers(); this.configure(); }),
       bus.on('device.upserted', () => this.syncPeers()),
       this.deps.phones?.onChange?.(() => this.changed()) ?? (() => undefined),
@@ -138,6 +160,10 @@ export class Meeting {
   }
 
   stop(): void {
+    this.stopped = true;
+    if (this.again !== undefined) this.timers.clear(this.again);
+    if (this.pinsEnd !== undefined) this.timers.clear(this.pinsEnd);
+    this.again = this.pinsEnd = undefined;
     for (const off of this.offs.splice(0)) off();
     this.deps.mesh.setMeeting(undefined);
     this.relay.stop();
@@ -243,11 +269,16 @@ export class Meeting {
    * tells a phone whose whole server link cycles from one whose tunnels alone end.
    */
   private presence(fp: string, online: boolean): void {
-    const record = this.repo.byFingerprint(fp);
+    const record = this.known(fp);
     const phone: DeviceRecord | undefined = record; // its own name, so the phone check does not narrow `record` below
     if (relayPhone(phone)) { this.deps.log.info('phone at the meeting server', { deviceId: phone.id, online }); return; }
     if (!online) return;
     if (linkedPc(record)) this.deps.mesh.cameOnline(record.id, Boolean(record.lastSeenAt));
+  }
+
+  /** The row of `fp`; undefined also while it cannot be read: a line that ends goes on to its next connection (5.1.9). */
+  private known(fp: string): DeviceRecord | undefined {
+    try { return this.repo.byFingerprint(fp); } catch { return undefined; }
   }
 
   private incoming(tunnel: Tunnel): void {
@@ -279,25 +310,81 @@ export class Meeting {
 
   private syncPeers(): void {
     const phonesOn = Boolean(this.deps.phones);
-    const pinned = this.repo.list({ kinds: ['pc', 'phone'] }).filter((record) => linkedPc(record) || (phonesOn && relayPhone(record)));
+    const pinned = this.stillTold('pinned', () => this.repo.list({ kinds: ['pc', 'phone'] }).filter((record) => linkedPc(record) || (phonesOn && relayPhone(record))));
+    const listed = !this.unread.has('pinned'); // a list that cannot be read removes no phone
     const peers = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! }));
     // A removed phone stays pinned for a moment, so its open sockets still hear why they close (4403 "removed").
     const phones = new Map(pinned.filter((record) => relayPhone(record)).map((record) => [record.fingerprint, record.publicKey!]));
-    const leaving = phonesOn ? [...this.phonePins].filter(([fp]) => !phones.has(fp)) : [];
-    this.phonePins = phones;
+    const leaving = phonesOn && listed ? [...this.phonePins].filter(([fp]) => !phones.has(fp)) : [];
+    if (listed) this.phonePins = phones;
     if (!phonesOn) this.leaving.clear();
     for (const [fp, pub] of leaving) this.leaving.set(fp, pub);
     for (const [fp, pub] of this.leaving) if (!phones.has(fp)) peers.push({ fp, pub });
+    const removed = this.removedPins();
+    peers.push(...removed.filter((pin) => !peers.some(({ fp }) => fp === pin.fp)).map(({ fp, pub }) => ({ fp, pub }))); // last: MAX_PEERS cuts them first
     if (leaving.length) {
       const done = () => { for (const [fp] of leaving) this.leaving.delete(fp); this.deps.phones?.prune?.(); this.syncPeers(); };
       if (this.deps.timers) this.deps.timers.set(done, PHONE_DRAIN_MS); else setTimeout(done, PHONE_DRAIN_MS).unref?.();
     }
     let port: number | undefined;
     try { port = this.deps.port(); } catch { port = undefined; }
-    let company: RelayCompany | undefined;
-    try { company = this.deps.company?.relay(); } catch { company = undefined; }
-    this.relay.setPeers(peers.slice(0, MAX_PEERS), this.findable(), port, company?.cert ? company : undefined);
+    const findable = this.stillTold('findable', () => this.deps.findable());
+    const company = this.stillTold('company', () => this.deps.company?.relay());
+    this.told = { pinned, removed, findable, company };
+    this.readAgain();
+    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined);
     this.changed();
+  }
+
+  /**
+   * 5.1.9: a read that fails is no answer. The server goes on with what it was told last: "not findable" or no certificate
+   * would take this PC off the list for every device outside the home. One line in the log until the read works again.
+   * The old answer is a short bridge only: a new connection does not repeat it (hello), and readAgain ends it.
+   */
+  private stillTold<K extends keyof Told>(what: K, read: () => Told[K]): Told[K] {
+    try {
+      const value = read();
+      this.unread.delete(what);
+      return value;
+    } catch (error) {
+      if (!this.unread.has(what)) this.deps.log.warn(`meeting server keeps what it was told: ${what} could not be read`, { error: String(error) });
+      this.unread.add(what);
+      return this.told[what];
+    }
+  }
+
+  /**
+   * What could not be read is read again by itself, so it never waits for the next event. After UNREAD_TRIES the old answer
+   * ends: the server keeps a certificate for as long as the connection lasts, so a new connection starts without it.
+   */
+  private readAgain(): void {
+    if (!this.unread.size) {
+      if (this.again !== undefined) this.timers.clear(this.again);
+      this.again = undefined;
+      this.tries = 0;
+      return;
+    }
+    if (this.again !== undefined || this.stopped) return;
+    this.again = this.timers.set(() => {
+      this.again = undefined;
+      this.tries++;
+      this.syncPeers();
+      const held = (what: keyof Told) => { const value = this.told[what]; return Array.isArray(value) ? value.length > 0 : Boolean(value); };
+      if (this.tries >= UNREAD_TRIES && [...this.unread].some(held)) this.relay.renew();
+    }, UNREAD_RETRY_MS);
+  }
+
+  /** The removed PCs that are waited for now. Nothing changes on the day one of them ends, so that end is looked at by itself. */
+  private removedPins(): Told['removed'] {
+    const now = this.deps.clock.now();
+    const pins = this.stillTold('removed', () => this.deps.company?.pins?.() ?? []).filter((pin) => pin.until > now); // what was told before may have ended since
+    if (this.pinsEnd !== undefined) this.timers.clear(this.pinsEnd);
+    this.pinsEnd = undefined;
+    if (pins.length && !this.stopped) {
+      const left = Math.min(...pins.map((pin) => pin.until)) - now;
+      this.pinsEnd = this.timers.set(() => { this.pinsEnd = undefined; this.syncPeers(); }, Math.max(1, Math.min(left, PINS_LOOK_MS)));
+    }
+    return pins;
   }
 
   private configure(): void {
@@ -332,7 +419,8 @@ export class Meeting {
 
   private changed(): void {
     for (const wake of [...this.waiters]) wake();
-    const state = this.state();
+    let state: RelayState;
+    try { state = this.state(); } catch { return; } // rows that cannot be read stop neither a reconnect nor readAgain; the next change says it
     const text = JSON.stringify(state);
     if (text === this.lastState) return;
     this.lastState = text;

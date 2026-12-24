@@ -28,8 +28,10 @@ import java.util.function.Consumer;
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.
  * One phone is a PC of one company, the one it was switched on in, or one of its own that lives nowhere else (OwnStart). The switch and
  * that company survive the app's end; the code does not, it stays in memory until the runtime takes it.
- * An own company does not hang on the switch above it, and opening the app starts it again: its pages come from the runtime here, so
- * once that is off nothing else could turn it on.
+ * What is on comes back by itself, without the app being opened: after a restart of the phone (once it was unlocked), after an update of
+ * the app and after Android ended its process (back(), returns(); BackRule decides). What the person turned off stays off.
+ * An own company does not hang on the switch above it, and opening the app starts it again even after a Stop: its pages come from the
+ * runtime here, so once that is off nothing else could turn it on.
  * Removing takes the phone's Linux and everything in it, the company's keys and the agents' files too: a device that was
  * removed never comes back under its old key (apps/desktop remote/accept.ts), so the next join has to begin anew. An own company is the
  * only copy: it is removed only after agreed().
@@ -44,6 +46,8 @@ public final class PhonePc {
 
     private static final String PREFS = "phonePc", JOINED = "joined";
     static final String ON = "on", COMPANY = "company", PHONE = "phone", REMOVING = "removing"; // OwnStart has the own company's
+    /** When it lately started by itself (BackRule.counted); gone once the person opens the app. */
+    private static final String BACK = "back";
     /** One after another: a run, its end, a removal, the next run. */
     static final ExecutorService WORK = Executors.newSingleThreadExecutor((job) -> { Thread one = new Thread(job, "phonepc"); one.setDaemon(true); return one; });
     static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -104,13 +108,15 @@ public final class PhonePc {
             return;
         }
         kept.edit().putBoolean(ON, true).putString(COMPANY, company).putString(PHONE, phone).apply();
+        AgentsHere.tell(); // whether something is on beneath the phone's switch is part of what its row shows
         synchronized (PhonePc.class) { if (joinCode != null) code = joinCode; }
         start(context);
     }
 
     /** The person turned it off, here or in the notice. Everything stays, and the next on needs no code. */
     public static void off(Context context) {
-        prefs(context).edit().putBoolean(ON, false).apply();
+        prefs(context).edit().putBoolean(ON, false).commit(); // on the disk before anything ends: what was stopped must not come back by itself
+        AgentsHere.tell();
         stop(context);
     }
 
@@ -122,6 +128,7 @@ public final class PhonePc {
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
+        DueAlarm.set(context, 0); // after it, so that the runtime's last word sets none again; the service does it at its end too, but Android may have ended that one long ago
     }
 
     /** The person has it on beneath the phone's own switch for agents, running or not. */
@@ -129,6 +136,9 @@ public final class PhonePc {
         SharedPreferences kept = prefs(context);
         return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false) && !OwnStart.own(kept);
     }
+
+    /** Agents live on this phone, running or not: Android should let it work behind a dark screen (BatteryExempt). */
+    public static boolean lives(Context context) { SharedPreferences kept = prefs(context); return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false) && !OwnStart.unfinished(kept); }
 
     /** The person lets agents work on this phone (an app without that switch refuses nothing here). */
     private static boolean may(Context context) { return OwnStart.own(prefs(context)) || AgentsHere.allowed(context); }
@@ -170,13 +180,43 @@ public final class PhonePc {
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
+        DueAlarm.set(app, 0);
         tell();
+        AgentsHere.tell();
         WORK.execute(() -> clear(app));
     }
 
-    /** The app is open: what was left on starts again, a removal that was cut off ends. (By itself, after a restart of the phone: stage 4.) */
+    /**
+     * The phone restarted or the app was updated, and nobody opened it: what was on goes on. From a receiver of BOOT_COMPLETED or
+     * MY_PACKAGE_REPLACED, where Android lets a service begin in the background; after a restart that comes once the person unlocked the phone.
+     * False: nothing begins.
+     */
+    public static boolean back(Context context) {
+        Context app = context.getApplicationContext();
+        if (running()) return true;
+        if (!returns(app)) return false;
+        if (start(app)) return true;
+        // Before Android 12 a plain start needs the app in front, and one that promises its notice does not. Later Android refuses both here, or neither.
+        try { app.startForegroundService(new Intent(app, PhonePcService.class)); return true; }
+        catch (RuntimeException refused) { Log.w("PhonePc", "not back by itself", refused); PhonePcService.refused(app); return false; }
+    }
+
+    /** It may start without the person, and this start is counted. Before the loop's end it says so in a notice. */
+    static boolean returns(Context context) {
+        SharedPreferences kept = prefs(context);
+        boolean own = OwnStart.own(kept);
+        if (!carried(context) || !able(context) || !BackRule.may(kept.getBoolean(ON, false), kept.getBoolean(REMOVING, false), own, !OwnStart.unfinished(kept),
+            kept.contains(COMPANY), kept.getBoolean(JOINED, false), own || may(context))) return false;
+        String counted = BackRule.counted(kept.getString(BACK, null), System.currentTimeMillis());
+        if (counted == null) { Log.w("PhonePc", "came back too often in a short time: the person decides now"); PhonePcService.held(context); return false; }
+        kept.edit().putString(BACK, counted).commit(); // before it begins: this start may take the app down
+        return true;
+    }
+
+    /** The app is open: what was left on starts again, a removal that was cut off ends. */
     public static void opened(Context context) {
         SharedPreferences kept = prefs(context);
+        if (kept.contains(BACK)) kept.edit().remove(BACK).apply();
         if (kept.getBoolean(REMOVING, false)) { Context app = context.getApplicationContext(); WORK.execute(() -> clear(app)); return; }
         if (OwnStart.own(kept)) {
             if (running() || OwnStart.opening()) return;
@@ -236,7 +276,7 @@ public final class PhonePc {
     /** Runs and is not on its way out; what it says is last(). */
     static boolean running() { PcRun now; synchronized (PhonePc.class) { now = run; } return now != null && !now.ends(); }
     static PcRun.Status last() { return last; }
-    /** Android ends the service, not the person: the switch stays on, and the app's next opening starts it again. */
+    /** Android ends the service, not the person: the switch stays on, and it is back with the phone's next restart or the app's next opening. */
     static void pause() { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null) now.stop(); }
 
     static void say(PcRun.Status status) {
@@ -264,6 +304,7 @@ public final class PhonePc {
             prefs(app).edit().clear().commit();
             OwnStart.gone();
         } catch (IOException e) { Log.w("PhonePc", "the phone's PC was not removed whole; the app's next start goes on", e); }
+        WorkFiles.changed(app); // also where a file stayed: the place in the Files app may be gone already
         say(PcRun.Status.of(PcRun.State.OFF));
     }
 
@@ -296,7 +337,7 @@ public final class PhonePc {
         private LinuxHome linux() throws IOException { if (linux == null) linux = AndroidPhone.linux(app); return linux; }
 
         @Override public void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException {
-            try { linux().prepare(progress); }
+            try { linux().prepare(progress); WorkFiles.changed(app); }
             catch (LinuxFailure known) { throw known; }
             catch (IOException e) { throw new LinuxFailure(LinuxFailure.Reason.OTHER, "no folder for the phone's Linux", e); }
         }
@@ -315,6 +356,12 @@ public final class PhonePc {
         }
 
         @Override public void stop(Process process) { LinuxHome.stop(process); }
+        @Override public void clean() {
+            Leftovers.end(new File("/proc"), android.os.Process.myPid(), folder(app), PcRun.GRACE, (pid) -> {
+                Log.w("PhonePc", "ends a program that was left over: " + pid);
+                android.os.Process.killProcess(pid);
+            });
+        }
         @Override public void newNames() throws IOException { linux().refreshNames(); }
     }
 }

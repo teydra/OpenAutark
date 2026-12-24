@@ -39,7 +39,7 @@ const OWN_TOOLS = new Set(['compact', 'context.restore']);
 const asText = (value: unknown): string => (typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value));
 
 /** A tool result's text: ours is a ToolOutput, an engine-native one a string. */
-function outputText(data: Record<string, unknown>): string {
+export function outputText(data: Record<string, unknown>): string {
   const output = data.output as { content?: Array<{ type?: string; text?: string }> } | string | undefined;
   if (typeof output === 'string') return output;
   if (output?.content) return output.content.map((part) => part.text ?? '').join('\n');
@@ -48,7 +48,7 @@ function outputText(data: Record<string, unknown>): string {
 
 /** How a call ended, ahead of its output: ok or failed (a result without a status says neither), and the engine's own
  *  status word ("exit 1") unless the output starts with it. */
-function outcome({ ok, summary }: Record<string, unknown>, output: string): string {
+export function outcome({ ok, summary }: Record<string, unknown>, output: string): string {
   const word = typeof summary === 'string' && !output.startsWith(summary) ? summary : '';
   const said = [ok === true ? 'ok' : ok === false ? 'failed' : '', word].filter(Boolean).join(': ');
   return said && `[${said}] `;
@@ -138,6 +138,25 @@ function itemById(services: RuntimeServices, agentId: string, id: string): Conte
   return callItems(services.runs.items(run)).find((item) => item.id === id || item.result === id);
 }
 
+/** What a call gave back, whole: every part the runtime stored (tools/outputs.ts finalizeOutput), in order, each at most its share
+ *  of `most` and naming its own file to read on in; without a stored copy what the journal kept. */
+export function wholeOutput(services: Pick<RuntimeServices, 'files' | 'numbers'>, data: Record<string, unknown>, most = ORIGINAL_CHARS): string {
+  const blobs = typeof data.outputBlob === 'string' ? [data.outputBlob] : ((data.blobIds as string[] | undefined) ?? []);
+  const here = deviceOf(services.numbers);
+  try {
+    if (!blobs.length || !services.files) throw new Error('no stored copy');
+    const cap = Math.floor(most / blobs.length);
+    return blobs.map((blob) => {
+      const stored = services.files!.path(blob);
+      const text = readFileSync(stored, 'utf8');
+      return text.length > cap ? cutText(text, stored, here, cap) : text;
+    }).join('\n');
+  } catch {
+    const output = `${outputText(data)}${blobs.length ? '\n(the full output is no longer stored)' : ''}`;
+    return output.length > most ? cutText(output, undefined, here, most) : output;
+  }
+}
+
 /** The exact original of an item of this agent (itemById). An output past ORIGINAL_CHARS shows its head and names the
  *  stored file files.read reads on in. */
 export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
@@ -148,22 +167,5 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
   // What a search found in other chats is not replayed: the rights may have changed since (chat.read with a query; chat.search
   // in runs before 19.12.2026). Over-withholding is safe: any call whose arguments carry a query field.
   if (call.name === 'chat.search' || (call.name === 'chat.read' && /[{,]"query":/.test(call.args))) return `${call.name} ${call.args} → (search results are not replayed: search again)`;
-  // The whole output the journal kept, or every large text part the registry stored (tools/outputs.ts finalizeOutput), in
-  // order – each part its share of ORIGINAL_CHARS and its own file to read on in.
-  const blobs = typeof call.data.outputBlob === 'string' ? [call.data.outputBlob] : ((call.data.blobIds as string[] | undefined) ?? []);
-  const here = deviceOf(services.numbers);
-  let output = call.output;
-  try {
-    if (!blobs.length || !services.files) throw new Error('no stored copy');
-    const cap = Math.floor(ORIGINAL_CHARS / blobs.length);
-    output = blobs.map((blob) => {
-      const stored = services.files!.path(blob);
-      const text = readFileSync(stored, 'utf8');
-      return text.length > cap ? cutText(text, stored, here, cap) : text;
-    }).join('\n');
-  } catch {
-    if (blobs.length) output += '\n(the full output is no longer stored)';
-    if (output.length > ORIGINAL_CHARS) output = cutText(output, undefined, here, ORIGINAL_CHARS);
-  }
-  return services.secrets.redact(`${call.name} ${call.args} → ${call.status}${output}`);
+  return services.secrets.redact(`${call.name} ${call.args} → ${call.status}${wholeOutput(services, call.data)}`);
 }

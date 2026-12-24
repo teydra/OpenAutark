@@ -1,10 +1,10 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -69,8 +69,8 @@ const calendarRuntime = {
 
 const targets = {
   main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
-  // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts)
-  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
+  // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
+  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // node22: the headless runtime also runs on a plain Node 22.16+ (cloud PCs, scripts/runtime-tarball.mjs), not only
   // Electron's – with the DisposableStack that Node 22 lacks (scripts/runtime-node22-shim.mjs).
@@ -80,8 +80,8 @@ const targets = {
       banner: { js: `${esmBanner.js}\n${readFileSync(path.join(root, 'scripts/runtime-node22-shim.mjs'), 'utf8')}` } });
     await addLicences(built.metafile, 'app/runtime-cli.mjs', root);
   },
-  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
-  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node24' }),
+  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only). node22: it runs beside the headless runtime too.
+  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node22' }),
   // The meeting server (services/remote-relay) in one file, so a PC with a public address runs it from the app
   // (`node app/meet.mjs` or the app's Node); its `ws` comes from this package when the service has no install.
   meet: () => build({
@@ -90,6 +90,8 @@ const targets = {
   }),
   // 19.11.2026: the wake helper – Autark.exe run as Node (ELECTRON_RUN_AS_NODE) while the app is closed (main/sleeper.ts).
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
+  // 22.12.2026: the meeting relay – a process of its own while a meeting runs through this PC (runtime/calls/relay).
+  relay: () => build({ ...common, entryPoints: ['src/runtime/calls/relay/relay-main.ts'], outfile: 'app/relay.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   ui: async () => {
     const uiOutput = iosStore ? 'app/ios-store-ui' : 'app/ui';
     // Store assets must not pick up a regular build's stale receiver-bearing chunks.
@@ -116,6 +118,8 @@ const targets = {
     await build({ ...common, entryPoints: ['src/ui/sandbox/wf.ts'], outfile: output('sandbox/wf.js'), platform: 'browser', format: 'iife', target: 'chrome140' });
     // D13: the microphone tap's AudioWorklet module (lib/microphone.ts addModule('pcm-worklet.js'), next to index.html)
     await build({ ...common, entryPoints: ['src/ui/lib/pcm-worklet.ts'], outfile: output('pcm-worklet.js'), platform: 'browser', format: 'esm', target: 'chrome140' });
+    // 3.1.59: what an older phone's WebView lacks, before main.js in index.html
+    await build({ ...common, entryPoints: ['src/ui/lib/older-webview.ts'], outfile: output('older-webview.js'), platform: 'browser', format: 'esm', target: 'chrome85' });
     await cp('src/ui/index.html', output('index.html'));
     await cp('src/ui/pwa/manifest.webmanifest', output('manifest.webmanifest'));
     await cp('assets/icons', output('icons'), { recursive: true });
@@ -127,6 +131,8 @@ const targets = {
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 19.12.2026: the page that carries a call's sound into an outside meeting (main/bridge-window.ts reads it as wf-file://meeting-bridge/page.js).
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
+  callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

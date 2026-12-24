@@ -2,7 +2,7 @@
 // company, its numbers and devices, the peer listener and the meeting server, and the hooks a join or an Accept calls.
 // Owns: this type. Never: logic.
 
-import type { NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { NewPerson, RemoteIncoming, RemoteState } from '../../shared/model/remote.ts';
 import type { TermsRecord } from '../../shared/model/terms.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Bus } from '../bus.ts';
@@ -38,11 +38,13 @@ export interface RemoteDeps {
   createPerson?(input: NewPerson): string;
   joinedPc?(personId: string, device: { id: string; name: string }): void;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; old?: string[] };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean; after?: number }): { deviceId: string; old?: string[] };
   /** Ends the earlier rows of a phone that paired again, for the whole company (devices/removals.ts endEverywhere). */
   endPhones?(ids: string[]): void;
   /** The device marks (devices/marks.ts): the accepted device with this key said its own. */
   mark?(key: string, mark: string | undefined): void;
+  /** Whether the device with this key said this mark (devices/marks.ts). */
+  isDevice?(key: string, mark: string): boolean;
   /** Whether this removed row went because another one took its place (marks.ts mergedAway), not because a person took the device out. */
   mergedAway?(key: string): boolean;
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
@@ -60,6 +62,11 @@ export interface RemoteDeps {
   linkingWindow?(): void;
   /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
   handed?: { code(): string | undefined; drop(): void };
+  /** This folder is made for a company that is being added to it now; `byHand`: the person joins another one in it – why not now, else it is theirs (profile-pc.ts). */
+  adding?(): boolean;
+  /** This device was removed from the company: when, and the company's name (devices/removed-here.ts). */
+  removed?(): RemoteState['removed'];
+  byHand?(): string | undefined;
   /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
   alreadyHere?(company: string): string | undefined;
   /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
@@ -71,7 +78,7 @@ export interface RemoteDeps {
   notify?(view: RemoteIncoming): void;
   /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
   linked?(note: { title: string; body: string }): void;
-  /** This device joined the company of `key` by a code the person entered: removed from this PC before, it may follow again (company-keys.ts forgetRemoved). */
+  /** This device is in the company of `key` now: a leave of it still waiting on this PC may no longer go out (courier.ts withdrawOf). */
   rejoined?(key: string): void;
   /** Who accepted the terms (people/terms.ts): a person's record for the PC that joins as theirs, and the one my grant brought. */
   terms?: { of(ref: string): TermsRecord | undefined; take(ref: string, record: TermsRecord): void };

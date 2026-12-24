@@ -82,6 +82,8 @@ export interface Host {
   printPdf?(html: string): Promise<Uint8Array>;
   /** 19.12.2026: an agent's hidden window in a meeting of another service (host op 'meeting'). Missing headless. */
   meeting?(ask: HostOps['meeting']['args']): Promise<HostOps['meeting']['result']>;
+  /** 22.12.2026: what an agent shows of itself in a call (host op 'picture'). Missing headless. */
+  picture?(ask: HostOps['picture']['args']): Promise<HostOps['picture']['result']>;
   /** 22.12.2026, macOS: a step needs a right macOS has not given (host op 'mac.rights'). Missing headless. */
   macRights?(need: HostOps['mac.rights']['args']['need']): Promise<unknown>;
   /**
@@ -95,6 +97,8 @@ export interface Host {
   keepAwake(reason: string): () => void;
   /** 22.12.2026: a linked PC's call holds it too (devices/tools.ts) – a phone's runtime (cli.ts --attended), where the system stops the processor as soon as nobody holds it. */
   guestsKeepAwake?: true;
+  /** 23.12.2026: hears when the next work is due (null: none), at each change – a phone's runtime (cli.ts --attended): its timers stand still while the phone sleeps, so the app's alarm has to wake it. */
+  nextDue?(at: number | null): void;
   /** Tell the host UI something changed that only the host shows (e.g. tray badge). */
   setBadge?(count: number): void;
   /** Brings the app's window to the front (host op 'window.show'); missing headless. */

@@ -2,31 +2,33 @@
 // to the provider and plays its voice on an audio element (setSinkId). The SDP offer goes to the runtime (calls.voiceOffer),
 // which creates the provider call with its own credential – no key, token or provider address reaches this page. The runtime
 // holds the sideband; the 'oai-events' channel is opened only because Live expects it. calls.voiceControl events are written to
-// it, except our own: 'autark.output_cut' (a stop) mutes the voice here, 'autark.voice_ended' ends the leg,
+// it, except our own: 'autark.output_cut' (an answer out of turn) mutes the voice here, 'autark.voice_ended' ends the leg,
 // 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
-// agent's own voice beside this one (mouth-leg.ts; a stop never mutes a mouth). This connection stays the call's one ear.
+// agent's own voice beside this one (mouth-leg.ts; a cut never mutes a mouth). This connection stays the call's one ear, and
+// its one eye: it offers a video line, on which the videos an agent chose go out (voice-sight.ts).
 // Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
-// it (TAKEN_OVER).
+// it (TAKEN_OVER). After a hang-up its connection stays a few seconds, silent both ways (quiet-line.ts).
 // Owns: the peer connection, microphone, audio element, analysers and mouths of one leg. Never: provider protocol, keys, the
 // call row (calls.start / calls.end are the caller's, realtime-call.ts).
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { ARRIVAL, CUT_MAX_MS, LAST_WORDS_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
-import type { LiveCall } from '../../../shared/model/call.ts';
-import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
+import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
+import { MicLine } from './mic-line.ts';
 import { closePeer, Mouths, offerSdp, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
-import type { PhoneSound } from './phone-sound.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
+import { lastTurnMs, QuietLine } from './quiet-line.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
+import type { VoiceSight } from './voice-sight.ts';
 import { followCallVolume } from './call-volume.ts';
 
 /** The voice counts as speaking until it was quiet this long. */
@@ -36,61 +38,9 @@ const GONE_MS = 2_500;
 /** The runtime ends a cut after CUT_MAX_MS; this much later its word was lost on the way and the voice plays again. */
 const CUT_LOST_MS = 2_000;
 
-/** The part of RTCPeerConnection the leg uses (the browser's, or a test's fake). */
-export interface LegPeer {
-  readonly localDescription: { sdp: string } | null;
-  readonly iceGatheringState: string;
-  readonly connectionState: string;
-  onicegatheringstatechange: (() => void) | null;
-  onconnectionstatechange: (() => void) | null;
-  ontrack: ((event: { track: MediaStreamTrack; streams: readonly MediaStream[] }) => void) | null;
-  addTrack(track: MediaStreamTrack, stream: MediaStream): unknown;
-  createDataChannel(label: string, init?: { ordered?: boolean }): LegChannel;
-  createOffer(): Promise<{ type: string; sdp?: string }>;
-  setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
-  setRemoteDescription(description: { type: 'answer'; sdp: string }): Promise<void>;
-  /** What the connection counts (playback.ts reads the samples played); absent: nothing is judged. */
-  getStats?(): Promise<{ forEach(fn: (one: { type?: string; kind?: string; totalSamplesReceived?: number; totalAudioEnergy?: number }) => void): void }>;
-  close(): void;
-}
-
-export interface LegChannel { readonly readyState: string; send(data: string): void; close(): void }
-
-/** The audio element the voice plays on. */
-export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; readonly paused?: boolean; readonly error?: unknown; readonly volume?: number; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
-
 /** Reads a stream's level 0..1 (an AnalyserNode on the tap's output, or a test's fake). */
 export { analyserMeter, METER_MS } from './speaking.ts';
-export type LevelReader = () => number;
-
-export interface MediaLegDeps {
-  call: typeof rpc.call;
-  on: typeof rpc.on;
-  peer(): LegPeer;
-  mic(constraints: MediaTrackConstraints): Promise<MediaStream>;
-  audio(): LegAudio;
-  /** A level reader on a stream (null: no meters here). */
-  meter(stream: MediaStream): LevelReader | null;
-  /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
-  relay?(stream: MediaStream): VoiceTap | null;
-  /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
-  phone?: PhoneSound;
-  /** Sends the turns at the call's microphone to the PC (turn-feed.ts), until its end is called. */
-  turns?(callId: string): () => void;
-  /** The running and ringing calls (call-notices.ts liveCalls). */
-  calls(): readonly LiveCall[];
-  watchCalls(fn: () => void): () => void;
-  now(): number;
-  every(ms: number, fn: () => void): () => void;
-  wait(ms: number): Promise<void>;
-}
-
-export interface LegEvents {
-  /** The phase for the call card. */
-  phase(phase: 'connecting' | 'listening' | 'speaking'): void;
-  /** The leg ended by itself (reason: why; TAKEN_OVER: another device took the call – no fallback). */
-  ended(reason?: string): void;
-}
+export type { LegEvents, LevelReader, MediaLegDeps } from './leg-peer.ts';
 
 export class MediaLeg {
   readonly callId: string;
@@ -107,11 +57,17 @@ export class MediaLeg {
   private closed = false;
   /** Hung up: the connection lingers for the last words (hangUp), nothing else happens on it. */
   private hung = false;
+  /** Ends a start that is under way (`start`); null: the voice is connected, a hang-up leaves last words to wait for. */
+  private quit: (() => void) | null = null;
+  private line: QuietLine | null = null;
   private seen = false;
   private goneAt = 0;
   private loudAt = 0;
   private speaking = false;
-  private renewing = false;
+  /** The connection that is to replace this one (`renew`). */
+  private renewing: LegPeer | null = null;
+  /** How often another microphone was picked: the last pick wins, whichever opens first. */
+  private picks = 0;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   /** The shared voice on its way to the other people in the call. */
@@ -119,6 +75,8 @@ export class MediaLeg {
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
+  private readonly mics = new MicLine();
+  private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
 
   /** `holder`: this device as the call names it (calls.start's holder). */
@@ -128,6 +86,7 @@ export class MediaLeg {
     this.deps = deps;
     this.events = events;
     this.mouths = new Mouths(callId, deps);
+    this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
       changed: (still, ms, by) => {
@@ -139,16 +98,28 @@ export class MediaLeg {
     });
   }
 
-  /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
+  /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back), at once when the call ends meanwhile. */
   async start(): Promise<void> {
+    const ended = new Promise<never>((_, no) => { this.quit = () => no(new Error('The call ended while it started.')); });
+    await Promise.race([this.connect(), ended]);
+  }
+
+  /** Ended while it connects: whatever opened meanwhile closes, and nothing more opens. */
+  private going(): void {
+    if (!this.closed) return;
+    this.release();
+    throw new Error('The call ended while it started.');
+  }
+
+  private async connect(): Promise<void> {
     const d = this.deps;
     const choice = audioChoice();
     this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
-      if (!choice.input) throw error;
+      if (!choice.input || this.closed) throw error;
       rememberAudio({ input: undefined }); // the chosen microphone is gone: the default, and it stays so
       return d.mic(inputConstraints(undefined));
     });
-    if (this.closed) { this.release(); throw new Error('The call ended while it started.'); }
+    this.going();
     microphoneIn(this.stream, true);
     const pc = d.peer();
     this.pc = pc;
@@ -156,15 +127,21 @@ export class MediaLeg {
     audio.autoplay = true;
     this.audio = audio;
     if (choice.output) await this.sink(choice.output);
+    this.going();
     for (const track of this.stream.getAudioTracks()) { track.enabled = !callMuted.peek(); pc.addTrack(track, this.stream); }
     this.micLevel = d.meter(this.stream);
     pc.ontrack = (event) => this.track(pc, event);
     this.channel = pc.createDataChannel('oai-events', { ordered: true });
     pc.onconnectionstatechange = () => this.state(pc.connectionState);
+    const video = this.sight?.line(pc);
     const sdp = await offerSdp(pc, d.wait);
+    this.going();
     const answer = await d.call('calls.voiceOffer', { callId: this.callId, sdp });
-    if (this.closed) throw new Error('The call ended while it started.');
+    this.going();
     await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    this.going();
+    this.quit = null;
+    this.sight?.use(video, answer.sdp);
     this.off.push(
       effect(() => { const muted = callMuted.value; for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !muted; }),
       d.on('calls.voiceControl', (data) => { if (data.callId === this.callId) this.control(data.event); }),
@@ -184,22 +161,17 @@ export class MediaLeg {
   /** Another microphone during the call (remembered for the next one too). */
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
-    const pc = this.pc;
-    if (!pc || this.closed) return;
+    if (!this.pc || this.closed || this.hung) return;
+    const pick = ++this.picks;
     const next = await this.deps.mic(inputConstraints(input));
-    if (this.closed) { for (const track of next.getAudioTracks()) track.stop(); return; }
-    const track = next.getAudioTracks()[0];
-    const senders = (pc as unknown as { getSenders?(): Array<{ track: MediaStreamTrack | null; replaceTrack(track: MediaStreamTrack): Promise<void> }> }).getSenders?.() ?? [];
-    const sender = senders.find((one) => one.track?.kind === 'audio');
-    if (!track || !sender) { for (const one of next.getAudioTracks()) one.stop(); return; }
-    track.enabled = !callMuted.peek();
-    await sender.replaceTrack(track);
+    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return;
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
+    this.mics.carry(this.pc, next);
   }
 
   /** Another speaker during the call (remembered for the next one too). */
@@ -213,8 +185,13 @@ export class MediaLeg {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.quit?.();
+    this.mics.close();
+    closePeer(this.renewing);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
+    this.line?.close();
     this.mouths.closeAll();
+    this.sight?.close();
     this.tap?.off();
     closePeer(this.pc, this.channel);
     this.release();
@@ -225,7 +202,7 @@ export class MediaLeg {
   /** The voice's audio of the leg's peer connection plays (a renewed one's replaces the old). */
   private track(pc: LegPeer, event: { streams: readonly MediaStream[] }): void {
     const remote = event.streams[0] ?? null;
-    if (!remote || !this.audio || this.closed || this.pc !== pc) return;
+    if (!remote || !this.audio || this.closed || this.hung || this.pc !== pc) return;
     this.play(this.audio, remote);
     this.voiceLevel = this.deps.meter(remote);
     this.tap?.off();
@@ -251,7 +228,7 @@ export class MediaLeg {
       this.audio.autoplay = true;
       const output = audioChoice().output;
       if (output) await this.sink(output);
-      if (this.closed) return;
+      if (this.closed || this.hung) return;
     }
     if (this.audio && !this.audio.srcObject) this.play(this.audio, voice);
   }
@@ -263,44 +240,54 @@ export class MediaLeg {
    */
   private async renew(): Promise<void> {
     if (this.closed || this.hung || this.renewing || !this.stream || !this.pc) return;
-    this.renewing = true;
     const pc = this.deps.peer();
+    this.renewing = pc;
     try {
       for (const track of this.stream.getAudioTracks()) pc.addTrack(track, this.stream);
       const tracks: Array<Parameters<NonNullable<LegPeer['ontrack']>>[0]> = []; // they come while the answer is set, before it takes over
       pc.ontrack = (event) => { if (this.pc === pc) this.track(pc, event); else tracks.push(event); };
       const channel = pc.createDataChannel('oai-events', { ordered: true });
       pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
+      const video = this.sight?.line(pc);
       const sdp = await offerSdp(pc, this.deps.wait);
       const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, renew: true });
       if (this.closed || this.hung) { closePeer(pc, channel); return; } // hung up meanwhile: the old connection takes the last words
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+      if (this.closed || this.hung) { closePeer(pc, channel); return; }
+      this.sight?.use(video, answer.sdp);
       closePeer(this.pc, this.channel);
       this.pc = pc;
       this.channel = channel;
       this.connected = pc.connectionState === 'connected';
       for (const event of tracks) this.track(pc, event);
+      this.mics.carry(pc, this.stream);
     } catch {
       closePeer(pc);
     } finally {
-      this.renewing = false;
+      this.renewing = null;
     }
   }
 
   /**
    * The person hung up (F2, hand check 07.12.2026): the microphone sends silence and the voice is muted at once, but the
-   * connection stays up for LAST_WORDS_MS, so the voice hears the end of the last turn and its transcript still comes.
+   * connection stays up for LAST_WORDS_MS, so the voice hears the end of the last turn and its transcript still comes – and
+   * for the voice's silent last turn, when the runtime gives it one (`ms`: it said so; quiet-line.ts). Before the voice is
+   * connected there are no last words: it ends.
    */
-  hangUp(): void {
+  hangUp(ms?: number): void {
     if (this.closed || this.hung) return;
+    if (this.quit) { this.stop(); return; }
     this.hung = true;
+    this.mics.close();
+    closePeer(this.renewing);
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
     this.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
+    this.sight?.close();
     micMeter.clear();
     playMeter.clear();
-    void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
+    this.line = new QuietLine(this.callId, this.deps, { peer: () => this.pc, letGo: () => this.release(), over: () => this.stop() }, ms);
   }
 
   private release(): void {
@@ -330,6 +317,9 @@ export class MediaLeg {
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (one.type === ARRIVAL) { void this.arrival(); return; }
+    // the call ended, and not by this device's own hang-up: over for the person now, the voice keeps the silent connection
+    const ms = lastTurnMs(event);
+    if (ms !== undefined) { if (ms) { this.hangUp(ms); this.events.ended(); } return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
   }
 

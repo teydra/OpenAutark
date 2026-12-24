@@ -1,5 +1,6 @@
 // Routing of a committed text message for chat/delivery.ts: which agents it wakes, steers or reaches in their running
-// turn, the loop guards and the hand-over of a paused chat to its lead. The author is never woken by its own line.
+// turn, the loop guards and the hand-over of a paused chat to its lead. The author is never woken by its own line, and an
+// agent that left a call not by what is said there (calls/live/deaf-agents.ts).
 //  0. an AGENT's line wakes only the agents it @names (in a room of two the other member), into a running turn too;
 //     everyone else reads it at their next own turn. Rules 1–5 are for people's lines:
 //  1. an @mention wakes exactly the mentioned agents;
@@ -31,6 +32,7 @@ import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
 import { isPauseLine, pauseTeam } from './line-pause.ts';
+import { deafAgents } from '../calls/live/deaf-agents.ts';
 import { callHub } from '../calls/live/hub-of.ts';
 
 
@@ -74,7 +76,8 @@ export class DeliveryRouter {
 
   route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
-    const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
+    const deaf = deafAgents(this.s, message);
+    const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId && !deaf.has(m.memberId)).map(m => m.memberId);
     const agentLike = message.authorKind === 'agent';
     const mentioned = message.mentions.filter(id => agents.includes(id));
     // B-080: our agent's @mention of a colleague is addressed.
@@ -97,7 +100,8 @@ export class DeliveryRouter {
     if (message.authorKind === 'human') this.guard.reset(message.conversationId);
     // K3: addressed only to people (the owner, a colleague) – no agent is woken or steered.
     if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
-    if (message.authorKind === 'human' && isPauseLine(message.body)) { // audit 20.12.2026: the person's stop goes before every queue
+    // audit 20.12.2026: the person's pause goes before every queue. Said into a call it is a sentence like any other (2.1.153).
+    if (message.authorKind === 'human' && !message.meta?.call && isPauseLine(message.body)) {
       const names = pauseTeam(this.s, mentioned.length ? mentioned : agents);
       this.s.chats.status(message.conversationId, { type: 'note', text: `Paused: ${nameList(names)}. Their queued work is cleared; Resume is yours.` });
       return;

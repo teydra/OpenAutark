@@ -17,7 +17,7 @@ import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shar
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
-import { personSource } from '../live/stop-detector.ts';
+import { personSource } from '../../../shared/model/call-live.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
@@ -201,13 +201,16 @@ class PortLink {
     // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
     const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
     this.callId = callId;
+    this.off.push(this.deps.log.onEnd((_chat, ended) => { if (ended === callId) this.close('ended'); })); // over here at once, whoever ended it
     const leg = this.newLeg();
     this.leg = leg;
     if (this.muted) leg.setMuted(true);
     const offer = await leg.offer();
+    if (this.closed) return;
     const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source });
     if (this.closed) return;
     await leg.answer(connected.sdp);
+    if (this.closed) return;
     this.off.push(voice.onCut(callId, (on) => { this.cutOn = on; this.leg?.setOutputCut(on); })); // a stop cuts the voice here, in the same tick
     this.off.push(voice.onRenew(callId, () => { void this.renew(voice, callId); })); // a mute voice: offer again
     this.off.push(voice.watch(callId, {
@@ -262,9 +265,11 @@ class PortLink {
     const next = this.newLeg();
     try {
       const offer = await next.offer();
+      if (this.closed) { next.close(); return; }
       const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source, renew: true });
       if (this.closed) { next.close(); return; }
       await next.answer(connected.sdp);
+      if (this.closed) { next.close(); return; }
       if (this.muted) next.setMuted(true);
       if (this.cutOn) next.setOutputCut(true);
       const old = this.leg;
@@ -286,10 +291,11 @@ class PortLink {
     const leg = this.leg;
     if (leg && this.callId && (reason === undefined || reason === 'ended')) {
       // Hung up (F2): no more of the caller's audio and none of the voice's, but the leg sends silence a little longer, so the
-      // voice hears the end of the last turn and its transcript still comes (the session waits LAST_WORDS_MS for it).
+      // voice hears the end of the last turn and its transcript still comes (the session waits LAST_WORDS_MS for it), then has its silent last turn.
       leg.setMuted(true);
       leg.setOutputCut(true);
-      const timer = setTimeout(() => leg.close(), LAST_WORDS_MS);
+      const callId = this.callId;
+      const timer = setTimeout(() => { void (this.deps.voice()?.parting.settled(callId) ?? Promise.resolve()).then(() => leg.close()); }, LAST_WORDS_MS);
       timer.unref?.();
     } else leg?.close();
     this.abort.abort(); // the port leaves its call (the call ends with its last device)

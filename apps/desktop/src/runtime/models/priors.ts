@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
+import type { Strength } from '../contracts.ts';
 import { normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
@@ -39,6 +40,8 @@ export interface PriorEntry {
   priceCacheWritePerM?: number;
   /** B-078: overall capability 0..100 (curated; a person's request weighs it against the price, routing/person-turn.ts). */
   smarts?: number;
+  /** Only from forNewer: the entry is the predecessor's, its note one about that model. */
+  newer?: true;
 }
 
 /** relCost 1.0 = this blended list price per 1M tokens (Fable 5.1 and GPT-6 Astra). */
@@ -80,8 +83,9 @@ function familyKey(model: string): { key: string; version: number[] } {
   return { key: family.split('-').filter((word) => !/^\d+[km]$/.test(word)).join('-'), version };
 }
 
+/** A "-" between two digits also stands for a ".": Anthropic writes claude-opus-5-6, OpenRouter claude-opus-5.6. Not the other way round: qwen3-8b is no qwen3.8. */
 function globToRegExp(glob: string): RegExp {
-  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/(?<=\d)-(?=\d)/g, '[-.]')).join('.*')}$`);
 }
 
 export class Priors {
@@ -143,8 +147,10 @@ export class Priors {
     delete inherited.priceCachedInputPerM;
     delete inherited.priceCacheWritePerM;
     // Our practice line is about the predecessor: a new model shows it as that, so every model in the list has a description
-    // from the day it appears (20.12.2026, "Beschreibungen für die Modelle aus den ganzen Quellen").
-    if (before.entry.note) inherited.note = `New – no experience of ours yet; its predecessor ${before.entry.name ?? before.entry.match.replace(/\*$/, '')}: ${before.entry.note}`;
+    // from the day it appears (20.12.2026, "Beschreibungen für die Modelle aus den ganzen Quellen"); what the public list says
+    // of the new one comes first (catalog-merge.ts noteFor).
+    inherited.newer = true;
+    if (before.entry.note) inherited.note = `${before.entry.name ?? before.entry.match.replace(/\*$/, '')} before it: ${before.entry.note}`;
     if (priced) delete inherited.relCost;
     return inherited;
   }
@@ -152,6 +158,29 @@ export class Priors {
   /** The model table's row of a model (its id as the engine lists it, e.g. "gpt-6.2-sol" or "anthropic/claude-opus-5-5", by its base); undefined when the table has none. */
   scoresOf(model: string): ModelScores | undefined {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
+  /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
+  strengthOf(model: string): Strength {
+    const smarts = (this.forModel(model) ?? this.forNewer(model))?.smarts;
+    const overall = (this.scoresOf(model) ?? this.scoresBefore(model))?.overall;
+    return { ...(smarts !== undefined ? { smarts } : {}), ...(overall !== undefined ? { overall } : {}) };
+  }
+
+  /** The model table's row of the newest older version of the model's family. */
+  private scoresBefore(model: string): ModelScores | undefined {
+    const { key, version } = familyKey(model);
+    let before: { version: number[]; row: ModelScores } | undefined;
+    for (const entry of version.length && this.data.scores ? this.data.models : []) {
+      const stem = entry.match.replace(/\*$/, '');
+      if (stem.includes('*') || stem.includes(':')) continue;
+      const other = familyKey(stem);
+      if (other.key !== key || !other.version.length || compareVersions(other.version, version) >= 0) continue;
+      if (before && compareVersions(other.version, before.version) <= 0) continue;
+      const row = this.scoresOf(stem);
+      if (row) before = { version: other.version, row };
+    }
+    return before?.row;
   }
 
   /** First entry whose pattern matches the provider model id (or `provider:model`). */

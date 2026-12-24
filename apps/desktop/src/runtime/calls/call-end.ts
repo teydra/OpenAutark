@@ -9,6 +9,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
+import { alreadyLine } from './live/delta-render.ts';
 import { flat, isSilence, untagged } from './voice-text.ts';
 
 /** How long the closing verdict may take. */
@@ -16,6 +17,8 @@ const CALL_END_MS = 30_000;
 const VERDICT_CHARS = 120;
 const SUMMARY_CHARS = 600;
 const WHAT_MAX = 300;
+/** So many of the requests an agent was given are named to the verdict, the newest. */
+const GIVEN_SHOWN = 12;
 /** The note of the wake an agent gets when the ended call holds something it acts on (callWake adds what, when the voice named it). */
 const CALL_WAKE = 'The call in this chat has ended, and it holds something I act on.';
 /** The closing prompt of a call a live voice spoke. */
@@ -32,8 +35,10 @@ interface CallEnd {
   fallback: string[];
   /** The names of the agents every line reached while the call ran. */
   have: string[];
-  /** An agent whose stop the end already decided (live/stop.ts): not woken here. Asked after the verdict came. */
-  skip(agentId: string): boolean;
+  /** The ids of the agents the voice handed work to after the hang-up, with every line of the call: they are at it, so no second wake. */
+  handed?: string[];
+  /** By agent id: what each was given while the call ran or right after it. */
+  given?: ReadonlyMap<string, readonly string[]>;
 }
 
 const claims = new WeakMap<object, Set<string>>();
@@ -52,8 +57,8 @@ async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: string) =
   const acts = read ?? new Map((silent ? [] : end.fallback).map((id) => [id, '']));
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
   for (const agent of agents) {
-    if (!acts.has(agent.id) || end.skip(agent.id)) continue;
-    try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId, note: callWake(acts.get(agent.id)), coalesceKey: `call:${callId}` }); } catch (error) {
+    if (!acts.has(agent.id) || end.handed?.includes(agent.id)) continue;
+    try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId, note: callWake(acts.get(agent.id), end.given?.get(agent.id)), coalesceKey: `call:${callId}` }); } catch (error) {
       s.log.warn('call wake failed', { agentId: agent.id, error: String(error) });
     }
   }
@@ -78,8 +83,10 @@ export async function liveCallEnd(s: RuntimeServices, open: ChatOpener, end: Cal
   const chat = open({ purpose: 'call end', system: END_SYSTEM, effort: 'low', label: 'call end' });
   claims.set(s, claimed.add(end.callId));
   const have = end.have.length ? `Every line reached these while the call ran, so a "yes" for them only for what they were not yet told to do: ${end.have.join(', ')}.` : '';
+  const given = end.agents.flatMap((agent) => { const texts = end.given?.get(agent.id) ?? []; return texts.length ? [`- ${agent.name}: ${texts.slice(-GIVEN_SHOWN).map((text) => `"${flat(text, VERDICT_CHARS).replace(/"/g, "'")}"`).join('; ')}`] : []; });
+  const had = given.length ? `These requests were handed over already, so a "yes" only for what goes beyond them or was asked for again:\n${given.join('\n')}` : '';
   try {
-    await endVerdict(s, end, (ask) => chat.say({ input: [end.lines, have, ask].filter(Boolean).join('\n\n'), deadlineMs: CALL_END_MS }));
+    await endVerdict(s, end, (ask) => chat.say({ input: [end.lines, have, had, ask].filter(Boolean).join('\n\n'), deadlineMs: CALL_END_MS }));
   } finally {
     chat.close();
   }
@@ -121,8 +128,8 @@ function actsOn(verdict: string, agents: Array<{ id: string; name: string }>): M
   return named ? acts : undefined;
 }
 
-/** The wake's note: CALL_WAKE with what the agent acts on (flat, cut), so the turn starts from its reason. */
-function callWake(what?: string): string {
+/** The wake's note: CALL_WAKE with what the agent acts on (flat, cut), so the turn starts from its reason, and what it was given before. */
+function callWake(what?: string, given: readonly string[] = []): string {
   const reason = flat(what ?? '', WHAT_MAX).replace(/[\s.]+$/, '');
-  return reason ? `${CALL_WAKE.slice(0, -1)}: ${reason}.` : CALL_WAKE;
+  return [reason ? `${CALL_WAKE.slice(0, -1)}: ${reason}.` : CALL_WAKE, ...(given.length ? [alreadyLine(given)] : [])].join(' ');
 }

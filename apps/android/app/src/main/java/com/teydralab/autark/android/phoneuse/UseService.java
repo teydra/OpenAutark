@@ -5,8 +5,8 @@
 // on 19.11.2026), swipe (a curved, jittered finger path, Gestures), type (ACTION_SET_TEXT on the focused field, Enter
 // between lines; answers what the field reads afterwards, TypedText.readback), key (wakeup – the dark screen goes on,
 // WakeActivity, below Android 14 a short wake lock when the screen stayed dark; Awake keeps the phone reachable and a
-// woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, lock –
-// the display goes off and the phone locks –, back, home, recents, notifications,
+// woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, show – the
+// cover goes and the phone is the person's as it is (23.12.2026) –, lock – the display goes off and the phone locks –, back, home, recents, notifications,
 // quick_settings, enter), open (an app by its package or by the name under its icon – AppNames –, or a link) and say
 // (16.11.2026: the AI's short line in the
 // bubble, or with ask its question with ✓ and ✕ – {answer: yes|no|none}, none after ASK_MS; a ✓ makes the job active;
@@ -25,7 +25,8 @@
 // questions stay the person's. Who has the phone is UseState (owner 10.11.2026 16:18, 15.11.2026, 20.11.2026): their Pause
 // holds until Continue, their ✕ ends the job for good; a touch or typing of the person changes nothing – the AI's next
 // look shows what changed, and a gesture of the AI that Android cancelled under a finger is a plain conflict that says to
-// look again. Turning "Use this phone"
+// look again. Under the black cover a touch of the person locks the phone, also while a gesture runs (DarkCover), and that step
+// says so (TOUCHED). Turning "Use this phone"
 // on once (UseDisclosure) covers every app – no question per app (owner 10.11.2026). The PC asks through UseLink.
 // While the service is on it also carries the person's own to-do button over every app (TodoButton, shown while this
 // phone is paired); both the AI's screenshot (without `bubble`) and the to-do button's take the screen without the bubble
@@ -45,6 +46,8 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.os.Bundle;
 import android.util.Base64;
@@ -81,6 +84,9 @@ public final class UseService extends AccessibilityService {
     /** A gesture Android cancelled (a finger on the glass at the same moment, a window change): a fact and my next step. */
     static final String CANCELLED = "My gesture did not finish: Android cancelled it part-way. The screen may have changed, so I "
             + "look again (phone.ui_tree) and repeat it if it is still needed.";
+    /** A real finger on the black cover: Relock locks the phone at that moment. */
+    static final String TOUCHED = "Somebody touched the phone while I worked on it under the black cover, so it is locked now. My "
+            + "gesture may have stopped part-way, so I look again (phone.ui_tree) before I go on.";
     /** How long the AI's question waits for the person's ✓ or ✕ (the PC waits a little longer). */
     static final long ASK_MS = 60_000;
     private static volatile UseService current;
@@ -122,6 +128,40 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.callBack();
     }
 
+    /** Autark's page is given the microphone now (PhoneChrome): "Hey Autark" lets go of it first. Main thread. */
+    public static void microphone() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.microphone();
+    }
+
+    /** A voice of the app began or ended (KeepAlive.voiceLive, the page's take): "Hey Autark" looks whether it may listen. Main thread. */
+    public static void voiceChanged() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.voiceChanged();
+    }
+
+    /** The page's take through the app's own microphone (NativePort's mixed sound), whichever port runs it: MicWatch cannot see
+     *  it, because it is one of the app's own recordings (Mic.own). */
+    private static Object pageTake;
+
+    /** Such a take begins (main thread, before its microphone opens). */
+    public static void takes(Object take) {
+        pageTake = take;
+        microphone();
+    }
+
+    /** It is over; a newer one stays. */
+    public static void took(Object take) {
+        if (pageTake != take) return;
+        pageTake = null;
+        voiceChanged();
+    }
+
+    /** Whether the page records that way now: "Hey Autark" waits until it is over. */
+    static boolean pageTakes() { return pageTake != null; }
+
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
@@ -144,6 +184,10 @@ public final class UseService extends AccessibilityService {
         HeldAudio.wipe(new File(files, HeldAudio.FOLDER));
         new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();
     }
+
+    /** 8.1.8 – the phone leaves the company at `origin`: the plan login its PC gave for the phone's own hearing goes, from memory and
+     *  from the disk. True once none of it is on the disk (the Forget may end). */
+    public static boolean forgetLogin(Context context, String origin) { return PlanHearing.leave(origin, KeptLogins.of(context)); }
 
     /** The AI's bubble or its question is on the screen (main thread). */
     boolean agentShows() { return (bubble != null && bubble.showing()) || asking != null; }
@@ -179,6 +223,8 @@ public final class UseService extends AccessibilityService {
 
     void letDark() { Awake hold = awake; if (hold != null) hold.done(); }
 
+    void letSee() { Awake hold = awake; if (hold != null) hold.letSee(); }
+
     void light() {
         try { wakeActivity(); }
         catch (RuntimeException refused) { Log.w("autark", "the lock screen was not lit: " + refused.getClass().getSimpleName()); }
@@ -188,6 +234,12 @@ public final class UseService extends AccessibilityService {
     void covered(boolean on) {
         if (bubble != null) bubble.darkened();
         if (!on && todo != null) todo.darkened();
+    }
+
+    /** An agent holds this phone: it took the lock screen away, or lit the display under the black cover. The person did neither. */
+    boolean agentHolds() {
+        Relock lock = relock;
+        return lock != null && lock.held();
     }
 
     /** The phone looks dark although its display is on. */
@@ -281,6 +333,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        com.teydralab.autark.android.MainActivity.linkBehind(this); // Android binds phone use by itself after a restart, an update or an ended process: the link comes back with it
     }
 
     /** Main thread, both when already agreed and when the disclosure returns while connected. */
@@ -305,6 +358,8 @@ public final class UseService extends AccessibilityService {
             if (bubble != null) bubble.close();
         }
         if (todo != null) { todo.close(); todo = null; }
+        Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
+        com.teydralab.autark.android.shell.FullAccess.stopped(); // here, not in a company's link: it holds for every company, linked now or not
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
@@ -410,7 +465,11 @@ public final class UseService extends AccessibilityService {
                 if (refused != null) throw new UseError(refused.code, refused.message);
                 // No show(), Awake hold, or new typing target on a passive read. status and logcat (10.12.2026) only read: Android's plain
                 // facts and Autark's own log (PhoneReport), nothing on the screen.
-                if ("status".equals(op)) return () -> PhoneReport.status(this);
+                if ("status".equals(op)) return () -> {
+                    Map<String, Object> out = PhoneReport.status(this);
+                    if (dark()) out.put("covered", true); // its display is on, and black to the person
+                    return out;
+                };
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
                 if ("notifications".equals(op)) return () -> noticesNow().list(Json.num(args, "since", 0));
                 return "state".equals(op) ? () -> readState(step, args, by) : () -> passiveTree();
@@ -437,8 +496,17 @@ public final class UseService extends AccessibilityService {
         }
         return () -> {
             boolean locked = locked();
-            return kept(job, locked, runStep(step, op, args));
+            Object answer = runStep(step, op, args);
+            if (locked && "gesture".equals(op)) opened(answer);
+            return kept(job, locked, answer);
         };
+    }
+
+    /** A pattern or PIN was entered on the lock screen: `dark` in its answer when the phone is open now, under the cover (Relock puts it
+     *  up a moment after Android took the lock screen away; after wakeup 1.5 s were too short on an emulator, 23.12.2026). */
+    @SuppressWarnings("unchecked") private void opened(Object answer) {
+        for (int i = 0; i < 30 && !(dark() && !locked()); i++) SystemClock.sleep(100);
+        if (dark() && !locked() && answer instanceof Map) ((Map<String, Object>) answer).put("dark", true);
     }
 
     /** The step's answer, with `relock` while the phone is held open for `job`, or may be in a moment (the step met the lock
@@ -453,8 +521,8 @@ public final class UseService extends AccessibilityService {
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
-        // wakeup shows the person their phone, so there it is theirs.
-        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !"wakeup".equals(Json.str(args, "key"))
+        // wakeup and show are for the person, so there it is theirs.
+        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !forPerson(Json.str(args, "key"))
                 || "screenshot".equals(op) && !interactive();
         Relock lock = touches ? relock : null;
         if (lock != null) lock.touches(locked());
@@ -478,6 +546,12 @@ public final class UseService extends AccessibilityService {
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": { Map<String, Object> on = needsDisplay(step); replay(args); return on; }
+                case "let_through": {
+                    long ms = Json.num(args, "ms", 0);
+                    Map<String, Object> on = ms > 0 ? needsDisplay(step) : Json.map();
+                    letThrough(ms);
+                    return on;
+                }
                 case "notification_action": {
                     try { return noticesNow().fire(Json.str(args, "key"), Json.str(args, "action"), Json.str(args, "text")); }
                     catch (NoticeBuffer.Refused refused) { throw new UseError(refused.code, refused.getMessage()); }
@@ -489,6 +563,14 @@ public final class UseService extends AccessibilityService {
             synchronized (state) { if (state.presenting(step)) show(); }
         }
     }
+
+    /** The keys that show the person their phone. */
+    private static boolean forPerson(String key) {
+        String name = keyName(key);
+        return "wakeup".equals(name) || "show".equals(name);
+    }
+
+    private static String keyName(String key) { return key == null ? "" : key.trim().toLowerCase(java.util.Locale.ROOT); }
 
     /** The notifications heard (Messages); a step that arrives as the service goes off finds none. */
     private Notices noticesNow() throws UseError {
@@ -997,7 +1079,8 @@ public final class UseService extends AccessibilityService {
         }
         synchronized (state) {
             Awake hold = awake;
-            if (hold != null && state.presenting(step)) hold.keepLit();
+            Relock lock = relock;
+            if (hold != null && state.presenting(step) && !(lock != null && lock.given())) hold.keepLit();
         }
         return "wakeup";
     }
@@ -1113,7 +1196,7 @@ public final class UseService extends AccessibilityService {
 
     /** A key and what came of it: `dark` – the phone looks dark, its display is on under the cover. */
     private Map<String, Object> pressed(UseState.Run step, String name) throws UseError {
-        String key = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+        String key = keyName(name);
         if ("lock".equals(key)) return lock();
         if ("wake".equals(key)) wakeDark(step);
         else key = key(step, key);
@@ -1130,6 +1213,14 @@ public final class UseService extends AccessibilityService {
                 if (lock != null) lock.bare(); // for the person: the lock screen shows, a phone the AI opened stays dark
                 return wake(step);
             }
+            case "show": {
+                notLate();
+                if (!state.acting()) throw interrupted();
+                Relock lock = relock;
+                if (lock != null && !lock.give()) SystemClock.sleep(1_000); // it is locked first; its lock screen is lit then
+                wake(step);
+                return "show";
+            }
             case "back": action = GLOBAL_ACTION_BACK; break;
             case "home": action = GLOBAL_ACTION_HOME; break;
             case "recents": case "app_switch": action = GLOBAL_ACTION_RECENTS; break;
@@ -1144,7 +1235,7 @@ public final class UseService extends AccessibilityService {
                 enter(field);
                 return "enter";
             }
-            default: throw new UseError("bad_request", "Through the Autark app the keys are wake, wakeup, lock, back, home, recents, notifications, quick_settings and enter.");
+            default: throw new UseError("bad_request", "Through the Autark app the keys are wake, wakeup, show, lock, back, home, recents, notifications, quick_settings and enter.");
         }
         notLate(); // p22: a step the deadline gave up on presses nothing afterwards
         if (!state.acting()) throw interrupted();
@@ -1438,26 +1529,29 @@ public final class UseService extends AccessibilityService {
         bubble.passThrough(true); // the AI's own finger lands on the app below, never on Pause or ✕ – nor on the to-do dot unless asked (onTodo)
         if (button != null) button.passThrough(true);
         DarkCover cover = coverNow();
-        if (cover != null) cover.passThrough(true);
+        boolean covered = cover != null && cover.up();
+        if (cover != null) cover.passThrough(true, new float[] { stroke.points[0], stroke.points[1] });
         BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
         try {
-            went = send(description, stroke.durationMs, cover);
+            went = covered && cover.fingered() ? Went.TOUCHED : send(description, stroke.durationMs, cover, covered);
         } finally {
             bubble.passThrough(false);
             if (button != null) button.passThrough(false);
-            if (cover != null) cover.passThrough(false);
+            if (cover != null) cover.passThrough(false, null);
         }
+        if (went == Went.TOUCHED) throw state.acting() ? new UseError("conflict", TOUCHED) : interrupted();
         if (went == Went.REFUSED) throw new UseError("conflict", "Android did not take the gesture.");
         if (went == Went.CANCELLED) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
     }
 
-    private enum Went { THROUGH, CANCELLED, REFUSED }
+    private enum Went { THROUGH, CANCELLED, REFUSED, TOUCHED }
 
     /**
      * One gesture of `lengthMs`, while the bubble and the cover let touches pass. When every finger of it landed on the cover
      * (DarkCover: Android lets touches pass a little later than it says), the page below got nothing, so it goes out again.
+     * `covered`: the cover was up as the step began to touch; a real finger since then ends it (TOUCHED).
      */
-    private Went send(GestureDescription description, long lengthMs, DarkCover cover) throws UseError {
+    private Went send(GestureDescription description, long lengthMs, DarkCover cover, boolean covered) throws UseError {
         int fingers = description.getStrokeCount();
         for (int go = 1; ; go++) {
             CountDownLatch done = new CountDownLatch(1);
@@ -1470,8 +1564,10 @@ public final class UseService extends AccessibilityService {
             if (!sent) return Went.REFUSED;
             await(done, lengthMs + 3_000);
             int landed = cover == null ? 0 : cover.landed();
+            if (covered && cover.fingered()) return Went.TOUCHED;
             if (ok.get() && landed == 0) return Went.THROUGH;
-            if (cover != null) Log.i("AutarkRelock", (ok.get() ? "a gesture ended" : "Android cancelled a gesture") + ", on the cover: " + landed + " of " + fingers + ", go " + go);
+            // never how many: for a PIN that is its length, and phone.logcat shows this line to an agent
+            if (cover != null) Log.i("AutarkRelock", (ok.get() ? "a gesture ended" : "Android cancelled a gesture") + ", on the cover: " + (landed == 0 ? "none" : landed < fingers ? "some" : "all") + ", go " + go);
             if (landed < fingers || go == GESTURE_GOES || !state.acting()) return Went.CANCELLED;
             cover.slower();
             notLate();
@@ -1730,10 +1826,9 @@ public final class UseService extends AccessibilityService {
         for (long[] time : times) end = Math.max(end, time[0] + time[1]);
         UseBubble shown = bubble;
         TodoButton button = todo;
-        if (shown != null) shown.passThrough(true);
-        if (button != null) button.passThrough(true);
         DarkCover cover = coverNow();
-        if (cover != null) cover.passThrough(true);
+        boolean covered = cover != null && cover.up();
+        passThrough(shown, button, cover, true, null); // no place named: ADB can read a window's openings, and this may be a PIN
         BubbleTyping.aiGesture(end + 1_000);
         long started = SystemClock.uptimeMillis();
         try {
@@ -1751,17 +1846,49 @@ public final class UseService extends AccessibilityService {
                     builder.addStroke(new GestureDescription.StrokeDescription(paths.get(i), start, times.get(i)[1]));
                     length = Math.max(length, start + times.get(i)[1]);
                 }
+                if (covered && cover.fingered()) throw new UseError(from == 0 ? "conflict" : "unavailable", TOUCHED);
                 long began = SystemClock.uptimeMillis();
-                Went went = send(builder.build(), length, cover);
+                Went went = send(builder.build(), length, cover, covered);
+                if (went == Went.TOUCHED) throw state.acting() ? new UseError("unavailable", TOUCHED) : interrupted();
                 if (went == Went.REFUSED) throw new UseError(from == 0 ? "conflict" : "unavailable", from == 0 ? "Android did not take the gesture. Nothing was touched." : "Android did not take the rest of the gesture.");
                 if (went == Went.CANCELLED) throw state.acting() ? new UseError("unavailable", "Android cancelled the replay part-way (a finger on the glass?).") : interrupted();
                 started += Math.max(0, SystemClock.uptimeMillis() - began - length); // a second go moves the rest, so its pauses stay
             }
         } finally {
-            if (shown != null) shown.passThrough(false);
-            if (button != null) button.passThrough(false);
-            if (cover != null) cover.passThrough(false);
+            passThrough(shown, button, cover, false, null);
         }
+    }
+
+    private static void passThrough(UseBubble shown, TodoButton button, DarkCover cover, boolean on, float[] starts) {
+        if (shown != null) shown.passThrough(on);
+        if (button != null) button.passThrough(on);
+        if (cover != null) cover.passThrough(on, starts);
+    }
+
+    private static final long LET_THROUGH_MOST_MS = 60_000;
+    private final Handler letThroughEnds = new Handler(Looper.getMainLooper());
+
+    /**
+     * The next touches are the AI's, but do not come from here: Android 17 keeps its own prompt from this service, so the PC enters a
+     * stored input there over the phone's ADB link (desktop: prompt-over-adb.ts, task 2.1.74). The bubble, the to-do dot and the cover
+     * let them through for `ms`, then close by themselves; 0 closes them now. Where these touches will land is not known here, so the
+     * whole cover opens; a real finger locks the phone then too. As a step it is refused after Pause and ✕ like any other.
+     */
+    private void letThrough(long ms) throws UseError {
+        if (ms > 0) notLate();
+        UseBubble shown = bubble;
+        TodoButton button = todo;
+        DarkCover cover = coverNow();
+        letThroughEnds.removeCallbacksAndMessages(null);
+        if (ms <= 0) { passThrough(shown, button, cover, false, null); return; }
+        long most = Math.min(ms, LET_THROUGH_MOST_MS);
+        letThroughEnds.postDelayed(() -> passThrough(shown, button, cover, false, null), most);
+        passThrough(shown, button, cover, true, null);
+        BubbleTyping.aiGesture(most);
+        if (state.acting()) return;
+        letThroughEnds.removeCallbacksAndMessages(null); // Pause or ✕ came in between: their buttons take touches again at once
+        passThrough(shown, button, cover, false, null);
+        throw interrupted();
     }
 
     /** The window in front as ScreenTree rows (empty when none is readable). */

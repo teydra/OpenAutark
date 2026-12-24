@@ -1,9 +1,9 @@
 // One main turn per agent. A due wake starts it; finishing it hands the lane to the
 // next group. Splits have their own lanes. No polling, including during cooldowns.
-// Owns: admission, holds, ordering, interrupts and quiet pickup. Never: settles claims
+// Owns: admission, ordering, interrupts and quiet pickup. Never: settles claims
 // (turn-wakes.ts) or schedules individual engine attempts.
 
-import { saveClaim } from './turn-wakes.ts';
+import { endStoppedWork, saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -29,7 +29,6 @@ import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway, settleAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat – until it is over (3.1.185)
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
-import { realTimers } from '../flow/timers.ts';
 import { RestartGuard, automaticGroup, countRestart, holdRestarts, type RestartLimit } from './restart-guard.ts'; // AF-001
 
 /** The dispatcher's deps: the turn's, and (AF-001; tests) how many automatic restarts an agent may make per window before a cooldown. */
@@ -40,7 +39,6 @@ export class DispatcherImpl implements Dispatcher {
   private readonly runs: RunningTurns; // at most one running turn per agent on its main lane (B-057: plus its split lanes)
   private readonly lanes: SplitLanes; // B-057: the split lanes
   private readonly held = new Set<string>(); // paused agents whose wakes (and quiet lines) wait for un-pause
-  private readonly holds = new Map<string, Map<string, unknown>>(); // calls rebuilt §5.5: agent → hold key → its release timer
   private readonly urgentPick = new Map<string, UrgentPick[]>(); // agent → chats (or tasks) that run next, in order
   private readonly stopped = new Set<string>(); // agents whose running turn the person stopped: no quiet pickup after it
   private readonly folds = new FoldRetries(); // B-080: refused folds, tried again while their turn runs
@@ -124,11 +122,15 @@ export class DispatcherImpl implements Dispatcher {
     if (!halted) this.resumeQueue();
   }
 
-  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). */
-  haltAll(reason: string): { runIds: string[]; settled: Promise<void> } {
+  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). `endWork` ends the work of
+   *  their tasks – after the caller stopped every job itself: one that ends with its task tells its agent nothing. */
+  haltAll(reason: string): { runIds: string[]; settled: Promise<void>; endWork: () => void } {
     const entries = this.runs.entries();
-    for (const entry of entries) this.personStop(entry, reason);
-    return { runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS) };
+    for (const entry of entries) this.cut(entry, reason);
+    return {
+      runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS),
+      endWork: () => { for (const entry of entries) endStoppedWork(this.deps.services(), entry); },
+    };
   }
 
   private resumeQueue(): void {
@@ -140,12 +142,14 @@ export class DispatcherImpl implements Dispatcher {
   // ------------------------------------------------------------------ control
 
   /** Stops the agent's main-lane turn (in that chat). B-057: never its splits – the person's Stop in a chat ends those itself (messages.stop). */
-  async interrupt(agentId: string, conversationId?: string): Promise<void> {
+  async interrupt(agentId: string, conversationId?: string, taken = false): Promise<void> {
     const entry = this.runs.get(agentId);
     if (!entry || (conversationId && entry.conversationId !== conversationId)) return;
-    this.personStop(entry, 'The turn was stopped.');
+    this.personStop(entry, 'The turn was stopped.', taken);
     await settleWithin([entry.finished], SETTLE_MS);
   }
+
+  awaited(runId: string): boolean { return this.runs.byRunId(runId)?.person === true; }
 
   /** Stops one run by id (RPC runs.cancel); false when it is not running here. */
   async cancelRun(runId: string): Promise<boolean> {
@@ -156,33 +160,23 @@ export class DispatcherImpl implements Dispatcher {
     return true;
   }
 
-  /** Calls rebuilt (§5.5, calls/live/stop.ts): no turn of the agent starts while a hold key stands – its wakes wait; `ms` releases it by itself. */
-  hold(agentId: string, key: string, ms?: number): void {
-    const timers = this.deps.timers ?? realTimers;
-    const keys = this.holds.get(agentId) ?? new Map<string, unknown>();
-    timers.clear(keys.get(key));
-    keys.set(key, ms === undefined ? undefined : timers.set(() => { this.release(agentId, key); }, ms));
-    this.holds.set(agentId, keys);
+  /** The person's Stop of a running turn, and at once of its task's work: the turn may never come to its end – it waits for
+   *  memory, throws, or the app dies. `taken`: its task was ended or given away, which is no Stop. */
+  private personStop(entry: RunEntry, reason: string, taken = false): void {
+    this.cut(entry, reason, taken);
+    if (!taken) endStoppedWork(this.deps.services(), entry);
   }
 
-  /** Lifts one hold key; once the last is gone, the agent's due wakes run. */
-  release(agentId: string, key: string): boolean {
-    const keys = this.holds.get(agentId);
-    if (!keys?.has(key)) return false;
-    (this.deps.timers ?? realTimers).clear(keys.get(key));
-    keys.delete(key);
-    if (keys.size) return true;
-    this.holds.delete(agentId);
-    queueMicrotask(() => { this.pump(agentId); this.lanes.fire(); });
-    return true;
-  }
-
-  /** The person's Stop of a running turn; its end is no idle moment for the quiet pickup. */
-  private personStop(entry: RunEntry, reason: string): void {
+  /** Cuts a turn as the person's Stop; its end is no idle moment for the quiet pickup. `taken` never covers a Stop, whichever
+   *  came first (TurnControl.taken). */
+  private cut(entry: RunEntry, reason: string, taken = false): void {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
+    if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');
-    if (!entry.split && entry.control.stopKind === 'human') saveClaim(this.deps.services(), entry);
-    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
+    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts); before the claim: a start of Autark begins those of an ended turn
+    if (entry.split || entry.control.stopKind !== 'human') return;
+    if (!taken && entry.taskId) entry.owed = true;
+    saveClaim(this.deps.services(), entry);
   }
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)
@@ -278,7 +272,7 @@ export class DispatcherImpl implements Dispatcher {
 
   /** Starts the next turn of an agent when it has due wakes (07.11.2026: at once – no slot to wait for); true when started. */
   pump(agentId: string): boolean {
-    if (!this.started || this.halted || this.runs.has(agentId) || this.holds.has(agentId)) return false;
+    if (!this.started || this.halted || this.runs.has(agentId)) return false;
     const services = this.deps.services();
     try {
       const home = homeElsewhere(services, agentId);
@@ -341,7 +335,7 @@ export class DispatcherImpl implements Dispatcher {
 
   /** K4: the agent finished and nothing is due for it – the person's quiet lines it has not seen get a review wake (chat/quiet-pickup.ts), `delayMs` later. */
   private idle(agentId: string, delayMs = 0): void {
-    if (!this.started || this.halted || this.held.has(agentId) || this.holds.has(agentId)) return;
+    if (!this.started || this.halted || this.held.has(agentId)) return;
     const services = this.deps.services();
     try {
       const agent = services.org.get(agentId);

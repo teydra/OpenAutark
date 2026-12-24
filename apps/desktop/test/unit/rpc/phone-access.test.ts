@@ -23,6 +23,8 @@ import { LINE_TEXT_MAX } from '../../../src/shared/model/task-center.ts';
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };
+/** The same phone where it is another user's: a member's phone on a CEO's PC (devices/phones/scope.ts). */
+const MEMBERS: ClientScope = { kind: 'person', personId: 'per_ana', deviceId: 'dev_phone0000001', secure: true, role: 'member' };
 
 function setup(accounts: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
   const table = new HandlerTable();
@@ -101,7 +103,7 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
   ], 'the PC window signs in at the PC; the person\'s add starts a fresh sign-in, an agent\'s never ends theirs (Stanislaus 20.12.2026)');
 
   assert.deepEqual(await call('accounts.loginCode', { id: 'acc_2', code: ' abc#def ' }, PHONE), { ok: true });
-  assert.deepEqual(codes, [['acc_2', ' abc#def ']]);
+  assert.deepEqual(codes, [['acc_2', ' abc#def ', PHONE.deviceId]], 'with the phone it came from: whose sign-in it is (accounts/signer.ts)');
   await rejects(call('accounts.loginCode', { id: 'acc_2', code: 'abc' }, LAN), 'forbidden');
   for (const params of [{ id: 'acc_2', code: '' }, { id: 'acc_2', code: 'a\nb' }, { id: 'acc_2', code: 'a\u0007b' }, { id: 'acc_2', code: 'x'.repeat(4097) }, { id: 'acc_2', code: 'a', extra: 1 }]) {
     await rejects(call('accounts.loginCode', params, PHONE), 'bad_request');
@@ -127,7 +129,7 @@ test('2.1.110: a phone app that can take the page\'s answer asks with returns, h
   assert.deepEqual(asked, [{ page: true, ...phone }, phone, { page: true, away: false, fresh: true }], 'the PC\'s own window opens the page beside the CLI: nothing to hand back');
 
   assert.deepEqual(await call('accounts.loginReturn', { id: 'acc_1', query: 'code=a%23b&state=s' }, PHONE), { ok: true });
-  assert.deepEqual(answers, [['acc_1', 'code=a%23b&state=s']]);
+  assert.deepEqual(answers, [['acc_1', 'code=a%23b&state=s', PHONE.deviceId]]);
   await rejects(call('accounts.loginReturn', { id: 'acc_1', query: 'code=a&state=s' }, LAN), 'forbidden');
   for (const params of [{ id: 'acc_1', query: '' }, { id: 'acc_1', query: 'a\nb' }, { id: 'acc_1', query: 'x'.repeat(8193) }, { id: 'acc_1', query: 'a', extra: 1 }]) await rejects(call('accounts.loginReturn', params, PHONE), 'bad_request');
   assert.equal(answers.length, 1);
@@ -168,7 +170,7 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   registerPhoneUse(table);
   const db = memoryDb();
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
-  const forget = (params: unknown, scope: ClientScope) => {
+  const forget = async (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.forget')!;
     if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx = { scope, services: { db }, extras: { pwa: { revoke: async (id: string) => { revoked.push(id); } } }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) } as unknown as HandlerContext;
@@ -182,6 +184,14 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   assert.deepEqual(await forget(undefined, PHONE), { ok: true });
   assert.deepEqual(revoked, ['dev_phone0000001'], 'exactly its own row');
   await rejects(call('phone.forget', undefined, OWNER), 'forbidden');
+  // 23.12.2026: a member's "Delete from this phone" was refused, so the phone stayed in the company's list
+  await rejects(forget(undefined, { ...MEMBERS, secure: false }), 'forbidden');
+  await rejects(forget(undefined, { ...MEMBERS, deviceId: 'dev_other000001' }), 'forbidden');
+  await rejects(forget({ deviceId: 'dev_other000001' }, MEMBERS), 'bad_request');
+  assert.equal(revoked.length, 1);
+  assert.deepEqual(await forget(undefined, MEMBERS), { ok: true });
+  assert.deepEqual(revoked, ['dev_phone0000001', 'dev_phone0000001'], 'a member\'s phone ends its own row too');
+  await rejects(call('phoneUse.attach', {}, MEMBERS), 'forbidden'); // and nothing else of phone use is open to it
 });
 
 test('phone.leave (21.12.2026): only the paired phone itself, with its own key; the answer goes out before the leave is carried out', async () => {
@@ -193,7 +203,7 @@ test('phone.leave (21.12.2026): only the paired phone itself, with its own key; 
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
   const wishes: unknown[] = [];
   const company = { leaveForPhone: async (key: string, answer: () => void, at?: number) => { asked.push(key); wishes.push(at); answer(); order.push('left'); } };
-  const leave = (params: unknown, scope: ClientScope) => {
+  const leave = async (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.leave')!;
     if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx = { scope, services: { db }, extras: { company }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope), replyNow: (value: unknown) => order.push(`reply ${JSON.stringify(value)}`) } as unknown as HandlerContext;
@@ -210,6 +220,12 @@ test('phone.leave (21.12.2026): only the paired phone itself, with its own key; 
   assert.deepEqual(order, ['reply {"ok":true}', 'left'], 'the phone hears its answer before this PC acts on the leave');
   assert.deepEqual(await leave({ at: 1_797_000_000_000 }, PHONE), { ok: true });
   assert.deepEqual(wishes, [undefined, 1_797_000_000_000], 'a wish it kept says when its person asked');
+  // 23.12.2026: a member's phone on a CEO's PC says it the same way
+  await rejects(leave(undefined, { ...MEMBERS, secure: false }), 'forbidden');
+  await rejects(leave(undefined, { ...MEMBERS, deviceId: 'dev_other000001' }), 'forbidden');
+  assert.equal(asked.length, 2);
+  assert.deepEqual(await leave(undefined, MEMBERS), { ok: true });
+  assert.deepEqual(asked, Array(3).fill('B'.repeat(43)), 'for its own key');
 });
 
 test('identity-sync P8: no phoneUse.reply method – a step is a call on the phone\'s own link; phoneUse.request reaches no client as an event', async () => {

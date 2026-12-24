@@ -1,13 +1,19 @@
 // How this device comes to talk in a chat's call – one path for starting, answering and joining it: when Auto's engine runs on
 // WebRTC the call starts on this device's media leg (realtime-call.ts startLive); else, with settings.voice.realtime 'auto',
 // realtime voice; when either cannot start, or ends by itself, the chat's voice conversation takes over (composer/voice.ts).
-// A part that ends because another device took the call (TAKEN_OVER) ends quietly.
+// A part that ends because another device took the call (TAKEN_OVER) ends quietly; one whose PC is gone (CALL_LOST) says so,
+// and no other voice opens the microphone again. When the call itself ended (its voice hung up), nothing goes on; when only the
+// voice left a meeting (VOICE_LEFT), this device stays in it with the voice conversation, and nothing is shown.
 // Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
 // start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
 // with the voice conversation, never a second voice of the call; when that cannot start, it leaves again.
+// A hang-up or a newer start ends a start that is still on its way (start-turn.ts): no voice of it opens, and a call the PC
+// opened or took for it is left.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
-import { TAKEN_OVER } from '../../../shared/model/call.ts';
+import { CALL_ENDED, TAKEN_OVER } from '../../../shared/model/call.ts';
+import { VOICE_LEFT } from '../../../shared/model/call-voice-keys.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -16,7 +22,8 @@ import { nativeCan } from '../../pwa/native-port.ts';
 import { settings } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
-import { discardRealtimeOutput, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
+import { discardRealtimeOutput, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
+import { inTurn } from './start-turn.ts';
 
 /** What the paths reach for (the tests script it). */
 export interface TalkDeps {
@@ -54,10 +61,11 @@ const DEPS: TalkDeps = {
 /** Starts the chat's voice mode from the tap; `callId`: the call it takes (`there`: a ring, answered on the PC that rang). */
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, there = false): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
-  await talk(conversationId, callId, deps, deps.prepare(), there && callId !== undefined); // inside the tap: mobile browsers keep a later output suspended
+  const output = deps.prepare(); // inside the tap: mobile browsers keep a later output suspended
+  await inTurn(conversationId, (still) => talk(conversationId, callId, deps, output, still, there && callId !== undefined));
 }
 
-/** How often the page asks the PC that rang (the app moves it between the tries, or the link comes back), and the pause between them. */
+/** How often one answer asks the PC that rang, in all (the app moves the page between the tries, or the link comes back), and the pause between them. */
 export const RING_TRIES = 4;
 export const RING_RETRY_MS = 1000;
 
@@ -74,59 +82,80 @@ export function answerRing(conversationId: string, callId: string, deps: TalkDep
  * naming the one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and
  * the start is asked again; a connection that broke under the ask is asked again too. After RING_TRIES it is answered where the
  * page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
- * own. Without the app – a browser, an older app, the iPhone – nothing is asked `there`.
+ * own. `asked` counts over all starts of one answer: the voice conversation that takes over from a failed one gets no second
+ * round, the person has waited already. Once it is not `still` wanted, nothing more is asked. Without the app – a browser, an
+ * older app, the iPhone – nothing is asked `there`.
  */
-async function atTheRingingPc(deps: TalkDeps, start: (there: boolean) => Promise<void>): Promise<void> {
-  for (let tried = 1; ; tried++) {
+async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, still: () => boolean, start: (there: boolean) => Promise<void>): Promise<void> {
+  while (asked.times < RING_TRIES) {
+    asked.times++;
     try { return await start(true); } catch (error) {
       const rang = error instanceof RpcError ? error.data.details?.['rang'] : undefined;
-      if (typeof rang !== 'string' && !connectionFailure(error)) throw error;
-      if (tried >= RING_TRIES) return start(false);
+      if (!still() || (typeof rang !== 'string' && !connectionFailure(error))) throw error;
+      if (asked.times >= RING_TRIES) break;
       if (typeof rang === 'string') await deps.move(rang);
-      await deps.pause(RING_RETRY_MS);
+      if (still()) await deps.pause(RING_RETRY_MS);
+      if (!still()) throw error;
     }
   }
+  return start(false);
 }
 
 /** startCall from the point where the audio output exists. */
-async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, there = false): Promise<void> {
+async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, still: () => boolean, there = false): Promise<void> {
   liveMiss.value = null;
-  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, start) : start(false);
+  const asked = { times: 0 };
+  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, asked, still, start) : start(false);
+  let opened: string | undefined; // the call the PC opened or took for this start, with no voice in it yet
+  const over = () => { deps.discard(output); if (opened) leaveUnheld(deps.call, conversationId, opened); };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
     if (!there || !callId) return;
-    await ring(async (here) => { if (here) await deps.call('calls.start', { conversationId, callId, there: true }); });
+    await ring(async (here) => { if (here) { await deps.call('calls.start', { conversationId, callId, there: true }); opened = callId; } });
   };
   // when the media leg cannot connect, the voice conversation takes the call it opened 
   const live = await deps.engine(conversationId);
+  if (!still()) { over(); return; }
   // Never in silence – the live voice's miss is said in the call first
   let miss = live && 'miss' in live ? live.miss : undefined;
-  const free = (id?: string) => { if (miss) deps.miss(conversationId, miss, id); return deps.voice(conversationId, id); };
+  const free = async (id?: string) => {
+    if (miss) deps.miss(conversationId, miss, id);
+    if (!(await deps.voice(conversationId, id)) && !still()) over();
+  };
+  const takeFree = async () => {
+    try { await askRing(); } catch (error) { if (still()) throw error; }
+    if (still()) await free(callId); else over(); // not `opened`: with an id it would take that call from the device that holds it by now
+  };
   if (live && 'engine' in live) {
     try {
       await ring((here) => deps.live(conversationId, (reason) => {
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
-        deps.error(new Error(reason), 'Live voice ended');
+        if (reason === CALL_LOST) { deps.error(new Error(reason), 'Call ended'); return; }
+        if (reason !== VOICE_LEFT) deps.error(new Error(reason), 'Live voice ended');
         void deps.voice(conversationId); // the call goes on in the chat's voice conversation
       }, output, callId, here));
     } catch (error) {
+      if (error instanceof LiveFailed) opened = error.callId;
+      if (!still()) { over(); return; }
       deps.discard(output);
       miss = { engine: live.engine, why: (error as Error)?.message || 'the live voice did not connect' };
-      await free(error instanceof LiveFailed ? error.callId : callId);
+      await free(opened ?? callId);
     }
     return;
   }
-  if (!deps.realtimeOn()) { deps.discard(output); await askRing(); await free(callId); return; }
+  if (!deps.realtimeOn()) { deps.discard(output); await takeFree(); return; }
   try {
     await ring((here) => deps.realtime(conversationId, (reason) => {
-      if (reason === TAKEN_OVER) return; // The call goes on on another device
-      if (reason) deps.error(new Error(reason), 'Realtime voice ended');
+      if (reason === TAKEN_OVER || reason === CALL_ENDED) return; // the call goes on on another device, or is over
+      if (reason && reason !== VOICE_LEFT) deps.error(new Error(reason), 'Realtime voice ended');
       void deps.voice(conversationId); // the call goes on in the chat's voice conversation
     }, output, callId, here));
-  } catch {
+  } catch (error) {
+    const own = error instanceof RpcError ? error.data.details?.['opened'] : undefined; // the call the PC opened for it (realtime/session.ts)
+    if (typeof own === 'string') opened = own;
+    if (!still()) { over(); return; }
     deps.discard(output);
-    await askRing();
-    await free(callId); // no realtime model here (or it failed): the voice conversation
+    await takeFree(); // no realtime model here (or it failed): the voice conversation
   }
 }
 
@@ -134,12 +163,20 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
 export async function joinCall(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   const output = deps.prepare(); // inside the tap, before the runtime's answer
+  await inTurn(conversationId, (still) => join(conversationId, callId, deps, output, still));
+}
+
+/** joinCall from the point where the audio output exists. */
+async function join(conversationId: string, callId: string, deps: TalkDeps, output: AudioContext | null, still: () => boolean): Promise<void> {
   let started: Awaited<ReturnType<TalkDeps['call']>>;
-  try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) { deps.discard(output); throw error; }
+  try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) { deps.discard(output); if (!still()) return; throw error; }
+  if (!still()) { deps.discard(output); leaveUnheld(deps.call, conversationId, callId); return; }
   // It holds the call's audio and the runtime names a live or realtime voice: it talks like any start (talk() asks which
   // voice this device can open now, and says a miss). Else – beside another person's device, the voice conversation.
-  if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output); return; }
+  if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output, still); return; }
   deps.discard(output);
   // a device that holds the call is not "joined": it never ends the call from here (that would end it for everyone)
-  if (!(await deps.voice(conversationId)) && started.joined) await deps.call('calls.end', { callId }).catch(() => undefined);
+  if (await deps.voice(conversationId)) return;
+  if (!still()) leaveUnheld(deps.call, conversationId, callId);
+  else if (started.joined) await deps.call('calls.end', { callId }).catch(() => undefined);
 }

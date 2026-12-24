@@ -11,10 +11,11 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
-import { approvedPhone, acceptScope, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
-import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc, wakeSiblings } from '../../remote/profile-pc.ts';
+import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
+import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
+import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { input, optText, pairCode, text } from '../params.ts';
 import type { HandlerTable, MethodSpec } from '../table.ts';
@@ -78,14 +79,14 @@ export function register(table: HandlerTable): void {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     return takePhone(ticket, folder);
   });
-  // linkPhone: an Accept chose this company; linkLater: the phone asked itself, so the stricter checks must run
+  // linkPhone: an Accept chose this company; linkLater: the person tapped it on the phone, so the stricter checks must run
   for (const method of ['profiles.linkPhone', 'profiles.linkLater'] as const) table.add(method, internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     // the slow part first: the ticket is redeemed last, when the issuer still knows whether the phone wants this
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
-    const { phone, later, except, about, was } = await approvedPhone(ctx.services.host.app, ticket, folder);
+    const { phone, later, about, was } = await approvedPhone(ctx.services.host.app, ticket, folder);
     if (was || (method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
-    const grant = await ctx.extras.remote.linkPhone(phone, later, except, about);
+    const grant = await ctx.extras.remote.linkPhone(phone, later, about);
     return grant ? { grant } : { grant: null, held: true as const }; // the phone holds this company already (22.12.2026): no second row
   });
   // markPhone (22.12.2026): a phone linked in a sibling company said which device it is; it admits nothing (devices/one-entry.ts)
@@ -96,7 +97,7 @@ export function register(table: HandlerTable): void {
     ctx.extras.company.marked(key, mark, was);
     return { ok: true as const };
   });
-  // the person's other PC (remote/profile-pc.ts): takePc/linkPc admit a new folder there, takeFollow/followPc join one here
+  // the person's other PC (remote/profile-pc.ts): takePc/linkPc admit the new folder it made at a tap, takeFollow/followPc join one here
   table.add('profiles.takePc', internal, ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     return takePc(ticket, folder);
@@ -106,14 +107,23 @@ export function register(table: HandlerTable): void {
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
     return ctx.extras.remote.linkPc(await approvedPc(ctx.services.host.app, ticket, folder));
   });
-  // asked before a company is offered to the person's other PC: only a yes or no, it admits nothing (that takes linkPc's ticket)
-  table.add('profiles.mayLinkPc', { agent: 'open', secure: true, params: {
-    type: 'object', properties: { folder: { type: 'string', maxLength: 100 }, person: { type: 'string', maxLength: 200 } },
-    required: ['folder', 'person'], additionalProperties: false,
-  } }, async ({ folder, person }, ctx) => {
+  // asked before this company is offered to a device of the person (remote/company-offers.ts): it admits nothing, that takes a link's ticket
+  table.add('profiles.standing', { agent: 'open', secure: true, params: {
+    type: 'object',
+    properties: {
+      folder: { type: 'string', maxLength: 100 },
+      person: { type: 'string', maxLength: 200 },
+      device: {
+        type: 'object',
+        properties: { kind: { type: 'string', enum: ['pc', 'phone'] }, name: { type: 'string', maxLength: 200 }, key: { type: 'string', maxLength: 64 }, mark: { type: 'string', maxLength: 64 } },
+        required: ['kind', 'name'], additionalProperties: false,
+      },
+    },
+    required: ['folder', 'person', 'device'], additionalProperties: false,
+  } }, async ({ folder, person, device }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
-    if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company cannot link the PC.');
-    return { ok: await ctx.extras.remote.keyReady() && ctx.extras.remote.mayLinkPc(person) !== undefined };
+    if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company cannot link the device.');
+    return (await ctx.extras.remote.keyReady() && ctx.extras.remote.standing(person, device)) || {};
   });
   table.add('profiles.takeFollow', { agent: 'open', secure: true, params: {
     type: 'object', properties: { ticket: { type: 'string', maxLength: 64 }, folder: { type: 'string', maxLength: 100 }, device: { type: 'object' } },
@@ -147,15 +157,9 @@ export function register(table: HandlerTable): void {
     refuseBlindAccept(ctx.scope, accept); // the code check is devices.decide's: from a wf this only declines
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
     const app = ctx.services.host.app;
-    // Only an Accept on this PC can cover the account; "This company only" is kept here and told to the phone (acceptScope)
-    const scope = accept && ctx.scope.kind === 'owner' && ctx.scope.desktop ? acceptScope(app, folders) : {};
-    const row = ctx.extras.remote.state().incoming.find((request) => request.id === id);
-    const pc = row?.deviceKind === 'pc';
-    if (pc && folders?.length) { // a PC takes the chosen companies itself once it is in (profile-pc.ts): they run then, so they are offered
-      if (!row.account) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
-      if (accept) await wakeSiblings(app, folders, (id) => ctx.services.host.openCompany!({ id, background: true })); // a Decline goes at once
-    }
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...scope, ...(folders?.length && !pc ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
+    // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
+    const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only

@@ -157,7 +157,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     },
     take: (theirs) => settled(take(db, theirs, ownerN()), 'numbers taken'),
     join(theirs, me) {
-      const result = settled(join(db, theirs, me, ownerN()), 'numbers joined');
+      const result = settled(join(db, theirs, me, ownerN(), deps.clock.now()), 'numbers joined');
       announce('devices', me.device);
       return result;
     },

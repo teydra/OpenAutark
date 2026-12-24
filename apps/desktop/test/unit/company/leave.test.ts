@@ -19,7 +19,7 @@ import { World, linkedIds, settle, type Dev } from './rig.ts';
 interface Run {
   dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[];
   /** The PCs whose lists it took, and what such an exchange does (a test's stand-in for devices/sync/lists.ts). */
-  asked: string[]; lists(peer: Dev): void | Promise<void>;
+  asked: string[]; lists(peer: Dev): void | boolean | Promise<void>;
 }
 
 /** The leave steps on a device, with the removal, the phones told, whom it tells later and the access ended recorded (removed: the device is gone). */
@@ -35,12 +35,13 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app'
     lists: async (id) => {
       const peer = [...(world?.devs.values() ?? [])].find((other) => other.identity.deviceId === id)!;
       run.asked.push(peer.name);
-      await run.lists(peer);
+      return (await run.lists(peer)) ?? true;
     },
     rows: () => dev.repo.list().filter((row) => !row.self).map((row) => ({ id: row.id, kind: row.kind, ...(row.publicKey ? { key: row.publicKey } : {}) })),
     tellPhones: async (ids) => { run.told.push(...ids); return ids; },
     removeHere: async () => { run.removed++; if (how === 'fails') throw new Error('the folder is in use'); if (how === 'headless' || how === 'phone') return 'kept'; dev.off = true; return 'removed'; },
     inPhone: () => how === 'phone',
+    givenAt: () => undefined, // leave-given.test.ts has the phones that were
     revoke: (ref) => { run.revoked.push(ref); },
     notify: (note) => { run.notes.push(note.title); },
   });
@@ -171,6 +172,12 @@ test('a PC of the leaver\'s that the leave does not list goes once a CEO\'s PC c
   await settle(20);
   assert.ok(lb.asked.length > 0);
   assert.deepEqual([lb.removed, b.company.leaves.open()], [0, [leave]], 'nothing was learned: it waits');
+
+  lb.lists = () => false; // by its own list Delta is no CEO's any more; Beta's list is from before
+  const before = lb.asked.length;
+  lb.leaving.resume();
+  await settle();
+  assert.deepEqual([lb.asked.length, lb.removed, b.company.leaves.open()], [before + 1, 0, [leave]], 'its word on whose a PC is does not count: it waits');
 
   let tell = (): void => undefined;
   lb.lists = () => new Promise<void>((resolve) => { tell = resolve; });

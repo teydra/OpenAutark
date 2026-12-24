@@ -15,6 +15,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { RING_MS, SHORT_CALL_WHY, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
+import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
@@ -189,6 +190,9 @@ export class Rings {
     return ringing;
   }
 
+  /** The chat of a ringing or running call, whichever PC has it (CallLog.chatOf). */
+  chatOf(callId: string): string | undefined { return this.entries.get(callId)?.conversationId; }
+
   /** The person says no on `device`: the row ends declined (any PC writes it; the holding PC wakes the agent). */
   decline(callId: string, device: CallDevice): void {
     const entry = this.entries.get(callId);
@@ -240,6 +244,7 @@ export class Rings {
         ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(running && record.recording ? { recording: record.recording } : {}),
+        ...(running && pictureLegs(record).length ? { pictures: pictureLegs(record).flatMap((leg) => pictureAgent(leg) ?? []) } : {}),
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
       });

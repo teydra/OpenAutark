@@ -66,7 +66,7 @@ export const settle = async (rounds = 12): Promise<void> => { for (let i = 0; i 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
 
 /** A device on services of its own (chat/harness.ts): its company island is the runtime's (company/compose.ts), its phones a real PwaService's. */
-export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
+export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; mergedAway?(key: string): boolean; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
 
 export class World {
   readonly devs = new Map<string, Dev>();
@@ -75,7 +75,7 @@ export class World {
   constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway'> = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
     const db = options.on?.s.db ?? options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = options.on?.s.bus ?? recordingBus().bus;
     const clock = (options.on?.s.clock as ManualClock | undefined) ?? new ManualClock();
@@ -84,15 +84,16 @@ export class World {
     const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
     dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, random: () => 0.5, dial: async (target) => this.dial(dev, target) });
     dev.mesh.updateSelf({ addresses: [address] });
-    const fake = this.realNumbers ? undefined : new FakeNumbers(db, `${name}'s owner`);
-    dev.numbers = fake ?? createNumbers({ db, clock, ...(options.on ? { bus } : {}), ownerName: () => `${name}'s owner` });
+    const owner = options.owner ?? `${name}'s owner`;
+    const fake = this.realNumbers ? undefined : new FakeNumbers(db, owner);
+    dev.numbers = fake ?? createNumbers({ db, clock, ...(options.on ? { bus } : {}), ownerName: () => owner });
     const setUp = options.setUp ?? true;
     const on = options.on;
     if (on) Object.assign(on.s, { numbers: dev.numbers, devices: dev.mesh });
-    dev.company = on ? createCompany({ s: on.s, identity, mesh: dev.mesh, setUp: () => setUp, removePhone: on.removePhone }) : new Company({
+    dev.company = on ? createCompany({ s: on.s, identity, mesh: dev.mesh, setUp: () => setUp, removePhone: on.removePhone, ...(on.mergedAway ? { mergedAway: on.mergedAway } : {}) }) : new Company({
       db, host: options.companyHost ?? fakeHost(), clock, log: silentLog, bus, identity, numbers: () => dev.numbers, setUp: () => setUp,
       mesh: { register: (method, handler, kinds) => dev.mesh.register(method, handler, kinds), call: (id, method, params) => dev.mesh.call(id, method, params), online: (id) => dev.mesh.online(id) },
-      removeHere: (key) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id); },
+      removeHere: (key, at) => { const record = dev.repo.list().find((entry) => entry.publicKey === key && !entry.self); if (record) dev.mesh.revoke(record.id, at); },
     });
     if (!on) dev.mesh.setCompany({ rows: () => dev.company.state.rows(), admit: (rows, key, id) => admitByRow({ db, numbers: dev.numbers, log: silentLog }, rows, key, id, 'pc') });
     if (on) await settle(); else await dev.company.start(); // createCompany starts it
@@ -118,7 +119,8 @@ export class World {
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
       ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),
-      ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}),
+      ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
+      ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
       notify: (view) => dev.shown.push(view),
       linked: (note) => dev.notes.push(note),

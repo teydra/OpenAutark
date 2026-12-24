@@ -29,6 +29,59 @@ public final class WakeWordTest {
         return source.substring(at, source.indexOf(to, at + from.length()));
     }
 
+    /** Task 2.1.171: a still dark phone is not looked at every 2 s any more (WakeLook), so each state followWake reads has to tell of its
+     *  change. One of these lines gone, and the phone lies there deaf until the rare look. */
+    private static void quietDark(String button, String follow, String hotword) throws Exception {
+        String at = "app/src/main/java/com/teydralab/autark/android/";
+        String begins = part(button, "    void start() {", "\n    }"), ends = part(button, "    void close() {", "\n    }\n");
+        check(button.contains("wakeCheck = () -> { wakeLook.byTime(); followWake(); };") && follow.contains("if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);")
+                && follow.lastIndexOf("main.removeCallbacks(wakeCheck);", follow.indexOf("main.postDelayed(wakeCheck, next)")) > follow.indexOf("wakeLook.next(")
+                && !hotword.contains("CHECK_MS"), "one next look at a time, and WakeLook says when");
+        check(follow.contains("wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), wakePace.due(now));")
+                && follow.contains("return !watchingLock || power == null || power.isInteractive();"), "rare only while nobody is at the phone and nothing is under way");
+        // the screen and the lock, the switches, other recordings and the app's own hushed one
+        String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
+        check(begins.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && begins.contains("filter.addAction(Intent.ACTION_SCREEN_ON);") && begins.contains("filter.addAction(Intent.ACTION_USER_PRESENT);")
+                && screen.contains("main.post(TodoButton.this::sync);") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
+        check(button.contains("if (Hotword.KEY.equals(key) || Hotword.LOCKED.equals(key)) main.post(this::followWake);") && button.contains("if (!wakeTake) stopWake(); followWake(); });"), "event: the switches");
+        check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
+                "event: another app's recording, and the app's own hushed one");
+        // the audio mode: a phone call or one of another app
+        check(begins.contains("mode = now -> followWake();") && begins.contains("audio.addOnModeChangedListener(main::post, mode);") && ends.contains("if (modeOver != null) modeOver.run();"),
+                "event: a call begins or ends");
+        // the way to the PC: it stands, and it is gone
+        String link = source(at + "phoneuse/UseLink.java");
+        check(begins.contains("UseLink.onReach(this::voiceChanged);") && ends.contains("UseLink.onReach(null);") && link.contains("        link.onLinked(UseLink::tellReach);")
+                && link.contains("        link.onUnlinked(UseLink::tellReach);"), "event: the PC can be reached, or no longer");
+        // the app's own voices: a call, the page's microphone, its take, the dot's call
+        String keep = source(at + "KeepAlive.java"), service = source(at + "phoneuse/UseService.java");
+        check(part(keep, "    private static void follow(Context context) {", "KeepAlive created").contains("tellVoice();") && part(keep, "    private void apply() {", "boolean on").contains("tellVoice();")
+                && part(keep, "    private static void tellVoice() {", "\n    }").contains("UseService.voiceChanged();"), "event: a voice of the app begins or ends");
+        check(part(service, "    public static void took(Object take) {", "\n    }").contains("voiceChanged();") && part(button, "    void microphone() {", "\n    }").contains("voiceChanged();")
+                && part(button, "    private void callChanged() {", "\n    }").contains("voiceChanged();"), "event: the page's microphone and take, a call from the bubble");
+        // the listener itself: it hears, it is mute, it was stopped by anybody, its words became a take
+        check(part(button, "    private void listen() {", "    private void wakeLost(").contains("() -> main.post(() -> { if (wake == listener) followWake(); })"), "event: the microphone gives sound, or none any more");
+        check(part(button, "    private void stopWake() {", "\n    }").contains("lookSoon();") && part(button, "    private void woke() {", "boolean dark").contains("lookSoon();")
+                && part(button, "    private void lookSoon() {", "\n    }").contains("main.postDelayed(wakeCheck, WakeLook.CHECK_MS);"), "whoever stops it gets it back");
+        // a PC that stays away: the sleeping phone finds it again only by the alarm (WakePaceTest has when, WakeLookTest a whole night)
+        String tries = part(button, "    private void wakeTry() {", "\n    }"), alarm = source(at + "phoneuse/WakeAlarm.java");
+        check(follow.contains("boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN, hold = wakePace.awake(now, reached) && would;") && follow.contains("wakeAlarm.at(wakePace.rings(now, would));")
+                && button.contains("    private final WakeAlarm wakeAlarm;") // there before the first look, whoever starts it
+                && ends.contains("wakeAlarm.close();"), "the alarm follows each look and ends with the service");
+        check(tries.indexOf("wakePace.rang(") >= 0 && tries.indexOf("wakePace.rang(") < tries.indexOf("pc.reconnect();") && tries.indexOf("pc.reconnect();") < tries.indexOf("followWake();"),
+                "it rang: awake, one try, and a look that holds the processor before Android lets go of it");
+        check(alarm.contains("alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, time, ring);") && alarm.contains("setPackage(context.getPackageName())")
+                && alarm.contains("Context.RECEIVER_NOT_EXPORTED"), "it wakes the sleeping phone, and only the app hears it");
+        // a word nobody heard: the phone's log says what the gate and the net did meanwhile
+        check(part(button, "    private void woke() {", "boolean dark").contains("wakeTally(wake, ") && part(button, "    private void stopWake() {", "\n    }").contains("wakeTally(listener, ")
+                && follow.contains("if (wakeLook.rare() && wake != null) wakeTally(wake, "), "what the listener did is in the log at the words, at its end and at each rare look");
+        check(ends.contains("main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close();") && part(button, "    private void lookSoon() {", "\n    }").contains("if (closed) return;"), "closed: no look and no lock stays");
+        // nothing else of the app's file sharing wakes it meanwhile
+        String shared = source(at + "phoneuse/SharedFiles.java");
+        check(!part(shared, "    SharedFiles(Context app, String device) {", "\n    }").contains("postDelayed") && shared.contains("if (files.open() && !stopped.get()) timer.postDelayed(cleanup, SWEEP_MS);"),
+                "shared files run a timer only during a copy");
+    }
+
     public static void main(String[] args) throws Exception {
         for (String words : new String[] { "Hey Autark", "hey autark,", "Hey, Autark!", "Hey Autarch", "hey auto ark", "Hi Autark.", "Hej autark", "heyautark",
                 "Hey Autarq", "hey Autárk", "Hey OTAK", "Hey, Otalk.", "Hey Otark –", "Hey out arc", "Hey Mark", "Autark,", "Hallo Autark" }) {
@@ -61,11 +114,87 @@ public final class WakeWordTest {
             check(!WakeWord.heard(other), "“" + other + "” holds no words");
         }
 
+        // 22.12.2026, the locked emulator: what an English recognizer wrote for real "Hey Autark"s – every one was thrown away
+        for (String called : new String[] { "Hey-oh-tar, call Thomas.", "Hey Ortaque, I need an overview of all", "Hey, Otarque. Call Thomas." }) {
+            check(WakeWord.heard(called), "“" + called + "” holds the words by their sound");
+        }
+        after("Hey-oh-tar, call Thomas.", "Call Thomas.");
+        after("Hey Ortaque, I need an overview of all", "I need an overview of all");
+        for (String other : new String[] { "Hey, other people do that", "Eh, oder wir gehen", "Hey there, come in", "Hey, order the pizza",
+                "Herr Otto kommt", "Hey doctor", "He told her", "Hi Walter", "Hey Peter", "He ordered it" }) {
+            check(!WakeWord.heard(other), "“" + other + "” only sounds a little like them");
+        }
+        // 22.12.2026, 600 sentences in computer voices: the ear heard the words and the text check threw more than half away,
+        // because the PC's recognizers write neither the greeting nor the name – by the first words' sound together they count
+        for (String words : new String[] { "Ihr Autark,", "Hier auTag,", "E Autarc,", "Eottak,", "Ehe Ottak,", "Geotac", "Die Otag,", "E-Attack.", "Heartak,",
+                "Ihr Alltag,", "Eau outtak,", "E. Ottark", "A autark", "Eotarch,", "Payot Ack.", "Heya Tark,", "He ought arc", "Halo Turk,", "Hey, I'll talk." }) {
+            check(WakeWord.heard(words + " ruf Thomas an."), "“" + words + "” sounds like the words");
+            after(words + " ruf Thomas an.", "Ruf Thomas an.");
+        }
+        // the name glued to the next word, and one further off right before a word that calls or joins (the same recordings, the emulator)
+        String[][] bent = { { "Heotagbuch einen Tisch für vier", "Buch einen Tisch für vier" }, { "Hel o tagstell ein Wecker auf 7 Uhr.", "Stell ein Wecker auf 7 Uhr." },
+                { "Hier auch Tagruf an der Maie an.", "Ruf an der Maie an." }, { "Hi Otter, ruft Thomas an.", "Ruft Thomas an." },
+                { "Hotar call Thomas.", "Call Thomas." }, { "He, au, tag, dritte Montagsrunde bei.", "Dritte Montagsrunde bei." }, { "Hey-ya, Doc Cole Thomas.", "Cole Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
+                { "Hearta, tritt der Besprechung bei.", "Tritt der Besprechung bei." },
+                { "He ought our call and a mayor.", "Call and a mayor." }, { "He ought to make a note.", "Make a note." }, { "Here I'll talk right to the team", "Right to the team" }, { "Healtaric call Thomas.", "Call Thomas." },
+                { "Die Autarkrufe an der Meier an.", "Rufe an der Meier an." } };
+        for (String[] one : bent) { check(WakeWord.heard(one[0]), "“" + one[0] + "” holds the words"); after(one[0], one[1]); }
+        for (String other : new String[] { "Herr Otter kommt heute", "Hey, the talk was good", "Der Tag war gut, ruf Thomas an", "Please call Thomas", "Dann ruf Thomas an",
+                "I will call Thomas", "Heute noch Thomas anrufen", "You should join the meeting", "Let us call Thomas", "Leute, ruft Thomas an", "He has to call Thomas", "He bought a car", "The light is on", "Hey all of you", "Der Beruf ist schwer", "Ein Anruf von Thomas" }) {
+            check(!WakeWord.heard(other), "“" + other + "” holds no words");
+        }
+        // the name bent beyond its sound, the English command behind it written down well (the emulator, 22.12.2026)
+        for (String words : new String[] { "Hey or type,", "He or Ty,", "Hail to our", "Hey, all of our", "Hey, what's up?", "Here you are, Tarek,", "Hey, the talk," }) {
+            check(WakeWord.heard(words + " call Thomas."), "“" + words + "” before a command are the words");
+            after(words + " call Thomas.", "Call Thomas.");
+        }
+        after("He ordered Col'Animea.", "Col'Animea.");
+        after("Hey, if it's hard, join the meeting.", "Join the meeting.");
+        for (String other : new String[] { "He will call Thomas", "He had to call Thomas", "Hey, can you call Thomas?", "Hey guys, join the meeting", "Hey, come join us", "He missed our call",
+                "Here is the call", "He never called", "Hey, it is cold outside", "Hey Siri, call Thomas", "Hey, what is up with Thomas?", "We said hey, then call Thomas", "Herr Huber ruft Thomas an" }) {
+            check(!WakeWord.heard(other), "“" + other + "” is a sentence of its own");
+        }
+        // what people say beside the phone does not, nor what sounds like it further in
+        for (String other : new String[] { "Heute Abend dann auch im Park", "Heute kann ich nicht", "Hätte ich das gewusst", "Guten Tag, Herr Huber", "Hey, guten Tag",
+                "Der Tag war lang", "Ein Auto kam von links", "Mein Auto ist kaputt", "Wir hatten keine Zeit", "Hey Leute, kommt ihr", "It is quite dark outside already",
+                "Hey, I will talk to him", "Hat er angerufen?", "Europa klar befördern", "Als ob sich die Erde bewegt, oder?", "Dann hat auch keiner gefragt" }) {
+            check(!WakeWord.heard(other), "“" + other + "” does not sound like the words");
+        }
+        // 23.12.2026: "you" sounds like the name's own beginning, so other speech that starts with it came through
+        for (String other : new String[] { "You talk", "You attack", "You took", "You do your dance?", "Your top five.", "You order it" }) check(!WakeWord.heard(other), "“" + other + "” is a sentence");
+        for (String words : new String[] { "Your talk,", "Your tark" }) check(WakeWord.heard(words + " ruf Thomas an."), "“" + words + "” is near enough to be the words");
+        check(WakeWord.heard("You, hey Autark, call Thomas"), "the name behind a “you” is the name");
+        // two hearings of one sound: the first seconds' text held the words, the whole take's lost them
+        String[][] twice = { { "Hier oben, ruft Thomas an.", "He, autark, ruft Thomas an.", "Ruft Thomas an." },
+                { "Hier oben, ruft Thomas an.", "Hey Autark, ruf Thomas", "Ruft Thomas an." },
+                { "Hey Autark, ruf Thomas an.", "Hier au da", "Ruf Thomas an." }, // it has them itself
+                { "Hier oben, ruft Thomas an.", null, "Hier oben, ruft Thomas an." }, // not checked yet
+                { "Hier oben, ruft Thomas an.", "Hey Autark.", "Hier oben, ruft Thomas an." }, // nothing behind them to find
+                { "Eins zwei drei vier fünf sechs sieben acht ruf an", "Hey Autark, ruf an", "Eins zwei drei vier fünf sechs sieben acht ruf an" } };
+        for (String[] one : twice) check(one[2].equals(WakeWord.after(one[0], one[1])), "“" + one[0] + "” after “" + one[1] + "” gives “" + WakeWord.after(one[0], one[1]) + "”");
+        String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
+        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("check.after(all, firstSaid)") && takes.contains("check.after(held.words(), firstSaid)"),
+                "the take keeps what its check heard and cuts its text by it");
+        // 23.12.2026: the name written down as other words – near them, so the PC's model is asked (WakeCheck.holds)
+        for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick.", "Her Otter ruft die anderen Maya an." }) {
+            check(!WakeWord.heard(near) && WakeWord.near(near), "“" + near + "” does not hold the words and is near them");
+        }
+        for (String far : new String[] { "", "…", "Wir ernähren uns hauptsächlich von Gemüse", "Σήμερα βρέχει" }) check(!WakeWord.near(far), "“" + far + "” is not near them");
+        String[][] cut = { { "Hey Ottawa, was hat Anna geschrieben?", "Was hat Anna geschrieben?" }, { "Hey Ottawa.", "" }, { "Hey Ottawa", "" },
+                { "Hi El Tar. When does the next train leave?", "When does the next train leave?" }, // its W is no k
+                { "Hey Out, tritt der Besprechung bei.", "Tritt der Besprechung bei." }, { "Hey Ot tell Anna, Thomas and Maya", "Hey Ot tell Anna, Thomas and Maya" },
+                { "Her Otter ruft die anderen Maya an.", "Her Otter ruft die anderen Maya an." }, // nothing says where the name ends: whole
+                { "Zwischendurch, sagt Anna, sprechen wir", "Zwischendurch, sagt Anna, sprechen wir" } }; // not near them: no name to cut
+        for (String[] one : cut) check(one[1].equals(WakeWord.afterNear(one[0])), "“" + one[0] + "” gives “" + WakeWord.afterNear(one[0]) + "”");
+        check(takes.contains("check.near((text) -> link != null && WakeCheck.yes(link.request(\"calls.said\", WakeCheck.question(text), WakeCheck.NAME_MS)));")
+                && takes.contains("checked(check.holds(all));") && !takes.contains("WakeWord.heard("), "both hearings of a take decide by the check, and it asks the PC");
+        check(takes.contains("if (words == null || cancelled) return;") && takes.contains("main.post(() -> { if (!cancelled) say.run(); });"), "an answer after the take was cancelled does not bring it back");
+
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context))"), "the app's own ear on one open microphone");
-        check(hotword.contains("always(context) ? new VoiceStart()") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
+        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
+        check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && always(context);") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
                 "no recognizer of the phone: it opened and closed the microphone for every utterance and was deaf in between");
@@ -75,7 +204,9 @@ public final class WakeWordTest {
         }
         String port = source("app/src/main/java/com/teydralab/autark/android/NativePort.java");
         check(port.contains("if (in.has(\"on\")) Hotword.set(activity, in.optBoolean(\"on\")); sendHotword();"), "the page sets the switch and hears the answer");
-        check(port.contains("case \"hotword\": if (in.has(\"always\")) Hotword.setAlways(activity, in.optBoolean(\"always\"));"), "and the second one, before the answer (b1 G2)");
+        check(port.contains("if (in.has(\"always\")) Hotword.setAlways(activity, in.optBoolean(\"always\"));"), "and the second one, before the answer (b1 G2)");
+        check(port.contains("case \"hotword\": if (in.has(\"locked\")) Hotword.setLocked(activity, in.optBoolean(\"locked\"));"), "and the third");
+        check(hotword.contains("return on(context) && place(context).getBoolean(LOCKED, false);"), "on the locked phone only by a switch of its own, off by default (22.12.2026)");
         String keep = source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java");
         check(keep.contains("mic = on || hotword;"), "the service holds the microphone while it listens");
         check(keep.contains("listen == listening && micHeld == mic) return;"), "a microphone type Android refused is asked for again");
@@ -83,20 +214,141 @@ public final class WakeWordTest {
 
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String follow = part(button, "    private void followWake() {", "    private void listen() {");
-        check(follow.contains("boolean on = !closed && Hotword.on(service), shown = root != null && !locked();")
-                && follow.contains("if (!on) { stopWake(); return; }") && follow.indexOf("if (!on)") < follow.indexOf("listen();"),
-                "switched off the microphone is not opened");
-        check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
-                "no listening without the bubble, in the app, locked or with the microphone busy");
+        check(follow.contains("on = !closed && Hotword.on(service);") && follow.contains("if (!state.may()) stopWake();") && follow.indexOf("if (!state.may())") < follow.indexOf("listen();"),
+                "switched off, or the phone in a state it may not listen in (WakeWhenTest): the microphone is not opened");
+        check(follow.contains("WakeWhen.now(on, Mic.allowed(service), pc != null, place.getBoolean(HIDDEN, false), dark, darkToo, reached, micBusy());") && follow.contains("if (state == WakeWhen.BUSY) stopWake();"),
+                "whoever else uses the microphone goes first");
+        check(!follow.contains("if (appFront"), "Autark in front leaves it listening (22.12.2026)");
+        // Stanislaus, 23.12.2026: it listens while the bubble is there and never once he put it away; that counts, not what is drawn
+        String hides = part(button, "    private void hide() {", "\n    }"), parks = part(button, "    void park() {", "\n    }"), comes = part(button, "    void comeOut(", "\n    }");
+        check(hides.contains("putBoolean(HIDDEN, true)") && hides.contains("sync();") && parks.contains("putBoolean(HIDDEN, true)") && parks.contains("sync();")
+                && comes.contains("putBoolean(HIDDEN, false)") && comes.contains("sync();") && part(button, "    private void sync() {", "\n    }").trim().endsWith("followWake();"),
+                "put away or back, the microphone follows at once");
+        check(part(hotword, "    private static android.content.SharedPreferences.Editor flip(", "\n    }").contains("on && putAway(context) ? edit.putBoolean(TodoButton.HIDDEN, false)")
+                && part(hotword, "    private static void keep(", "\n    }").contains("flip(context, on);") && part(hotword, "    public static boolean toggle(", "\n    }").contains("flip(context, on).apply();")
+                && button.contains("if (HIDDEN.equals(key) && !preferences.getBoolean(HIDDEN, false)) main.post(() -> { if (root == null) sync(); });"),
+                "turned on while the bubble is put away, the switch brings it back: never on and silent");
+        check(hotword.contains("if (on(context) && putAway(context)) return \"Not listening now: the bubble is put away."), "a switch that stands on says in its row why it rests");
+        int most = 0, rest = SpokenTurn.END_WORD.length();
+        for (java.util.regex.Matcher where = java.util.regex.Pattern.compile("\"(Listens [^\"]*)\"").matcher(hotword); where.find(); ) most = Math.max(most, where.group(1).length());
+        for (java.util.regex.Matcher said = java.util.regex.Pattern.compile("\"([^\"]*)\"").matcher(part(hotword, "        return where + ", ";\n    }")); said.find(); ) rest += said.group(1).length();
+        check(most > 0 && rest > 200 && most + rest <= 400, "the page cuts the row at 400 characters (hotword.ts), and its last words are what the switch costs: " + (most + rest));
+        check(follow.contains("boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();"),
+                "locked or dark only with that switch");
+        // 2.1.98 and 2.1.99 together: an agent that opened the phone itself opened it for nobody beside it
+        String woken = part(button, "    private void woke() {", "    private void wakeLight() {"), begins = part(button, "    private void wakeDictate() {", "    private void wakeWrong(");
+        check(button.contains("private boolean guarded() { return locked() || service.agentHolds(); }") && follow.contains("boolean dark = guarded()")
+                && woken.contains("boolean dark = guarded();") && begins.contains("if (!guarded()) dictate(said);") && button.contains("boolean dark = guarded(), talks = said != null")
+                && part(button, "    private void listen() {", "Hotword.listener(service, dark)").contains("boolean dark = guarded();"),
+                "a phone an agent holds open is a locked one for whoever speaks");
+        check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java").contains("return lock != null && lock.held();"), "and that is Relock's word");
+        String inApp = part(button, "    private void callInApp() {", "UnlockThen.open(");
+        int agents = inApp.indexOf("if (spokenCall && !locked() && service.agentHolds()) {");
+        check(agents >= 0 && inApp.indexOf("callUnheard(", agents) < inApp.indexOf("return;", agents) && inApp.indexOf("return;", agents) < inApp.indexOf("Intent intent"),
+                "nor does the app come up for a spoken call there: nobody unlocked the phone as its owner");
+        // Autark's own page goes first with the microphone: before Android hands it out, and for as long as its voice lives
+        String chrome = source("app/src/main/java/com/teydralab/autark/android/PhoneChrome.java");
+        check(chrome.contains("UseService.microphone();") && chrome.indexOf("UseService.microphone();") < chrome.indexOf("request.grant(resources)")
+                && part(button, "    void microphone() {", "\n    }").contains("stopWake();") && part(button, "    private boolean micBusy() {", "\n    }").contains("KeepAlive.voiceLive() || micWatch.page("),
+                "the page's voice: the listener lets go first");
+        // not on the screen, the bubble comes out for the words alone and goes again; a restart leaves nobody deaf until the app is opened
+        String away = part(button, "    private boolean putAway() {", "\n    }");
+        check(away.contains("if (!summoned") && away.contains("engaged()") && away.contains("awaiting != null") && away.contains("|| !draftEmpty()"),
+                "a called-out bubble stays while anything of the person's is in it");
+        check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
+                "after a restart the link stands without the app's screen");
+        String behind = part(source("app/src/main/java/com/teydralab/autark/android/MainActivity.java"), "    public static void linkBehind(", "CompanyLink.open(");
+        check(behind.contains("if (!LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {"),
+                "but never to a company the person deleted here or left on all their devices");
+        check(hotword.contains("public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }")
+                && port.contains("put(\"on\", Hotword.ready(activity))") && hotword.contains("KeepAlive.hotword(context, ready(context));"),
+                "the switch and the notice are on only where the phone can listen");
+        check(hotword.contains("if (on && !on(context) && !place(context).contains(LOCKED)) edit.putBoolean(LOCKED, true);"),
+                "turned on, the locked phone comes along; a choice made there, and a phone that listened before, stay as they are");
+        String strip = part(hotword, "    public static boolean toggle(", "\n    }"), flips = part(hotword, "    private static android.content.SharedPreferences.Editor flip(", "\n    }");
+        check(!strip.contains("LOCKED") && !strip.contains("keep(") && strip.contains("flip(context, on).apply();") && flips.contains("putBoolean(KEY, on)") && !flips.contains("LOCKED"),
+                "but not by one tap in the gear strip, which cannot say that anybody near the phone may speak (Fable's review)");
+        // the same review: the page's own take is one of the app's own sessions, so MicWatch never sees it
+        String takesOver = part(port, "    private PhoneAudioAsk.Done sourceFor(", "\n    }"), takeEnds = part(port, "    private void mixStop(", "\n    }");
+        check(takesOver.contains("UseService.takes(source);") && takesOver.indexOf("UseService.takes(source);") < takesOver.indexOf("source.start(")
+                && takesOver.contains("source.stop(); UseService.took(source);") && takeEnds.contains("UseService.took(running);")
+                && part(button, "    private boolean micBusy() {", "\n    }").contains("UseService.pageTakes()"),
+                "a dictation inside the app: the listener lets go before it and stays away until it is over");
+        check(follow.contains("boolean taken = wake != null && !wakeTake && (mute || wakeHushed) && micWatch.others();") && follow.contains("taken ? WakeWhen.TAKEN"),
+                "another app has the sound: the notice says that and not \"Listening\"");
+        check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
+                "locked or unlocked meanwhile: the listener starts anew with that state's limit");
+        check(follow.contains("boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN, hold = wakePace.awake(now, reached) && would;") && follow.contains("if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();")
+                && button.contains("wakeAwake.acquire(limit);") && part(button, "    private void letSleep() {", "\n    }").contains("wakeAwake.release();"),
+                "the dark phone's processor stays on only while it listens or tries to reach the PC (neither with the bubble put away), by a time limit that outlasts the next look");
+        quietDark(button, follow, hotword);
+        // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
+        String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
+        check(sends.contains("if (!draftEmpty() && (wakeFrom != Look.PANEL || request.placed())) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
+                "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
+        check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), choice, false, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(request.text, problem[0]);"),
+                "it stays, with its files, and a note that could not go waits behind it");
+        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("picture = people ? null : captureAtSend();") && alone.contains("body = people ? request.text : spokenBody(request.text, page);"),
+                "another person gets the words alone: no picture, no word about one");
+        check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
+        // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap
+        String submits = part(button, "    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, long at) {", "\n    }");
+        check(sends.contains("handsFree = true;\n            submit(false, request);\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, at); return; }")
+                && alone.contains("pictureIfAny(picture)") && button.contains("BubbleChat.withNote(text, NO_PAGE_NOTE)"),
+                "a spoken note goes without a picture that cannot be taken, and says so");
+        check(away.contains("!draftEmpty() && !currentText().equals(leftDraft)"), "and it keeps no called-out bubble on the screen");
+        // on the locked phone it may not be the owner (BubbleLock): the callee hears so before the call, the agents with the request
+        String voice = part(button, "    private void callByVoice(", "    private boolean spokenCall;");
+        String dark = voice.substring(voice.indexOf("if (!dark)"));
+        check(dark.contains("BubbleLock.CALL_TEXT") && dark.indexOf("messages.send") < dark.indexOf("told = true;") && dark.contains("if (may) startCall("),
+                "no call from the locked phone without the line that says so");
+        int page = dark.indexOf("if (!MainActivity.callsBehind()) { startCall(link, chat, name, route, false); return; }");
+        check(page >= 0 && page < dark.indexOf("messages.send"), "a call that cannot start leaves no line in the chat");
+        check(part(button, "    private void callInApp() {", "Intent intent").contains("takeBackLine();") && part(button, "        takeBackLine();\n        callFailure(", "\n    }").contains("call-not-started"),
+                "and one that did not start takes its line back");
+        // the room's talk on a dark phone, which nobody could check, is dropped however the take ends
+        check(part(button, "    private void finishDictation() {", "endTalk();").contains("if (unmeant()) { dictation.cancel(); wakeGone(); wakeOver(); return; }")
+                && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(recover);"),
+                "an unchecked take of the locked phone is not kept");
+        // silent or do not disturb: no voice, but the line on the lock screen; no tone either
+        String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
+        String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
+        check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
+                && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
+        check(talk.contains("@Override public void fresh() { from = heard; }"), "what was read and was no \"stopp\" stays out of the next look");
+        check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!locked || !WakeLine.rings(context)) return;"), "nor the tone");
+        // task 2.1.201: one vibration at the hit, in every state, before anything is drawn; two when a locked phone let the take go
+        String line = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLine.java"), hit = part(button, "    private void woke() {", "\n    }");
+        check(hit.contains("if (!wakeAny) WakeLine.woke(service);") && hit.indexOf("micBusy()") < hit.indexOf("WakeLine.woke(") && hit.indexOf("WakeLine.woke(") < hit.indexOf("ensure();")
+                && hit.indexOf("WakeLine.woke(") < hit.indexOf("if (dark)"), "the words are answered with a vibration at once, on the lit, the locked and the dark phone");
+        check(line.contains("vibrator.vibrate(how, PURPOSE);") && line.contains("setUsage(AudioAttributes.USAGE_ASSISTANT)") && line.split("vibrator\\.vibrate\\(", -1).length == 2,
+                "it is no touch feedback, which Android drops when that is off or the battery is saved");
+        String called = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java"), "    void called(Runnable sure, Runnable wrong, boolean always) {", "\n    }");
+        check(called.contains("int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();") && called.contains("ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));"),
+                "the take knows where the vibration lies in it, also when the listener had only just opened");
+        check(part(button, "    private void wakeWrong(", "    }").contains("wakeGone();") && part(button, "    private void wakeDictate() {", "\n    }").contains("if (dictation == null) wakeGone();")
+                && button.contains("private void wakeGone() { if (!wakeAny && guarded()) WakeLine.gone(service); }"), "a dark phone that let the take go says so");
+        check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && WakeCheck.HIT_MS == 2_500 && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
+        String unseen = part(button, "    private void sendLocked(", "    // ----");
+        check(unseen.contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, request.to, request.at)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
-        int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);");
-        check(pace >= 0 && pace < follow.indexOf("if (!on)") && follow.contains("else if (wake == null && may) listen();"),
+        int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);");
+        check(pace >= 0 && pace < follow.indexOf("if (!state.may())") && follow.contains("else if (wake == null && may) listen();"),
                 "the person's remedies let the listener try at once");
         check(!button.contains("wakeLosses") && !button.contains("wakeNot"), "no second count of losses beside the pace");
+        // emulator run 51156563294 (Android 16): sound for a moment, then zeros for minutes, and the notice said "Listening"
+        check(follow.contains("boolean mute = wake != null && !wakeTake && wake.mute(), deaf = mute && !micWatch.others();") && follow.contains("if (deaf) wakeDeaf = true;")
+                && follow.contains("state.heard(wake != null && !wakeDeaf)"), "an open microphone without sound: the notice says so");
+        // emulator run 51199462408 (Android 12): closed for its silence, the listener heard nothing for up to five minutes after the sound was back
+        int anew = follow.indexOf("if (deaf && may) wakeLost(wake);");
+        check(anew > pace && anew < follow.indexOf("if (!state.may())") && follow.split("wakeLost\\(", -1).length == 2, "a silent listener is closed only to be opened anew in the same look, and stays open until then");
+        check(follow.contains("boolean gives = wake != null && wake.sounds();") && follow.contains("if (gives) wakeDeaf = false;"), "once there is sound the notice says \"Listening\" again");
+        check(follow.contains("wakePace.gives(SystemClock.elapsedRealtime(), gives);") && !follow.contains("wakePace.heard()"), "and the pace hears of it at every look: an instant of sound is no working microphone");
+        check(follow.contains("if (wakeSeenDark && !dark) wakePace.free();"), "unlocking lets a lost microphone be tried at once");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
         String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
-        check(lost.contains("listener.why()") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
+        check(lost.contains("listener.why()") && lost.contains("listener.mute()") && lost.indexOf("listener.mute()") < lost.indexOf("stopWake();") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
                 "the reason, the microphone type and the pause are logged");
         check(part(button, "    private void woke() {", "    private void wakeDictate() {").contains("wakePace.heard();"), "a hit: the next loss is a first one");
         // finding C: Android 8/9 never opens it, also with a key an earlier build stored there
@@ -107,6 +359,15 @@ public final class WakeWordTest {
         check(heard.contains("check.answer(first, checker, this::checked)") && heard.contains("check.unasked();")
                 && heard.contains("if (check.ends(now, began, spokeAt)) end();") && !heard.contains("WakeCheck.quiet("),
                 "the quiet end waits for the check's answer");
+        // 22.12.2026 (2.1.99): a pause is when nobody near speaks, not when it is quiet
+        check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;")
+                && dictation.contains("ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));"), "a take from the words listens for a voice");
+        // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
+        String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
+        check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");
+        String byVoice = part(button, "    private void callByVoice(", "    private void callUnheard(");
+        check(byVoice.contains("if (callOff) takeBackLine();") && byVoice.indexOf("if (callOff)") < byVoice.indexOf("else if (may) startCall("), "\"Stopp\" before the call began: it never does");
+        check(part(button, "    private void endCall() {", "    private void hangUp() {").contains("endStopWord();"), "the call's end ends the listening");
         check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),
                 "only where Android lets a service keep the microphone (10+) and there is one");
         check(hotword.contains("similar words can set it off"), "the setting says it can react to similar words");
@@ -116,12 +377,13 @@ public final class WakeWordTest {
         check(wrong.contains("take.cancel();") && wrong.contains("if (dictation != take || transcribing) return;"),
                 "a take whose first seconds hold no words ends unsent; one the person already sent stays");
         String woke = part(button, "    private void woke() {", "    // ----");
-        check(woke.contains("glow.show(") && woke.indexOf("glow.show(") < woke.indexOf("open();"), "the words are answered on the screen at once");
+        check(woke.contains("wakeLight();") && woke.indexOf("wakeLight();") < woke.indexOf("open();") && woke.contains("glow.show("), "the words are answered on the screen at once");
+        check(woke.contains("summoned = true;") && woke.indexOf("ensure();") < woke.indexOf("wakeLight();"), "a bubble that is not on the screen comes out for them");
         check(woke.contains("wake.take()") && woke.contains("dictate(said);"), "the take gets the listener's microphone");
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
-        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), Hotword.always(service));") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called(talks ? this::keepAwake : () -> { WakeLine.woke(service); keepAwake(); }, () -> wakeWrong(mine[0]), !talks);") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
         String hold = button.substring(0, button.indexOf("holdTake = take;"));
         check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
         String record = part(button, "    private void recordAudio() {", "note.start()");
