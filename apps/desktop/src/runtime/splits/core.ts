@@ -86,10 +86,13 @@ export class SplitCore {
     try { return this.deps.org.get(agentId)?.name ?? 'This agent'; } catch { return 'This agent'; }
   }
 
-  /** 'split.upserted' for each of these groups (their full views); never throws. */
+  /** 'split.upserted' for each of these groups (their full views), once what changed them is kept; never throws. */
   emit(groupIds: Iterable<string>): void {
     const ids = [...new Set(groupIds)];
-    if (!ids.length) return;
+    if (ids.length) this.deps.db.afterCommit(() => this.announce(ids));
+  }
+
+  private announce(ids: string[]): void {
     try {
       const groups = ids.map((id) => this.repo.getGroup(id)).filter((group): group is SplitGroup => group !== undefined);
       for (const view of groupViews(this.deps, groups)) this.deps.bus.emit('split.upserted', view);

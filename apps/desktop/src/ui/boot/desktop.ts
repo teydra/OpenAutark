@@ -14,7 +14,7 @@ import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { callRequest, navigate, route } from '../lib/router.ts';
+import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
@@ -107,6 +107,7 @@ export function endCallHere(conversationId: string): void {
  *  words are kept) and a recording stops like its Stop (the take goes into the draft). The app hears voice.live off
  *  once all of it stopped. */
 export function stopAllVoice(): void {
+  callLink.value = null;
   callRequest.value = null;
   stopRealtime();
   for (const chat of voiceSessions.peek()) void stopVoice(chat.conversationId);
