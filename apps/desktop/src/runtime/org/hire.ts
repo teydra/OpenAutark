@@ -24,7 +24,7 @@ import { defaultAvatar } from './avatar.ts';
 import { freeFirstName } from './first-names.ts';
 import { areaKind } from './spaces.ts';
 import { beginsWithMe, HAVE_HEADING, isRoleHeading, WORK_HEADING } from './system-parts.ts';
-import { cleanMode, cleanName, cleanSkills, cleanText } from './validate.ts';
+import { cleanMode, cleanName, cleanSkills, cleanText, ROLE_MAX } from './validate.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withoutOldStandard, type StandardKind } from './standard.ts';
 
@@ -123,7 +123,7 @@ export function hiredAgent(input: CreateInput, org: HireFacts): { agent: Agent; 
   const target = input.spaceId ? org.space(input.spaceId) : undefined;
   if (input.spaceId && !target) throw new WorkforceError('not_found', 'This space no longer exists.');
   if (target?.archivedAt) throw new WorkforceError('conflict', 'This space is archived.');
-  const role = cleanText(given.role ?? template?.role ?? '', 'role', 80).trim();
+  const role = cleanText(given.role ?? template?.role ?? '', 'role', ROLE_MAX).trim();
   const own = !given.instructions?.trim() ? undefined : cleanText(given.instructions, 'instructions', MAX_INSTRUCTIONS);
   const joined = !human && own !== undefined ? withTemplateBody(own, template?.instructions) : undefined;
   const body = joined !== undefined && joined.length <= MAX_INSTRUCTIONS ? joined : cleanText(own ?? template?.instructions ?? '', 'instructions', MAX_INSTRUCTIONS);

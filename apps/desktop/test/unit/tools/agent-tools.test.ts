@@ -154,6 +154,51 @@ test('archive: reports move up, an agent may archive itself, the last agent stay
   assert.match((await solo.run(solo.manager, 'agents.archive', { reason: 'Bye' })).text, /last agent stays/);
 });
 
+test('24.12.2026: agents.update and agents.archive find an agent by its whole name, a manager and a successor too', async () => {
+  const { org, manager, summaries, run } = rig();
+  const lead = org.create({ name: 'Runtime Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const moved = await run(manager, 'agents.update', { agent: ' dev ', manager: 'runtime lead', role: 'Backend' });
+  assert.equal(moved.failed, false, moved.text);
+  assert.equal(moved.data.agentId, dev.id);
+  assert.deepEqual([org.get(dev.id)?.role, org.get(dev.id)?.managerId], ['Backend', lead.id]);
+  assert.match(summaries.at(-1)!, /^Update agent Dev: reports to Runtime Lead/);
+
+  const part = await run(manager, 'agents.update', { agent: 'Runtime', role: 'Other' });
+  assert.equal(part.failed, true, 'part of a name changes nobody');
+  assert.match(part.text, /No agent has the id or name "Runtime"\. agents\.list shows them all/);
+  assert.equal(org.get(lead.id)?.role, 'Team lead');
+
+  const hired = await run(manager, 'agents.create', { name: 'Nora', role: 'Tester', manager: 'Runtime Lead' });
+  assert.equal(hired.failed, false, hired.text);
+  assert.equal(org.get(hired.data.agentId)?.managerId, lead.id);
+
+  assert.match((await run(manager, 'agents.archive', { agent: 'Runtime Lead', successor: 'Nobody', reason: 'Merged' })).text, /Successor: No agent has the id or name "Nobody"/);
+  const archived = await run(manager, 'agents.archive', { agent: 'Runtime Lead', successor: 'DEV', reason: 'Team merged' });
+  assert.equal(archived.failed, false, archived.text);
+  assert.match(summaries.at(-1)!, /^Archive agent Runtime Lead \(successor Dev\)/);
+  assert.ok(org.get(lead.id)?.archivedAt);
+  assert.equal(org.get(hired.data.agentId)?.managerId, dev.id, 'its report went to the successor');
+  assert.match((await run(manager, 'agents.archive', { agent: 'Runtime Lead', reason: 'Again' })).text, /is archived already/);
+
+  assert.equal((await run(manager, 'agents.archive', { agent: '', reason: 'Nobody named' })).failed, true, 'an empty name is nobody, not me');
+  assert.equal(org.get(manager.id)?.archivedAt, undefined);
+
+  const heir = org.create({ name: 'Runtime Lead', role: 'New lead', managerId: manager.id, createdBy: manager.id });
+  assert.equal((await run(manager, 'agents.update', { agent: 'Runtime Lead', role: 'Lead again' })).data.agentId, heir.id, 'the active one goes before the archived one of the same name');
+});
+
+test('24.12.2026: a role has one limit, and the refusal says it', async () => {
+  const { org, manager, run, registry } = rig();
+  const max = ['agents.update', 'agents.create'].map((name) => (registry.get(name)!.inputSchema as { properties: { role: { maxLength: number } } }).properties.role.maxLength);
+  assert.deepEqual(max, [80, 80]);
+  assert.equal((await run(manager, 'agents.update', { role: 'x'.repeat(80) })).failed, false, 'the longest role the schema allows is kept');
+  assert.equal(org.get(manager.id)?.role.length, 80);
+  const long = await run(manager, 'agents.update', { role: 'x'.repeat(100) });
+  assert.equal(long.failed, true);
+  assert.match(long.text, /\b80\b/);
+  assert.throws(() => org.update(manager.id, { role: 'x'.repeat(100) }), /The role is too long: 100 characters, at most 80\./, 'the app\'s own form reads the same');
+});
 test('update: a report moves to another manager; cycles refused; avatar colour and emoji', async () => {
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
