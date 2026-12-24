@@ -42,7 +42,7 @@ const { attachTake, forgetChip, recordKey, recordingsOf } = await import('../../
 const { dismissToast, toasts } = await import('../../../src/ui/lib/toasts.ts');
 type Storage = typeof import('../../../src/ui/pwa/takes.ts');
 const here: Storage = await import('../../../src/ui/pwa/takes.ts');
-const { idbDelete, idbSet } = await import('../../../src/ui/pwa/idb.ts');
+const { idbDelete, idbSetOnly } = await import('../../../src/ui/pwa/idb.ts');
 const other = await import(new URL('../../../src/ui/pwa/takes.ts?window-2', import.meta.url).href) as Storage;
 const { useRecordSlot } = await import('../../../src/ui/chat/composer/RecordBar.tsx');
 
@@ -243,7 +243,9 @@ for (const end of ['sent', 'discarded'] as const) {
 
     if (end === 'sent') {
       const line = 'msg_slot_sent';
-      await idbSet(`chat:${line}`, { id: line, recordKey: key, recordings: [ref] });
+      await idbSetOnly(`chat:${line}`, { id: line, recordKey: key, recordings: [ref] }); // as the outbox keeps it (lib/outbox.ts)
+      assert.equal(await other.loadTake(key), undefined, 'the other window stops offering it with the Send, not only once the PC has it');
+      assert.equal(rowsOf('take-attached:').length, 1, 'its copy is kept until then');
       await here.forgetAttached(key, ref); // the PC confirmed the message
       await idbDelete(`chat:${line}`);
     } else {

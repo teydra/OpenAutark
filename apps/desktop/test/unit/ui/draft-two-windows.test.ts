@@ -154,6 +154,20 @@ test('an answer that comes after the other window was answered does not make the
   assert.deepEqual(onPc(chat), NEWER);
 });
 
+test('a Send leaves the newer draft the PC took from another window before its older answer arrived here', async () => {
+  const chat = await fresh();
+  const two = await openWindow();
+  await write(two, chat, 'Call Anna');
+  const one = await openWindow(); // it asks for the PC's drafts now (store.loadAll), and the answer is slow
+  await write(two, chat, NEWER.text, [PLAN]);
+  await new Promise((resolve) => setTimeout(resolve, 5)); // the answer arrives after the other window's save, and says nothing of it
+  one.seedDrafts({ drafts: { [chat]: 'Call Anna' } });
+  assert.equal(shown(one, chat).text, 'Call Anna');
+  await send(one, chat);
+  assert.deepEqual(onPc(chat), NEWER);
+  assert.ok(!sent(chat).includes(''));
+});
+
 test('a Send without a connection does not clear, once both windows are connected again, what the other wrote after it', async () => {
   const chat = await fresh();
   const two = await openWindow(), one = await openWindow(); // the other window's saves go out first
@@ -253,6 +267,18 @@ test('a draft this device could not keep is not reported as saved', async () => 
   one.updateDraft(chat, { text: 'From somebody' });
   assert.equal(await one.saveDraftLocally(chat), false);
   assert.ok(![...idb.data.values()].some((value) => (value as Partial<Save>).text === 'From somebody'));
+});
+
+test('an emptied field saved on this device alone leaves the newer draft of another window', async () => {
+  const chat = await fresh();
+  const one = await openWindow(), two = await openWindow();
+  await write(one, chat, 'Call Anna');
+  await write(two, chat, NEWER.text, [PLAN]);
+  one.updateDraft(chat, { text: '' });
+  assert.equal(await one.saveDraftLocally(chat), true, 'nothing of this field is lost');
+  await idb.idle();
+  assert.deepEqual(onPc(chat), NEWER);
+  assert.ok(!sent(chat).includes(''));
 });
 
 test("a member's draft is saved under their name, and never as the owner's", async () => {
