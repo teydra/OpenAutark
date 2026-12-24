@@ -8,11 +8,13 @@ import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts'
 import { entryOk, isKey, isSig, proofOk, type Entry } from '../../../src/shared/person/index.ts';
 import { signedBy } from '../../../src/shared/person/keys.ts';
 import * as server from '../../../../../services/remote-relay/src/numbers.ts';
-import { PERSON_VECTORS_FILE, personVectors } from '../../link-vectors/person.ts';
+import { PERSON_VECTORS_FILE, personVectors, textsOf } from '../../link-vectors/person.ts';
 import { key, listOf, model, shuffled, randomFrom, standingNames, verify } from './people.ts';
 
 const file = JSON.parse(readFileSync(PERSON_VECTORS_FILE, 'utf8'));
 const entry = (n: number): Entry => file.entries[n].entry;
+/** Who signs an entry, each with the signature: the one whose text comes first stands first. */
+const signers = (one: Entry): Array<[pub: string, sig: string]> => (one.t === 'open' ? [[one.root, one.yes], [one.key, one.sig]] : one.t === 'add' ? [[one.by, one.yes], [one.key, one.sig]] : [[one.by, one.sig]]);
 
 test('the committed test cases are what the shared code gives today', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(await personVectors())), file);
@@ -22,13 +24,14 @@ test('every entry holds as the file says, over the texts it names; every refused
   for (const { entry: one, texts, holds } of file.entries) {
     assert.equal(Boolean(entryOk(one, verify)), holds);
     if (!holds) continue;
-    const signer = one.t === 'open' ? one.root : one.by;
-    const sigs = one.yes ? [[signer, one.yes], [one.key, one.sig]] : [[signer, one.sig]];
-    assert.equal(texts.length, sigs.length);
-    for (const [i, [pub, sig]] of sigs.entries()) assert.equal(verify(fromB64url(pub), texts[i], fromB64url(sig)), true);
+    assert.deepEqual(textsOf(one), texts);
+    for (const [i, [pub, sig]] of signers(one).entries()) assert.equal(verify(fromB64url(pub), texts[i], fromB64url(sig)), true);
   }
-  assert.ok(file.refused.length >= 18);
+  assert.ok(file.refused.length >= 35);
   for (const { why, entry: one } of file.refused) assert.equal(entryOk(one, verify), undefined, why);
+  const shapes = file.refused.slice(file.refused.findIndex(({ why }: { why: string }) => why === 'R in a second spelling'));
+  assert.ok(shapes.length >= 14);
+  for (const { why, entry: one } of shapes) for (const [i, [pub, sig]] of signers(one).entries()) assert.equal(verify(fromB64url(pub), textsOf(one)[i], fromB64url(sig)), true, `${why}: refused for its shape alone`);
 });
 
 test('the key of small order and the signature that begins with one are refused by the rule itself: libraries do not agree on them', () => {
@@ -70,11 +73,16 @@ test('the lists are the model\'s, in any order', () => {
 // Written here by hand, from the design: the file itself comes out of the code it checks.
 test('who joins, who does not, and what a device says to another one', () => {
   assert.deepEqual(file.joins.map(({ list }: { list: unknown }) => (Array.isArray(list) ? 'in' : list)),
-    ['in', 'refused', 'refused', 'refused', 'refused', 'refused', 'in', 'removed', 'removed', 'in', 'in']);
+    ['in', 'refused', 'refused', 'refused', 'refused', 'refused', 'in', 'removed', 'removed', 'in', 'in', 'refused']);
   const names = (n: number) => standingNames(file.joins[n].list.map(entry)).in;
   assert.deepEqual([names(0), names(6), names(9)], [['A', 'B', 'C', 'N'], ['A', 'N'], ['A', 'B', 'C', 'N']]);
   const signs = ({ says }: { says: { list?: number[]; removal?: number } | null }) => (!says ? undefined : says.list ? says.list.length : key('A').pub === (entry(says.removal!) as { by: string }).by ? 'A' : 'D');
-  assert.deepEqual(file.gives.map(signs), [3, undefined, 'A', 'D', 'A', undefined, 1, undefined, undefined]);
+  assert.deepEqual(file.gives.map(signs), [3, undefined, 'A', 'D', 'A', undefined, 1, undefined, undefined, 'A']);
+  assert.deepEqual(file.takes.map(({ in: now, refused }: { in: string[] | null; refused: number | null }) => (now ? `${now.join('')} ${refused}` : now)),
+    ['ABCD 0', null, null, null, 'AC 0', null, 'ABCE 1', 'AB 0', 'ABC 0', 'AC 0', 'ABC 0', 'AB 0']);
+  assert.deepEqual(file.asks.map(({ falls, out, stay }: { falls: Array<{ key: string; by: string }>; out: string[]; stay: string[] }) => [falls.map(({ key: one, by }) => by + one).join(' '), [...out].sort().join(''), [...stay].sort().join('')]), [
+    ['BC BE CD', 'BCDE', ''], ['BC BE CD', 'BDE', 'C'], ['BC BE CD', 'BCE', 'D'], ['BC BE CD', 'B', 'CDE'], ['', 'A', ''], ['BC BD', 'BCD', ''],
+  ]);
 });
 
 test('the meeting server takes the proofs and gives the same person', () => {
@@ -85,5 +93,13 @@ test('the meeting server takes the proofs and gives the same person', () => {
     assert.ok(person);
     assert.equal(person.long, file.people[0].long);
     assert.equal(person.number, file.people[0].number);
+  }
+});
+
+test('a proof is judged signature by signature, and the meeting server takes every one the app takes', () => {
+  assert.deepEqual(file.shown.map(({ holds }: { holds: boolean }) => holds), [true, true, true, true, ...Array(13).fill(false)]);
+  for (const { why, key: pub, proof, holds } of file.shown) {
+    assert.equal(Boolean(proofOk(proof, pub, verify)), holds, why);
+    if (holds) assert.equal(server.personOf(proof, fingerprintOf(fromB64url(pub)))?.long, file.people[0].long, why);
   }
 });

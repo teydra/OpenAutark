@@ -25,7 +25,11 @@ final class PersonVectorTests: XCTestCase {
             return try XCTUnwrap(entries[at], "entry \(at)")
         }
     }
-    private func lines(_ value: Any?) throws -> [JSONObject] { try numbered(value).map(\.json) }
+    /// The same as they stand in the file, also one that does not hold.
+    private func lines(_ value: Any?) throws -> [Any] {
+        let all = try rows("entries", 58)
+        return try XCTUnwrap(wanted(value)).map { try XCTUnwrap(all[$0]["entry"]) }
+    }
     private func list(_ value: Any?) throws -> PersonList { listOf(try numbered(value)) }
     /// The numbers of the entries a list holds, in its own order.
     private func numbers(_ list: PersonList?) -> [Int]? { list.map { $0.entries.map { entry in entries.firstIndex(of: entry) ?? -1 } } }
@@ -52,7 +56,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testEveryEntryAndWhatItSigns() throws {
-        for (i, row) in try rows("entries", 55).enumerated() {
+        for (i, row) in try rows("entries", 58).enumerated() {
             XCTAssertEqual(entries[i] != nil, row["holds"] as? Bool, "\(i)")
             guard let entry = entries[i] else { continue }
             XCTAssertEqual(Json.write(entry.json), Json.write(row["entry"]), "\(i)")
@@ -82,7 +86,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatNoDeviceTakes() throws {
-        for row in try rows("refused", 20) { XCTAssertNil(PersonEntry(row["entry"]), why(row)) }
+        for row in try rows("refused", 35) { XCTAssertNil(PersonEntry(row["entry"]), why(row)) }
     }
 
     func testEverySpelling() throws {
@@ -111,15 +115,16 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatADeviceTakes() throws {
-        for row in try rows("takes", 9) {
+        for row in try rows("takes", 12) {
             let taken = try list(row["holds"]).take(try lines(row["given"]), me: try key(row, "me"), from: try key(row, "from"))
             XCTAssertEqual(numbers(taken?.list), wanted(row["list"]), why(row))
+            XCTAssertEqual(taken.map { Double($0.refused) }, row["refused"] as? Double, why(row))
             XCTAssertEqual(taken.map { nameList($0.list.standing.now) }, row["in"] as? [String], why(row))
         }
     }
 
     func testJoiningAPerson() throws {
-        for row in try rows("joins", 11) {
+        for row in try rows("joins", 12) {
             let me = try key(row, "me"), by = try key(row, "by"), held = try numbered(row["held"])
             let told = try XCTUnwrap(row["told"] as? [Any]).map { try lines($0) }
             let first = PersonList.first(try lines(row["given"]), root: try key(row, "root"), me: me, by: by)
@@ -132,7 +137,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatADeviceGives() throws {
-        for row in try rows("gives", 9) {
+        for row in try rows("gives", 10) {
             let given = try list(row["holds"]).give(me: try key(row, "me"), to: try key(row, "to"))
             let says = row["says"] as? JSONObject
             switch given {
@@ -154,7 +159,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testTheQuestionBeforeARemoval() throws {
-        for (i, row) in try rows("asks", 4).enumerated() {
+        for (i, row) in try rows("asks", 6).enumerated() {
             let held = try list(row["holds"]), me = try key(row, "me"), target = try key(row, "target")
             let falls = try XCTUnwrap(row["falls"] as? [JSONObject]).map { PersonList.Falls(key: try key($0, "key"), by: try key($0, "by")) }
             XCTAssertEqual(held.fallsWith(target, me: me), falls, "\(i)")
@@ -177,7 +182,17 @@ final class PersonVectorTests: XCTestCase {
         }
     }
 
+    func testTheProofsADeviceMayShow() throws {
+        let cases = try rows("shown", 17)
+        XCTAssertEqual(cases.filter { $0["holds"] as? Bool == true }.count, 4)
+        for row in cases {
+            let holds = try XCTUnwrap(row["holds"] as? Bool), key = PersonKey(row["key"])
+            guard let key else { XCTAssertFalse(holds, why(row)); continue } // not even spelled like a key: there is nobody to ask for
+            XCTAssertEqual(PersonProof(row["proof"], for: key) != nil, holds, why(row))
+        }
+    }
+
     func testNoSectionIsLeftOut() {
-        XCTAssertEqual(v.keys.sorted(), ["asks", "entries", "gives", "hears", "joins", "keys", "library", "limits", "lists", "people", "proofs", "refused", "spelling", "takes"])
+        XCTAssertEqual(v.keys.sorted(), ["asks", "entries", "gives", "hears", "joins", "keys", "library", "limits", "lists", "people", "proofs", "refused", "shown", "spelling", "takes"])
     }
 }
