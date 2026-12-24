@@ -138,7 +138,8 @@ devices from before it and goes on by links and by parcels beside the companies 
 so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
 leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
 company must stay. Without such a PC it keeps the company. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
-stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
+and Settings › About › Restore (`system.restore {path}`) open that backup as a new company in the next free folder
+(`portability/company.ts`, §3 Backup and restore). All companies of a PC
 share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
 when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
@@ -278,10 +279,16 @@ its own. Before migrating older data one pre-update copy is made (the database f
 database by `VACUUM INTO`, `settings.json`, `theme.css`, the data entries (not logins, logs, tmp, the old chat copy `chats/`,
 `bin/`, a company's `workspace/` or older backups), the workspace skills and the agents' own skills of the workspace
 (`<workspace>/agents/<slug>/skills` → `workspace-agent-skills/<slug>/`); never `runtime.json` (live port and owner
-token) or a removal mark. Restore is staged and put back at the next start; the replaced data moves
-to `before-restore-<time>/`. Values bound to one PC's OS key stay on that PC (`machine-bound.ts`); a restore into a
-folder without a live database (a company import) drops the backup's PC-bound rows – identity, VAPID key, its own
-device row, push subscriptions (`forgetBound`) – and that start makes its own. `secrets.csv` never goes into a data folder.
+token) or a removal mark. Restore replaces nothing (24.12.2026): the backup opens as a new company beside the running one
+(`portability/new-company.ts`). The new, empty folder gets the marker `restore-from.json` (`into: 'new'`), the desktop opens it,
+and its first start puts the data in before the database opens, under the exclusive lease and only while no database is there.
+The database goes in last as `workforce.db.part` and is renamed once it is checked; a start that died before begins again from
+the backup, and one that cannot finish shows the start notice (`backup_not_opened`) instead of an empty company. The original
+may run beside the copy, so the copy is cut loose from it (`machine-bound.ts detachCopy`: identity, device links, mail, app and
+secret values, which are bound to the folder that wrote them) and begins with its agents' work stopped (`work/stop`, why
+`restored`): scheduler and watches start only after the person pressed Start (`agents/work-stop.ts afterFirstStart`). A runtime
+without `host.openCompany` (headless) refuses. Replacing a company in place stays closed on every platform
+(`docs/company-database-recovery.md` in apps/desktop). `secrets.csv` never goes into a data folder.
 
 ## 4. How work flows
 

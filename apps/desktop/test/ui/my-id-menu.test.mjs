@@ -229,7 +229,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; window.show(); });
     const button = (label) => page.getByRole('button', { name: label, exact: true });
     const popover = page.locator('.popover.profile-menu');
-    const settled = () => page.evaluate(async () => { await Promise.all(document.querySelector('.popover').getAnimations().map((one) => one.finished)); });
+    /** Two frames first: a view that grew is placed again a frame later (lib/popover.tsx, ResizeObserver). Then the slide. */
+    const settled = () => page.evaluate(async () => {
+      for (const _ of [1, 2]) await new Promise(requestAnimationFrame);
+      await Promise.all(document.querySelector('.popover').getAnimations().map((one) => one.finished));
+    });
     return {
       page, errors, button, popover, settled,
       item: (label) => page.getByRole('menuitem', { name: label }),

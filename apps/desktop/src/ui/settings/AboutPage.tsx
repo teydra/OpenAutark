@@ -1,11 +1,11 @@
 // Settings › About: the version with the real update state and its one action (shell/update-control.ts) – updates download
 // by themselves –, the data folder and settings.json (Open: the pane's file tab, a right click the system's own app –
-// most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore;
-// Restart now applies it; afterwards its hint says what that start did), and the chat export. The owner's phone has the
+// most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore
+// opens it as a new company; in that company the hint says which backup it came from), and the chat export. The owner's phone has the
 // same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
 // install did not land, that line is the hint beside the button. Below it "Beta versions" (lib/beta.ts), the person's one
 // switch for all their companies and devices, where this device takes betas.
-// Owns: these rows. Never: claims a restore happened before the start that applied it.
+// Owns: these rows. Never: replaces this company's data.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
@@ -67,7 +67,7 @@ function BackupRows() {
   const [folder, setFolder] = useState('');
   const [status, setStatus] = useState<RestoreStatus | null>(null);
   const [backingUp, runBackup] = useBusy();
-  const restoring = useInline(); // the Restore row: its question, Restart now and an error in the row
+  const restoring = useInline(); // the Restore row: its question, what came of it and an error in the row
   const pickFolder = bridge?.files.pickFolder;
   const loadStatus = () => rpc.call('system.restoreStatus').then(setStatus, () => undefined);
   useEffect(() => { void loadStatus(); return rpc.onOpen(() => { void loadStatus(); }); }, []);
@@ -85,9 +85,12 @@ function BackupRows() {
   };
   const restore = () => {
     const target = folder.trim();
-    if (target) restoring.ask({ title: 'Restore from backup?', body: 'All current data is replaced at the next start. A copy of it stays in the data folder.', yes: 'Restore', run: async () => { await rpc.call('system.restore', { path: target }); await loadStatus(); } });
+    if (target) restoring.ask({ title: 'Open this backup?', body: 'The backup opens as a new company. This company stays as it is. In the new one, agents wait until you press Start, and secrets have to be entered again.', yes: 'Open', calm: true, run: async () => {
+      await rpc.call('system.restore', { path: target });
+      setFolder('');
+      restoring.say('The backup opens as a new company. This one stays as it is.');
+    } });
   };
-  const staged = status?.staged;
   return (
     <>
       <Row label="Back up" reserve hint={saved ? `Saved ${time(saved.at)} · ${fileSize(saved.bytes)}` : 'Has secrets and website logins, not AI sign-ins; keep it private'}>
@@ -95,18 +98,12 @@ function BackupRows() {
         {pickFolder && <Button variant="ghost" class="small" disabled={backingUp} onClick={() => void backUpTo()}>Back up to…</Button>}
         <Button variant="ghost" class="small" busy={backingUp} onClick={() => void backUp()}>Back up</Button>
       </Row>
-      <Row label="Restore" reserve inline={restoring} hint={staged ? `Ready: ${staged.path}` : status?.last ? lastRestoreText(status.last) : 'On another PC, sign in and enter secrets again'}>
-        {staged
-          ? <Button variant="primary" class="small" busy={restoring.busy} disabled={!status?.canRestart} onClick={() => void restoring.run(() => rpc.call('system.restartRuntime'))}>Restart now</Button>
-          : (
-            <>
-              <input class="set-input" type="text" aria-label="Backup folder" placeholder={pickFolder ? 'Backup folder' : 'Backup folder on your PC'} value={folder} spellcheck={false}
-                onInput={(event) => setFolder((event.currentTarget as HTMLInputElement).value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') restore(); }} />
-              {pickFolder && <Button variant="ghost" class="small" onClick={() => void choose()}>Choose…</Button>}
-              <Button variant="ghost" class="small" busy={restoring.busy} disabled={!folder.trim()} onClick={restore}>Restore</Button>
-            </>
-          )}
+      <Row label="Restore" reserve inline={restoring} hint={status?.last ? lastRestoreText(status.last) : 'Opens a backup as a new company; this one stays'}>
+        <input class="set-input" type="text" aria-label="Backup folder" placeholder={pickFolder ? 'Backup folder' : 'Backup folder on your PC'} value={folder} spellcheck={false}
+          onInput={(event) => setFolder((event.currentTarget as HTMLInputElement).value)}
+          onKeyDown={(event) => { if (event.key === 'Enter') restore(); }} />
+        {pickFolder && <Button variant="ghost" class="small" onClick={() => void choose()}>Choose…</Button>}
+        <Button variant="ghost" class="small" busy={restoring.busy} disabled={!folder.trim()} onClick={restore}>Restore</Button>
       </Row>
     </>
   );
