@@ -28,6 +28,21 @@ public final class PhoneRoutes {
         return conversationId == null ? null : valid("#/chat/" + conversationId + "?call=1");
     }
 
+    /** What an intent opens: with this app's own mark (OwnIntent) `route` as it is, else its chat alone, without a call or an Accept. */
+    static String opened(String route, boolean own) {
+        int query = own || route == null || !route.startsWith("#/chat/") ? -1 : route.indexOf('?');
+        return query < 0 ? route : route.substring(0, query);
+    }
+
+    /** The chat that `route` calls (call), or null when it calls none. */
+    static String called(String route) {
+        String chat = "#/chat/", call = "?call=1";
+        return valid(route) != null && route.startsWith(chat) && route.endsWith(call) ? route.substring(chat.length(), route.length() - call.length()) : null;
+    }
+
+    /** `route` after its intent waited for the page: a call that waited longer than `keepMs` opens its chat alone. */
+    static String inTime(String route, long waited, long keepMs) { return waited > keepMs && called(route) != null ? opened(route, false) : route; }
+
     /** The to-do button's task when no agent took it: the task list with `taskId` open (null for an id the route cannot carry). */
     public static String task(String taskId) {
         return taskId == null ? null : valid("#/tasks?task=" + taskId);

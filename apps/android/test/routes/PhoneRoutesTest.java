@@ -37,6 +37,11 @@ public final class PhoneRoutesTest {
         for (String url : new String[] {null, "", "http://127.0.0.1:47920/", "http://127.0.0.1:47920/#", "http://127.0.0.1:47920/#/",
                 "http://127.0.0.1:47920/#token=abc", "#/chat/a'b", "#/a b", "#/x?y=1", "#/" + "x".repeat(301)}) check(PhoneRoutes.place(url) == null);
         todoRoutes();
+        ownIntents();
+        usedOnce();
+        openedCall();
+        arrivals();
+        waitedForThePage();
         dueNotices();
         noticeCounts();
         noticeReplies();
@@ -56,6 +61,93 @@ public final class PhoneRoutesTest {
         check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, null, "abc", "#/chat/abc?call=1"))); // a notice's tap never calls
         check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, null, "#/tasks?task=t1")));
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/abc?call=1") == null); // a recreated activity never calls again
+    }
+
+    /** 23.12.2026: only an intent with this app's own mark carries a call or an Accept; without it an intent opens the place it names. */
+    private static void ownIntents() {
+        for (String route : new String[] {"#/chat/c_1-a.B~2?call=1", "#/chat/c_1-a.B~2?answer=call_9&autoAudio=1"}) {
+            check(route.equals(PhoneRoutes.opened(route, true)), "the app's own intent keeps " + route);
+            check("#/chat/c_1-a.B~2".equals(PhoneRoutes.opened(route, false)), "without the mark the chat opens: " + route);
+        }
+        for (String route : new String[] {"#/chats", "#/tasks", "#/tasks?task=t_9", "#/chat/abc", "#/settings/devices"}) {
+            check(route.equals(PhoneRoutes.opened(route, false)) && route.equals(PhoneRoutes.opened(route, true)), "a place stays the place: " + route);
+        }
+        check(PhoneRoutes.opened(null, false) == null && PhoneRoutes.opened(null, true) == null, "no route");
+        check("abc".equals(PhoneRoutes.called(PhoneRoutes.call("abc"))), "the chat a call route calls");
+        for (String route : new String[] {null, "#/chat/abc", "#/tasks?task=t1", "#/chat/abc?answer=call_9&autoAudio=1", "#/chat/a'b?call=1"}) check(PhoneRoutes.called(route) == null, "no call in " + route);
+    }
+
+    /** 23.12.2026: a task Android starts again after an app update brings the intent it began with: its mark was used, so no call opens. */
+    private static void usedOnce() {
+        String used = "";
+        check(!UsedOnce.has(used, "a1"), "a new one");
+        used = UsedOnce.with(used, "a1");
+        check(UsedOnce.has(used, "a1") && !UsedOnce.has(used, "a") && !UsedOnce.has(used, "b2"), "used now, and only that one");
+        used = UsedOnce.with(used, "b2");
+        check("a1 b2".equals(used) && "b2 a1".equals(UsedOnce.with(used, "a1")), "one that comes back is the newest again, not a second time in there");
+        for (int i = 0; i < UsedOnce.KEPT - 1; i++) used = UsedOnce.with(used, "n" + i);
+        check(used.split(" ").length == UsedOnce.KEPT && !UsedOnce.has(used, "a1") && UsedOnce.has(used, "b2"), "the oldest goes first");
+        for (int i = 0; i < 3 * UsedOnce.KEPT; i++) used = UsedOnce.with(UsedOnce.with(used, "b2"), "m" + i);
+        check(UsedOnce.has(used, "b2") && used.split(" ").length == UsedOnce.KEPT, "one that keeps coming back stays known");
+    }
+    /** 23.12.2026: the page starts the call of a call route only when the app says that it opened it: once, and not long after. */
+    private static void openedCall() {
+        OpenedCall opened = new OpenedCall(20_000);
+        check(opened.take(0) == null, "nothing opened");
+        opened.put("abc", 1_000);
+        check("abc".equals(opened.take(1_500)), "the chat whose call was opened");
+        check(opened.take(1_600) == null, "once");
+        opened.put("abc", 1_000);
+        check(opened.take(21_001) == null, "too late: the bubble has given that call up");
+        check(opened.take(2_000) == null, "and it is gone");
+        opened.put("abc", 1_000);
+        opened.put("def", 2_000);
+        check("def".equals(opened.take(2_100)), "the newest counts");
+        opened.put("abc", 1_000);
+        opened.put(null, 1_100);
+        check(opened.take(1_200) == null, "a place without a call came after it");
+    }
+
+    /** 23.12.2026: what came while the app was still starting, or while a WebView too old kept the page away, is handled once, when it can be; it keeps the time it came. */
+    private static void arrivals() {
+        java.util.List<String> taken = new java.util.ArrayList<>();
+        boolean[] ready = {false};
+        Arrivals<String> arrivals = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one + "@" + came); return !one.startsWith("icon"); });
+        check(arrivals.last() == null && arrivals.since() == 0 && !arrivals.pass(), "nothing came yet");
+        arrivals.came(null, 1);
+        arrivals.came("launch", 2);
+        arrivals.came("call", 3);
+        check(taken.isEmpty() && !arrivals.pass() && taken.isEmpty(), "nothing before the screen is ready");
+        check("call".equals(arrivals.last()) && arrivals.since() == 3, "the last one that waits, for the saved state");
+        ready[0] = true;
+        check(arrivals.pass() && arrivals.last() == null, "a call brought something, and nothing waits any more");
+        check(taken.equals(java.util.Arrays.asList("launch@2", "call@3")), "each once, in order, with its time: " + taken);
+        arrivals.came("later", 9);
+        check(!arrivals.pass() && taken.equals(java.util.Arrays.asList("launch@2", "call@3", "later@9")), "then at once, and never again: " + taken);
+        ready[0] = false;
+        arrivals.came("icon", 10);
+        check(taken.size() == 3 && "icon".equals(arrivals.last()), "a screen that cannot take one any more: it waits");
+        ready[0] = true;
+        check(!arrivals.pass() && taken.size() == 4, "the app's icon is taken too, and brought nothing");
+
+        // the first one leads to a screen that takes no more: the second waits
+        taken.clear();
+        Arrivals<String> closing = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one); ready[0] = false; return true; });
+        ready[0] = false;
+        closing.came("link", 1);
+        closing.came("notice", 2);
+        ready[0] = true;
+        check(closing.pass() && taken.equals(java.util.Arrays.asList("link")) && "notice".equals(closing.last()), "asked before each one: " + taken);
+    }
+
+    /** 23.12.2026: the bubble waits 20 s for its call; one that waited longer for the page opens the chat. */
+    private static void waitedForThePage() {
+        String call = PhoneRoutes.call("abc");
+        check(call.equals(PhoneRoutes.inTime(call, 20_000, 20_000)), "in time: the call");
+        check("#/chat/abc".equals(PhoneRoutes.inTime(call, 20_001, 20_000)), "too late: its chat");
+        for (String route : new String[] {null, "#/chat/abc", "#/tasks?task=t1", "#/chat/abc?answer=call_9&autoAudio=1"}) {
+            check(java.util.Objects.equals(route, PhoneRoutes.inTime(route, 90_000, 20_000)), "no call, no limit here: " + route);
+        }
     }
 
     /**

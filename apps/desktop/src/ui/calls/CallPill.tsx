@@ -11,13 +11,13 @@ import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerIncoming, hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
+import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
-import { takeRing, mayAnswer } from './accepted-call.ts';
+import { appOpenedCall, takeRing, mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
@@ -42,6 +42,8 @@ export function CallLayer() {
   useEffect(() => watchShare(), []); // what this window shows in its call, wherever the person looks meanwhile
   const ask = answerRequest.value;
   useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
+  const link = callLink.value;
+  useEffect(() => { if (link) void takeCallLink(link); }, [link]);
   const { state, room, open, pill } = myCall.value;
   const callId = state?.callId;
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
@@ -78,6 +80,15 @@ export function takeAnswer(ask: AnswerRequest): void {
     if (demo) document.documentElement.dataset.demoAnswer = JSON.stringify(ask);
     return answerIncoming(ask.conversationId, ask.callId);
   });
+}
+
+/** The address ?call=1 (lib/router.ts) opened this chat. Its call starts when the Android app opened it itself, and only while the chat is still the one shown and nothing ended it (callLink is cleared then). */
+export async function takeCallLink(chatId: string): Promise<void> {
+  const opened = await appOpenedCall(chatId);
+  if (callLink.peek() !== chatId) return;
+  callLink.value = null;
+  const at = route.peek();
+  if (opened && at.view === 'chat' && at.id === chatId) callRequest.value = chatId;
 }
 
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */

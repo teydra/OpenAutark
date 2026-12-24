@@ -20,6 +20,7 @@ import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, Li
 import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { voiceFailed } from '../../../src/runtime/calls/voice/voice-failures.ts';
 import { CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
@@ -109,6 +110,22 @@ test('createLiveCall: an answer without SDP or call id is no call; a network err
   await assert.rejects(createLiveCall(codexRoute(), OFFER, {}, failing), (error: Error) => !error.message.includes(TOKEN));
 });
 
+test('8.1.22: a voice service that gives no answer is told as the way there, never as a missing account; a stopped call is not', async () => {
+  const { connect } = fakeConnect();
+  const login = () => ({ token: TOKEN, accountId: LOGIN_ID });
+  const lost: LiveFetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }); };
+  const engine = new CodexLive({ provider: 'codex', home: 'h' }, { fetch: lost, connect }, login);
+  const error = await engine.open(config(), recorder().events, { offer: OFFER }).then(() => undefined, (caught: unknown) => caught);
+  const logged: Array<Record<string, unknown>> = [];
+  const s = { log: { info: (_event: string, data: Record<string, unknown>) => { logged.push(data); } }, clock: { now: () => 1 } } as unknown as RuntimeServices;
+  const why = voiceFailed(s, 'call voice engine failed', { callId: '', conversationId: 'c1' }, 'codex-live', error);
+  assert.equal(fallbackLine('codex-live', undefined, why), 'ChatGPT Live didn\'t connect: the call\'s PC can\'t reach ChatGPT; check its internet connection – no voice available.');
+  assert.match(String(logged[0]?.cause), /fetch failed ENOTFOUND/, 'the PC log keeps the raw reason');
+  const stop = new AbortController();
+  const cut: LiveFetch = async () => { stop.abort(); throw new Error('aborted'); };
+  await assert.rejects(new CodexLive({ provider: 'codex', home: 'h' }, { fetch: cut, connect }, login).open(config(), recorder().events, { offer: OFFER }, stop.signal), (caught: Error) => !/internet/.test(caught.message));
+});
+
 function files(content: Record<string, string>): TokenFiles {
   return { size: (file) => { if (!(file in content)) throw new Error('ENOENT'); return content[file].length; }, read: (file) => Buffer.from(content[file]) };
 }
@@ -158,7 +175,7 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
   assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
-  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – no voice available; connect an account to call.');
+  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – no voice available; try again in a moment.');
 });
 
 test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {

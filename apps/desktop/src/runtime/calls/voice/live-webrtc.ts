@@ -97,7 +97,7 @@ async function postCall(route: LiveRoute, offer: string, session: Record<string,
   let response;
   try {
     response = await fetch(codex ? CODEX_CALLS_URL : LIVE_SESSIONS_URL, { method: 'POST', headers: { ...route.headers, ...ids, 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual', signal });
-  } catch (error) { throw new LiveCallError(0, redactSecrets((error as Error).message || 'no connection', route.secrets)); }
+  } catch (error) { throw new LiveCallError(0, redactSecrets([(error as Error).message || 'no connection', (error as { cause?: { code?: string } }).cause?.code].filter(Boolean).join(' '), route.secrets)); }
   const text = await response.text().catch(() => '');
   if (response.status < 200 || response.status >= 300) throw new LiveCallError(response.status, redactSecrets(errorText(text) || `HTTP ${response.status}`, route.secrets));
   const json = parseJson(text);
