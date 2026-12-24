@@ -152,11 +152,11 @@ test('an hour right beside the name makes a call a thing to do then, in any lang
     return mayBeLater(call, ask) ? withLater(call, JSON.stringify({ clock, kind, at: '2026-12-24T09:00' }), ask).want : 'call';
   };
   for (const [words, clock] of [
-    ['Appelle Thomas à neuf heures.', 'à neuf heures'], ['Appelle Thomas à 9.', 'à 9'], ['Bel Thomas even om tien uur.', 'om tien uur'], ['Ring Thomas up at eleven.', 'at eleven'], ['Zadzwoń do Thomasa o dziewiątej.', 'o dziewiątej'],
+    ['Appelle Thomas à neuf heures.', 'à neuf heures'], ['Appelle Thomas à 9.', 'à 9'], ['Appelle Thomas à 9:30.', 'à 9:30'], ['Call Thomas, at nine.', 'at nine'], ['Bel Thomas even om tien uur.', 'om tien uur'], ['Ring Thomas up at eleven.', 'at eleven'], ['Zadzwoń do Thomasa o dziewiątej.', 'o dziewiątej'],
     ['Позвони Томасу в девять часов.', 'в девять часов'], ['九点给托马斯打电话。', '九点'],
   ] as const) for (const kind of ['own', 'work']) assert.equal(late(words, clock, kind), 'task', words);
   for (const [words, clock] of [
-    ['Call Thomas about the meeting at nine.', 'at nine'], ['Call Thomas. We meet at nine.', 'at nine'], ['Appelle Thomas pour le rendez-vous de neuf heures.', 'neuf heures'],
+    ['She said call Thomas at nine.', 'at nine'], ['She said: please call Thomas at nine.', 'at nine'], ['Call Thomas about the meeting at nine.', 'at nine'], ['Call Thomas. We meet at nine.', 'at nine'], ['Appelle Thomas pour le rendez-vous de neuf heures.', 'neuf heures'],
     ['Позвони Томасу насчёт встречи в девять часов утра.', 'в девять часов'], ['给托马斯打电话，我们九点见面。', '九点'],
   ] as const) assert.equal(late(words, clock), 'call', words);
   for (const words of ['Call Thomas.', 'Ruf Thomas an.', 'Call Thomas, please.']) assert.equal(mayBeLater(call, { words }), false, `${words} waits for no time`);

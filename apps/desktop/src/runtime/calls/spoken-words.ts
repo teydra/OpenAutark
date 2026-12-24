@@ -111,7 +111,7 @@ export function saysSo(piece: string): boolean {
 /** The words of a piece ahead of its order are who said it, with no mark between the two: "She said call Thomas and tell him …" went to him as a message (24.12.2026). */
 export function saidFirst(said: readonly string[]): boolean {
   const at = said.findIndex((word) => calling(word) || TELLS.has(word));
-  return at > 0 && saysSo(said.slice(0, at).join(' '));
+  return at > 0 && saysSo(said.slice(0, at).join(' ').replace(/ (please|bitte)$/, ''));
 }
 /** "Sag Thomas nichts von der Feier." was written to him: they are to hear nothing. Not "Tell Thomas nothing works." */
 const NOTHING = /^(nichts|nix|nothing|nada|rien|niente|nic|niets)( (von|vom|davon|daruber|uber|about|of|de|del|du|di|sobre|sur|su|van|over|o|yet|noch)\b|$)/;
@@ -125,11 +125,21 @@ export const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (ca
 const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
 const SPAN = '(sec(ond)?s?|sekunden?|min(ute)?[sn]?|moments?|momenten?|momentchen|augenblick\\w*|hours?|(viertel|dreiviertel)?stunden?|days?|tag(en?)?|weeks?|wochen?|months?|monat(en?)?|while|weile|bit)';
 const NOT_NOW = '(?!(you (can|could|are ready)|du (kannst|konntest)|((it|its|is|s|es|das|dir|wie|irgendwie) )*(possible|convenient|moglich\\w*|geht|ginge|passt))\\b)';
-const LATER = new RegExp(`^(tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
+const LATER = new RegExp(`^(a \\d+|tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
 /** … and what may stand between the two. */
 const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
 /** The words behind a name, or ahead of it, begin with another time than now. */
 export const later = (words: readonly string[]): boolean => LATER.test(words.filter((word) => !AGAIN.test(word)).join(' '));
+
+/** For time checks only, keep a clock together ("9:30") and a trailing time with the order ("Call Thomas, at nine."). */
+export function timePieces(text: string): string[] {
+  const parts: string[] = [];
+  for (const piece of pieces(text.replace(/(?<=\d)[:：](?=\d)/gu, ' '))) {
+    if (/,\s*$/.test(parts.at(-1) ?? '') && later(plain(piece)) && plain(piece).length <= 2) parts[parts.length - 1] += piece;
+    else parts.push(piece);
+  }
+  return parts;
+}
 
 /** Some word asks to ring somebody, to join them or to talk to them, however it is put. */
 export const asksToRing = (said: readonly string[]): boolean => said.some((word) => calling(word) || RINGS.has(word) || TALK.has(word) || REACHES.test(word));

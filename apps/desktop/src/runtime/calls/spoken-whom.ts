@@ -4,9 +4,11 @@
 // Owns: who was named, who is asked about instead, and what of a dictation belongs to an order. Never: the model, the chats' data, or
 // what is done in the end (spoken-command.ts).
 
+import { heardNames } from './spoken-names.ts';
+export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { asksToRing, calling, FILLER, lastSentence, later, MEETING, nothing, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, later, MEETING, nothing, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -63,42 +65,6 @@ const FEW_WORDS = 3;
 const TELL_WORDS = 6;
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
-
-/** A target's name, in words and by its sound. */
-const NAMES = new WeakMap<CallTarget, { name: string[]; whole: string; words: string[] }>();
-const nameOf = (target: CallTarget) => {
-  const known = NAMES.get(target);
-  if (known) return known;
-  const name = plain(target.name), made = { name, whole: soundOf(name.join('')), words: name.map(soundOf) };
-  NAMES.set(target, made);
-  return made;
-};
-
-/** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
-export function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
-  const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
-  /** The sounds of count words from each place on, worked out once for all names: with 200 chats a message of 300 words took 1.8 s. */
-  const heard: (readonly string[])[] = [];
-  const sounds = (count: number): readonly string[] => (heard[count] ??= said.slice(0, Math.max(0, said.length - count + 1)).map((_, at) => soundOf(said.slice(at, at + count).join(''))));
-  for (const target of targets) {
-    const { name, whole, words } = nameOf(target);
-    if (whole.length < 2) continue;
-    // the whole name, also written together or apart ("Annammeier")
-    for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
-      const from = sounds(count).indexOf(whole);
-      if (from >= 0) hits.push({ target, from, count, full: name.length });
-    }
-    if (hits.at(-1)?.target === target || name.length === 1) continue;
-    // … also called by its first word: "Thomas" for "Thomas Berger". Only "Berger" is asked back, and counts when nothing else fits
-    for (const [n, word] of (name.length === 2 && !target.room ? name : name.slice(0, 1)).entries()) {
-      const from = word.length < 3 || FILLER.has(word) ? -1 : sounds(1).indexOf(words[n]);
-      if (from >= 0) { hits.push({ target, from, count: 1, full: n ? 0 : 1 }); break; }
-    }
-  }
-  // "Thomas Berger" said in full is not also a hit for the "Thomas" beside him
-  const most = Math.max(0, ...hits.map((hit) => hit.full));
-  return hits.filter((hit) => hit.full === most);
-}
 
 /** "ne" is a no only as an answer: "Ruf Thomas an, ne?" asks for a nod, and in French and Turkish it is another word. */
 const nope = (word: string | undefined): boolean => word !== undefined && word !== 'ne' && NO.test(word);
@@ -188,7 +154,7 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
   const said = plain(text), [hit] = heardNames(said, [target]), cut = pieces(text), parts = cut.map(plain);
-  const orders = parts.flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
+  const orders = timePieces(text).map(plain).flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
   /** He is to ring me, or he is said to ring: no order for him. */
   const rings = cut.filter((piece, n) => (!orders.length && ringsMe(parts[n])) || heardNames(parts[n], [target]).some((one) => theyRing(piece, one.from, one.count)));
   const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
