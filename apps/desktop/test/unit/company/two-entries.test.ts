@@ -49,6 +49,9 @@ function answering(pc: Pc, reply: (own: { ok: boolean; keeps?: boolean }) => unk
   return count;
 }
 
+/** This PC answers and does not act: else it hears of the link too, asks in its turn, and may end the entry before the PC the test looks at. */
+function onlyAnswers(pc: Pc): void { (pc.entries!.marks as unknown as { merge(): void }).merge = () => undefined; }
+
 test('both entries of one phone link at the same moment, each with another PC: one is left, on both', async () => {
   const { desk, laptop, mark, first, second } = await twice();
   await Promise.all([link(desk, first, mark), link(laptop, second, mark)]);
@@ -80,6 +83,7 @@ test('the later entry that nothing uses still goes – once the other PC can be 
 for (const [what, answer] of [['does not know the question', { ok: true }], ['says no', { ok: true, keeps: false }]] as const) {
   test(`a PC that ${what}: both entries stay, and a minute later it is asked again`, async () => {
     const { desk, laptop, mark, first, second } = await twice();
+    onlyAnswers(laptop);
     let agrees = false;
     const count = answering(laptop, (own) => (agrees ? own : answer));
     await link(desk, first, mark);
@@ -143,7 +147,7 @@ test('a phone that stands twice: the other PCs hear at once that a link began, a
   const old = await makePc(world, 'Old laptop', 'http://10.0.0.4:47812');
   await join(old, desk);
   await level(desk, laptop, old);
-  await apart(desk, old); // it may end an entry too and cannot be asked: so both stay for now
+  for (const pc of [desk, laptop]) await apart(pc, old); // it may end an entry too and neither can ask it: so both stay for now
   await link(desk, first, mark);
   await level(desk, laptop);
   const key = row(desk, first)!.publicKey!;
@@ -154,6 +158,19 @@ test('a phone that stands twice: the other PCs hear at once that a link began, a
   await link(laptop, second, mark);
   await level(desk, laptop);
   assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]], 'both are in use: neither ends');
+});
+
+test('the PC the phone links with does not reach every PC, another one does: that one asks them all, and the later entry goes', async () => {
+  const { world, desk, laptop, mark, first } = await twice();
+  const old = await makePc(world, 'Old laptop', 'http://10.0.0.4:47812');
+  await join(old, desk);
+  await level(desk, laptop, old);
+  await apart(desk, old);
+  const asked = [answering(desk, (own) => own), answering(old, (own) => own)];
+  await link(desk, first, mark);
+  await level(desk, laptop, old);
+  assert.deepEqual(asked, [{ asked: 1 }, { asked: 1 }], 'both gave the laptop their word');
+  assert.deepEqual(listed(desk, laptop, old), [[first], [first], [first]]);
 });
 
 test('which entry came later is the same everywhere, and a PC gives its word only for an entry it will keep', () => {
