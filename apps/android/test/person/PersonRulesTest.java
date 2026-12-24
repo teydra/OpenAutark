@@ -8,6 +8,7 @@ import static com.teydralab.autark.android.person.People.said;
 
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,6 +27,7 @@ public final class PersonRulesTest {
 
     public static void main(String[] args) {
         spellings();
+        ordinarySignatures();
         shapes();
         tooManyDevices();
         tooManyRemovals();
@@ -56,6 +58,31 @@ public final class PersonRulesTest {
             for (String no : new String[] { key + "A", key.substring(1), otherwise(key), key + "=" }) check(!Keys.isKey(no), "no key: " + no.length());
             for (String no : new String[] { sig + "A", sig + "AA", sig.substring(1), otherwise(sig), sig + "==" }) check(!Keys.isSig(no), "no signature: " + no.length());
         }
+    }
+
+    /** What counts beside the library's answer never refuses an ordinary key or signature; the odd ones are in the vectors. */
+    private static void ordinarySignatures() {
+        Verify all = (key, text, sig) -> true;
+        for (int i = 0; i < 150; i++) {
+            String key = pub("ordinary " + i), sig = People.sign("ordinary " + i, "text " + i);
+            check(Keys.signedBy(LIBRARY, key, "text " + i, sig) && Keys.signedBy(LIBRARY, key, "text " + i, sig), "an ordinary one, and the same again");
+            check(!Keys.signedBy(LIBRARY, key, "text " + (i + 1), sig), "another text");
+        }
+        String a = pub("A"), sig = People.sign("A", "a text"), noPoint = "Ag" + "A".repeat(41);
+        BigInteger order = BigInteger.ONE.shiftLeft(252).add(new BigInteger("27742317777372353535851937790883648493"));
+        check(Keys.signedBy(all, a, "a text", secondHalf(sig, order.subtract(BigInteger.ONE))), "the largest second half there is");
+        for (int more = 0; more < 3; more++) check(!Keys.signedBy(all, a, "a text", secondHalf(sig, order.add(BigInteger.valueOf(more)))), "the group order is too much");
+        check(!Keys.signedBy(all, a, "a text", secondHalf(sig, BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE))), "the largest number of 32 bytes");
+        for (int again = 0; again < 2; again++) check(Keys.isKey(noPoint) && !Keys.signedBy(all, noPoint, "a text", sig), "a key that is no point, asked again too");
+        for (int i = 0; i < 2_100; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 2_000, "the keys it remembers do not pile up");
+        check(Keys.signedBy(LIBRARY, a, "a text", sig), "a key it had forgotten");
+    }
+
+    /** The signature with this number as its second half. */
+    private static String secondHalf(String sig, BigInteger number) {
+        byte[] raw = Crypto.fromB64url(sig);
+        for (int i = 0; i < 32; i++) raw[32 + i] = number.shiftRight(8 * i).byteValue();
+        return Crypto.b64url(raw);
     }
 
     /** Signed by everybody who has to, over the very text they hold, and still no entries. */

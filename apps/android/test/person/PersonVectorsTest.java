@@ -123,14 +123,17 @@ public final class PersonVectorsTest {
     }
 
     private static void library() {
+        List<Object> holds = new ArrayList<>();
         for (Map<String, Object> one : rows("library")) {
-            String why = (String) one.get("why");
-            check(Keys.isKey(one.get("key")) && Keys.isSig(one.get("sig")), "well spelled: " + why);
-            byte[] key = Crypto.fromB64url((String) one.get("key"));
-            byte[] sig = Crypto.fromB64url((String) one.get("sig"));
-            equal(one.get("holds"), LIBRARY.fits(key, (String) one.get("text"), sig), "the library: " + why);
-            equal(one.get("holds"), Signatures.fitsExactly(key, Crypto.utf8((String) one.get("text")), sig), "compared here: " + why);
+            String why = (String) one.get("why"), key = (String) one.get("key"), text = (String) one.get("text"), sig = (String) one.get("sig");
+            holds.add(one.get("holds"));
+            check(Keys.isKey(key) && Keys.isSig(sig), "well spelled: " + why);
+            // The app's own library, and one that says yes to everything: the rule gives the same answer.
+            for (Verify library : new Verify[] { LIBRARY, (k, t, s) -> true }) equal(one.get("holds"), Keys.signedBy(library, key, text, sig), why);
+            check(!Keys.signedBy((k, t, s) -> false, key, text, sig), "never against the library: " + why);
         }
+        equal(12, holds.size(), "signatures on which libraries do not agree");
+        check(holds.indexOf(true) == 0 && holds.lastIndexOf(true) == 0, "only the ordinary one holds");
     }
 
     private static void takes() {

@@ -1,7 +1,7 @@
 // Owns: how a device shows that it was let in by a person's devices ("My ID", 23.12.2026): R and the signatures from R down to its own
 // key, the check of it, the long form and the nine digits of R, as the desktop's apps/desktop/src/shared/person/proof.ts, where the why of
 // every rule stands (vectors: test/person/PersonVectorsTest). It proves that the device was in once, never that it still is: only the list
-// says that. It takes and refuses exactly what the meeting server does. Never: who is in, the server's commands.
+// says that. The meeting server takes all that this check takes. Never: who is in, the server's commands.
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Crypto;
