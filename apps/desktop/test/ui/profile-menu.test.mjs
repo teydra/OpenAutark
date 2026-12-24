@@ -504,6 +504,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await account.getByRole('alert').waitFor({ state: 'detached', timeout: 5000 });
     assert.equal(await account.count(), 1, 'the account stays');
     assert.deepEqual(await calls('devices.revoke'), [], 'nothing is removed');
+    // The focus returns to its Remove a moment later; on a slow machine that would come after the name and take the field's focus away.
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Laptop', undefined, { timeout: 5000 });
     // And with a name in the field: it goes back to the companies, and the name is kept.
     // Not every browser says "blur" for a field that leaves the page while it has the focus: only one the menu asks for counts here.
     await page.evaluate(() => {

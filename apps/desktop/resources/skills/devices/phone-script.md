@@ -9,8 +9,9 @@ minApp: 0.3.77
 # My own code inside the Autark app on their phone
 
 `phone.script {code, seconds}` runs JavaScript with the rights of the Autark app, right on the phone, and gives me what it
-returns. I take it when no other tool does the job. A tap, an app, a link or a notification stays with the other `phone.*`
-tools, copying files to a PC or back with `phone.files` and `phone.push_media`.
+returns. I take it when no other tool does the job. An app, one of its shortcuts or a settings page opens in one step without
+code: `phone.shortcuts` finds it, `phone.open` goes there. A tap, a link or a notification stays with the other `phone.*` tools,
+copying files to a PC or back with `phone.files` and `phone.push_media`.
 
 ## What it takes
 - An Android phone with the Autark app from openautark.com, linked to the company. An iPhone cannot do it, nor can the app

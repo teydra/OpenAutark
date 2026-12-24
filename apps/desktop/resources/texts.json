@@ -467,8 +467,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 5,
-   "sha256": "4b198e6de0d03d187b6e04e17cbce47278c4aa95870a44a8226e5052ec042b37",
+   "v": 6,
+   "sha256": "6942d30e90ccf30f994ee8b3c62e892c722835b94d666b12a6807453dc1d28d9",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -482,8 +482,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 6,
-   "sha256": "4526cea50bac1ab58f6a74caa60950c94d32d4cdfd1df505ac80268c1e1c7125",
+   "v": 7,
+   "sha256": "2479152771caac22cf1440fb9c3c9fbe07378ae1cc891290d264b8083d1dc336",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -498,6 +498,7 @@
     "phone.pair",
     "phone.screenshot",
     "phone.setting",
+    "phone.shortcuts",
     "phone.status",
     "phone.ui_tree",
     "phone.wait"
@@ -564,18 +565,20 @@
    ]
   },
   "skills/devices/phone-script.md": {
-   "v": 3,
-   "sha256": "caeb74df5ea5872317a0accd1008ddfb71dcb3233e576e22e8f059f11c33a759",
+   "v": 1,
+   "sha256": "e60a8b1e8d597b3a6821f77b420b10c9e236abbeded6d8bf872f5ff9c8301119",
    "minApp": "0.3.77",
    "uses": [
     "phone.files",
+    "phone.open",
     "phone.push_media",
-    "phone.script"
+    "phone.script",
+    "phone.shortcuts"
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 14,
-   "sha256": "600936c4416afa07461cb0cfd26f211eca0867db3aa3b75488d16c9dfde278b6",
+   "v": 18,
+   "sha256": "cf8ce6688fc25f1d3ba60b7b8558dcf3f3426451cd278a465324bffd0c52ca36",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -588,18 +591,20 @@
     "phone.say",
     "phone.screen_dark",
     "phone.screenshot",
+    "phone.shortcuts",
     "phone.status",
     "phone.ui_tree",
     "tasks.save"
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 6,
-   "sha256": "fd27671bb034d0364eaf2321bea01471595cd57f4a2433d8a347f034e4861ff4",
+   "v": 8,
+   "sha256": "52429aed9a0cba963f7798f026da046120d0bd6a0125075bff117e9adc5d2948",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
     "phone.open",
+    "phone.shortcuts",
     "phone.ui_tree"
    ]
   },

@@ -64,8 +64,15 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * runs. The person's time at a permission (75 s at most) does not count. Never sent to an iPhone. An older app: "Unknown step code.".
  * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
  * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
+ * What the phone can open (phone.shortcuts; read-only, no bubble): 'shortcuts' (args `{actions}`, the settings pages the PC knows) answers
+ * `{apps: [{package, activity, label}], settings: [{action, package, activity, label, app?}], shortcuts: [{package, id, label, intent?}],
+ * cut?}` – only what the app may start. `app`: the page is about one app and 'needs' its package, or 'takes' one; a page without it refuses
+ * one. `intent`: what the app shortcut starts, as Android's intent: text. `cut`: the time was over before the last apps' shortcuts. An
+ * older app answers "Unknown step shortcuts.". 'open' takes one of them as `{shortcut}` with nothing beside it: `{kind: 'app', package,
+ * activity}`, `{kind: 'settings', action, package?}` or `{kind: 'shortcut', package, id}`, and answers `front` too when the page led on to
+ * another app; an older app answers bad_request and opens nothing.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'code';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

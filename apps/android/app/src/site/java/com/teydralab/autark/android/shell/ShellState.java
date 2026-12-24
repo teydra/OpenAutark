@@ -2,8 +2,8 @@ package com.teydralab.autark.android.shell;
 
 // What the app remembers about full access, in its private storage (no backup: allowBackup is false).
 // Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
-// whether it was Autark that switched USB debugging on, how the person had wireless debugging before the pairing, whether
-// only the person can switch that on here, and in which start of the phone a helper last came in.
+// whether it was Autark that switched USB debugging on, or wireless debugging in this moment, how the person had wireless debugging
+// before the pairing, whether only the person can switch that on here, and in which start of the phone a helper last came in.
 // Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
 
 import android.content.Context;
@@ -16,7 +16,7 @@ import java.util.Set;
 
 final class ShellState {
     private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
-        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by", BOOT = "helper_boot";
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", OURS = "wireless_by_us", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by", BOOT = "helper_boot";
 
     private ShellState() { }
 
@@ -95,6 +95,12 @@ final class ShellState {
         SharedPreferences.Editor edit = prefs(context).edit();
         (on == null ? edit.remove(WIRELESS) : edit.putBoolean(WIRELESS, on)).commit();
     }
+
+    /** Autark has switched wireless debugging on and not off again yet. On disk before the switch, because the app can end in these seconds:
+     *  its next start then switches it off, and does not take it for the person's own. */
+    static boolean wirelessOurs(Context context) { return prefs(context).getBoolean(OURS, false); }
+
+    static void wirelessOurs(Context context, boolean now) { if (wirelessOurs(context) != now) prefs(context).edit().putBoolean(OURS, now).commit(); }
 
     /** Android refused the app wireless debugging although it has the right to settings (a 17 beta, December 2026): after each restart the person switches it on. */
     static boolean byHand(Context context) { return prefs(context).getBoolean(HAND, false); }

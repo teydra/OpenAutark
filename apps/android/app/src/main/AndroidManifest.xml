@@ -46,6 +46,27 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <queries>
+        <!-- Settings pages that another app than the phone's settings app holds, on some phones one Android hides unless its page
+             is named here (Google's services, a maker's own apps): phone use's quick entries, phoneuse/Shortcuts. -->
+        <intent><action android:name="android.settings.APP_SEARCH_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.DATA_ROAMING_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.HOME_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.LICENSE" /></intent>
+        <intent><action android:name="android.settings.MANAGE_DEFAULT_APPS_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.NETWORK_OPERATOR_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.PRIVACY_CONTROLS" /></intent>
+        <intent><action android:name="android.settings.SYSTEM_UPDATE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.action.APP_USAGE_SETTINGS" /></intent>
+        <intent><action android:name="android.health.connect.action.HEALTH_HOME_SETTINGS" /></intent>
+        <intent><action android:name="android.telecom.action.CHANGE_PHONE_ACCOUNTS" /></intent>
+        <intent><action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" /></intent>
+        <intent><action android:name="android.telecom.action.SHOW_CALL_ACCESSIBILITY_SETTINGS" /></intent>
+        <intent><action android:name="android.telecom.action.SHOW_CALL_SETTINGS" /></intent>
+        <intent><action android:name="android.telecom.action.SHOW_RESPOND_VIA_SMS_SETTINGS" /></intent>
+        <intent><action android:name="android.telephony.action.CONFIGURE_VOICEMAIL" /></intent>
+        <intent><action android:name="android.os.storage.action.MANAGE_STORAGE" /></intent>
+        <intent><action android:name="android.intent.action.SAFETY_CENTER" /></intent>
+        <intent><action android:name="com.android.intent.action.SHOW_BRIGHTNESS_DIALOG" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -76,6 +97,8 @@
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config" android:supportsRtl="true">
+        <!-- The PC's helper reads this before it opens the app on an agents' screen (AgentScreen): this version shows that agent's company alone there. -->
+        <meta-data android:name="com.teydralab.autark.companyScreen" android:value="1" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|keyboard|navigation"
             android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true">

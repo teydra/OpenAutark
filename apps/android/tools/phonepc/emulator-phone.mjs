@@ -132,6 +132,7 @@ export class EmulatorPhone {
       await adb('logcat', '-G', '8M');
       await this.asRoot();
       await this.noForeignDialogs();
+      await this.settled();
     }
     this.page?.close(); this.page = undefined;
     await adb('install', '-r', apk);
@@ -272,6 +273,21 @@ export class EmulatorPhone {
     await this.tap('switch', SCREEN);
     await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);
   }
+  /** A phone that says it has started goes on telling its apps so, and noForeignDialogs has just ended its home screen. An app opened
+   *  while that one came back stayed black, and the tap on it hit no window (24.12.2026, own). So Android gets through with both first:
+   *  at most 90 s and 40 s; a phone that takes longer is gone on with, and the log says so. */
+  async settled() {
+    const began = Date.now();
+    await look('timeout 90 am wait-for-broadcast-idle >/dev/null 2>&1', 110_000);
+    const told = Date.now();
+    let front, same = 0;
+    while (same < 3 && Date.now() - told < 40_000) {
+      await sleep(1500);
+      const now = await look('dumpsys window | grep mCurrentFocus');
+      same = now === front && now.includes('/') ? same + 1 : 0; front = now;
+    }
+    this.log(`   Android is through with its start: ${Math.round((told - began) / 1000)} s until its apps were told, ${Math.round((Date.now() - told) / 1000)} s until ${same < 3 ? 'nothing was waited for any more, in front' : 'one window stayed in front'}: ${clip(front, 160)}`);
+  }
   /** Android's own "Pixel Launcher isn't responding" lay over the app on a slow emulator: such an app ends without a word
    *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
   async noForeignDialogs() {
@@ -295,9 +311,17 @@ export class EmulatorPhone {
    *  The proof's own looks as root go through su from here on. */
   async unroot() {
     this.page?.close(); this.page = undefined;
-    await adb('unroot'); await sleep(3000); await adb('wait-for-device'); root.su = true;
-    const [theirs, ours] = [await run(['shell', 'id -u'], undefined, { asShell: true }), await run(['shell', 'id -u'])].map((id) => String(id).trim());
-    if (theirs !== '2000' || ours !== '0') throw new Error(`adb's shell is user ${theirs} and su is ${ours}, not 2000 and 0`);
+    const user = async (asShell) => String(await run(['shell', 'id -u'], undefined, { asShell })).trim();
+    // adbd starts anew on this very line, and its answer is lost when it is quicker than that: whoever its shell is afterwards tells
+    for (let tries = 1, lost = ''; ; tries++) {
+      await adb('unroot').catch((error) => { lost = `; ${error.message}`; }); await sleep(3000); await adb('wait-for-device');
+      const theirs = await user(true).catch((error) => error.message);
+      if (theirs === '2000') break;
+      if (tries === 5) throw new Error(`adb's shell is user ${theirs}, not 2000${lost}`);
+    }
+    root.su = true;
+    const ours = await user(false);
+    if (ours !== '0') throw new Error(`su is user ${ours}, not 0`);
     await this.ways();
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */

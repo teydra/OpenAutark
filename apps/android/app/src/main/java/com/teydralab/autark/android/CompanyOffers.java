@@ -3,6 +3,7 @@
 // through that PC (relay/Offers), one deleted from this phone ("again") or one whose PC wants an Accept (`ask`) as an ordinary
 // pairing request the app starts itself (PairRun.run) – nothing is typed. 'offerAdded' says how it ended; what was added is
 // stored also with no screen open (unseen). Main thread; the link reports through MainActivity.offers.
+// 23.12.2026: on a screen an agent works on (AgentScreen) nothing is offered or added: other companies do not show there.
 // Never: adds without a tap, switches the company on screen, or gives the page a key's seed, a code or a goodbye.
 package com.teydralab.autark.android;
 
@@ -74,6 +75,7 @@ final class CompanyOffers {
     }
 
     private List<Object> rows() {
+        if (companies.screen() != null) return Collections.emptyList();
         PhoneConnection now = link.get();
         return OfferRows.rows(now == null ? Collections.emptyList() : now.offers(), companies, CompanyLink.wishes(app));
     }
