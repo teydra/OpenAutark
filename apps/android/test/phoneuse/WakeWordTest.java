@@ -278,6 +278,13 @@ public final class WakeWordTest {
         String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
         check(sends.contains("if (!draftEmpty() && (wakeFrom != Look.PANEL || request.placed())) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
                 "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
+        // spoken run 51493191796: the panel the words had opened stood open after their call, and the next words took the line in it along
+        check(part(button, "    private void callByVoice(", "    private boolean spokenCall;").contains("wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !typing;")
+                && part(button, "    private void woke() {", "    private void wakeLight() {").contains("if (look != Look.PANEL || !wakePanel || typing) wakeFrom = "),
+                "a panel left open by a spoken call is not one he writes in");
+        check(part(button, "    private void show(Look next) {", "        if (opening) {").contains("wakePanel = false;")
+                && part(button, "    private LinearLayout makePanel() {", "return super.dispatchTouchEvent(event);").contains("wakePanel = false; }"),
+                "a finger on it, or closing it, makes it his again");
         check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(request.text, problem[0]);"),
                 "it stays, with its files, and a note that could not go waits behind it");
         check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),

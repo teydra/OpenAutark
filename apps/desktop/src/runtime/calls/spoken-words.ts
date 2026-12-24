@@ -140,6 +140,10 @@ export function notes(words: string): boolean {
   const asks = NOTE.exec(said);
   return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
 }
+
+/** The words cut at every mark a recognizer wrote, each piece as it stands: joined, they are the words again. */
+export const pieces = (words: string): string[] => words.match(/[^.!?…,;:\n]+[.!?…,;:\s]*/gu) ?? [words];
+
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {
   const at = Math.max(0, words.search(/[^.!?…\n]+[.!?…\s]*$/u));

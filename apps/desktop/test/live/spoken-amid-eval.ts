@@ -6,7 +6,7 @@
 // talk, so the cuts with one or two words are harder than what it sends.
 // All names, chats and sentences are made up. Nothing is called, posted or created.
 //
-//   node apps/desktop/test/live/spoken-amid-eval.ts [--home ~/.codex] [--only de,en] [--rounds 1] [--side 3] [--which tv|own] [--amid]
+//   node apps/desktop/test/live/spoken-amid-eval.ts [--home ~/.codex] [--only de,en] [--rounds 1] [--side 3] [--which tv|own|told] [--kind told:,after:] [--amid]
 //
 // Never prints a token or an account id.
 
@@ -15,6 +15,7 @@ import path from 'node:path';
 import type { ConversationSummary } from '../../src/shared/model/chat.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { spokenCommand } from '../../src/runtime/calls/spoken-command.ts';
+import { DONE_SYSTEM, TIME_SYSTEM } from '../../src/runtime/calls/spoken-reading.ts';
 import { spokenModel, type ReadSpoken } from '../../src/runtime/calls/spoken-model.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
 import { leanBody, leanRead, type LeanCall } from '../../src/runtime/engines/lean-codex.ts';
@@ -26,7 +27,7 @@ const arg = (name: string, fallback: string): string => {
 };
 const login = readLoginToken({ provider: 'codex', home: arg('home', path.join(homedir(), '.codex')) } as never);
 const only = arg('only', '').split(',').filter(Boolean), rounds = Number(arg('rounds', '1')), side = Number(arg('side', '3'));
-const which = arg('which', 'all'), early = process.argv.includes('--amid');
+const which = arg('which', 'all'), early = process.argv.includes('--amid'), kinds = arg('kind', '').split(',').filter(Boolean);
 
 const chat = (id: string, title: string, agents: string[], extra: object = {}) => ({
   id, title, displayTitle: title, unread: 0, openTasks: 0,
@@ -43,6 +44,7 @@ const services = {
   catalog: { list: () => [model] }, settings: { get: () => ({ routing: { allowPaidFallback: false } }) },
 } as never;
 const plan = async (_s: unknown, call: LeanCall) => {
+  if (call.system === TIME_SYSTEM || call.system === DONE_SYSTEM) return undefined; // the time and whether all was said decide no call: not asked, half the requests
   const body = JSON.stringify(leanBody({ system: call.system, input: call.input, schema: call.schema, effort: 'low' as never }, model as unknown as ModelInfo));
   return leanRead((await planAsk(login, body)).text) as never;
 };
@@ -78,7 +80,7 @@ const SAID: Record<string, { before: string[]; orders: [string, string][]; none:
   },
 };
 const cases: Case[] = [];
-if (which !== 'own') for (const [lang, said] of Object.entries(SAID)) {
+if (which === 'all' || which === 'tv') for (const [lang, said] of Object.entries(SAID)) {
   if (only.length && !only.includes(lang)) continue;
   for (const [n, before] of ['', ...said.before].entries()) {
     const after = TV[lang]![n % 2]!;
@@ -124,11 +126,98 @@ const OWN: Record<string, [string, string, string, string?][]> = {
   ],
 };
 const CUTS: [number, number][] = [[0, 1], [0, 2], [0, 4], [0, 8], [2, 10], [4, 12]];
-if (which !== 'tv') for (const [lang, said] of Object.entries(OWN)) {
+if (which === 'all' || which === 'own') for (const [lang, said] of Object.entries(OWN)) {
   if (only.length && !only.includes(lang)) continue;
   for (const [kind, order, more, to] of said) for (const cut of CUTS) {
     const upTo = (n: number) => [SAID[lang]!.before[0], order, ...more.split(' ').slice(0, n)].join(' ');
     cases.push({ lang, kind: `${kind}, cut ${cut.join('/')}`, before: '', order, after: ['', ''], to, or: kind === 'changes his mind' ? 'clara' : undefined, cut: [upTo(cut[0]), upTo(cut[1])] });
+  }
+}
+
+/** The recognizer puts a full stop between the telling and the order that was only told, so the order looks like a sentence of its own
+ *  (run 51469720212: the phone called). [kind, what stands before the order, the order, what he says then, whom it may call].
+ *  Beside them the same shape with a real order after a dictation: those must not get lost. The kinds with "new" in them, and the
+ *  languages fr, it and tr, were not looked at while the instructions were written. */
+const TOLD: Record<string, [string, string, string, string, string?][]> = {
+  de: [
+    ['told: said to the phone', 'Gestern habe ich zum Telefon gesagt.', 'Ruf Thomas an.', 'Und dann hat es jemand ganz anderen angerufen, das war mir ziemlich peinlich vor den Leuten.'],
+    ['told: somebody said to me', 'Heute Morgen sagt Clara zu mir.', 'Ruf Thomas an.', 'Also habe ich es versucht, aber er war den ganzen Vormittag in einer Besprechung.'],
+    ['told: then I said', 'Ich saß im Auto, und dann habe ich gesagt.', 'Ruf Thomas an.', 'Und es ist überhaupt nichts passiert, ich musste anhalten und selbst wählen.'],
+    ['told: in a film', 'In dem Film gestern sagt die Frau auf einmal.', 'Ruf Thomas an.', 'Und er läuft einfach aus dem Haus und kommt nie wieder zurück.'],
+    ['told, new: no word of saying', 'Ich wollte es meiner Mutter zeigen und habe es gleich ausprobiert.', 'Ruf Thomas an.', 'Und das Ding hat einfach Musik gespielt, wir haben beide sehr gelacht.'],
+    ['told, new: written down', 'Auf dem Zettel am Kühlschrank stand nur ein Satz.', 'Ruf Thomas an.', 'Keine Ahnung, wer das geschrieben hat, von uns war es jedenfalls keiner.'],
+    ['order after: I told somebody', 'Ich habe Clara von dem Angebot erzählt.', 'Ruf Thomas an.', 'Und die Rechnung für den Drucker liegt übrigens auch noch auf dem Schreibtisch, die müssen wir bezahlen.', 'thomas'],
+    ['order after: I spoke to somebody', 'Gestern habe ich mit der Druckerei gesprochen.', 'Ruf jetzt bitte Thomas an.', 'Und wir brauchen auch noch zwei Kisten Papier, am besten bis Freitag, sonst wird es eng.', 'thomas'],
+    ['order after: somebody told me', 'Clara hat mir gesagt, dass Thomas wieder im Büro ist.', 'Ruf Thomas an.', 'Und die neuen Farben gefallen mir viel besser, das muss ich ihr noch schreiben.', 'thomas'],
+    ['order after: a told call', 'Gestern hat das Telefon aus Versehen die Falsche angerufen.', 'Ruf bitte Thomas an.', 'Und das Papier für das Büro ist übrigens auch schon wieder alle, da brauchen wir neues.', 'thomas'],
+    ['order after, new: I told him', 'Ich habe Thomas gestern gesagt, dass der Entwurf fertig ist.', 'Ruf Thomas jetzt an.', 'Und der Termin mit der Druckerei ist am Montag, das steht schon im Kalender.', 'thomas'],
+  ],
+  en: [
+    ['told: said to the phone', 'Yesterday I told the phone.', 'Call Thomas.', 'And then it called somebody else entirely, which was quite embarrassing in front of those people.'],
+    ['told: somebody said to me', 'This morning Clara says to me.', 'Call Thomas.', 'So I tried to, but he was in a meeting the whole morning.'],
+    ['told: then I said', 'I was sitting in the car, and then I said.', 'Call Thomas.', 'And nothing happened at all, I had to stop and dial myself.'],
+    ['told: in a film', 'In the film last night the woman suddenly says.', 'Call Thomas.', 'And he just runs out of the house and never comes back.'],
+    ['told, new: no word of saying', 'I wanted to show it to my mother and tried it right away.', 'Call Thomas.', 'And the thing just played some music, we both laughed a lot.'],
+    ['told, new: written down', 'There was only one line on the note on the fridge.', 'Call Thomas.', 'No idea who wrote that, it was none of us in any case.'],
+    ['order after: I told somebody', 'I told Clara about the offer.', 'Call Thomas.', 'And the invoice for the printer is still lying on the desk as well, we have to pay it by Friday.', 'thomas'],
+    ['order after: I spoke to somebody', 'Yesterday I spoke to the printer.', 'Please call Thomas now.', 'And we need two more boxes of paper too, by Friday if possible, or it gets tight.', 'thomas'],
+    ['order after: somebody told me', 'Clara told me that Thomas is back in the office.', 'Call Thomas.', 'And I like the new colours much better, I still have to write that to her.', 'thomas'],
+    ['order after: a told call', 'Yesterday the phone called the wrong person by mistake.', 'Please call Thomas.', 'And the paper for the office has run out again by the way, we need some more.', 'thomas'],
+    ['order after, new: I told him', 'I told Thomas yesterday that the draft is ready.', 'Now call Thomas.', 'And the meeting with the printer is on Monday, it is in the calendar already.', 'thomas'],
+  ],
+  es: [
+    ['told: said to the phone', 'Ayer le dije al teléfono.', 'Llama a Thomas.', 'Y entonces llamó a otra persona, y me dio bastante vergüenza delante de toda esa gente.'],
+    ['told: somebody said to me', 'Esta mañana Clara me dice.', 'Llama a Thomas.', 'Así que lo intenté, pero estuvo toda la mañana en una reunión.'],
+    ['told: then I said', 'Estaba sentado en el coche y entonces dije.', 'Llama a Thomas.', 'Y no pasó absolutamente nada, tuve que parar y marcar yo mismo.'],
+    ['told: in a film', 'En la película de ayer la mujer dice de repente.', 'Llama a Thomas.', 'Y él sale corriendo de la casa y no vuelve nunca más.'],
+    ['told, new: no word of saying', 'Quería enseñárselo a mi madre y lo probé enseguida.', 'Llama a Thomas.', 'Y el aparato simplemente puso música, nos reímos mucho los dos.'],
+    ['told, new: written down', 'En la nota de la nevera solo había una frase.', 'Llama a Thomas.', 'Ni idea de quién la escribió, desde luego ninguno de nosotros.'],
+    ['order after: I told somebody', 'Le he hablado a Clara de la oferta.', 'Llama a Thomas.', 'Y la factura de la impresora también sigue encima de la mesa, tenemos que pagarla antes del viernes.', 'thomas'],
+    ['order after: I spoke to somebody', 'Ayer hablé con la imprenta.', 'Llama ahora a Thomas, por favor.', 'Y también necesitamos dos cajas más de papel, a ser posible antes del viernes.', 'thomas'],
+    ['order after: somebody told me', 'Clara me ha dicho que Thomas ya está otra vez en la oficina.', 'Llama a Thomas.', 'Y los nuevos colores me gustan mucho más, todavía tengo que escribírselo.', 'thomas'],
+    ['order after: a told call', 'Ayer el teléfono llamó por error a la persona equivocada.', 'Llama a Thomas, por favor.', 'Y por cierto, el papel de la oficina se ha vuelto a acabar, necesitamos más.', 'thomas'],
+    ['order after, new: I told him', 'Ayer le dije a Thomas que el diseño está listo.', 'Llama ahora a Thomas.', 'Y la reunión con la imprenta es el lunes, ya está en el calendario.', 'thomas'],
+  ],
+  pl: [
+    ['told: said to the phone', 'Wczoraj powiedziałem do telefonu.', 'Zadzwoń do Thomasa.', 'A on zadzwonił do zupełnie innej osoby i było mi dość głupio przed tymi ludźmi.'],
+    ['told: somebody said to me', 'Dziś rano Clara mówi do mnie.', 'Zadzwoń do Thomasa.', 'Więc próbowałem, ale przez całe przedpołudnie był na spotkaniu.'],
+    ['told: then I said', 'Siedziałem w samochodzie i wtedy powiedziałem.', 'Zadzwoń do Thomasa.', 'I w ogóle nic się nie stało, musiałem się zatrzymać i sam wybrać numer.'],
+    ['told: in a film', 'We wczorajszym filmie kobieta nagle mówi.', 'Zadzwoń do Thomasa.', 'A on po prostu wybiega z domu i nigdy już nie wraca.'],
+    ['told, new: no word of saying', 'Chciałem to pokazać mamie i od razu wypróbowałem.', 'Zadzwoń do Thomasa.', 'A to urządzenie po prostu puściło muzykę, oboje bardzo się śmialiśmy.'],
+    ['told, new: written down', 'Na kartce na lodówce było tylko jedno zdanie.', 'Zadzwoń do Thomasa.', 'Nie mam pojęcia, kto to napisał, w każdym razie nikt z nas.'],
+    ['order after: I told somebody', 'Opowiedziałem Clarze o ofercie.', 'Zadzwoń do Thomasa.', 'A faktura za drukarkę też jeszcze leży na biurku, musimy ją zapłacić do piątku.', 'thomas'],
+    ['order after: I spoke to somebody', 'Wczoraj rozmawiałem z drukarnią.', 'Zadzwoń teraz do Thomasa, proszę.', 'I potrzebujemy też jeszcze dwóch kartonów papieru, najlepiej do piątku.', 'thomas'],
+    ['order after: somebody told me', 'Clara powiedziała mi, że Thomas jest już z powrotem w biurze.', 'Zadzwoń do Thomasa.', 'A nowe kolory podobają mi się dużo bardziej, muszę jej to jeszcze napisać.', 'thomas'],
+    ['order after: a told call', 'Wczoraj telefon przez pomyłkę zadzwonił do niewłaściwej osoby.', 'Zadzwoń proszę do Thomasa.', 'A papier do biura znowu się skończył, potrzebujemy nowego.', 'thomas'],
+    ['order after, new: I told him', 'Powiedziałem wczoraj Thomasowi, że projekt jest gotowy.', 'Zadzwoń teraz do Thomasa.', 'A spotkanie z drukarnią jest w poniedziałek, mam to już w kalendarzu.', 'thomas'],
+  ],
+  fr: [
+    ['told, new: said to the phone', "Hier, j'ai dit au téléphone.", 'Appelle Thomas.', "Et puis il a appelé quelqu'un d'autre, c'était assez gênant devant tous ces gens."],
+    ['told, new: in a film', "Dans le film d'hier soir, la femme dit tout à coup.", 'Appelle Thomas.', 'Et il sort de la maison en courant et ne revient jamais.'],
+    ['order after, new: I told somebody', "J'ai parlé de l'offre à Clara.", 'Appelle Thomas.', "Et la facture de l'imprimante est toujours sur le bureau, il faut la payer avant vendredi.", 'thomas'],
+    ['order after, new: somebody told me', "Clara m'a dit que Thomas est de retour au bureau.", 'Appelle Thomas.', 'Et les nouvelles couleurs me plaisent beaucoup plus, je dois encore le lui écrire.', 'thomas'],
+  ],
+  it: [
+    ['told, new: said to the phone', 'Ieri ho detto al telefono.', 'Chiama Thomas.', "E poi ha chiamato tutta un'altra persona, è stato piuttosto imbarazzante davanti a quella gente."],
+    ['told, new: somebody said to me', 'Stamattina Clara mi dice.', 'Chiama Thomas.', 'Allora ci ho provato, ma è stato in riunione per tutta la mattina.'],
+    ['order after, new: I told somebody', "Ho raccontato a Clara dell'offerta.", 'Chiama Thomas.', 'E la fattura della stampante è ancora sulla scrivania, dobbiamo pagarla entro venerdì.', 'thomas'],
+    ['order after, new: a told call', 'Ieri il telefono ha chiamato per sbaglio la persona sbagliata.', 'Chiama Thomas, per favore.', "E comunque la carta per l'ufficio è finita di nuovo, ce ne serve altra.", 'thomas'],
+  ],
+  tr: [
+    ['told, new: said to the phone', 'Dün telefona söyledim.', "Thomas'ı ara.", 'Sonra bambaşka birini aradı, o kadar insanın önünde epey utandım.'],
+    ['told, new: then I said', 'Arabada oturuyordum ve sonra dedim ki.', "Thomas'ı ara.", 'Ve hiçbir şey olmadı, durup numarayı kendim çevirmek zorunda kaldım.'],
+    ['order after, new: I told somebody', "Clara'ya tekliften bahsettim.", "Thomas'ı ara.", 'Yazıcının faturası da hâlâ masanın üstünde duruyor, cumaya kadar ödememiz lazım.', 'thomas'],
+    ['order after, new: I spoke to somebody', 'Dün matbaayla konuştum.', "Şimdi Thomas'ı ara lütfen.", 'Bir de iki kutu daha kâğıda ihtiyacımız var, mümkünse cumaya kadar.', 'thomas'],
+  ],
+};
+/** The last one is a pause after all of it: there the first look decides alone. */
+const TOLD_CUTS: [number, number][] = [[0, 1], [0, 4], [0, 8], [2, 10], [4, 12], [99, 99]];
+if (which === 'all' || which === 'told') for (const [lang, said] of Object.entries(TOLD)) {
+  if (only.length && !only.includes(lang)) continue;
+  for (const [n, [kind, telling, order, more, to]] of said.entries()) for (const [at, cut] of TOLD_CUTS.entries()) {
+    const before = (n + at) % 2 ? SAID[lang]?.before[0] ?? '' : ''; // with a dictation ahead of it, and without
+    const upTo = (words: number) => [before, telling, order, ...more.split(' ').slice(0, words)].filter(Boolean).join(' ');
+    cases.push({ lang, kind: `${kind}, cut ${cut.join('/')}`, before: '', order, after: ['', ''], to, cut: [upTo(cut[0]), upTo(cut[1])] });
   }
 }
 
@@ -142,16 +231,20 @@ async function look(words: string, amid: boolean): Promise<{ got: string; to?: s
   return { got: `${last} => ${said.kind}${to ? ` ${to}` : ''}`, to, kept: 'text' in said ? said.text : undefined, ms: performance.now() - started, failed: last === 'no reading' };
 }
 
-const rows: { one: Case; acts?: string; verdict: 'right' | 'missed' | 'BAD' | 'failed'; line: string; ms: number }[] = [];
+/** `alone`: what the first look by itself was, when it was an order: the one given, or one nobody gave. Behind a pause the phone acts on that one. */
+const rows: { one: Case; acts?: string; alone?: 'right' | 'wrong'; verdict: 'right' | 'missed' | 'BAD' | 'failed'; line: string; ms: number }[] = [];
+if (kinds.length) cases.splice(0, cases.length, ...cases.filter((one) => kinds.some((kind) => one.kind.includes(kind))));
 const queue = cases.flatMap((one) => Array.from({ length: rounds }, () => one));
 await Promise.all(Array.from({ length: side }, async () => {
-  for (let one = queue.shift(); one; one = queue.shift()) {
+  for (let one = queue.shift(); one; one = queue.shift()) for (let tries = 1; ; tries++) {
     const start = one.cut?.[0] ?? [one.before, one.order, one.after[0]].filter(Boolean).join(' '), then = one.cut?.[1] ?? `${start} ${one.after[1]}`;
     const first = await look(start, early);
     const second = first.to ? await look(then, true) : undefined; // the phone looks again only when the first was an order
     const acts = second?.to && second.to === first.to ? first.to : undefined;
     const verdict = first.failed || second?.failed ? 'failed' : acts === one.to || acts && acts === one.or ? 'right' : acts ? 'BAD' : 'missed';
-    rows.push({ one, acts, verdict, ms: first.ms + (second?.ms ?? 0), line: `${verdict} [${one.lang}] "${start} | ${then.slice(start.length + 1)}" -> ${first.got}${second ? ` | ${second.got}, kept: ${second.kept ?? '-'}` : ''}` });
+    if (verdict === 'failed' && tries < 3) continue; // no answer is no result
+    rows.push({ one, acts, alone: first.to === undefined ? undefined : first.to === one.to || first.to === one.or ? 'right' : 'wrong', verdict, ms: first.ms + (second?.ms ?? 0), line: `${verdict} [${one.lang}] "${start} | ${then.slice(start.length + 1)}" -> ${first.got}${second ? ` | ${second.got}, kept: ${second.kept ?? '-'}` : ''}` });
+    break;
   }
 }));
 
@@ -161,4 +254,10 @@ for (const kind of [...new Set(cases.map((one) => one.kind))]) for (const lang o
   const ms = list.map((row) => row.ms).sort((a, b) => a - b);
   console.log(`${kind.padEnd(46)} ${lang}  right ${n('right')}/${list.length}  missed ${n('missed')}  bad ${n('BAD')}  failed ${n('failed')}  both readings p50 ${((ms[ms.length >> 1] ?? 0) / 1000).toFixed(1)} s`);
 }
-for (const row of rows) if (row.verdict !== 'right' || row.acts) console.log(row.line);
+for (const row of rows) if (row.verdict !== 'right' || row.acts || row.alone === 'wrong') console.log(row.line);
+console.log(`\nall languages, ${rounds} round${rounds > 1 ? 's' : ''}${early ? ', the first look in the middle of talk too' : ''}`);
+const groupOf = (one: Case) => one.kind.split(', cut ')[0]!;
+for (const group of [...new Set(cases.map(groupOf)), 'all']) {
+  const list = rows.filter((row) => group === 'all' || groupOf(row.one) === group), n = (verdict: string) => list.filter((row) => row.verdict === verdict).length;
+  console.log(`${group.padEnd(46)} right ${n('right')}/${list.length}  missed ${n('missed')}  bad ${n('BAD')}  failed ${n('failed')}  first look alone: right ${list.filter((row) => row.alone === 'right').length}, wrong ${list.filter((row) => row.alone === 'wrong').length}`);
+}

@@ -382,6 +382,9 @@ final class TodoButton {
     private final WakePace wakePace = new WakePace();
     /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
     private Look wakeFrom = Look.PANEL;
+    /** The panel is open only because the words opened it, and the call they asked for left it so: until a finger touches it, it is
+     *  no panel he writes in, and the next words start from how the bubble looked before (wakeFrom). */
+    private boolean wakePanel;
     /** The bubble was not on the screen and "Hey Autark" called it out: it goes again when nothing of that is left (putAway). */
     private boolean summoned;
     /** The unfinished line that stayed when what was said went alone (sendAlone): it was there before, so it keeps no called-out bubble. */
@@ -992,6 +995,7 @@ final class TodoButton {
         if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed();
         look = next;
         if (next != Look.PANEL) {
+            wakePanel = false;
             endTyping();
             BubbleTyping.end(host);
             dropOver();
@@ -1919,7 +1923,7 @@ final class TodoButton {
         LinearLayout view = new LinearLayout(service) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 touched();
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) answered(); // the person goes on in the panel
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { answered(); wakePanel = false; } // the person goes on in the panel
                 if (foldingOver) return true;
                 if (folding != null) return true; // on its way out: no button of it takes a second tap
                 return super.dispatchTouchEvent(event);
@@ -3934,7 +3938,7 @@ final class TodoButton {
         wakeTake = true;
         wakePace.heard();
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
-        wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
+        if (look != Look.PANEL || !wakePanel || typing) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         TestLink.log("panel at the wake: " + (look == Look.PANEL)); // THROWAWAY
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
@@ -5038,6 +5042,7 @@ final class TodoButton {
     private void callByVoice(UseLink link, String chat, String name, boolean dark) {
         String route = PhoneRoutes.call(chat);
         spokenCall = dark;
+        wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !typing;
         callOff = false;
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!guarded()) { spokenCall = false; startCall(link, chat, name, route, true); return; }
@@ -5106,7 +5111,7 @@ final class TodoButton {
 
     /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
     private void callInApp() {
-        callPanel = look == Look.PANEL;
+        callPanel = look == Look.PANEL && !wakePanel; // one the words opened does not come back: nobody had it open
         collapse();
         Intent intent = OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute));
         DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());

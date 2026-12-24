@@ -170,7 +170,7 @@ public final class DotCallTest {
         String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");
         check(asked.indexOf("DotCall.PHONE.ask(") < asked.indexOf("UnlockThen.open(service, intent)"), "before the app opens");
-        check(asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
+        check(asked.contains("callPanel = look == Look.PANEL && !wakePanel;") && asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
