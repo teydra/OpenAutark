@@ -93,9 +93,9 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
   ];
 }
 
-/** The person's open lines without those `given` (ids) and `held` (revisions); undefined when they cannot be read. */
-export function readOrders(services: RuntimeServices, { agentId, given }: Pick<FreshStart, 'agentId' | 'given'>, held?: readonly string[]): OpenOrders | undefined {
-  try { return openOrders(services, agentId, new Set(given), held && new Set(held)); } catch (error) {
+/** The person's open lines without those `given` (ids) and `held` (revisions), those a running turn `reached` too (orders.ts); undefined when they cannot be read. */
+export function readOrders(services: RuntimeServices, { agentId, given, reached }: Pick<FreshStart, 'agentId' | 'given'> & { reached?: ReadonlyMap<string, number> }, held?: readonly string[]): OpenOrders | undefined {
+  try { return openOrders(services, agentId, new Set(given), held && new Set(held), reached); } catch (error) {
     services.log.warn('the person\'s open lines could not be read', { agentId, error: String(error) });
     return undefined;
   }

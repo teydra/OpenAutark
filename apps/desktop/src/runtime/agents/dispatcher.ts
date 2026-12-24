@@ -3,7 +3,7 @@
 // Owns: admission, ordering, interrupts and quiet pickup. Never: settles claims
 // (turn-wakes.ts) or schedules individual engine attempts.
 
-import { endStoppedWork, saveClaim } from './turn-wakes.ts';
+import { endStoppedWork, keepWhole, saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -173,10 +173,12 @@ export class DispatcherImpl implements Dispatcher {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
     if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');
-    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts); before the claim: a start of Autark begins those of an ended turn
-    if (entry.split || entry.control.stopKind !== 'human') return;
-    if (!taken && entry.taskId) entry.owed = true;
-    saveClaim(this.deps.services(), entry);
+    keepWhole(this.deps.services(), () => { // its groups and its claim at once: a crash between them let the turn go on without its parts
+      stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
+      if (entry.split || entry.control.stopKind !== 'human') return;
+      if (!taken && entry.taskId) entry.owed = true;
+      saveClaim(this.deps.services(), entry);
+    });
   }
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)
