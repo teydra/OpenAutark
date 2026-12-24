@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
     export class RpcError extends Error {}
     export const errorText = (error) => String(error?.message ?? error);
     export const rpc = { status: signal(lab.online ? 'open' : 'connecting'), call: (method, params) => lab.call(method, params), on: () => () => {},
-      onOpen: (fn) => { opened.add(fn); return () => opened.delete(fn); } };
+      onOpen: (fn) => { lab.listening = true; opened.add(fn); return () => opened.delete(fn); } };
     lab.opens = () => { rpc.status.value = 'open'; for (const fn of [...opened]) fn(); };
     lab.closes = () => { rpc.status.value = 'connecting'; };`,
   'lib/people.ts': 'export const isPersonSession = () => false;',
@@ -89,7 +89,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
   const queue: Array<() => void> = [];
   const urls = new Map<string, Blob>();
   const lab = {
-    online, opens: () => undefined, closes: () => undefined,
+    online, listening: false, opens: () => undefined, closes: () => undefined,
     asked: [] as string[],
     gone: new Set<string>(),
     /** Set: an answer waits for it. */
@@ -208,6 +208,7 @@ test('what the phone does not hold says where it is, and comes with the connecti
   assert.equal(heard.text(), '1:05', 'nothing is wrong with a recording nobody asked for');
   heard.tap();
   await until('the recording says it', () => /^On your PC – comes when this phone is connected/.test(heard.text()));
+  heard.tap(); // tapping again while offline must not start playback when the connection returns
   app.connect();
   await until('the picture', () => !!seen.image());
   await until('the recording', () => !!heard.src());
@@ -222,8 +223,16 @@ test('a kept picture whose bytes the phone lost says at once where it is, and co
   start(t).picture();
   await kept(idb, 'picture-1');
   idb.rows.delete('file:picture-1'); // its small row stands
+  assert.ok(idb.rows.has('file-facts:picture-1'));
+  // The missing bytes are reported after the view has seen the small row, not during the first draw.
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  let reading = false;
+  idb.late = (key) => { if (key !== 'file:picture-1') return undefined; reading = true; return held; };
   const after = start(t, { online: false, offlineKnown: true });
   const seen = after.picture();
+  await until('the view is listening and the phone is looking for the bytes', () => after.lab.listening && reading);
+  answer();
   await until('it says so', () => seen.text() === ON_PC);
   await wait(300);
   assert.deepEqual([seen.text(), seen.root.all('spinner').length], [ON_PC, 0]);

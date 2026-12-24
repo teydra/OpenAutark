@@ -9,7 +9,7 @@
 // or keeping bytes (lib/files.ts, pwa/kept-files.ts).
 
 import type { VNode } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { fileBlob, FileTooLarge, fileUrlReady, heldFileUrl, holdFileUrl, notShownWhy, PHONE_FILE_MAX, useFileUrl } from '../lib/files.ts';
@@ -84,13 +84,14 @@ export function PhoneRecording(props: { attachment: Attachment; voice?: boolean;
 
   const waiting = asked > 0 && !url;
   const onPc = useNotHere(waiting && away ? fileId : null);
-  useEffect(() => { if (onPc) sound.current = false; }, [onPc]); // what comes minutes later does not start to sound by itself
+  const elsewhere = onPc || (waiting && away && failed);
+  useLayoutEffect(() => { if (elsewhere) sound.current = false; }, [elsewhere]); // what comes minutes later does not start to sound by itself
 
   if (size > PHONE_FILE_MAX && !url) return props.chip({ why: notShownWhy(size, undefined, PHONE_FILE_MAX) });
   const length = attachment.durationMs ?? recordingLengths.value.get(fileId);
-  const why = !waiting ? undefined : onPc || (away && failed) ? ON_PC : failed ? 'Could not be loaded – tap to try again' : undefined;
+  const why = !waiting ? undefined : elsewhere ? ON_PC : failed ? 'Could not be loaded – tap to try again' : undefined;
   const busy = waiting && !why;
-  const ask = () => { sound.current = true; setAsked((times) => times + 1); };
+  const ask = () => { if (elsewhere) return false; sound.current = true; setAsked((times) => times + 1); return true; };
   if (props.voice) return <VoicePlayer attachment={attachment} length={length} url={url ?? undefined} bytes={url ? fileBlob(fileId) : undefined} ask={{ load: ask, busy, why, size: fileSize(size) }} />;
   if (url) return <audio class="attachment-audio" controls autoPlay={sound.current} src={url} preload="metadata" {...playerGuard(url)} />;
   return props.chip({ why, length, busy, onOpen: ask });

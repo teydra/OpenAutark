@@ -7,7 +7,7 @@
 // before its file does (`ask`, PhoneFiles.tsx): the first tap asks for it, and it plays once it is here.
 // Owns: this player's markup, its playback state and seeking. Never: the levels (voice-peaks.ts) or the file's URL.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
 import { playerGuard } from '../lib/media-stream.ts';
@@ -19,8 +19,8 @@ const EVEN = new Array<number>(PEAK_BARS).fill(0.3);
 const PITCH = 3;
 const HEIGHT = 24;
 
-/** A recording that is not here yet: how to get it, whether it is on its way, why it does not come, and its size where no length is known. */
-export interface AskForSound { load(): void; busy: boolean; why?: string; size: string }
+/** A recording that is not here yet: how to get it (true: play when it arrives), whether it is on its way, why it does not come, and its size where no length is known. */
+export interface AskForSound { load(): boolean; busy: boolean; why?: string; size: string }
 
 export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes?: Blob; length?: number; ask?: AskForSound }) {
   const { attachment, url, bytes, ask } = props;
@@ -63,11 +63,11 @@ export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes
   const toggle = () => {
     const el = audio.current;
     if (!el) return;
-    if (!url && ask) { wanted.current = true; el.load(); ask.load(); return; } // load() inside the tap: an iPhone then lets this player sound later
+    if (!url && ask) { el.load(); wanted.current = ask.load(); return; } // load() inside the tap: an iPhone then lets this player sound later
     if (!el.paused) { el.pause(); return; }
     play(el);
   };
-  useEffect(() => { if (ask?.why) wanted.current = false; }, [ask?.why]); // what comes minutes later does not start to sound by itself
+  useLayoutEffect(() => { if (ask?.why) wanted.current = false; }, [ask?.why]); // before the next tap: a late effect would silence the retry too
   useEffect(() => {
     if (!url || !wanted.current) return;
     wanted.current = false;
