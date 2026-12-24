@@ -372,7 +372,8 @@ quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...] [tops:
   for n in nets/*.bin; do n=$(basename "$n" .bin); mkdir -p "scores/$n"; for f in given/raw/*.raw; do echo "$n $(basename "$f" .raw)"; done; done |
     xargs -P 4 -L 1 bash -c 'set -e; how=(-cp "$W/classes"); case $1 in *.8) how=(-cp "$W/classes8" "-Dtops=$W/nets/$1.tops") ;; esac
       java -Xmx1g "${how[@]}" com.teydralab.autark.android.phoneuse.Ear scores "$W/nets/$1.bin" "$W/given/raw/$2.raw" 0.3 > "$W/scores/$1/$2.tsv"' _; lap listened
-  go plain still.py count "$W/scores" "$W/given/raw" | tee out/count.txt; cp -r scores out/ ;;
+  go plain still.py count "$W/scores" "$W/given/raw" | tee out/count.txt; cp -r scores out/
+  if [ -n "$tops" ]; then python3 -I "$HERE/keep.py" "$W/scores" "$W/given/raw" "$W/out/keep" "$W"/before/*/limits.tsv; lap kept; fi ;; # out/keep: what each net took for the words, as clips
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"
