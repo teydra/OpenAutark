@@ -534,6 +534,13 @@ public final class SpokenTurnTest {
         f = new Fake(false, false).speak(10_600).answer(send).quiet(1_400);
         check(f.told().equals("look | send The report | over"), "he stopped right there: it was the end");
 
+        // once the phone has spoken, that cut is over: whoever is asked has the whole time to answer
+        Object two = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));
+        f = new Fake(false, false).speak(10_600).quiet(1_400).answer(two);
+        check(f.told().equals("look | say Anna Meyer or Anna Maier?") && f.spoken().quiet(7_800).told().isEmpty() && f.quiet(400).told().equals("look last call[a, b]"), "a question back out of cut-off words waits as long for its answer as any");
+        f = new Fake(false, false).speak(10_600).quiet(1_400).answer(said("call"));
+        check(f.told().equals("look | say I did not understand that.") && f.spoken().quiet(7_800).told().isEmpty(), "\"I did not understand that.\" too");
+        check(new Fake(false, false).quiet(1_000).told().isEmpty(), "and before the first look nothing was cut off: only \"Hey Autark\" is looked at after FIRST_MS");
         // elsewhere the words are few and have rules of their own
         check(new Fake(false, false).doubted().speak(30_000).told().isEmpty(), "in doubt it waits for the pause");
         Object anna = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));

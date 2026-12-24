@@ -159,7 +159,7 @@ final class SpokenTurn {
     private String order; // the order the PC read while somebody still spoke: it acts when it is read again
     private long went; // when talk first went on after the last look (0: not yet)
     private boolean again; // the look that is out reads such an order again
-    private int cut; // the newest look that fell into the middle of talk: the words are cut off there
+    private int cut = -1; // the newest look that fell into the middle of talk: the words are cut off there (-1: none since the phone last spoke)
     private String unnamed; // what the last line is on a locked phone, when it has a name in it
 
     SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
@@ -477,6 +477,7 @@ final class SpokenTurn {
         if (phase != Phase.SAYING) return;
         chance = aloud ? STOP_MS : STOP_SHOWN_MS;
         since = looked = now;
+        cut = -1; // a question back out of cut-off words was read again after 1.2 s of quiet, as a missing answer
         if (ends) { close(); return; }
         phase = called ? Phase.STOPPABLE : Phase.LISTENING;
     }
