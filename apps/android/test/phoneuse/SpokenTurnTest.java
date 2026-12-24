@@ -25,6 +25,7 @@ public final class SpokenTurnTest {
         final boolean locked;
         long now = 1_000, spokeAt;
         boolean sure = true;
+        boolean later; // it waits on the phone for its PC
         boolean amid; // the last look fell into running talk
         int fresh; // how often what was read is left out of the next look
 
@@ -49,6 +50,7 @@ public final class SpokenTurnTest {
         }
         @Override public void over(String kept) { did.add("over" + (kept == null ? "" : " kept:" + kept)); }
         @Override public boolean keeps() { return SpokenTurn.keeps(locked, sure); }
+        @Override public boolean later() { return later; }
 
         Fake quiet(long ms) { for (long end = now + ms; now < end; ) { now += 200; turn.tick(now, spokeAt); } return this; }
         Fake speak(long ms) { for (long end = now + ms; now < end; ) { now += 200; spokeAt = now; turn.tick(now, spokeAt); } return this; }
@@ -105,6 +107,30 @@ public final class SpokenTurnTest {
         check(f.told().isEmpty() && f.quiet(SpokenTurn.SOFT_MAX_MS).told().equals("say Calling Thomas. | call c1"), "a television goes on softly: it calls all the same");
         check(pausedFor(300, said("join", "conversationId", "c1", "name", "Team")).told().isEmpty() && pausedFor(300, said("send", "text", "Build it")).told().isEmpty(), "a meeting and the end word wait too");
         check(pausedFor(300, said("stop")).told().equals("say Stopped."), "a stop does not");
+    }
+    /** "Hey Autark, call Thomas" to the locked phone without internet: all of it was said before the phone knew the words. */
+    private static Fake quick(boolean later) {
+        Fake f = new Fake(false, true);
+        f.sure = false;
+        f.later = later;
+        f.spokeAt = f.now;
+        return f;
+    }
+    /** The spoken proof of 24.12.2026 lost that sentence: nobody spoke after the words, so nobody seemed to have said anything. */
+    private static void beforeKnown() {
+        Fake f = quick(true);
+        check(f.quiet(400).turn.waits(f.spokeAt), "the microphone goes before anybody read it: it waits");
+        check(f.quiet(1_000).answer(null).told().equals("look") && f.turn.waits(f.spokeAt), "and so it does when no PC answers");
+        check(f.quiet(SpokenTurn.NOTHING_MS).answer(null).told().equals("look last | say Autark does not answer. Anything you said is kept for the bubble."), "it says what is true, also after the bare name");
+        check(f.spoken().told().equals("over kept:") && f.turn.waits(f.spokeAt), "the sentence is kept");
+        f = quick(true);
+        f.quiet(1_400).answer(said("request", "text", "")).told();
+        check(!f.turn.waits(f.spokeAt), "the PC heard the bare name: there is nothing to keep");
+        check(f.quiet(SpokenTurn.NOTHING_MS).answer(null).told().equals("look last | say Autark does not answer.") && f.spoken().told().equals("over"), "also when it is gone after that");
+        f = quick(false);
+        check(!f.quiet(400).turn.waits(f.spokeAt) && f.quiet(1_000).answer(null).quiet(SpokenTurn.NOTHING_MS).answer(null).told().endsWith("say Autark does not answer.") && f.spoken().told().equals("over"), "a take that does not wait for its PC stays as it was");
+        f = quick(true).doubted();
+        check(!f.quiet(400).turn.waits(f.spokeAt) && f.quiet(SpokenTurn.NOTHING_MS).answer(null).quiet(1_000).answer(null).told().endsWith("over"), "nor is the room's talk kept, once the name was not found in it");
     }
     private static Map<String, Object> to(String kind, String id, String name, boolean people) {
         Map<String, Object> out = said(kind, "id", id, "name", name);
@@ -352,6 +378,8 @@ public final class SpokenTurnTest {
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();
         check(f.answer(null).told().equals("over kept:"), "unlocked they stand in the field, where he sees them");
+
+        beforeKnown();
 
         // on a silenced phone the line is only shown: the stop word has longer
         f = new Fake(true, true);

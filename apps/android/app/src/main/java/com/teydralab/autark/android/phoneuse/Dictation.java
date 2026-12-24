@@ -79,7 +79,7 @@ final class Dictation {
     private boolean hidden;
     /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
     private String wholeSaid, wholeOf;
-    private volatile boolean patient, deaf;
+    private volatile boolean patient, deaf, later;
     /** Whether the person speaks (a take from the words; the Mic's thread once it runs). */
     private VoiceEar ear;
     private volatile long began;
@@ -133,7 +133,13 @@ final class Dictation {
 
     /** Said to the locked phone of `company`: when nobody can hear all of it, or its PC is not there, the take waits for that PC with
      *  its words (waits). null: it goes the usual way after all – somebody tapped Send, and the recording goes along. */
-    void later(String company) { held.later(company); }
+    void later(String company) {
+        later = company != null;
+        held.later(company);
+    }
+
+    /** Whether it is such a take. */
+    boolean later() { return later; }
 
     /** Nothing came back because the take waits on the disk for its PC (read in done). */
     boolean waits() { return waits; }
