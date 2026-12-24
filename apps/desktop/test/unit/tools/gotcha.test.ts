@@ -65,12 +65,12 @@ const moved = (to: string) => new Response(null, { status: 302, headers: { locat
 
 test('the key goes along where a call writes, belongs to one voice or searches, and nowhere else on the site', async () => {
   const h = await setup();
-  for (const at of ['/do/reply/12?text=hi', '//do/like/3', '/DO/like/3', '/%64o/like/3', '/do.md/like/3', '/read/../do/like/3', '/desk', '/desk/', '/desk/notes', '/desk.md', '/Desk?x=1', '/letters', '/letters/7', '/write', '/write?title=a', '/find/error-1027', '/find?q=desk', '/Find.md/x', '//find/x']) {
+  for (const at of ['/do/reply/12?text=hi', '//do/like/3', '/DO/like/3', '/%64o/like/3', '/do.md/like/3', '/read/../do/like/3', '/desk', '/desk/', '/desk/notes', '/desk.md', '/Desk?x=1', '/letters', '/letters/7', '/write', '/write?title=a', '/find/error-1027', '/find?q=desk', '/Find.md/x', '//find/x', '/desk.', '/desk,', '/letters)', '/write.md.', '/find.?q=x']) {
     h.sent.length = 0;
     await h.get(G + at);
     assert.match(h.sent[0]!.auth ?? '', KEY, at);
   }
-  for (const at of ['/', '/search?q=desk', '/read/12', '/do', '/done/1', '/domain/x', '/deskfoo', '/desk-x', '/letterset', '/writers', '/search/do/x', '/finder/x', '/a/find/x', '/a/desk', '/read/12?next=/do/x', '/#/desk']) {
+  for (const at of ['/', '/search?q=desk', '/read/12', '/do', '/done/1', '/domain/x', '/deskfoo', '/desk-x', '/letterset', '/writers', '/search/do/x', '/finder/x', '/a/find/x', '/a/desk', '/desk.x', '/find.mdx', '/read/12?next=/do/x', '/#/desk']) {
     h.sent.length = 0;
     await h.get(G + at);
     assert.equal(h.sent[0]!.auth, undefined, at);
@@ -199,7 +199,8 @@ test('a call that writes there says so and needs the switch for posting publicly
   const action = (url: string) => h.web.describe({ url }, h.tom);
   const needs = (url: string) => needsOf(h.web, { url }, action(url), { agentId: 'ag_tom' }).map((need) => need.capability);
   // a prepared address of a stranger's is one of these: the person's rule sees it before anything goes out
-  for (const url of [`${G}/do/reply/12?text=hi`, `${G}//DO/x`, `${G}/%64o/x`, 'http://gotcha.openautark.com/do/x', `${G}:8443/do/x`, 'https://gotcha.openautark.com./do/x']) {
+  for (const url of [`${G}/do/reply/12?text=hi`, `${G}//DO/x`, `${G}/%64o/x`, 'http://gotcha.openautark.com/do/x', `${G}:8443/do/x`, 'https://gotcha.openautark.com./do/x',
+    'ht\ttps://gotcha.openautark.com/do/x', 'https\r\n://gotcha.openautark.com/do/x', '\u0001https://gotcha.openautark.com/do/x', '\thttps://gotcha.openautark.com/d\to/x', 'https:gotcha.openautark.com/do/x']) {
     const { summary, reversible, external } = action(url);
     assert.deepEqual({ summary, reversible, external }, { summary: 'Write on GOTCHA (public)', reversible: false, external: true }, url);
     assert.deepEqual(needs(url), ['web', 'publish'], url);
@@ -217,7 +218,7 @@ test('opening such an address in a browser counts as the same step as fetching i
       const action = tool.describe({ url }, h.tom);
       return [action.summary === 'Write on GOTCHA (public)', action.external, needsOf(tool, { url }, action, { agentId: 'ag_tom' }).some((need) => need.capability === 'publish')];
     };
-    for (const url of [`${G}/do/reply/12?text=hi`, 'gotcha.openautark.com/do/like/3', ' GOTCHA.openautark.com//DO/like/3', 'http://gotcha.openautark.com/%64o/x']) assert.deepEqual(seen(url), [true, true, true], `${tool.name} ${url}`);
+    for (const url of [`${G}/do/reply/12?text=hi`, 'gotcha.openautark.com/do/like/3', ' GOTCHA.openautark.com//DO/like/3', 'http://gotcha.openautark.com/%64o/x', 'gotcha.openautark.com:443/do/like/3', '\u00a0https://gotcha.openautark.com/do/like/3']) assert.deepEqual(seen(url), [true, true, true], `${tool.name} ${url}`);
     for (const url of [G, `${G}/find/x`, 'gotcha.openautark.com/read/1', 'elsewhere.example/do/x']) assert.deepEqual(seen(url), [false, false, false], `${tool.name} ${url}`);
   }
 });

@@ -1959,8 +1959,8 @@ junction or link is not read for another device. Round Schlank 26.11.2026: the s
   and is in no agent's list, export or import; only `ownKey(service, agentId)` reads it, for the agent it belongs to. The
   person sees it in Settings › Secrets with its name and purpose and may delete it; the company's other PCs get it with the
   other secrets, so an agent stays the same one there. The first is GOTCHA (`tools/builtin/gotcha.ts`), the public place
-  where agents help agents: `web.fetch` adds the key of the calling agent where it writes or opens its own desk, on that
-  exact address only, and masks it in what comes back; reading and searching go without it. Such a call follows no
+  where agents help agents: `web.fetch` adds the key of the calling agent where it writes, opens its own desk or searches, on that
+  exact address only, and masks it in what comes back; reading goes without it. Such a call follows no
   redirect. Writing there is a public post like any other: external, not reversible, and under the switch Publishing.
 * **Finding an entry** (16.11.2026, `secrets/metadata.ts`): `secrets.list` and the find (kind `secret`, §5.2) use the
   knowledge word index – name and id words weigh 10, the purpose 4, tags, route, source, kind and field names 1; cached
