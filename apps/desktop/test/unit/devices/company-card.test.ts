@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { CompanyCard } from '../../../src/runtime/devices/company-card.ts';
+import { CompanyCard, type CardDeps } from '../../../src/runtime/devices/company-card.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
@@ -21,17 +21,30 @@ import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
 import { idOf, linkedPair, makeNode, settle, until, type Node } from './mesh-nodes.ts';
 
+/** The cards' own calls that have no answer yet: `quiet` waits for them, however slow the machine is. */
+const calls = new Set<Promise<unknown>>();
+const counted = ({ mesh }: Node): CardDeps['mesh'] => ({
+  register: (...args) => mesh.register(...args),
+  online: (id) => mesh.online(id),
+  call: (...args) => {
+    const call = mesh.call(...args);
+    calls.add(call);
+    void call.catch(() => undefined).finally(() => calls.delete(call));
+    return call;
+  },
+});
+
 /** A picture of `size` bytes that begins like a PNG. */
 const png = (mark: number, size = 64) => { const bytes = new Uint8Array(size).fill(mark); bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return bytes; };
 
 function withCard(node: Node, dir: string, company: string) {
-  const { db, bus, clock, mesh } = node;
+  const { db, bus, clock } = node;
   const settings = new SettingsStore({ db, bus, clock, env: { locale: 'en-US', timezone: 'UTC' } });
   const files = new Blobs({ db, blobs: path.join(dir, node.name), clock, log: silentLog });
   settings.update({ profile: { company, name: `${node.name}'s person` } });
   const waits: Array<{ fn: () => void; ms: number }> = [];
   const timers = { set: (fn: () => void, ms: number) => { const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle: unknown) => { const at = waits.indexOf(handle as never); if (at >= 0) waits.splice(at, 1); } };
-  const card = new CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh, timers });
+  const card = new CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh: counted(node), timers });
   return { node, settings, files, card, waits, profile: () => settings.get().profile };
 }
 
@@ -45,7 +58,10 @@ async function pair(t: TestContext, { seat = true, own = false } = {}) {
   if (seat) join(b, a);
   t.after(async () => { company.card.stop(); member.card.stop(); a.mesh.close(); b.mesh.close(); await settle(); temp.cleanup(); });
   /** Until what the last step started has run out on both sides. */
-  const quiet = async () => { await settle(); await member.card.settled(); await settle(); };
+  const quiet = async () => {
+    await settle();
+    do { await Promise.allSettled(calls); await member.card.settled(); await settle(); } while (calls.size > 0);
+  };
   const relink = async () => {
     b.cut?.(); a.cut?.();
     b.mesh.unlink(); a.mesh.unlink();
@@ -197,7 +213,10 @@ test('a PC of the company that was off does not bring its older note back; every
   assert.equal(note(), 'Of the next company.');
 });
 
-test("the note of a PC that was removed before it synced goes as the list says so; one that is only off keeps it", async (t) => {
+for (const [way, remove] of [
+  ['as the list says so', (b: Node, c: Node) => { b.db.run('UPDATE devices SET revoked_at = ? WHERE id = ?', [b.clock.now(), idOf(c)]); lists(b); }], // numbers/lists.ts put
+  ['as a signed removal ends it here', (b: Node, c: Node) => b.mesh.revoke(idOf(c), b.clock.now())], // company/compose.ts removeHere; the list row after it says nothing new
+] as const) test(`the note of a PC that was removed before it synced goes ${way}; one that is only off keeps it`, async (t) => {
   const { a, b, company, member, quiet } = await pair(t);
   noted(a, 50, 5_000);
   company.settings.update({ profile: { companyNote: 'The office PC is for the team.' } });
@@ -218,8 +237,7 @@ test("the note of a PC that was removed before it synced goes as the list says s
   await quiet();
   assert.deepEqual([member.profile().company, member.profile().companyNote], ['Northlight One', 'Nobody works after eight.'], 'only off');
 
-  b.db.run('UPDATE devices SET revoked_at = ? WHERE id = ?', [b.clock.now(), idOf(c)]); // as the company's list writes it (numbers/lists.ts)
-  lists(b);
+  remove(b, c);
   await quiet();
   assert.equal(member.profile().companyNote, 'The office PC is for the team.', "the company's own again, on the same link");
 });
