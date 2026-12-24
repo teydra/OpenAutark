@@ -60,15 +60,16 @@ final class QuickOpenUITests: XCTestCase {
         return ""
     }
 
-    /// How many "is using this phone" ran on the Lock Screen when the last answer came, and 2 s later: "1 0" once Autark is behind something.
+    /// "<agent> is using this phone" on the Lock Screen: how many ran when the last answer came, how many run now, the seconds since then, and
+    /// the background time iOS had left. The app writes it twice a second; empty when it told nothing within 10 s.
     @MainActor
-    private func activities() -> String {
+    private func activities() -> [Double] {
         let end = Date().addingTimeInterval(10)
         while Date() < end {
-            if let text = try? String(contentsOfFile: file + ".live", encoding: .utf8), !text.isEmpty { return text }
+            if let text = try? String(contentsOfFile: file + ".live", encoding: .utf8), !text.isEmpty { return text.split(separator: " ").compactMap { Double($0) } }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        return "not told"
+        return []
     }
 
     /// The words an app shows right now, each once, from one reading of the screen: a page that is still moving has no element to ask twice.
@@ -160,7 +161,7 @@ final class QuickOpenUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         let reply = open(id, asks: true)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
-        XCTAssertEqual(activities(), "1 0", "\(id): nothing stays on the Lock Screen", line: line)
+        XCTAssertEqual(activities().first, 1, "\(id): the way back is on the Lock Screen", line: line)
         guard settings.wait(for: .runningForeground, timeout: 20) else { look(id); XCTFail("\(id): Settings did not come to the front", line: line); return }
         var seen = [String]()
         let end = Date().addingTimeInterval(20)
@@ -184,7 +185,7 @@ final class QuickOpenUITests: XCTestCase {
         other.terminate()
         let reply = open(id)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
-        XCTAssertEqual(activities(), "1 0", "\(id): nothing stays on the Lock Screen", line: line)
+        XCTAssertEqual(activities().first, 1, "\(id): the way back is on the Lock Screen", line: line)
         var front = other.wait(for: .runningForeground, timeout: 20)
         if !front, let shows = shows, other.state != .notRunning { front = words(other).contains { $0.contains(shows) } }
         print("QUICK-OPEN \(id) front=\(front) state=\(other.state.rawValue)")
@@ -248,7 +249,23 @@ final class QuickOpenUITests: XCTestCase {
 
     // MARK: apps and web addresses
 
-    @MainActor func testMaps() { check(app: "app:com.apple.Maps", brings: "com.apple.Maps") }
+    /// Here the PC is gone after the open (no `done`): the activity stays while Autark still runs behind Maps, and goes before iOS suspends it.
+    @MainActor
+    func testMapsAndTheActivityGoesBeforeIosSuspendsAutark() {
+        check(app: "app:com.apple.Maps", brings: "com.apple.Maps")
+        var last = activities()
+        let end = Date().addingTimeInterval(45)
+        while last.count == 4, last[1] > 0, Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            last = activities()
+        }
+        print("QUICK-OPEN the activity behind Maps: \(last)")
+        look("after-maps")
+        guard last.count == 4 else { XCTFail("the app told \(last)"); return }
+        XCTAssertEqual(last[1], 0, "nothing stays on the Lock Screen")
+        XCTAssertGreaterThan(last[2], 10, "the PC's done, 15 s after the last step, mostly comes first")
+        XCTAssertGreaterThan(last[3], 1, "before the time was over")
+    }
 
     @MainActor func testMessages() { check(app: "app:com.apple.MobileSMS", brings: "com.apple.MobileSMS") }
 
@@ -264,7 +281,8 @@ final class QuickOpenUITests: XCTestCase {
         for id in ["app:net.whatsapp.WhatsApp", "app:com.spotify.client"] {
             let reply = open(id)
             XCTAssertTrue(reply.contains("\"unavailable\"") && reply.contains("Nothing opened"), "\(id): \(reply)")
-            XCTAssertEqual(activities(), "1 1", "\(id): Autark is in front, the run goes on")
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertEqual(Array(activities().prefix(2)), [1, 1], "\(id): Autark is in front, the run goes on")
             XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")
             XCTAssertNotEqual(safari.state, .runningForeground)
         }

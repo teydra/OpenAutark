@@ -5,6 +5,8 @@
 // off and the activity is local only). Activities the PC starts by push (part D2) are adopted, so their buttons and tokens work too.
 // An activity the PC started by push while the app was not running is found again by its run (`job`) – at launch, when a line or
 // question of that run arrives, and when the person's Pause / Stop went straight to the PC (mark): it is updated, never doubled.
+// Without push the PC cannot take an activity off the Lock Screen while iOS has Autark suspended. So while one says "working" and Autark is
+// behind something else, this holds iOS's background time and ends it when that runs out before the PC's `done` (Core/BehindWatch).
 // The launch argument -AutarkLiveDemo working|asking|buttons|paused shows a sample (simulator screenshots, a first device check).
 // Never: starts an activity the person switched off (ActivityAuthorizationInfo), or keeps one past its run.
 import ActivityKit
@@ -30,6 +32,24 @@ final class LiveController {
     private var watching = false
     /// The activities whose push token is watched already (one watch each).
     private var tokenWatched = Set<String>()
+    /// The activity Core/BehindWatch looks after (nil: none, or this build has push), and the background time held for it.
+    private var watched: Activity<AutarkAgentActivityAttributes>?
+    private var task = UIBackgroundTaskIdentifier.invalid
+    private lazy var behindWatch = BehindWatch(
+        behind: UIApplication.shared.applicationState == .background,
+        after: { ms, work in DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { work() } },
+        remaining: { UIApplication.shared.backgroundTimeRemaining },
+        hold: { [unowned self] in self.hold() },
+        release: { [unowned self] in self.release() },
+        close: { [unowned self] in self.close() })
+
+    private init() {
+        for (name, behind) in [(UIApplication.didEnterBackgroundNotification, true), (UIApplication.willEnterForegroundNotification, false), (UIApplication.didBecomeActiveNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.behindWatch.set(behind: behind) }
+            }
+        }
+    }
 
     /// Shows `state`: updates the run's activity, starts one for a new run, ends it after `ended`.
     func show(_ state: LiveState) {
@@ -38,8 +58,10 @@ final class LiveController {
             if let old = activity, old.id != current.id { Task { await old.end(nil, dismissalPolicy: .immediate) } }
             if activity?.id != current.id { activity = current; watchToken(current) } // started by push: adopted, not doubled
             Task { await current.update(ActivityContent(state: state, staleDate: nil)) }
+            report(current, working: state.state == .working)
             return
         }
+        report(nil, working: false)
         if let old = activity {
             activity = nil
             Task { await old.end(nil, dismissalPolicy: .immediate) }
@@ -52,6 +74,7 @@ final class LiveController {
             activity = next
             lastError = nil
             watchToken(next)
+            report(next, working: state.state == .working)
         } catch {
             lastError = error.localizedDescription
         }
@@ -59,6 +82,7 @@ final class LiveController {
 
     /// The run is over: the activity shows `state` (ended) and goes a few seconds later; its token is withdrawn on the PC.
     func end(_ state: LiveState) {
+        report(nil, working: false)
         guard let current = running(job: state.job) ?? activity else { return }
         if activity?.id == current.id { activity = nil }
         ending.insert(current.id)
@@ -85,6 +109,54 @@ final class LiveController {
         }
         if next.ask { return } // a question keeps its buttons; Pause and Continue are not on it
         Task { await current.update(ActivityContent(state: next, staleDate: nil)) }
+        report(current, working: next.state == .working)
+    }
+
+    /// Tells the watch what the Lock Screen says now. With push the PC ends the activity itself (watchPush).
+    private func report(_ shown: Activity<AutarkAgentActivityAttributes>?, working: Bool) {
+        guard !pushEnabled else { return }
+        watched = shown
+        behindWatch.set(working: working)
+    }
+
+    private func hold() -> Bool {
+        task = UIApplication.shared.beginBackgroundTask(withName: "autark-live") { [weak self] in MainActor.assumeIsolated { self?.expired() } }
+        return task != .invalid
+    }
+
+    /// Gives the background time back, a moment later: what was just written to the activity gets through first.
+    private func release() {
+        let held = task
+        task = .invalid
+        guard held != .invalid else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(held) } }
+    }
+
+    private func expired() {
+        behindWatch.limit()
+        release()
+    }
+
+    /// iOS is about to suspend Autark and no `done` came: the activity goes at once. It does not say "ended" – the run may still go on, and its
+    /// next step shows it again once Autark is in front.
+    private func close() {
+        guard let gone = watched else { release(); return }
+        watched = nil
+        if activity?.id == gone.id { activity = nil }
+        ending.insert(gone.id)
+        let held = task
+        task = .invalid
+        Task { @MainActor in
+            await gone.end(nil, dismissalPolicy: .immediate)
+            if held != .invalid { UIApplication.shared.endBackgroundTask(held) }
+        }
+    }
+
+    /// Ends every activity of Autark, also those of an earlier start of the app.
+    func clear() async {
+        report(nil, working: false)
+        for old in Activity<AutarkAgentActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+        activity = nil
     }
 
     /// The running activity of the PC's run `job`: the app's own, or one the PC started by push (not adopted yet after a relaunch).
@@ -128,11 +200,10 @@ final class LiveController {
     }
 
     /// -AutarkLiveDemo: ends every activity of Autark, then shows the sample `kind`; "two" starts a second run beside it, so the
-    /// Dynamic Island shows its minimal view (iOS shows one activity compact and the other minimal).
+    /// Dynamic Island shows its minimal view (iOS shows one activity compact and the other minimal). A sample has no run, so it stays.
     func startDemo(_ kind: String) {
         Task { @MainActor in
-            for old in Activity<AutarkAgentActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
-            self.activity = nil
+            await self.clear()
             if kind == "two" {
                 self.show(LiveController.demo("working"))
                 _ = try? Activity.request(attributes: AutarkAgentActivityAttributes(device: UIDevice.current.name),
@@ -141,6 +212,7 @@ final class LiveController {
             } else {
                 self.show(LiveController.demo(kind))
             }
+            self.report(nil, working: false)
         }
     }
 

@@ -33,6 +33,7 @@ enum QuickOpener {
     /// One opening. Autark goes behind while it runs: without the background task iOS may suspend it before the PC has its answer. iOS calls
     /// back only once the other app is up, which can take longer than the PC waits; Autark being behind for a moment says the same earlier –
     /// unless iOS may ask first (`asks`): then the person can also have left with the question open, so iOS gets longer and the reply says it.
+    /// Back in Autark by then they can still answer it: iOS's own word ends the opening, or the PC's wait (openMs).
     @MainActor
     private final class Opening {
         private var done: ((PhoneUseResponder.Outcome) -> Void)?
@@ -43,8 +44,13 @@ enum QuickOpener {
             self.done = done
             task = UIApplication.shared.beginBackgroundTask(withName: "autark-quick-open") { [weak self] in MainActor.assumeIsolated { self?.release() } }
             watch = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + (asks ? 4 : 1.5)) { MainActor.assumeIsolated { self?.finish(asks ? .left : .opened) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (asks ? 4 : 1.5)) { MainActor.assumeIsolated { self?.wentBehind(asks) } }
             }
+        }
+
+        private func wentBehind(_ asks: Bool) {
+            if asks, UIApplication.shared.applicationState != .background { return }
+            finish(asks ? .left : .opened)
         }
 
         func finish(_ outcome: PhoneUseResponder.Outcome) {
@@ -132,7 +138,8 @@ enum QuickOpener {
     private static var demo: PhoneUseResponder?
 
     /// A check without a PC (launch argument -AutarkQuickOpen <entry id or web address>): the same step a PC sends, through the same responder; its
-    /// answer is written to `path` for the UI test that asked, and beside it (.live) how many activities ran when it came and 2 s later.
+    /// answer is written to `path` for the UI test that asked, and beside it (.live), until none runs any more: how many activities ran when it
+    /// came, how many run now, the seconds since, and the background time iOS has left for the app. No `done` follows, as when the PC is gone.
     @MainActor
     static func runDemo(_ id: String, reply path: String?) {
         guard UIApplication.shared.applicationState == .active else {
@@ -146,17 +153,24 @@ enum QuickOpener {
         responder.onReply = { reply in
             guard let path = path, Json.str(reply, "id") == "demo" else { return }
             onMain {
-                let before = LiveController.shared.running
                 try? Json.write(reply).write(toFile: path, atomically: true, encoding: .utf8)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    let later = MainActor.assumeIsolated { LiveController.shared.running }
-                    demo?.handle(PhoneUseResponder.Request(id: "end", op: "done", job: "demo")) // the next case starts without this one's activity
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { try? "\(before) \(later)".write(toFile: path + ".live", atomically: true, encoding: .utf8) }
-                }
+                follow(path + ".live", before: LiveController.shared.running, since: Date())
             }
         }
         let args: JSONObject = id.hasPrefix("http") ? ["url": id] : ["shortcut": ["id": id] as JSONObject]
-        responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo", by: "Demo"))
+        Task { @MainActor in
+            await LiveController.shared.clear() // an earlier case's activity outlives that start of the app
+            responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo", by: "Demo"))
+        }
+    }
+
+    @MainActor
+    private static func follow(_ path: String, before: Int, since: Date) {
+        let now = LiveController.shared.running
+        let left = min(UIApplication.shared.backgroundTimeRemaining, 9_999)
+        try? String(format: "%d %d %.1f %.1f", before, now, Date().timeIntervalSince(since), left).write(toFile: path, atomically: true, encoding: .utf8)
+        guard now > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { follow(path, before: before, since: since) } }
     }
     #endif
 
