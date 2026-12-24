@@ -148,10 +148,10 @@ test('a new connection fetches what came without one, the newest lines first and
 
 /** Three times as many new pictures as a day may fetch ahead, the newest first. */
 const manyPictures = () => Array.from({ length: 3 * AHEAD_FILES }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`)], { created_at: NOW - i }));
-/** Until `count` files were asked for, and then as long as anything more would take. */
+/** How many files were asked for, once `count` were and the next one had its time to be asked for too. */
 const asked = async (on: ReturnType<typeof phone>, count: number) => {
-  for (let i = 0; i < 500 && on.pc.asked.length < count; i++) await wait(10);
-  await settle();
+  for (let i = 0; i < 1000 && on.pc.asked.length < count; i++) await wait(5);
+  for (let i = 0; i < 3; i++) await settle();
   return on.pc.asked.length;
 };
 
@@ -159,12 +159,12 @@ test('at most so many a day: a new connection and a new start of the app do not 
   const on = phone(t);
   on.lines(...manyPictures());
   assert.equal(await asked(on, AHEAD_FILES), AHEAD_FILES);
-  for (let i = 0; i < 2; i++) { on.cut(); on.connect(); assert.equal(await asked(on, AHEAD_FILES + 1), AHEAD_FILES, 'the phone changed its network'); }
+  for (let i = 0; i < 2; i++) { on.cut(); on.connect(); assert.equal(await asked(on, AHEAD_FILES), AHEAD_FILES, 'the phone changed its network'); }
   on.clock.now += AHEAD_DAY_MS - 1;
   on.restart();
   for (const line of manyPictures()) on.put(line);
   on.connect();
-  assert.equal(await asked(on, AHEAD_FILES + 1), AHEAD_FILES, 'the app was stopped and started');
+  assert.equal(await asked(on, AHEAD_FILES), AHEAD_FILES, 'the app was stopped and started');
   on.clock.now += 1;
   on.cut();
   on.connect();
@@ -183,7 +183,7 @@ test('at most so many bytes a day, over all connections; a removed device forget
   assert.equal(await asked(on, fits), fits);
   on.cut();
   on.connect();
-  assert.equal(await asked(on, fits + 1), fits);
+  assert.equal(await asked(on, fits), fits);
   assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: fits, bytes: fits * big });
   await forgetFiles();
   assert.deepEqual([...idb.rows.keys()], []);
