@@ -59,6 +59,8 @@ test('Restore opens the backup as a second company beside the running one', { ti
   const after = await one.call('chats.create', { title: 'Made after the backup', agentIds: [manager.id] });
 
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  // Outside a test profile a new install asks for the terms before any page (runtime/root/terms.ts termsWaived).
+  await page.locator('.first-run-card[data-card="terms"]').getByRole('button', { name: 'Accept and continue', exact: true }).click({ timeout: 20_000 });
   await page.evaluate(() => { location.hash = '#/settings/about'; });
   const row = page.locator('#settings-about .set-row', { has: page.locator('.set-row-label', { hasText: /^Restore$/ }) });
   await row.waitFor({ timeout: 20_000 });
