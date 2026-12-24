@@ -20,7 +20,8 @@ import { registerDeviceHandlers } from '../../../src/runtime/devices/tools.ts';
 import { registerSideView } from '../../../src/runtime/devices/side-view.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
 import { LiveSync } from '../../../src/runtime/devices/sync/live.ts';
-import { FeedNotices } from '../../../src/runtime/devices/sync/notices.ts';
+import { CHANGED_METHOD, FeedNotices } from '../../../src/runtime/devices/sync/notices.ts';
+import { tabPositions } from '../../../src/runtime/devices/sync/positions.ts';
 import { DeviceSync } from '../../../src/runtime/devices/sync/pull.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
@@ -215,26 +216,71 @@ test('a Stop from another CEO\'s PC counts only in a chat its person reads', asy
   assert.deepEqual(stopped, ['run_company', 'run_direct']);
 });
 
-test('live runs go to another CEO\'s PC only for chats its person reads, tab positions only to the person\'s own PCs', () => {
+/** Stan's PC linked with every other one: `now` says what runs on it, `told` what a PC heard of that. */
+function liveDesk() {
   const d = desk();
-  const real = new LiveSync(d.services as never, chatLiveOf(d.bus)!, async () => undefined, 0);
+  let runs: AgentActivity[] = [];
+  let changed = () => {};
+  const live = new LiveSync(d.services as never, { snapshot: () => runs, all: () => runs, of: () => [], setRemote: () => {}, onChange: (listener: () => void) => { changed = listener; return () => {}; } } as never, async () => undefined, 0);
+  const notices = new FeedNotices({ s: d.services, agrees: () => true, peer: () => ({ device: { kind: 'pc' } }) } as never, 0);
+  notices.attachLive(live);
   for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
   const company = d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' });
   const direct = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' });
   d.run('run_company', company.id);
   d.run('run_direct', direct.id);
-  const notices = new FeedNotices({ s: d.services, agrees: () => true, peer: () => ({ device: { kind: 'pc' } }) } as never, 0);
-  let send: (runs: unknown[]) => boolean = () => false;
-  notices.attachLive({ attach: (fn: typeof send) => { send = fn; return () => undefined; }, shown: (runs: AgentActivity[], peer: string) => real.shown(runs, peer), refresh: () => undefined } as never);
-  notices.online('stan_two');
-  notices.online('lena_pc');
-  send([{ runId: 'run_company', chats: [company.id, direct.id] }, { runId: 'run_direct' }]);
-  const told = (to: string) => d.calls.filter((call) => call.to === to).flatMap((call) => (call.params.runs as AgentActivity[]).map((run) => [run.runId, run.chats]));
-  assert.deepEqual(told('stan_two'), [['run_company', [company.id, direct.id]], ['run_direct', undefined]]);
-  assert.deepEqual(told('lena_pc'), [['run_company', [company.id]]], 'of the chats a run works for, those its person reads');
+  for (const id of ['stan_two', 'lena_pc', 'nobodys_pc', 'max_pc']) notices.online(id);
+  return {
+    ...d, live, notices, company, direct,
+    now: (...active: AgentActivity[]) => { runs = active; changed(); },
+    told: (to: string) => d.calls.filter((call) => call.to === to && call.method === CHANGED_METHOD).map((call) => call.params),
+  };
+}
+const working = (runId: string, chats: string[], step?: string): AgentActivity => ({ agentId: 'ag_tom', runId, startedAt: 1, note: '', chats, ...(step ? { step } : {}) });
+
+test('live runs go to another CEO\'s PC only for chats its person reads, tab positions only to the person\'s own PCs', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const d = liveDesk();
+  d.now(working('run_company', [d.company.id, d.direct.id]), working('run_direct', [d.direct.id]));
+  t.mock.timers.tick(1);
+  assert.deepEqual(d.told('stan_two'), [{ runs: [working('run_company', [d.company.id, d.direct.id]), working('run_direct', [d.direct.id])] }]);
+  assert.deepEqual(d.told('lena_pc'), [{ runs: [working('run_company', [d.company.id])] }], 'of the chats a run works for, those its person reads');
+  for (const other of ['nobodys_pc', 'max_pc']) assert.ok(!d.calls.some((call) => call.to === other), other);
   d.calls.length = 0;
-  (notices as unknown as { broadcast(notice: unknown): boolean }).broadcast({ position: { tab: 'web-1' } });
+  d.notices.attach();
+  tabPositions(d.services as never).send!({ tab: 'web-1' } as never);
   assert.deepEqual(d.calls.map((call) => call.to), ['stan_two']);
+});
+
+test('another CEO\'s PC never hears of work in a chat its person cannot read: no start, step, end or sign of life', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  for (const look of [true, false, undefined]) { // somebody looks there, nobody does, an older version that never asks
+    const d = liveDesk();
+    const hidden = (step?: string) => working('run_direct', [d.direct.id], step);
+    const answers = look === undefined ? [] : [d.live.follow({ look }, 'lena_pc')];
+    const steps: AgentActivity[][] = [[hidden()], [hidden('Reading')], [hidden('Writing')], []];
+    for (const active of steps) { d.now(...active); t.mock.timers.tick(6_000); }
+    assert.deepEqual(d.told('lena_pc'), [], `${look}: not even that something runs`);
+
+    d.now(hidden(), working('run_company', [d.company.id, d.direct.id]));
+    if (look !== undefined) answers.push(d.live.follow({ look }, 'lena_pc'));
+    t.mock.timers.tick(6_000);
+    d.now(hidden('Reading'), working('run_company', [d.company.id, d.direct.id], 'Drafting'));
+    t.mock.timers.tick(6_000);
+    d.now(working('run_company', [d.company.id, d.direct.id], 'Drafting'));
+    t.mock.timers.tick(6_000);
+    d.db.run('UPDATE runs SET conversation_id = ? WHERE id = ?', [d.direct.id, 'run_company']); // now it works where she cannot read
+    d.now(working('run_company', [d.direct.id], 'Payroll'));
+    t.mock.timers.tick(6_000);
+    const heard = d.told('lena_pc');
+    assert.ok(heard.length > 0);
+    assert.doesNotMatch(JSON.stringify([answers, heard]), new RegExp(`run_direct|Payroll|"${d.direct.id}"`), `${look}`);
+    const last = heard.at(-1)!;
+    assert.deepEqual(look === undefined ? last.runs : (last.live as { ended?: string[] }).ended, look === undefined ? [] : ['run_company'], 'a run that leaves her view has ended there');
+    const count = heard.length;
+    t.mock.timers.tick(20_000);
+    assert.equal(d.told('lena_pc').length, count, 'and no sign of life for it');
+  }
 });
 
 test('an agent\'s hand-over goes to the PC it runs on now, and nothing of it is used up before', async (t) => {

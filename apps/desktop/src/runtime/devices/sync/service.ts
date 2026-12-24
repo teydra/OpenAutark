@@ -17,6 +17,7 @@ import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
 import { announcePane } from './tabs.ts';
 import { CANCEL_METHOD, LiveSync, bindLiveSync } from './live.ts';
+import { FOLLOW_METHOD } from './live-wire.ts';
 import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
@@ -101,6 +102,7 @@ export function startSync(input: SyncInput): Sync {
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;
   if (live) {
     core?.notices.attachLive(live);
+    if (core) mesh.register(FOLLOW_METHOD, (params, from) => core.notices.follow(params, from), ['ceo', 'coceo']); // another CEO's hears only of chats they read
     mesh.register(CANCEL_METHOD, (params, from) => live.cancel(params, from), ['ceo', 'coceo']); // another CEO's: only in a chat they read (live.ts)
     bindLiveSync(s, live);
   }

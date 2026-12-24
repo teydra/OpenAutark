@@ -53,3 +53,22 @@ test('a close listener added after the link ended still hears it', async () => {
   await until(() => heard.length === 1);
   assert.deepEqual(heard, [1000]);
 });
+
+test('a count that fails (onFrame) neither closes the channel nor loses a message', async () => {
+  const [pc, phone] = await Promise.all([identity('Desk'), identity('Phone')]);
+  const [a, b] = socketPair();
+  const [server, client] = await Promise.all([acceptSecure(a, pc, () => phone.deviceId), connectSecure(b, phone, pc.fingerprint)]);
+  const counted: string[] = [];
+  server.onFrame = (_message, _bytes, way) => { counted.push(way); throw new Error('the counter broke'); };
+  const got: unknown[] = [];
+  server.onMessage((message) => got.push(message));
+  client.onMessage((message) => got.push(message));
+  await client.send({ n: 1 });
+  await until(() => got.length === 1);
+  await server.send({ n: 2 });
+  await until(() => got.length === 2);
+  assert.deepEqual(got, [{ n: 1 }, { n: 2 }]);
+  assert.deepEqual(counted, ['in', 'out']);
+  assert.equal(server.closed, false);
+  server.close();
+});

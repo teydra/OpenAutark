@@ -5,10 +5,12 @@
 // handlers running here alone (only the caller's cancel frame stops one); stop() – this PC ends the link on purpose –
 // aborts them, then closes the channel. B-087: a message too large for the link (8 MB) never leaves – refused before its
 // counter is used – and an answer that large comes back as an error while the link stays. 5.1.19: stop(last) – a PC that is
-// removed is told so – closes only once that PC has it, and serves it nothing meanwhile. Owns: these assertions only.
-// Never: opens sockets (the B-087 cases run a real encrypted channel over an in-memory socket pair).
+// removed is told so – closes only once that PC has it, and serves it nothing meanwhile. 24.12.2026: a call waits on while
+// pieces of a longer message arrive (fake time; a whole sync over a slow line: sync-slow-line.test.ts). Owns: these
+// assertions only. Never: opens sockets (the B-087 cases run a real encrypted channel over an in-memory socket pair).
 
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { LINK_DROPPED, RpcPeer } from '../../../src/runtime/devices/rpc-peer.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
@@ -27,8 +29,12 @@ function fakeChannel(options: { closed?: boolean; sendFails?: boolean } = {}) {
     onClose: (fn: () => void) => { closers.push(fn); },
     send: (message: unknown) => { if (options.sendFails || channel.closed) throw new Error('Channel closed'); sent.push(message); },
     close: () => { closes.push(true); channel.closed = true; },
+    movedAt: (): number | undefined => line.movedAt,
   };
+  /** When a piece of a longer message last came. */
+  const line: { movedAt?: number } = {};
   return {
+    line,
     channel: channel as unknown as SecureChannel, sent, closes,
     deliver: (frame: unknown) => { for (const fn of listeners) fn(frame); },
     drop: () => { channel.closed = true; for (const fn of closers) fn(); },
@@ -176,6 +182,45 @@ test('B-087: an answer too large for the link comes back as an error naming it (
   assert.equal((request as WorkforceError).code, 'bad_request', 'a request that large says so, not "offline"');
   assert.equal(reachable(request), false, 'it never left this PC');
   assert.equal(caller.idle(), true);
+});
+
+/** How many seconds a call waits before it ends with "did not answer in time"; `piece(s)`: a piece of a longer message comes in second s. */
+async function waits(t: TestContext, piece: (second: number) => boolean, timeoutMs?: number): Promise<number> {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fake = fakeChannel();
+  let ended: unknown;
+  void new RpcPeer(fake.channel, () => undefined).call('feed.pull', {}, { timeoutMs }).catch((error: unknown) => { ended = error; });
+  let second = 0;
+  while (!ended && second < 3 * 3600) {
+    second++;
+    t.mock.timers.tick(1000);
+    if (piece(second)) fake.line.movedAt = Date.now();
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  assert.equal((ended as WorkforceError | undefined)?.code, 'timeout');
+  return second;
+}
+
+test('a call on a line on which nothing moves ends after 120 s', async (t) => {
+  assert.equal(await waits(t, () => false), 120);
+});
+
+test('a call waits on while pieces of a longer message come, and ends 60 s after the last', async (t) => {
+  assert.equal(await waits(t, (second) => second % 15 === 0 && second <= 600), 660);
+});
+
+test('pieces that stopped long before the 120 s were up do not hold a call', async (t) => {
+  assert.equal(await waits(t, (second) => second < 50), 120);
+});
+
+test('a call nobody answers ends after an hour, however much else arrives', async (t) => {
+  const second = await waits(t, (at) => at % 15 === 0);
+  assert.ok(second >= 3600 && second <= 3660, `after ${second} s`);
+});
+
+test('a call that names its own limit ends at it, also while pieces arrive', async (t) => {
+  assert.equal(await waits(t, () => true, 20_000), 20);
 });
 
 test('5.1.19: after stop(last) a call from here is refused as never sent, and an answer to one from before does not count any more', async () => {

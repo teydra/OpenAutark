@@ -1,15 +1,15 @@
-// One notification on a link: ask for new rows, or take an ephemeral snapshot (live runs, a tab position) right now.
-// Owns: feed.changed for all devices and the link gate for snapshots (the two agree whose they are): a tab position only
-// between a person's own PCs; live runs between the PCs of the company's CEOs, to another CEO's only those of chats they read.
-// Never: replays or forwards them.
+// One notification on a link: ask for new rows, or take something fleeting (live runs, a tab position) right now.
+// Owns: feed.changed for all devices and the link gate for what is fleeting (the two agree whose they are): a tab position
+// only between a person's own PCs; live runs between the PCs of the company's CEOs, to another CEO's only those of chats
+// they read (live.ts). Never: replays or forwards them.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { isCeoPc, isOwnPc } from './home.ts';
 import type { DeviceSync, Has } from './pull.ts';
 import type { LiveSync } from './live.ts';
+import type { LiveAnswer, LiveNotice } from './live-wire.ts';
 import { tabPositions } from './positions.ts';
-import type { AgentActivity } from '../../../shared/model/runs.ts';
 import type { TabPosition } from '../../../shared/api/methods-tabs.ts';
 import { unref } from '../basics.ts';
 
@@ -17,7 +17,7 @@ export const CHANGED_METHOD = 'feed.changed';
 export const HAS_NS = 'sync.has';
 export const POKE_MS = 300;
 
-type Notice = { runs: AgentActivity[] } | { position: TabPosition };
+type Notice = LiveNotice | { position: TabPosition };
 
 export class FeedNotices {
   private readonly core: DeviceSync;
@@ -36,17 +36,20 @@ export class FeedNotices {
 
   attach(): () => void {
     const positions = tabPositions(this.core.s);
-    positions.send = (position) => this.broadcast({ position });
+    positions.send = (position) => { for (const id of this.linked) if (this.ceoPc(id) && isOwnPc(this.core.s.db, id)) this.tell(id, { position }); };
     return () => { positions.send = undefined; };
   }
 
   online(id: string): void {
     this.linked.add(id);
-    if (this.ceoPc(id)) this.live?.refresh?.();
+    this.linkUp(id);
   }
 
   /** Both say now whose the two devices are (pull.ts agreed): what runs here may go there. */
-  agreed(id: string): void { if (this.ceoPc(id)) this.live?.refresh?.(); }
+  agreed(id: string): void { this.linkUp(id); }
+
+  /** The running work of `id` from its whole list again: a link to it carries from now on, the first one or one that took over. */
+  linkUp(id: string): void { if (this.ceoPc(id)) this.live?.linkUp(id); }
 
   offline(id: string): void {
     this.linked.delete(id);
@@ -58,7 +61,7 @@ export class FeedNotices {
   attachLive(live: LiveSync): void {
     this.detachLive?.();
     this.live = live;
-    this.detachLive = live.attach((runs) => this.broadcast({ runs }));
+    this.detachLive = live.attach({ peers: () => [...this.linked].filter((id) => this.ceoPc(id)), send: (id, notice) => this.tell(id, notice) });
   }
 
   private ceoPc(id: string): boolean {
@@ -66,16 +69,10 @@ export class FeedNotices {
     return this.core.peer(id)?.device.kind === 'pc';
   }
 
-  /** Whether a PC was there to tell: live runs pulse only then (live.ts attach). */
-  private broadcast(notice: Notice): boolean {
-    let sent = false;
-    for (const id of this.linked) if (this.ceoPc(id)) {
-      const mine = isOwnPc(this.core.s.db, id);
-      if (!mine && 'position' in notice) continue;
-      this.tell(id, mine || !('runs' in notice) ? notice : { runs: this.live?.shown(notice.runs, id) ?? [] });
-      sent = true;
-    }
-    return sent;
+  /** Refuses a device that is no PC of a CEO of this company, or with which this one has not agreed whose the two are. */
+  private async ceoOnly(from: string): Promise<void> {
+    if (!this.core.agrees(from)) await this.core.agree(from);
+    if (!this.ceoPc(from)) throw new WorkforceError('forbidden', 'Live updates are only between the PCs of the company\'s CEOs.');
   }
 
   private tell(id: string, notice?: Notice): void {
@@ -83,13 +80,20 @@ export class FeedNotices {
   }
 
   async changed(params: unknown, from: string): Promise<{ ok: true }> {
-    if (params && typeof params === 'object' && ('runs' in params || 'position' in params)) {
-      if (!this.core.agrees(from)) await this.core.agree(from);
-      if (!this.ceoPc(from)) throw new WorkforceError('forbidden', 'Live updates are only between the PCs of the company\'s CEOs.');
+    if (params && typeof params === 'object' && ('runs' in params || 'live' in params || 'position' in params)) {
+      await this.ceoOnly(from);
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
+      if ('live' in params) this.live?.changed(params.live, from);
       if ('position' in params && isOwnPc(this.core.s.db, from)) tabPositions(this.core.s).receive(params.position, from);
     } else void this.core.pull(from);
     return { ok: true };
+  }
+
+  /** 'sync.live.follow' (live-wire.ts). */
+  async follow(params: unknown, from: string): Promise<LiveAnswer> {
+    await this.ceoOnly(from);
+    if (!this.live) throw new WorkforceError('unavailable', 'This PC is stopping.');
+    return this.live.follow(params, from);
   }
 
   /** Tells the linked devices that lack something to ask (gathered for a moment). */

@@ -26,6 +26,7 @@
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
 // openWorkOf lists who stopped with work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
 // only (its result type and every caller stay as they are).
+// 24.12.2026: agents.follow tells one connection the running work as changes, while its page is seen (rpc/follow-runs.ts).
 
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
@@ -161,6 +162,18 @@ export function register(table: HandlerTable): void {
     const person = personOf(ctx);
     const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
     return person ? personActivity(ctx.services, person.id, all) : all; // a person: status lines only in their chats (as the event)
+  });
+  table.add('agents.follow', { agent: 'open', person: 'member', params: {
+    type: 'object',
+    description: 'This connection follows the running work: the whole list now, then activity.changed; {on: false} stops it, `keep` renews it.',
+    properties: { on: { type: 'boolean' }, keep: { type: 'boolean' } },
+    required: ['on'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    if (!ctx.follow) throw new WorkforceError('bad_request', 'agents.follow needs an open connection.');
+    const answer = ctx.follow(params);
+    ctx.replyNow?.(answer); // the list goes out before the first change to it
+    return answer;
   });
 
   // ---------------------------------------------------------------- runs
@@ -315,7 +328,7 @@ function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId
 }
 
 /**
- * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, with open tasks) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
+ * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, with open tasks) – for the `open` list of agent.activity (rpc/running-work.ts); and (08.12.2026) those whose due work waits for an account
  * (agents/dispatch-gate.ts), also with no open task (a chat line nobody can answer). Derived each time, never stored; []
  * when it cannot be read.
  */

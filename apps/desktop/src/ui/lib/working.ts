@@ -1,6 +1,5 @@
-// Who is working, from the one source: the running runs (store.activity – agent.activity on every change, agents.activity
-// at each (re)connect; each run with what it does now and the chats it works for, runtime/chat/live.ts – this PC's and
-// the person's other PCs'). Every place that says an agent works – the chat header, list row and face, the live bar,
+// Who is working, from the one source: the running runs (store.activity, kept by lib/follow-work.ts; each run with what it
+// does now and the chats it works for, runtime/chat/live.ts – this PC's and the person's other PCs'). Every place that says an agent works – the chat header, list row and face, the live bar,
 // members, Team, the Work page – asks here, so all say the same at the same moment on every device; what a run does now
 // reads the same everywhere through chat/live-text.ts doingText.
 // Owns: the per-chat and per-agent views of the running runs. Never: stores, keeps or guesses a working state of its own
@@ -55,7 +54,7 @@ export function ownRun(agentId: string): AgentActivity | undefined {
 
 // ---------------------------------------------------------------- 04.12.2026: presence – the five words
 
-/** Who stopped with work open (the `open` list of agent.activity, derived by the runtime in idle/presence.ts); every event replaces it. */
+/** Who stopped with work open (the `open` list that comes with the running runs, derived by the runtime in idle/presence.ts); each new one replaces it. */
 export const openWork = signal<OpenWork[]>([]);
 
 const openByAgent = computed(() => new Map(openWork.value.map((entry) => [entry.agentId, entry])));
