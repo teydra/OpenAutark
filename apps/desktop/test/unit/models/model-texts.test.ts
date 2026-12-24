@@ -90,6 +90,24 @@ test('a new version has its text from the day the public list names it, and take
   assert.deepEqual(lineOf('Nova 6.2 2026-12-20'), lineOf('Nova 6.2'), 'the full date of a snapshot is no version');
 });
 
+test('a newer version that is weaker takes nobody\'s place, and "better" is said of measured scores alone', () => {
+  const list = [listedModel('Nova 6.1', 5, { released: '2026-06-01' }), listedModel('Nova 6.2', 5, { released: '2026-09-01' }), listedModel('Nova 6.3', 5, { released: '2026-12-01' }), listedModel('Vela 5', 10)];
+  const weaker = texts([rated('Nova 6.1', 52), rated('Nova 6.2', 60), rated('Nova 6.3', 50), rated('Vela 5', 58)], list);
+  assert.equal(weaker.nova61, 'older version: take Nova 6.2, newer and better, at the same list price', 'the best newer one, not the newest');
+  assert.match(weaker.nova62, /^for leading, hard decisions, final judgement; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(weaker.vela5, /; Nova 6\.2 is as good or better overall at 50% of its list price$/, 'it is still one to compare with');
+  const once = texts([rated('Nova 6.1', 52, { sources: ['epoch'] }), rated('Nova 6.2', 60, { sources: ['epoch'] }), rated('Nova 6.3', 53, { sources: ['epoch'] })], list);
+  assert.match(once.nova61, /^older version: take Nova 6\.2, newer and better/);
+  const near = texts([rated('Nova 6.1', 52), rated('Nova 6.2', 60), rated('Nova 6.3', 59.6)], list);
+  assert.match(near.nova61, /^older version: take Nova 6\.3, newer and better/, 'less than a point apart: the newest');
+  assert.match(near.nova62, /^older version: take Nova 6\.3, newer and about as good/);
+  // tested at high only, it stands above the older one in the order, though its measured score is lower
+  const untested = texts([rated('Nova 6.2', 62, { effort: 'max' }), rated('Nova 6.3', 60, { effort: 'high' })], list);
+  assert.equal(untested.nova62, 'older version: take Nova 6.3, newer and about as good, at the same list price');
+  const close = texts([rated('Nova 6.2', 60, { effort: 'high' }), rated('Nova 6.3', 62, { effort: 'max' })], list);
+  assert.match(close.nova62, /; newer: Nova 6\.3, about as good; /);
+});
+
 test('no text sends an agent to a dated snapshot: the app would show it as the model without the date', () => {
   const list = [listedModel('Flow 4 Flash', 2, { released: '2026-10-01' }), listedModel('Flow 4.1 Flash', 2), listedModel('Flow 4.1 Flash 1214', 1, { released: '2026-12-14' }), listedModel('Vela 5', 10), listedModel('Nova 6.3', 20)];
   const written = keyedTexts([['Flow 4 Flash', 30], ['Flow 4.1 Flash', 40], ['Flow 4.1 Flash 1214', 60], ['Vela 5', 55], ['Nova 6.3', 62]], list);

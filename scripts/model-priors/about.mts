@@ -9,7 +9,8 @@
 //   price     – an equal model at a much lower list price, or very cheap for how good it is; what a task cost in a test goes
 //               before the list price, as a model with cheap tokens can need many of them
 //   estimate  – its cost in SWE-rebench where that test has not measured it, from its cost in Arena
-//   version   – a newer version takes an older one's place once tests have rated it; until then the text only names it
+//   version   – a newer version takes an older one's place once tests have rated it and it is not weaker; until then the
+//               text only names it
 // Owns: the texts and their rules. Never: fetches (sources.mts), scores (table.mts), or writes the feed (generate.mts).
 
 import { COST_TESTS, type CostTest, type Effort } from '../../apps/desktop/src/shared/model/providers.ts';
@@ -29,6 +30,8 @@ const BARGAIN_FROM = 0.55;
 /** A score one test alone gives says too little to measure other models by, or to send anyone from an older version to this one. */
 const LEAST_TESTS = 2;
 const ONE_TEST = 'rated by one test only';
+/** Two versions closer than this are about as good: the table agents read shows whole points. */
+const CLOSE = 1;
 /** The keys the app can look a model up by; a date or a "Max" behind the base (sources.mts versionOf) it cannot tell from the model without it. */
 const APP_KEY = /^[a-z0-9]{1,80}$/;
 
@@ -165,8 +168,12 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
   const scoreOf = ({ row, entry }: Known) => orderScore(row, entry?.max ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high', 'xhigh']) ?? 0;
   const costOf = ({ entry }: Known) => (entry ? blended(entry) : undefined);
   const newerOf = (own: Known) => known.filter((other) => later(other, own)).sort(latestFirst);
-  /** The newer version that takes this one's place: rated by as many tests as it takes, or as this one has. */
-  const successor = (own: Known) => newerOf(own).find(({ row }) => row && row.sources.length >= Math.min(LEAST_TESTS, own.row?.sources.length ?? LEAST_TESTS));
+  /** The newer version that takes this one's place, rated by as many tests as it takes or as this one has: the best that is not weaker than this one, of several about as good the newest. */
+  const successor = (own: Known) => {
+    const able = newerOf(own).filter((other) => other.row && other.row.sources.length >= Math.min(LEAST_TESTS, own.row?.sources.length ?? LEAST_TESTS) && scoreOf(other) > scoreOf(own) - CLOSE);
+    const top = Math.max(...able.map(scoreOf));
+    return able.find((other) => scoreOf(other) > top - CLOSE);
+  };
   const olderRows = (own: Known) => known.filter((other) => other.row && later(own, other)).sort(latestFirst);
   const placed = (own: Known, most: Named, despite?: string) => skillsText(placesOf(own.entry, firsts.filter((first) => keyFor(first.name) === own.key)), most, despite);
   const measured = known.filter((own) => own.row && own.row.sources.length >= LEAST_TESTS && !successor(own));
@@ -196,11 +203,12 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
       const [before] = olderRows(own);
       return newest || !before ? undefined : fitted((most) => ['no test of the table has rated it yet', inputOf(own), `${before.name} before it: ${roleOf(before)}`, ...placed(own, most)]);
     }
-    if (next && scoreOf(next) >= scoreOf(own)) {
+    if (next) { // the order adds points for efforts not tested: "better" is said of the measured scores alone
       const was = costOf(own), is = costOf(next);
-      return `older version: take ${next.name}, newer and better${next.row!.sources.length < LEAST_TESTS ? ` (${ONE_TEST})` : ''}${was === undefined || is === undefined ? '' : `, at ${is > was * 1.05 ? 'a higher' : is < was * 0.95 ? 'a lower' : 'the same'} list price`}`;
+      return `older version: take ${next.name}, newer and ${next.row!.overall >= row.overall + CLOSE ? 'better' : 'about as good'}${next.row!.sources.length < LEAST_TESTS ? ` (${ONE_TEST})` : ''}${was === undefined || is === undefined ? '' : `, at ${is > was * 1.05 ? 'a higher' : is < was * 0.95 ? 'a lower' : 'the same'} list price`}`;
     }
-    const newer = newest && newest !== next ? `newer: ${newest.name}, ${newest.row ? ONE_TEST : 'not tested yet'}` : undefined;
+    const newerIs = ({ row: other }: Known) => (!other ? 'not tested yet' : other.sources.length < LEAST_TESTS ? ONE_TEST : other.overall <= row.overall - CLOSE ? 'rated lower so far' : 'about as good');
+    const newer = newest ? `newer: ${newest.name}, ${newerIs(newest)}` : undefined;
     const facts = [roleOf(own), newer, inputOf(own), valueOf({ ...own, row }), estimate(row, olderRows(own).map((older) => older.row!), rows)];
     return fitted((most) => [...facts, ...placed(own, most, wordsOf(own) === ROLES.at(-1)!.words ? 'but ' : '')]);
   };
