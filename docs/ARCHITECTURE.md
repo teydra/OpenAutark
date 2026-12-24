@@ -3446,7 +3446,7 @@ area). On the phone, files open with the system app.
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
   agents in Trust AI see it on the company page and can update it through settings.change. An older installation
-  with no text keeps its local `pcUse`; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames

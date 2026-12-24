@@ -13,7 +13,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
-import { isSetUp } from '../../../src/runtime/devices/connect.ts';
+import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -80,6 +80,17 @@ test('start() uses the Manager\'s existing first chat and refuses without a Mana
   const [line] = managerLines(h, first.id, manager.id);
   assert.match(line.body, /^Hi, I'm your Manager/, 'without the prompt templates the fallback text');
   assert.equal(PASSIVE.test(line.body), false, line.body);
+});
+
+test('a standalone phone is marked set up before its first Trust AI greeting', (t) => {
+  const h = setup({ prompts: true });
+  t.after(() => h.db.close());
+  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
+  markSetUp(h.services); // startOwn must link the phone before it can show the cards
+  assert.ok(!h.settings.get().onboarding.deviceSetup);
+  h.make().start();
+  assert.equal(h.settings.get().onboarding.deviceSetup, true);
+  assert.ok(!h.settings.get().profile.deviceUse, 'the question stays out of the shared answer');
 });
 
 test('reset(): the layer is open again at the first card; start() closes it again', () => {

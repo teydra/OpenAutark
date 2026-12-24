@@ -61,11 +61,10 @@ export class Onboarding {
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent', ...(guided ? { meta: { setupGreeting: true } } : {}) });
       });
     }
-    const first = !isSetUp(s);
-    if (first) createCompanyRoom(s); // "Set up team again" makes no second one
-    // Never seed a shared user setting with a question: it could overwrite a real answer on another PC.
-    const ask = first && guided;
-    s.settings.update({ onboarding: { completed: true, step: 'done', ...(ask ? { deviceSetup: true } : {}) } });
+    if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
+    // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
+    // before its first Start. Never seed the shared user setting with a question in place of a real answer.
+    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided ? { deviceSetup: true } : {}) } });
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };
   }
