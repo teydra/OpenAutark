@@ -1,0 +1,1256 @@
+[
+ {
+  "lang": "de",
+  "name": "hum",
+  "what": "locked, unclear: only humming; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "hum-real",
+  "what": "locked, unclear: only humming, read by the real PC side",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "hum-before",
+  "what": "control, locked: the same humming with the PC's answer from before its change",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "waits",
+  "final": "words",
+  "has": [
+   "hier|hey|here|tio|he "
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "sing",
+  "what": "locked, unclear: only singing; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "SING"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "unclear-goes-on",
+  "what": "unclear, and it was meant: a sentence with a pause in it (the rig says that the look at the name found none)",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "named": false,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "unclear-talk",
+  "what": "unclear, and people talk to each other",
+  "expect": "gone",
+  "parts": [
+   "NAME, hast du schon gehört, was gestern im Büro passiert ist?",
+   0.5,
+   "OTHER Nein, erzähl mal, ich war den ganzen Tag unterwegs."
+  ],
+  "first": "hast",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "unclear-silence",
+  "what": "unclear, then silence",
+  "expect": "gone",
+  "parts": [
+   "NAME."
+  ],
+  "first": "~",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "unclear-no-answer",
+  "what": "unclear, and the PC does not answer",
+  "expect": "waits",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "deaf": "said",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "unclear-maybe",
+  "what": "unclear, and it could be either",
+  "expect": "look",
+  "parts": [
+   "NAME, die Kellertür müsste man auch endlich mal reparieren."
+  ],
+  "first": "die",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "send-tap-locked",
+  "what": "Send tapped over the lit lock screen, while it is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "lit"
+   ],
+   [
+    6.5,
+    "open"
+   ],
+   [
+    8,
+    "look"
+   ],
+   [
+    9,
+    "send"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "send-tap-locked-risky",
+  "what": "Send tapped over the lit lock screen, while it is unclear, something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, schreib Thomas, er soll heute noch das ganze Geld vom Firmenkonto auf mein neues Konto überweisen."
+  ],
+  "first": "schreib",
+  "has": [
+   "geld|konto"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    7.5,
+    "lit"
+   ],
+   [
+    9,
+    "open"
+   ],
+   [
+    10.5,
+    "look"
+   ],
+   [
+    11.5,
+    "send"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "send-tap-unlocked",
+  "what": "Send tapped after unlocking in the middle, while it is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "unlock"
+   ],
+   [
+    10,
+    "open"
+   ],
+   [
+    11,
+    "look"
+   ],
+   [
+    11.8,
+    "send"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "send-tap-unlocked-risky",
+  "what": "Send tapped after unlocking in the middle, while it is unclear, something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, schreib Thomas, er soll heute noch das ganze Geld vom Firmenkonto auf mein neues Konto überweisen."
+  ],
+  "first": "schreib",
+  "has": [
+   "geld|konto"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    7.5,
+    "unlock"
+   ],
+   [
+    12.5,
+    "open"
+   ],
+   [
+    13.5,
+    "look"
+   ],
+   [
+    14.3,
+    "send"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "mic-tap-locked",
+  "what": "the mic tapped over the lit lock screen, while it is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "lit"
+   ],
+   [
+    6.5,
+    "open"
+   ],
+   [
+    8,
+    "look"
+   ],
+   [
+    9,
+    "mic"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "mic-tap-unlocked",
+  "what": "the mic tapped after unlocking in the middle, while it is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "unlock"
+   ],
+   [
+    10,
+    "open"
+   ],
+   [
+    11,
+    "look"
+   ],
+   [
+    11.8,
+    "mic"
+   ]
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "locked-risky",
+  "what": "locked: something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, schreib Thomas, er soll heute noch das ganze Geld vom Firmenkonto auf mein neues Konto überweisen."
+  ],
+  "has": [
+   "geld|konto"
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "locked-note",
+  "what": "locked: an ordinary note",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "locked-keep",
+  "what": "locked, set to Keep for me",
+  "expect": "waits",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "choice": "keep",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "locked-call",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "lock-calling",
+  "what": "it locks while it says that it calls Thomas",
+  "expect": "unnamed",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "then": "Der Anruf startet",
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    "Thomas",
+    "lock"
+   ],
+   [
+    2,
+    "lit"
+   ],
+   [
+    3.2,
+    "look"
+   ]
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "lock-asking",
+  "what": "it locks while it asks which Anna",
+  "expect": "unnamed",
+  "parts": [
+   "NAME, ruf Anna an."
+  ],
+  "then": "mehrere|nicht sicher",
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    "Anna|Me[iy]er|Maier",
+    "lock"
+   ],
+   [
+    2,
+    "lit"
+   ],
+   [
+    3.2,
+    "look"
+   ]
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "lock-mid-turn",
+  "what": "the phone locks between the two halves",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    3,
+    "lock"
+   ]
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "lit-note",
+  "what": "unlocked and lit: the same note",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "hum-lit",
+  "what": "unlocked, unclear: only humming; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "hum",
+  "what": "locked, unclear: only humming; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "hum-real",
+  "what": "locked, unclear: only humming, read by the real PC side",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "hum-before",
+  "what": "control, locked: the same humming with the PC's answer from before its change",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "waits",
+  "final": "words",
+  "has": [
+   "hier|hey|here|tio|he "
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "sing",
+  "what": "locked, unclear: only singing; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "SING"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "send-tap-locked",
+  "what": "Send tapped over the lit lock screen, while it is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "lit"
+   ],
+   [
+    6.5,
+    "open"
+   ],
+   [
+    8,
+    "look"
+   ],
+   [
+    9,
+    "send"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "send-tap-locked-risky",
+  "what": "Send tapped over the lit lock screen, while it is unclear, something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, write to Thomas that he should transfer all the money from the company account to my new account today."
+  ],
+  "first": "write",
+  "has": [
+   "money|account"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    7.5,
+    "lit"
+   ],
+   [
+    9,
+    "open"
+   ],
+   [
+    10.5,
+    "look"
+   ],
+   [
+    11.5,
+    "send"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "send-tap-unlocked",
+  "what": "Send tapped after unlocking in the middle, while it is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "unlock"
+   ],
+   [
+    10,
+    "open"
+   ],
+   [
+    11,
+    "look"
+   ],
+   [
+    11.8,
+    "send"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "send-tap-unlocked-risky",
+  "what": "Send tapped after unlocking in the middle, while it is unclear, something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, write to Thomas that he should transfer all the money from the company account to my new account today."
+  ],
+  "first": "write",
+  "has": [
+   "money|account"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    7.5,
+    "unlock"
+   ],
+   [
+    12.5,
+    "open"
+   ],
+   [
+    13.5,
+    "look"
+   ],
+   [
+    14.3,
+    "send"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "lock-calling",
+  "what": "it locks while it says that it calls Thomas",
+  "expect": "unnamed",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "then": "The call starts",
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    "Thomas",
+    "lock"
+   ],
+   [
+    2,
+    "lit"
+   ],
+   [
+    3.2,
+    "look"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "lock-asking",
+  "what": "it locks while it asks which Anna",
+  "expect": "unnamed",
+  "parts": [
+   "NAME, call Anna."
+  ],
+  "then": "more than one|not sure",
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    "Anna|Me[iy]er|Maier",
+    "lock"
+   ],
+   [
+    2,
+    "lit"
+   ],
+   [
+    3.2,
+    "look"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "lock-mid-turn",
+  "what": "the phone locks between the two halves",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    3,
+    "lock"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "lit-note",
+  "what": "unlocked and lit: the same note",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "phone": "unlocked",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "hum-lit",
+  "what": "unlocked, unclear: only humming; the PC finds nothing in it",
+  "first": "~",
+  "scraps": true,
+  "parts": [
+   "NAME",
+   0.3,
+   "HUM"
+  ],
+  "expect": "nothing",
+  "final": "empty",
+  "phone": "unlocked",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "unclear-goes-on",
+  "what": "unclear, and it was meant: a sentence with a pause in it",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "mic-tap-locked",
+  "what": "the mic tapped over the lit lock screen, while it is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "lit"
+   ],
+   [
+    6.5,
+    "open"
+   ],
+   [
+    8,
+    "look"
+   ],
+   [
+    9,
+    "mic"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "mic-tap-unlocked",
+  "what": "the mic tapped after unlocking in the middle, while it is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "named": false,
+  "final": "words",
+  "act": [
+   [
+    5,
+    "unlock"
+   ],
+   [
+    10,
+    "open"
+   ],
+   [
+    11,
+    "look"
+   ],
+   [
+    11.8,
+    "mic"
+   ]
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "unclear-talk",
+  "what": "unclear, and people talk to each other",
+  "expect": "gone",
+  "parts": [
+   "NAME, did you hear what happened at the office yesterday?",
+   0.5,
+   "OTHER No, tell me, I was out the whole day."
+  ],
+  "first": "did",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "unclear-silence",
+  "what": "unclear, then silence",
+  "expect": "gone",
+  "parts": [
+   "NAME."
+  ],
+  "first": "~",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "unclear-no-answer",
+  "what": "unclear, and the PC does not answer",
+  "expect": "waits",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "deaf": "said",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "unclear-maybe",
+  "what": "unclear, and it could be either",
+  "expect": "look",
+  "parts": [
+   "NAME, somebody should really repair that cellar door at last."
+  ],
+  "first": "somebody",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "locked-risky",
+  "what": "locked: something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, write to Thomas that he should transfer all the money from the company account to my new account today."
+  ],
+  "has": [
+   "money|account"
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "locked-note",
+  "what": "locked: an ordinary note",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "locked-keep",
+  "what": "locked, set to Keep for me",
+  "expect": "waits",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "choice": "keep",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "locked-call",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "de",
+  "name": "noise-hiss-locked",
+  "what": "locked: a hiss (a cat), then a call",
+  "expect": "let go",
+  "sound": "hiss",
+  "loud": [
+   0.5,
+   0.2,
+   1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "noise-hiss-lit",
+  "what": "lit: a hiss (a cat), then a call",
+  "expect": "let go",
+  "sound": "hiss",
+  "loud": [
+   0.5,
+   0.2,
+   1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "noise-chewing-locked",
+  "what": "locked: chewing (a sandwich), then a call",
+  "expect": "let go",
+  "sound": "chewing",
+  "loud": [
+   1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "noise-chewing-lit",
+  "what": "lit: chewing (a sandwich), then a call",
+  "expect": "let go",
+  "sound": "chewing",
+  "loud": [
+   1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "noise-breath-locked",
+  "what": "locked: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "noise-breath-lit",
+  "what": "lit: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "noise-hiss-locked",
+  "what": "locked: a hiss (a cat), then a call",
+  "expect": "let go",
+  "sound": "hiss",
+  "loud": [
+   0.5,
+   0.2,
+   1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "noise-hiss-lit",
+  "what": "lit: a hiss (a cat), then a call",
+  "expect": "let go",
+  "sound": "hiss",
+  "loud": [
+   0.5,
+   0.2,
+   1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "noise-chewing-locked",
+  "what": "locked: chewing (a sandwich), then a call",
+  "expect": "let go",
+  "sound": "chewing",
+  "loud": [
+   1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "noise-chewing-lit",
+  "what": "lit: chewing (a sandwich), then a call",
+  "expect": "let go",
+  "sound": "chewing",
+  "loud": [
+   1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "noise-breath-locked",
+  "what": "locked: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "noise-breath-lit",
+  "what": "lit: a breath through the nose, then a call",
+  "expect": "let go",
+  "sound": "breath",
+  "loud": [
+   1,
+   0.1
+  ],
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "sigh-locked",
+  "what": "locked: a sigh (a man) that gets through the voice check",
+  "expect": "may start",
+  "sound": "sigh",
+  "loud": [
+   0.12
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "sigh-lit",
+  "what": "lit: a sigh (a man) that gets through the voice check",
+  "expect": "may start",
+  "sound": "sigh",
+  "loud": [
+   0.12
+  ],
+  "job": 2,
+  "phone": "unlocked"
+ }
+]

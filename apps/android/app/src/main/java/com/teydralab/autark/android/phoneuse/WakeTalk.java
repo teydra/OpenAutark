@@ -155,7 +155,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             if (locked) params.put("locked", true);
-            if (doubt) params.put("doubt", true);
+            if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
             else if (amid) params.put("amid", true);
             // the take's first words, and no answer: the name can only stand there
             if (!doubt && from == 0 && action == null && after == null && take.hidden()) params.put("called", true);
@@ -193,6 +193,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
      *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
     @Override public void ready() {
+        TestLink.log("ready, locked " + locked);
         if (!locked || !WakeLine.rings(context)) return;
         take.deaf(true);
         try {
@@ -205,23 +206,27 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void say(String line) {
         if (over) return;
+        TestLink.log("says: " + line);
         take.deaf(true);
         speaking = true;
         said = line;
         host.shows(line);
         aloud = WakeLine.aloud(context);
         if (!aloud) {
+            TestLink.log("shown, not said: " + line);
             if (locked) WakeLine.show(context, line); // else the panel shows it
             main.postDelayed(voiceLate, SHOWN_MS);
             return;
         }
         main.postDelayed(voiceLate, VOICE_MS);
+        TestLink.log("aloud: " + line);
         voice.speak("wake" + ++lines, line, german ? "de-DE" : "en-US");
     }
 
     /** The voice stops in the middle of the name, and the line that waits behind it is not said either (PhoneSpeech.stop). */
     @Override public void instead(String line) {
         if (over) return;
+        TestLink.log("instead, speaking " + speaking + ": " + line);
         if (!speaking) { host.replaces(said, line); said = line; return; }
         main.removeCallbacks(voiceLate);
         lines++; // the end of the line that is cut off is not the end of this one
@@ -242,13 +247,14 @@ final class WakeTalk implements SpokenTurn.Phone {
         speaking = false;
         main.postDelayed(() -> {
             if (over || speaking) return;
+            TestLink.log("listens again");
             take.deaf(false);
             from = heard;
             turn.spoken(SystemClock.elapsedRealtime(), aloud);
         }, ECHO_MS);
     }
 
-    @Override public void sure() { take.meant(); }
+    @Override public void sure() { TestLink.log("sure: the doubt is over"); take.meant(); }
 
     @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
 
@@ -269,6 +275,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void over(String kept) {
         if (over) return;
+        TestLink.log("turn over, keeps " + (kept != null));
         leave();
         host.over(kept != null);
     }
@@ -277,6 +284,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     /** One line after the turn, aloud or as WakeLine shows it, on a phone whose screen shows none (the call that has to wait for the unlock). */
     static void tell(Context context, String language, String english, String german) {
+        TestLink.log("tells: " + (german(language) ? german : english));
         if (!WakeLine.aloud(context)) { WakeLine.show(context, german(language) ? german : english); return; }
         PhoneSpeech[] one = new PhoneSpeech[1];
         one[0] = new PhoneSpeech(context, (id) -> new Handler(Looper.getMainLooper()).post(() -> one[0].shutdown()));
