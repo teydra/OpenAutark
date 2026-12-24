@@ -68,6 +68,21 @@ test('a server\'s answer, its silence and its absence are three things; another 
   assert.equal(await askServer(at, 1_000), 'none', 'nobody is there any more');
 });
 
+test('a standstill of this process is not the silence of the server; a server that hangs stays silent after one too', REAL, async (t) => {
+  const { serve } = programs(t);
+  const [well, hung] = await Promise.all([serve(process.execPath, 'answers'), serve(process.execPath, 'hangs')]);
+  const standstill = (ms: number) => { const until = performance.now() + ms; while (performance.now() < until) { /* nothing is read meanwhile */ } };
+  const says = async (port: number, standstills: number) => {
+    const asked = askServer({ host: '127.0.0.1', port }, 300);
+    for (let n = 0; n < standstills; n++) { standstill(600); await new Promise<void>((resolve) => { setImmediate(resolve); }); }
+    return asked;
+  };
+  assert.equal(await says(well.port, 1), 'answers', 'it answered long before the timer ran');
+  assert.equal(await says(well.port, 3), 'answers');
+  assert.equal(await says(hung.port, 1), 'silent');
+  assert.equal(await says(hung.port, 12), 'silent', 'it does not wait for ever');
+});
+
 test('real processes: the adb that holds the port is found and ended, and nothing else', REAL, async (t) => {
   const { named, serve } = programs(t);
   const supervisor = new Supervisor({ log: { warn: () => {} } });

@@ -38,14 +38,22 @@ export function adbServer(supervisor: Pick<Supervisor, 'endListed'>, env: NodeJS
   };
 }
 
-/** Asks the server its version. A server that hangs takes the connection, because the system does that for it, and stays silent. */
+/** Asks the server its version. A server that hangs takes the connection, because the system does that for it, and stays silent.
+ *  A timer runs before what has arrived is read. So one that comes late says that this process stood still (a PC short of memory),
+ *  not that the server did: then it waits a little longer, a few times at most, and a healthy server is not taken for a hung one. */
 export function askServer(at: AdbServerAt, timeoutMs: number): Promise<ServerSays> {
   return new Promise((resolve) => {
     let taken = false;
     let said = '';
+    let timer: ReturnType<typeof setTimeout>;
+    let more = 8;
     const socket = net.connect(at);
     const end = (says: ServerSays) => { clearTimeout(timer); socket.destroy(); resolve(says); };
-    const timer = setTimeout(() => end('silent'), timeoutMs);
+    const wait = (ms: number): void => {
+      const due = performance.now() + ms;
+      timer = setTimeout(() => { if (performance.now() - due > 100 && more-- > 0) wait(250); else end('silent'); }, ms);
+    };
+    wait(timeoutMs);
     socket.once('connect', () => { taken = true; socket.write('000chost:version'); });
     socket.on('data', (chunk: Buffer) => {
       said += chunk.toString('latin1');
