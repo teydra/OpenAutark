@@ -25,8 +25,8 @@ function fixture(t: TestContext, stored: Record<string, string> = { word: WORD, 
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const redactor = new Redactor();
   for (const [id, value] of Object.entries(stored)) redactor.set(id, value);
-  let broken = false;
-  const asked = <T>(act: () => T): T => { if (broken) throw new Error('no secrets now'); return act(); };
+  let broken = false, asks = 0;
+  const asked = <T>(act: () => T): T => { asks++; if (broken) throw new Error('no secrets now'); return act(); };
   const child = Object.assign(new EventEmitter(), { pid: 100, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
   const shell: ShellSpawn = (_command, options) => {
     options.signal?.addEventListener('abort', () => child.emit('close', null), { once: true });
@@ -45,6 +45,7 @@ function fixture(t: TestContext, stored: Record<string, string> = { word: WORD, 
     ends: () => child.emit('close', 0),
     written: () => written,
     breaks: (now: boolean) => { broken = now; },
+    asks: () => asks,
     start: (extra: Record<string, unknown>) => runCommand(shell, ctx, { ...input, ...extra }),
     log,
   };
@@ -254,6 +255,104 @@ test('nothing can be masked for a moment: it waits, and nothing of it comes in c
   f.breaks(false);
   f.out('done\n');
   assert.equal(f.written(), 'step 1\ntoken secret://a\ndone\n');
+  f.ends();
+  await f.done;
+});
+
+// The second look of 24.12.2026: what a log opens with was cut piece by piece as it came, and masked without the piece before it.
+test('moved to the background with a value whose label, or whose first lines, came in an earlier piece: none in clear', LIMIT, async (t) => {
+  for (const [pieces, stored, whole] of [
+    [['PIN:\n', '4912\n'], { pin: '4912', cvc: '127' }, 'PIN:\nsecret://pin\n'],
+    [LINES.map((line) => `${line}\n`), { many: MANY, last: `${LINES.at(-1)}\nand more of another` }, 'secret://many\n'],
+  ] as [string[], Record<string, string>, string][]) {
+    const f = fixture(t, stored);
+    const first = f.start({ timeoutSeconds: 3600, soft: true });
+    await flush();
+    f.out('step 1\n');
+    for (const piece of pieces) f.out(piece);
+    t.mock.timers.tick(600_000);
+    const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
+    one.move(1200, f.log);
+    assert.ok(!/4912|synthetic/.test(f.written()), f.written());
+    f.out('done\n');
+    f.ends();
+    await one.done;
+    assert.equal(f.written(), `step 1\n${whole}done\n`);
+  }
+});
+
+test('a label alone in its line, and its value in the open line after it: they wait for each other', LIMIT, async (t) => {
+  for (const lead of ['', `${'q '.repeat(33_000)}\n`]) {
+    const f = await begun(t, { pin: '4233', cvc: '241' });
+    f.out(`${lead}step 1\nPIN:\n4233`);
+    assert.equal(f.written(), `${lead}step 1\n`);
+    f.out('\n');
+    f.out('done\n');
+    assert.equal(f.written(), `${lead}step 1\nPIN:\nsecret://pin\ndone\n`);
+    f.ends();
+    await f.done;
+  }
+  const f = await begun(t, { pin: '4233', cvc: '241' }); // the case the fuzzing found: a line longer than one piece in front of it
+  f.out('q '.repeat(20_000));
+  f.out(`${'q '.repeat(13_000)}PIN:\n4233`);
+  f.out('\n');
+  assert.doesNotMatch(f.written(), /4233/);
+  f.ends();
+  await f.done;
+  assert.doesNotMatch(f.written(), /4233/);
+});
+
+test('a waited command has no log: its pieces are not looked at one by one', LIMIT, async (t) => {
+  const f = fixture(t);
+  const first = f.start({ timeoutSeconds: 3600, soft: true });
+  await flush();
+  f.breaks(true); // every question to the redactor would throw, and be counted
+  const before = f.asks();
+  for (let i = 0; i < 40; i++) f.out('one more line of a build\n');
+  assert.equal(f.asks(), before);
+  f.breaks(false);
+  f.ends();
+  await first;
+});
+
+test('what never ends to look like a start does not hold the log up for good', LIMIT, async (t) => {
+  const f = await begun(t, { cvc: '127' });
+  f.out('Tests passed: 312\n');
+  for (let i = 0; i < 40; i++) f.out(`${'-'.repeat(2_000)}\n`);
+  assert.ok(f.written().startsWith('Tests passed: 312\n---'), `${f.written().length} written`);
+  f.ends();
+  await f.done;
+});
+
+test('many short lines in one piece are no long line: what is open of the last one waits, the rest comes at once', LIMIT, async (t) => {
+  const f = await begun(t);
+  f.out(`${'step\n'.repeat(20_000)}half a li`);
+  assert.equal(f.written(), 'step\n'.repeat(20_000));
+  f.out('ne\n');
+  assert.equal(f.written(), `${'step\n'.repeat(20_000)}half a line\n`);
+  f.ends();
+  await f.done;
+});
+
+test('a key without end, no break in it: masked, not held for good, and few questions to the redactor for each piece', LIMIT, async (t) => {
+  const f = await begun(t);
+  f.out('step 1\nAuthorization: Bearer ');
+  const before = f.asks();
+  for (let i = 0; i < 16; i++) f.out('q7Rk2vXz'.repeat(4_096));
+  assert.ok(f.asks() - before < 16 * 20, `${f.asks() - before} questions`);
+  assert.ok(f.written().length > 'step 1\n'.length, 'it goes on');
+  f.out('\ndone\n');
+  assert.ok(f.written().endsWith('\ndone\n'));
+  f.ends();
+  await f.done;
+});
+
+test('the cut in a very long line keeps whole characters', LIMIT, async (t) => {
+  const f = await begun(t);
+  f.out(`${'x'.repeat(70_000)}😀y`);
+  assert.equal(f.written(), 'x'.repeat(70_000));
+  f.out('\n');
+  assert.equal(f.written(), `${'x'.repeat(70_000)}😀y\n`);
   f.ends();
   await f.done;
 });
