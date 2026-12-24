@@ -27,4 +27,5 @@ test('green needs a test that ran: a failure, a file out of time and one that sk
   assert.deepEqual(verdict({ code: 1, late: false, text: `✖ moves an agent (12.5ms)\n${said(1, 1)}\n✖ failing tests:\n\n✖ moves an agent (12.5ms)\n` }), { ok: false, note: 'moves an agent' });
   assert.equal(verdict({ code: 1, late: false, text: 'SyntaxError' }).note, 'exit code 1');
   assert.deepEqual(verdict({ code: null, late: true, text: said(1, 0) }), { ok: false, note: 'stopped after 8 minutes' });
+  assert.equal(verdict({ code: null, late: true, text: '✖ holds its memory (12.5ms)\n' }).note, 'stopped after 8 minutes, still running after a failure: holds its memory');
 });
