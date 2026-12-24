@@ -83,7 +83,7 @@ function field(line: string): Field | null {
     const c = line[i];
     if (c === '"') quote = !quote;
     if (quote || c !== ':' && c !== ';') continue;
-    keys.push(line.slice(at, i).trim());
+    keys.push(trimmed(line.slice(at, i)));
     at = i + 1;
     if (keys.length > 48) return null;
     if (c !== ':') continue;
@@ -96,7 +96,7 @@ function field(line: string): Field | null {
     for (const key of keys) {
       const eq = key.indexOf('=');
       const param = eq < 0 ? 'TYPE' : key.slice(0, eq).trim().toUpperCase();
-      const raw = key.slice(eq + 1).trim().replace(/^"(.*)"$/, '$1');
+      const raw = trimmed(key.slice(eq + 1)).replace(/^"(.*)"$/, '$1');
       if (param === 'TYPE') types.push(raw);
       else params.set(param, /[^\x00-\x7f]/.test(raw) ? lettersOf(asciiBytes(raw)) : raw);
     }
@@ -111,6 +111,9 @@ function field(line: string): Field | null {
   }
   return null;
 }
+
+// These are still raw bytes: the second half of an "à" is no space to cut off.
+const trimmed = (raw: string) => raw.replace(/^[ \t]+|[ \t]+$/g, '');
 
 const kinds = new Set(['VCARD', 'VEVENT', 'VTODO', 'VFREEBUSY', 'VJOURNAL']);
 

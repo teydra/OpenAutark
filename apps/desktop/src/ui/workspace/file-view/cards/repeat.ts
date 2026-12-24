@@ -13,7 +13,7 @@ export function repeats(value: string, when: (until: string, zone?: string) => s
   const parts = new Map<string, string>();
   for (const pair of value.toUpperCase().split(';')) {
     const [key, val, extra] = pair.split('=');
-    if (!val || extra !== undefined || parts.has(key) || !['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY'].includes(key)) return value;
+    if (!val || extra !== undefined || parts.has(key) || !['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'WKST'].includes(key)) return value;
     parts.set(key, val);
   }
   const freq = parts.get('FREQ') ?? '';
@@ -23,6 +23,8 @@ export function repeats(value: string, when: (until: string, zone?: string) => s
   const until = parts.get('UNTIL');
   const week = parts.get('BYDAY');
   const month = parts.get('BYMONTHDAY');
+  // The first day of the week only decides which weeks count when some are left out.
+  if (parts.has('WKST') && freq === 'WEEKLY' && every !== '1') return value;
   if (!unit || !/^[1-9]\d*$/.test(every) || count && (!/^[1-9]\d*$/.test(count) || until)) return value;
   let text = every === '1' ? 'Every ' + unit : 'Every ' + every + ' ' + unit + 's';
   if (week) {

@@ -50,8 +50,9 @@ function contact(fields: Field[], get: (name: string) => string, calendar: Retur
     switch (f.name) {
       case 'TEL': {
         const text = value.replace(/^tel:/i, '');
-        const number = text.replace(/[ ().-]/g, '');
-        const href = /^\+?\d+(?:;ext=\d+)?$/i.test(number) ? 'tel:' + number : undefined;
+        // "+43 (0) 664 …": from abroad that 0 is not dialled. Two numbers in one field are too long for a link.
+        const number = text.replace(/^((?:\+|00)[\d\s]+)\(0\)/, '$1').replace(/[\s()./-]/g, '');
+        const href = /^\+?\d{1,17}(?:;ext=\d+)?$/i.test(number) ? 'tel:' + number : undefined;
         rows.push({ label: tag('Phone'), text, href });
         break;
       }
@@ -67,7 +68,12 @@ function contact(fields: Field[], get: (name: string) => string, calendar: Retur
         if (text) rows.push({ label: tag('Address'), text });
         break;
       }
-      case 'BDAY': rows.push({ label: 'Birthday', text: calendar.birthday(value) }); break;
+      case 'BDAY': {
+        const unknown = f.params.get('X-APPLE-OMIT-YEAR'); // an iPhone writes 1604 where nobody entered a year
+        const noYear = unknown?.length === 4 && value.startsWith(unknown);
+        rows.push({ label: 'Birthday', text: calendar.birthday(noYear ? '--' + value.slice(4) : value) });
+        break;
+      }
       case 'NOTE': rows.push({ label: 'Notes', text: value }); break;
       case 'URL': rows.push({ label: tag('Website'), text: value }); break;
       case 'NICKNAME': rows.push({ label: 'Nickname', text: value }); break;

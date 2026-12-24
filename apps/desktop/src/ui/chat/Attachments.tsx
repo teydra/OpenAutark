@@ -239,7 +239,7 @@ export function ComposerAttachments(props: { attachments: Attachment[]; uploadin
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
         ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
         : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />
-        : <FileChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />))}
+        : <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />))}
       {props.uploading.map((name) => <FileChip key={`up-${name}`} attachment={{ fileId: '', name, mime: '', size: 0 }} busy />)}
     </div>
   );

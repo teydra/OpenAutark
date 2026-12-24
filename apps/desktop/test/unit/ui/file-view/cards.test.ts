@@ -70,6 +70,16 @@ test('ordinary phone and mail links cannot be extended to send other content', (
   assert.ok(card.rows.every((row) => !row.href));
 });
 
+test('contacts and invitations as phones and offices really write them', () => {
+  const [card] = read('BEGIN:VCARD\nFN:Test\nBDAY;X-APPLE-OMIT-YEAR=1604:1604-04-17\nTEL:0664/1234567\nTEL:+43 (0) 664 123\u00a045-67\nTEL:0664/1234567/0664/7654321\nEND:VCARD');
+  assert.deepEqual(card.rows.map((row) => row.href ?? row.text), ['17 April', 'tel:06641234567', 'tel:+436641234567', '0664/1234567/0664/7654321']);
+  assert.equal(repeats('FREQ=WEEKLY;WKST=SU;BYDAY=TU', calendar.when), 'Every week on Tuesday');
+  const second = 'FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=TU,SU';
+  assert.equal(repeats(second, calendar.when), second);
+  const [event] = read('BEGIN:VEVENT\nSUMMARY:Test\nATTENDEE;CN=Nicol\u00e0:mailto:n@example.invalid\nEND:VEVENT');
+  assert.equal(event.rows[0].text, 'Nicol\u00e0\nn@example.invalid');
+});
+
 test('a large list is searchable before formatting any dates or pictures', () => {
   const result = parseCards(examples[4].bytes);
   assert.equal(result.entries.length, 3000);
