@@ -172,11 +172,12 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
   kept for two minutes and read again when something is missing in it.
 - **Only what is listed opens.** An id is looked up in the phone's list; an intent, a component or an extra from the model never reaches
   Android. Over ADB too an entry is only what any app could start: exported, and without a permission of its own. That holds for the place
-  a shortcut leads to as well, because Android refuses ADB the rest. The few pages that ask for a permission and only show something carry
-  `shell` in the catalogue; they open only over ADB.
+  a shortcut leads to as well, because Android refuses ADB the rest. A shortcut is checked again as it starts, and one into another app is
+  listed only when it hands that app nothing: no address, type or extras. The few pages that ask for a permission and only show something
+  carry `shell` in the catalogue; they open only over ADB. Two of them pair a device and switch Bluetooth on, so they say `acts`.
 - **It says what came of it.** Some settings pages come up and close again (developer options that are off), so one has to stay for a
-  second. The answer else names the app that is in front instead, or says that the screen is not known, and a start Android refused comes
-  with Android's reason.
+  second. The answer else names the app that is in front instead, or says that the screen is not known – also when that app was in front
+  before, so the page from before may be the one that shows. A start Android refused comes with Android's reason.
 - **Nobody is called.** A shortcut that calls somebody at once is left out, by its action and its words, as a `tel:` link only fills the
   dialer. One that does something else at once, such as a recording, says `acts`.
 - **The person's yes is the app's.** An entry asks for the app it opens, as `phone.open` with a package does; a settings page asks for the
@@ -599,6 +600,9 @@ anywhere else in the Linux.
   to page and takes a picture (`own-app.mjs`; the picture is in the run's artifact). A yes to paid use given on that screen does not
   count, and the same yes on the person's screen does; for a company that is not on this phone the app shows nothing; and the switch to
   Secure mode, made by touch while the agent works, closes the second screen at once, so its next app opens in front of the person;
+- on Android 16, what starts a call (`calls.mjs`): an address opens its chat and no more, with the app open, with the app ended and in the
+  page itself; the bubble's Call starts one with the page behind it and without a page, and the app opened again from Recents starts none;
+  a ring accepted in its notice runs, and one whose chat alone is opened rings on to its end. Whether a call runs is read on the PC. The emulator has no sound, so nobody hears one here;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

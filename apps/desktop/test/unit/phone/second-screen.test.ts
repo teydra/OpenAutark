@@ -433,6 +433,39 @@ test('a settings page on the second screen that comes up and closes itself is no
   assert.deepEqual(await open({ kind: 'app', package: page, activity: 'a.B' }, maps, page), { answer: { opened: page, screen: 'second' }, looks: 2 }, 'an app does not close itself');
 });
 
+test('a page of an app that shows already is open only when another page of it shows: one that closed itself leaves the old one there', async () => {
+  // The first answer is the look before the start; each names the page of the settings that shows.
+  const open = async (shortcut: PhoneEntry, ...pages: string[]) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: 'com.android.settings', activity: pages[Math.min(look++, pages.length - 1)] } : undefined });
+    const answer = await h.phone.open(undefined, { shortcut }, CLARA);
+    await h.phone.tap(undefined, 1, 1, CLARA);
+    assert.deepEqual(h.person, [], 'the steps after it stay on the second screen');
+    return { answer, looks: look };
+  };
+  const opened = { opened: 'com.android.settings', screen: 'second' };
+  const unknown = { opened: 'com.android.settings', stateUnknown: true, screen: 'second' };
+  const page: PhoneEntry = { kind: 'settings', action: 'android.settings.APPLICATION_DEVELOPMENT_SETTINGS', page: 'com.android.settings' };
+  assert.deepEqual(await open(page, 'Bluetooth', 'Developer', 'Bluetooth'), { answer: unknown, looks: 7 }, 'it came up and closed itself');
+  assert.deepEqual(await open(page, 'Bluetooth'), { answer: unknown, looks: 6 }, 'nothing new came up');
+  assert.deepEqual(await open(page, 'Bluetooth', 'Bluetooth', 'Developer'), { answer: opened, looks: 7 }, 'another page, and it stays');
+  const shortcut: PhoneEntry = { kind: 'shortcut', package: 'com.android.settings', id: 'x' };
+  assert.deepEqual(await open(shortcut, 'Bluetooth'), { answer: unknown, looks: 6 });
+  assert.deepEqual(await open(shortcut, 'Bluetooth', 'Bluetooth', 'Battery'), { answer: opened, looks: 3 });
+  assert.deepEqual(await open({ kind: 'app', package: 'com.android.settings', activity: 'a.B' }, 'Bluetooth'), { answer: opened, looks: 2 }, 'the app itself is what was asked for');
+});
+
+test('a home screen that never shows on the second screen is refused: the person\'s own in front of them is not it gone astray', async () => {
+  let started = false;
+  const h = rig({ start: { package: 'com.launcher' }, state: () => ({ front: { pkg: 'com.launcher' } }), answer: (op) => op === 'state' ? { package: 'com.maps', activity: 'Main' } : undefined });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await assert.rejects(h.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), refused('unavailable', /com\.launcher opened no window on the second screen/));
+  started = h.entries.length === 1;
+  assert.ok(started, 'it was started');
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, [], 'no tap of the agent lands on the person\'s home screen');
+});
+
 test('while the person\'s screen names no app yet, it is asked again before their app is started beside it', async () => {
   const open = async (...states: Array<Partial<PhoneState>>) => {
     let look = 0;

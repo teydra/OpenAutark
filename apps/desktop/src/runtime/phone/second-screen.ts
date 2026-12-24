@@ -326,7 +326,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       throw new WorkforceError('unavailable', `${told.nothing ?? 'The app'} opened no window on the second screen. phone.open with screen "main" opens it in front of the person.`);
     }
     seat.main = false;
-    return { opened: told.opened, ...(told.front ? { front: told.front } : {}), screen: 'second' };
+    return { opened: told.opened, ...(told.front ? { front: told.front } : {}), ...(told.stateUnknown ? { stateUnknown: true } : {}), screen: 'second' };
   }
 
   const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {

@@ -1,8 +1,9 @@
 // Owns: what phone use may list and start as a quick entry (owner 23.12.2026: the AI sees every app, settings page and app
 // shortcut of the phone and goes there in one step): a settings page only by an action whose activity is a system app's,
 // exported and free to start – and only one of the phone's own settings app, one named a setting or one of PAGES –, whether that page is
-// about one app and how it is told which, an app's shortcut only when its target is exported and it places no call (the
-// person's tap on Call stays the one confirmation, as with a tel: link), and when a started entry has arrived. The phone
+// about one app and how it is told which, an app's shortcut only when its target is exported, it places no call (the
+// person's tap on Call stays the one confirmation, as with a tel: link) and it hands nothing to another app, and when a
+// started entry has arrived. The phone
 // asks these itself for every open: the PC names an entry of the list, never an intent, an extra or a component of its own.
 // Pure, so a host test pins it (test/phoneuse/ShortcutRuleTest.java); Shortcuts asks Android.
 // Never: starts anything, or takes a PC's word for what an entry is.
@@ -113,9 +114,10 @@ final class ShortcutRule {
                 : "This phone has no settings page for " + page + " that Autark may open; phone.shortcuts lists the ones it has.";
     }
 
-    /** May an app's own shortcut be listed and started? Its app starts it with its own rights, Autark only what is open to every app. */
-    static boolean shortcut(String action, Target target) {
-        return target.exported && target.enabled && target.free() && !"android".equals(target.pkg) && !calls(action);
+    /** May a shortcut that the app `from` declares be listed and started? Its app starts it with its own rights, Autark only what is open to
+     *  every app. `carries`: its intent has an address, a type, extras or a clip; that goes to its own app only, another one just opens. */
+    static boolean shortcut(String action, String from, Target target, boolean carries) {
+        return target.exported && target.enabled && target.free() && !"android".equals(target.pkg) && !calls(action) && (!carries || target.pkg.equals(from));
     }
 
     /** A shortcut's intent in words the PC takes: Android leaves "intent:" out when the app declares an address without a scheme, also an empty one. */

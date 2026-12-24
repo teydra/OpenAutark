@@ -19,6 +19,9 @@ test('two pages of one phone never share a title, so a name leads to one page', 
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
 });
 
+/** The two that pair a device: Bluetooth goes on as they open, so they say `acts`. */
+const PAIRING = new Set(['android.settings.BLUETOOTH_PAIRING_SETTINGS', 'android.settings.HEARING_DEVICES_PAIRING_SETTINGS']);
+
 test('each page has the agreed fields and nothing else', () => {
   const known = new Set(['action', 'title', 'words', 'needs', 'takes', 'minSdk', 'maker', 'acts', 'shell']);
   for (const page of SETTINGS_PAGES) {
@@ -27,7 +30,7 @@ test('each page has the agreed fields and nothing else', () => {
     if ('needs' in page) assert.equal(page.needs, 'package', page.action);
     if ('takes' in page) assert.ok(page.takes === 'package' && !page.needs, `${page.action}: takes`);
     if ('acts' in page) assert.equal(page.acts, true, page.action);
-    if ('shell' in page) assert.ok(page.shell === true && !page.acts, `${page.action}: a page opened with the shell's rights only shows something`);
+    if ('shell' in page) assert.ok(page.shell === true && (page.acts === true) === PAIRING.has(page.action), `${page.action}: a page opened with the shell's rights only shows something`);
     if ('minSdk' in page) assert.ok(Number.isInteger(page.minSdk) && page.minSdk! > 26 && page.minSdk! < 100, `${page.action}: minSdk`);
     if ('maker' in page) assert.match(page.maker ?? '', /^[a-z]+$/, page.action);
   }
