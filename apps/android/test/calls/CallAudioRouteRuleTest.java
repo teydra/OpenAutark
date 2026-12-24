@@ -318,8 +318,8 @@ public final class CallAudioRouteRuleTest {
     }
 
     /**
-     * A call that rang, as Android 16 ran it: its first look falls between Telecom's earpiece and its loudspeaker 1 ms later and has the
-     * earpiece with the loudspeaker's level. `stay` 0 is how it was: the earpiece got 14 after the call instead of its 3.
+     * A call that rang, as Android 16 ran it: its first look finds the earpiece, waits while Android switches to the loudspeaker, and has
+     * the earpiece with the loudspeaker's level. `stay` 0 is how it was: the earpiece got 14 after the call instead of its 3.
      */
     private static int earAfterRing(long stay) {
         CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();

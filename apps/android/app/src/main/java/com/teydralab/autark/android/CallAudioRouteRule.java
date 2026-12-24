@@ -437,10 +437,10 @@ public final class CallAudioRouteRule {
     }
 
     /**
-     * Whether the output a look found counts. Android answers for the output and for its level one after the other, and while the sound is
-     * being switched the two can belong to different outputs: Telecom has a call that rang on the earpiece and 1 ms later on the
-     * loudspeaker, and the loudspeaker's level taken for the earpiece's came back there after the call (10.1.7). So it counts once it
-     * stayed for a while.
+     * Whether the output a look found counts. Android answers for the output and for its level one after the other. While it switches the
+     * sound it can hold the second answer back for about 200 ms and then give it, or set a level, for the next output. As a call that rang
+     * starts, Telecom switches up to three times: the earpiece got the loudspeaker's 14 of 15 and kept it after the call (10.1.7). So an
+     * output counts once it stayed for a while.
      */
     static final class Settled {
         private int output;
