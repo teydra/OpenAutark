@@ -14,7 +14,7 @@
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
 // BACK_MS before them go along, also when it was wrong: only the speech recognition can tell), or listening while the
-// bubble is put away, on a locked phone or with the screen off in BubbleLock.OFF or without a PC that could do something with it.
+// bubble is put away, on a locked phone or with the screen off in BubbleLock.OFF.
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.Context;
