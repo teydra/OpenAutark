@@ -1,8 +1,9 @@
 // Owns: the course of a nap of "Hey Autark" (owner, 24.12.2026; WakeNap says when): the microphone rests and the processor may sleep,
 // every EVERY_MS Android's exact alarm wakes them for one look (WakeWord.look), and then they rest again. A sound that stands out, or
-// anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps: there is nothing to save. It checks
-// itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one that rings its alarms late is deaf for
-// longer than a person says it again. Such a phone gives it up for some days (WakeDoze), and its log says so – as it does how each nap went.
+// anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps, nor while Autark itself keeps the processor
+// up: there is nothing to save. It checks itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one
+// that rings its alarms late is deaf for longer than a person says it again. Such a phone gives it up for some days (POOR_MS), and its log
+// says so – as it does how each nap went.
 // Pure (WakeRhythmTest); main thread.
 // Never: the microphone (WakeEar), the alarm (WakeAlarm), the sensors (WakeSense), or the states of the phone (TodoButton).
 package com.teydralab.autark.android.phoneuse;
@@ -18,7 +19,8 @@ final class WakeRhythm {
         long ran();
         /** Dark, locked, on its battery, nothing of Autark under way, and Android wakes it exactly (WakeAlarm.exact). */
         boolean alone();
-        /** Autark itself keeps the processor up for some minutes (Awake, for the PC): how this phone sleeps cannot be told then. */
+        /** Autark itself keeps the processor up for some minutes (Awake, for the PC's next step): a nap would save nothing, and how
+         *  this phone sleeps could not be told. */
         boolean kept();
         /** No light falls on it; false also where it cannot tell. */
         boolean dim();
@@ -34,8 +36,10 @@ final class WakeRhythm {
         void woke();
         /** The nap is over and its microphone cannot be had: as WakeWord's `lost`. */
         void lost();
-        /** It naps no more: to be kept, else each start of the app would be deaf once more to find that out. */
+        /** It gives the nap up now: to be kept, else each start of the app would be deaf once more to find that out. */
         void poor();
+        /** How long ago that was, by the calendar's clock, which goes on over a restart; below 0 if that was set back since. */
+        long gaveUp();
         void log(String line);
     }
 
@@ -43,11 +47,11 @@ final class WakeRhythm {
     static final long EVERY_MS = 5_000;
     /** A look that heard something goes on over the next alarm (WakeEar.MORE); one longer than this never ends by itself. */
     static final long LONGEST_MS = 9_000;
-    /** After so long it is clear whether the processor sleeps, and what share of the time it has to. Minutes in which Autark kept it up
-     *  (Phone.kept) do not count: a nap begins 5 minutes after the screen went off, that hold ends after 10, and a phone that sleeps
-     *  well would have failed for it. */
+    /** After so long a nap it is clear whether the processor sleeps, and what share of the time it has to. */
     static final long TRIAL_MS = 10 * 60_000;
     static final float SLEPT = 0.3f;
+    /** A phone that naps badly is not tried again for so long: Android, or its battery settings, may have changed by then. */
+    static final long POOR_MS = 3 * 24 * 3_600_000L;
     /** Alarms that each come more than EVERY_MS late, one after the other: so much of it together, and the phone cannot be trusted with a nap. */
     static final long LATE_MS = 30_000;
     /** The listener counts its sound, not the clock: two sounds closer than this are the same one. */
@@ -57,16 +61,12 @@ final class WakeRhythm {
     private final WakeNap nap;
     /** Whose microphone rests; null: no nap. */
     private WakeWord ear;
-    private boolean looking, poor;
+    private boolean looking;
     private long heard, began, ran, due, late, behind, looked;
-    /** Since when the processor may sleep by itself, and how long it had run by then. */
-    private long free, freeRan;
     private int looks;
 
-    /** `poor`: this phone gave it up lately (Phone.poor). */
-    WakeRhythm(Phone phone, boolean poor) {
+    WakeRhythm(Phone phone) {
         this.phone = phone;
-        this.poor = poor;
         this.nap = new WakeNap(phone.now());
         this.heard = phone.now();
     }
@@ -90,13 +90,13 @@ final class WakeRhythm {
         if (naps && ear == null) begin(listens, now);
         else if (!naps && ear != null) {
             wake("the phone is not alone");
-            phone.awake(false);
+            phone.main(() -> phone.awake(false)); // behind this look of TodoButton: it holds the processor by then
         }
         return ear != null;
     }
 
     /** When a nap begins if nothing happens until then, for WakeLook; WakeNap.NEVER for none. */
-    long due() { return ear != null || poor || !phone.alone() ? WakeNap.NEVER : nap.due(phone.need(), phone.dim()); }
+    long due() { return ear != null || !alone() ? WakeNap.NEVER : nap.due(phone.need(), phone.dim()); }
 
     boolean napping() { return ear != null; }
 
@@ -130,14 +130,13 @@ final class WakeRhythm {
             leave("a look took too long");
             return;
         }
-        if (phone.kept()) trial(now);
-        if (now - free >= TRIAL_MS && slept(now, free, freeRan) < SLEPT) {
-            poor();
+        if (now - began >= TRIAL_MS && slept(now) < SLEPT) {
+            phone.poor();
             leave("this phone does not sleep between the looks, so it naps no more");
             return;
         }
         if (behind >= LATE_MS) {
-            poor();
+            phone.poor();
             leave("this phone wakes it too late, so it naps no more");
             return;
         }
@@ -157,7 +156,16 @@ final class WakeRhythm {
     /** The service ends. */
     void close() { if (ear != null) over("closed"); phone.awake(false); }
 
-    private boolean naps(long now) { return nap.naps(now, !poor && phone.alone(), phone.need(), phone.dim()); }
+    private boolean naps(long now) { return nap.naps(now, alone(), phone.need(), phone.dim()); }
+
+    /** Nothing stands against a nap but time, sound and light. */
+    private boolean alone() { return phone.alone() && !phone.kept() && !poor(); }
+
+    /** It gave the nap up lately. Asked anew each time, as the app may run on for weeks. */
+    private boolean poor() {
+        long ago = phone.gaveUp();
+        return ago >= 0 && ago < POOR_MS;
+    }
 
     private void begin(WakeWord listens, long now) {
         if (!listens.rest()) {
@@ -170,22 +178,10 @@ final class WakeRhythm {
         late = behind = 0;
         began = now;
         ran = phone.ran();
-        trial(now);
         next(now);
     }
 
-    /** The trial (TRIAL_MS) begins now. */
-    private void trial(long now) {
-        free = now;
-        freeRan = phone.ran();
-    }
-
     private void next(long now) { phone.ring(due = now + EVERY_MS); }
-
-    private void poor() {
-        poor = true;
-        phone.poor();
-    }
 
     private void still(int look) {
         if (ear == null || !looking || look != looks) return;
@@ -222,11 +218,11 @@ final class WakeRhythm {
         long now = phone.now();
         phone.ring(WakePace.NONE);
         phone.log(String.format(Locale.ROOT, "nap over (%s): %d looks in %d s, asleep %d %%, the alarm %d ms late", why, looks, (now - began) / 1_000,
-                Math.round(100 * slept(now, began, ran)), looks == 0 ? 0 : late / looks));
+                Math.round(100 * slept(now)), looks == 0 ? 0 : late / looks));
         ear = null;
         looking = false;
     }
 
-    /** The share of the time from `since` on that the processor slept; it had run for `ranThen` by then. */
-    private float slept(long now, long since, long ranThen) { return now <= since ? 0 : 1 - (phone.ran() - ranThen) / (float) (now - since); }
+    /** The share of this nap that the processor slept. */
+    private float slept(long now) { return now <= began ? 0 : 1 - (phone.ran() - ran) / (float) (now - began); }
 }

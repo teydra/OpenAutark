@@ -30,8 +30,6 @@ final class WakeDoze implements WakeRhythm.Phone {
     }
 
     private static final String HOURS = "wake_hours", POOR = "wake_nap_poor";
-    /** A phone that naps badly is not tried again for so long: Android, or its battery settings, may have changed by then. */
-    private static final long POOR_MS = 3 * 24 * 3_600_000L;
     /** Longer than any look; it ends by itself should one never come back. */
     private static final long HELD_MS = 10_000;
 
@@ -53,8 +51,7 @@ final class WakeDoze implements WakeRhythm.Phone {
         this.habit = new WakeHabit(kept.getString(HOURS, null));
         this.held = context.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:nap");
         this.held.setReferenceCounted(false);
-        long ago = System.currentTimeMillis() - kept.getLong(POOR, 0);
-        this.rhythm = new WakeRhythm(this, ago >= 0 && ago < POOR_MS);
+        this.rhythm = new WakeRhythm(this);
         this.alarm = new WakeAlarm(context, WakeAlarm.LOOK, true, rhythm::rang);
         this.sense = new WakeSense(context, main, rhythm::stir);
     }
@@ -132,6 +129,8 @@ final class WakeDoze implements WakeRhythm.Phone {
     @Override public void lost() { bubble.lost(); }
 
     @Override public void poor() { kept.edit().putLong(POOR, System.currentTimeMillis()).apply(); }
+
+    @Override public long gaveUp() { return System.currentTimeMillis() - kept.getLong(POOR, 0); }
 
     @Override public void log(String line) { Log.i("autark", "Hey Autark: " + line); }
 }

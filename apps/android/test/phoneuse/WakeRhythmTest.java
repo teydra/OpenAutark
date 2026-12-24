@@ -1,6 +1,7 @@
 // Owns: host checks of a nap's course (24.12.2026) on a phone whose clock the test turns: hours of looks through the real WakeNap and
 // WakeRhythm, the processor asleep between them; everything that ends a nap ends it at once, with the processor held until TodoButton
-// has it; a phone that does not sleep gives it up; on the charger there is none. Never: the microphone (WakeRestTest) or Android.
+// has it; a phone that does not sleep gives it up for three days; there is none on the charger, nor while Autark itself keeps the
+// processor up. Never: the microphone (WakeRestTest) or Android.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ public final class WakeRhythmTest {
         if (!ok) throw new AssertionError(what);
     }
 
-    private static final long SECOND = 1_000, MINUTE = 60 * SECOND;
+    private static final long SECOND = 1_000, MINUTE = 60 * SECOND, DAY = 24 * 60 * MINUTE;
 
     /** A listener that says what it is told to: how long the room was still, and what the next look finds. */
     private static final class Ear implements WakeWord {
@@ -53,8 +54,10 @@ public final class WakeRhythmTest {
     private static final class Phone implements WakeRhythm.Phone {
         long now = 1_000_000, ran = 500_000, rings = WakePace.NONE;
         boolean alone = true, dim = true, awake, sleeps = true, gone, poor;
-        /** Until when Autark itself keeps the processor up (Awake), and how much Android runs on after each look. */
-        long keptUntil, drag;
+        /** Until when Autark itself keeps the processor up (Awake). */
+        long keptUntil;
+        /** When it gave the nap up; it never did. */
+        long poorAt = Long.MIN_VALUE / 4;
         /** How long after its time an alarm rings. */
         long late = 30;
         /** TodoButton's own hold on the processor: whenever nothing naps. */
@@ -64,6 +67,9 @@ public final class WakeRhythmTest {
         final List<String> log = new ArrayList<>();
         WakeRhythm rhythm;
         Ear ear = new Ear();
+        /** TodoButton looks just now: what is posted meanwhile runs behind it. */
+        private boolean looks;
+        private final List<Runnable> posted = new ArrayList<>();
 
         @Override public long now() { return now; }
         @Override public long ran() { return ran; }
@@ -76,13 +82,20 @@ public final class WakeRhythmTest {
             if (!on && awake && rhythm != null && ear.open) check(held, "the processor is never let go while the microphone is open");
             awake = on;
         }
-        @Override public void main(Runnable then) { then.run(); }
+        @Override public void main(Runnable then) { if (looks) posted.add(then); else then.run(); }
         @Override public void woke() { woke++; look(); }
         @Override public void lost() { gone = true; }
-        @Override public void poor() { poor = true; }
+        @Override public void poor() { poor = true; poorAt = now; }
+        @Override public long gaveUp() { return now - poorAt; }
         @Override public void log(String line) { log.add(line); }
 
-        void look() { held = !rhythm.follow(ear); }
+        void look() {
+            looks = true;
+            held = !rhythm.follow(ear);
+            looks = false;
+            for (Runnable then : posted) then.run();
+            posted.clear();
+        }
 
         void passes(long ms) {
             boolean up = held || awake || !sleeps;
@@ -110,15 +123,12 @@ public final class WakeRhythmTest {
             Runnable quiet = ear.quiet;
             ear.quiet = null;
             quiet.run();
-            if (held || kept()) return;
-            ran += drag;
-            now += drag;
         }
     }
 
     private static Phone phone() {
         Phone phone = new Phone();
-        phone.rhythm = new WakeRhythm(phone, false);
+        phone.rhythm = new WakeRhythm(phone);
         return phone;
     }
 
@@ -134,7 +144,9 @@ public final class WakeRhythmTest {
         sounds();
         somebody();
         poorSleep();
+        threeDays();
         keptUp();
+        keptAgainAndAgain();
         lateAlarms();
         broken();
         replaced();
@@ -249,32 +261,66 @@ public final class WakeRhythmTest {
         }
         check(phone.held && phone.ear.open && looks > 60 && looks < 200, "a phone that stays up: given up after " + looks + " looks");
         phone.sleeps = true;
-        check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.poor && phone.log.get(0).contains("no more"), "for good, and the log says so: " + phone.log);
+        check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.poor && phone.log.get(0).contains("no more"), "for days, and the log says so: " + phone.log);
     }
 
-    /** Awake keeps the processor up for 10 minutes from the screen going off or from the AI's last step; a nap begins after 5. */
-    private static void keptUp() {
+    /** The service runs on for weeks: the days end without a new start of the app, and a new start does not end them. */
+    private static void threeDays() {
         Phone phone = napping();
-        phone.drag = 900; // awake for 2.3 s of each 5 s: a phone that sleeps well enough
-        phone.keptUntil = phone.now + 5 * MINUTE;
-        long began = phone.now;
-        while (phone.now - began < 60 * MINUTE) {
-            phone.still();
-            check(!phone.held && !phone.poor, "Autark's own hold is not the phone's poor sleep, after " + (phone.now - began) + " ms: " + phone.log);
+        phone.sleeps = false;
+        while (!phone.held) phone.still();
+        phone.sleeps = true;
+        long gaveUp = phone.poorAt;
+        check(phone.poor && phone.untilNap(WakeRhythm.POOR_MS - MINUTE) == -1 && phone.rhythm.due() == WakeNap.NEVER, "given up: no nap for three days");
+        check(phone.untilNap(30 * MINUTE) >= 0, "then it is tried again, by the same service");
+        long after = phone.now - gaveUp - WakeRhythm.POOR_MS;
+        check(after >= WakeNap.SURE_MS - 4 * SECOND && after <= WakeNap.SURE_MS + 4 * SECOND, "and as a first time: after three days and " + after);
+        Phone again = phone();
+        again.poorAt = again.now - 2 * DAY;
+        check(again.untilNap(DAY - MINUTE) == -1, "the app started anew two days later: not tried again");
+        check(again.untilNap(30 * MINUTE) >= 0, "until the third is over");
+        Phone back = phone();
+        back.poorAt = back.now + DAY;
+        check(back.untilNap(30 * MINUTE) == WakeNap.SURE_MS, "a clock that was set back makes it no longer");
+    }
+
+    /** Awake keeps the processor up for 10 minutes from the screen going off. */
+    private static void keptUp() {
+        Phone phone = phone();
+        long off = phone.now;
+        phone.keptUntil = off + 10 * MINUTE;
+        for (long at : new long[] { 0, 10 * SECOND, 5 * MINUTE + 10 * SECOND }) { // a dark phone is looked at rarely (WakeLook)
+            phone.passes(off + at - phone.now);
+            phone.look();
+            check(phone.held && phone.rhythm.due() == WakeNap.NEVER, "Autark keeps the processor up: no nap, nor is one due, at " + at);
         }
-        phone.keptUntil = phone.now + 20 * MINUTE;
-        while (phone.now - began < 3 * 60 * MINUTE) {
-            phone.still();
-            check(!phone.held && !phone.poor, "nor in the middle of a night: " + phone.log);
+        phone.passes(5 * MINUTE);
+        phone.look();
+        check(!phone.held, "the first nap begins with the first look behind that hold, 10 minutes after the screen went off");
+        for (int i = 0; i < 300; i++) phone.still();
+        check(!phone.held && !phone.poor, "and none of it counts as the phone's poor sleep: " + phone.log);
+        phone.keptUntil = phone.now + 10 * MINUTE;
+        phone.passes(phone.rings - phone.now);
+        phone.rhythm.rang();
+        check(phone.held && phone.ear.open && phone.rings == WakePace.NONE && !phone.awake && !phone.poor, "a step of the PC in a nap ends it at the next alarm");
+        long later = phone.untilNap(30 * MINUTE);
+        check(later >= 10 * MINUTE + WakeNap.SURE_MS - 10 * SECOND && later <= 10 * MINUTE + WakeNap.SURE_MS, "looked at all along, it naps 5 minutes behind the hold: after " + later);
+    }
+
+    /** The PC works on the dark phone for hours: each step renews the hold before it ends. */
+    private static void keptAgainAndAgain() {
+        Phone phone = phone();
+        for (int step = 0; step < 60; step++) {
+            phone.keptUntil = phone.now + 10 * MINUTE;
+            check(phone.untilNap(8 * MINUTE) == -1 && phone.ear.open, "a hold that is renewed again and again: no nap, at step " + step);
         }
-        Phone up = napping();
-        up.sleeps = false;
-        up.keptUntil = up.now + 5 * MINUTE;
-        long from = up.now;
-        while (!up.held && up.now - from < 60 * MINUTE) up.still();
-        long after = up.now - from;
-        check(up.held && up.poor && after >= 5 * MINUTE + WakeRhythm.TRIAL_MS - 6 * SECOND && after <= 6 * MINUTE + WakeRhythm.TRIAL_MS,
-                "a phone that stays up by itself is still found out, once the hold is over: after " + after);
+        check(phone.ear.naps == 0 && phone.log.isEmpty() && !phone.poor, "and no trial that could not end");
+        phone.sleeps = false;
+        check(phone.untilNap(30 * MINUTE) >= 0, "the last step is over: it naps");
+        long from = phone.now;
+        while (!phone.held && phone.now - from < 60 * MINUTE) phone.still();
+        long after = phone.now - from;
+        check(phone.held && phone.poor && after >= WakeRhythm.TRIAL_MS && after <= WakeRhythm.TRIAL_MS + 10 * SECOND, "and a phone that stays up by itself is found out in time: after " + after);
     }
 
     private static void lateAlarms() {
@@ -293,12 +339,9 @@ public final class WakeRhythmTest {
             check(phone.held && phone.ear.open && phone.rings == WakePace.NONE && !phone.awake, "alarms that come " + late + " ms late: it listens as ever");
             check(phone.now - began <= WakeRhythm.LATE_MS + late + 40 * SECOND, "and soon: after " + (phone.now - began));
             phone.late = 30;
-            check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("too late"), "for good, and the log says so: " + phone.log);
+            check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("too late"), "for days, and the log says so: " + phone.log);
             check(phone.poor, "and the phone keeps it");
         }
-        Phone again = phone();
-        again.rhythm = new WakeRhythm(again, true);
-        check(again.untilNap(5 * 60 * MINUTE) == -1 && again.rhythm.due() == WakeNap.NEVER, "the app started anew: not tried again");
     }
 
     private static void broken() {
@@ -322,6 +365,17 @@ public final class WakeRhythmTest {
         none.passes(none.rings - none.now);
         none.rhythm.rang();
         check(none.gone && none.rings == WakePace.NONE && !none.awake, "no microphone: told as a lost one");
+        Phone seen = napping();
+        seen.ear.refuses = true;
+        seen.alone = false;
+        seen.look();
+        check(seen.gone && seen.held && seen.rings == WakePace.NONE, "the same where a look of TodoButton ends the nap");
+        Phone under = napping();
+        under.passes(under.rings - under.now);
+        under.rhythm.rang();
+        under.alone = false;
+        under.look(); // Phone.awake checks the order
+        check(under.held && under.ear.open && !under.awake, "in the middle of a look of the nap: TodoButton has the processor before it is let go");
     }
 
     private static void replaced() {

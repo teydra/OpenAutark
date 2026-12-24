@@ -321,6 +321,9 @@ public final class WakeWordTest {
         check(follow.contains("doze.follow(wake, on && state.may(), !dark)")
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeDoze.java").contains("if (on) hour(); else learn(-1);"),
                 "a nap learns no hour while the switch is off or the bubble is put away, whoever uses the phone then");
+        int nap = follow.indexOf("boolean naps = doze.follow(");
+        check(nap > follow.indexOf("listen();") && nap < follow.indexOf("boolean gives = ") && nap < follow.indexOf("wakePace.soon(") && nap < follow.indexOf("wakePace.rings(") && nap < follow.indexOf("wakePace.due("),
+                "a nap that ends in a look and finds its microphone gone: the same look counts it as lost, holds the processor until the next try and sets the alarm");
         quietDark(button, follow, hotword);
         withoutPc(button, follow, begins);
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
