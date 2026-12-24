@@ -55,8 +55,8 @@ final class PersonNear {
         let me: String
         /// Fingerprints of the devices it keeps in touch with (PersonLinks.known).
         let known: () -> [String]
-        /// A device is somewhere it was not before.
-        let found: () -> Void
+        /// That device, by its fingerprint, is somewhere it was not before.
+        let found: (String) -> Void
     }
 
     static let port = 47_814
@@ -81,6 +81,8 @@ final class PersonNear {
     private var second: Int64 = 0
     private var looked = 0
     private var next: (() -> Void)?
+    /// It held its question back because there was nobody to ask.
+    private var alone = false
     private var stopped = false
 
     init(_ deps: Deps, _ hear: Hear) {
@@ -95,6 +97,9 @@ final class PersonNear {
         places.removeAll()
         ask()
     }
+
+    /// This device keeps in touch with somebody (PersonLinks): it asks now if there was nobody before.
+    func others() { if alone { ask() } }
 
     func stop() {
         stopped = true
@@ -134,6 +139,8 @@ final class PersonNear {
         next?()
         next = nil
         if stopped { return }
+        alone = hear.known().isEmpty
+        if alone { return } // nobody to ask: no question and no socket
         if air == nil { air = deps.air { [weak self] in self?.heard($0, $1) } }
         guard let air = air else { return } // no own network then: the meeting server stays
         if first { nonce = Crypto.b64url(deps.draw()) }
@@ -163,7 +170,7 @@ final class PersonNear {
         if told.kind == "q", deps.listens != nil { air?.say(says("a", told.value), to: from, fromAll: true) }
         let at = PersonAt(address: from.address, port: told.port), before = places[fp]?.at
         places[fp] = Place(at)
-        if before != at { hear.found() }
+        if before != at { hear.found(fp) }
     }
 
     private static func read(_ message: Bytes) -> Told? {

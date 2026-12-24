@@ -178,6 +178,12 @@ final class PersonRecordTests: XCTestCase {
 
     // MARK: the keychain
 
+    /// On a phone that may not use its keychain right now it is shut: no file takes the key instead, and nothing is taken for lost.
+    func testAFileStandsInForTheKeychainInTheSimulatorOnly() {
+        XCTAssertEqual(PersonVaultAnswer.Said.allCases.map { PersonVaultAnswer($0, simulator: false) }, [.done, .notThere, .shut, .shut])
+        XCTAssertEqual(PersonVaultAnswer.Said.allCases.map { PersonVaultAnswer($0, simulator: true) }, [.done, .notThere, .standIn, .shut])
+    }
+
     func testAKeychainThatOpensAMinuteLaterLosesNothing() throws {
         let (a, b) = (try TestPhone(), try TestPhone())
         try a.speaker.begin()

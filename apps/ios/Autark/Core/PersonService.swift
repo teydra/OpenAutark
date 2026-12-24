@@ -153,7 +153,8 @@ final class PersonService {
                 guard let signature = PersonSignature(try speaker.sign(bytes)) else { throw AutarkError("No signature") }
                 return signature.bytes
             },
-            others: { [weak self] in self?.speaking?.relay.refresh() }))
+            others: { [weak self] in self?.speaking?.relay.refresh() },
+            knows: { [weak self] in self?.speaking?.near?.others() }))
         let relay = PersonRelay(as: me, PersonRelay.Deps(
             look: { try store.look() }, speaker: speaker, notes: notes, clock: deps.clock, timers: deps.timers, road: deps.road,
             pins: { try links.pins() }, presence: { links.wake() }, incoming: { links.answer($0, from: .meeting) },
@@ -164,7 +165,7 @@ final class PersonService {
             changed: changed))
         let now = Speaking(speaker, links, relay)
         speaking = now
-        now.near = deps.near(PersonNear.Hear(long: PersonNumber.long(root), me: Crypto.fingerprint(me.bytes), known: { links.known() }, found: { links.wake() }))
+        now.near = deps.near(PersonNear.Hear(long: PersonNumber.long(root), me: Crypto.fingerprint(me.bytes), known: { links.known() }, found: { links.found($0) }))
         relay.start()
         now.near?.start()
         links.reach()

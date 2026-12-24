@@ -21,3 +21,27 @@ public protocol PersonVault: AnyObject {
     /// The names of all values; nil: it cannot say right now.
     func names() -> [String]?
 }
+
+/// What counts after the keychain said something. Here and not beside the keychain, so that it is tested where there is none.
+public enum PersonVaultAnswer: Equatable {
+    /// The keychain did it, and what it gave counts.
+    case done
+    /// It was open and has no such value.
+    case notThere
+    /// A file stands in for it: in the simulator only, where a build that is not signed has no keychain.
+    case standIn
+    /// Nobody can tell right now. Nothing is kept, dropped or taken for lost.
+    case shut
+
+    /// The keychain's word. `noEntitlement`: this build may not use it.
+    public enum Said: CaseIterable { case done, notThere, noEntitlement, failed }
+
+    public init(_ said: Said, simulator: Bool) {
+        switch said {
+        case .done: self = .done
+        case .notThere: self = .notThere
+        case .noEntitlement: self = simulator ? .standIn : .shut
+        case .failed: self = .shut
+        }
+    }
+}

@@ -204,7 +204,7 @@ final class TestSocket: WebSocketLink {
     func kill() { ends("killed") }
 }
 
-/// The app on one phone, as far as My ID is concerned: the service as PersonRuntime puts it together, on test time and without an own network.
+/// The app on one phone, as far as My ID is concerned: the service as PersonRuntime puts it together, on test time and without an own network unless a test gives it one.
 final class ServicePhone {
     let phone: TestPhone
     let notes: PersonNotes
@@ -215,6 +215,8 @@ final class ServicePhone {
     /// How often the page was told to ask again; how often its own network was asked for.
     private(set) var changed = 0
     private(set) var nears = 0
+    /// Its own network, where a test gives it one.
+    var near: ((PersonNear.Hear) -> PersonNear)?
 
     init(_ server: TestServer, _ phone: TestPhone = try! TestPhone(), name: String = "Phone") {
         self.phone = phone
@@ -228,7 +230,7 @@ final class ServicePhone {
             store: phone.store, notes: notes, clock: { phone.now }, timers: { time.set($0, $1) },
             card: { [unowned self] in PersonNotes.Card(name: self.name, kind: .phone) }, companies: { [unowned self] in self.companies },
             road: PersonRelay.Road(url: "ws://test", connector: PersonSockets(inner: server, hears: soon), beside: soon, back: soon, random: { 0.5 }),
-            near: { [unowned self] _ in self.nears += 1; return nil },
+            near: { [unowned self] hear in self.nears += 1; return self.near?(hear) },
             changed: { [unowned self] in self.changed += 1 }))
     }
 

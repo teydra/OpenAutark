@@ -27,6 +27,8 @@ final class PersonLinks {
         let sign: (Bytes) throws -> Bytes
         /// Others are its pins now though the list is the same (PersonWhom): the meeting server has to hear it.
         let others: () -> Void
+        /// It keeps in touch with somebody: said each time it looks whom it has a line with.
+        var knows: () -> Void = {}
     }
 
     private static let first: Int64 = 2_000
@@ -41,6 +43,9 @@ final class PersonLinks {
     /// way has its own account, so whoever fills one of them does not close the other.
     static let knocks = 20.0
     private static let knockBack = 50.0
+    /// So often a new place on the own network ends its device's rest: this many times at once, then once more each `placeBack`.
+    static let places = 3.0
+    private static let placeBack = 60_000.0
     /// A message costs one more for each of these. The longest list there can be still fits into what a device has at once.
     static let heavy = 512 * 1024
 
@@ -62,6 +67,8 @@ final class PersonLinks {
     private var rests = [PersonKey: (stop: () -> Void, out: Bool)]()
     /// How long the last rest before a try was; a line that stands ends the count.
     private var waited = [PersonKey: Int64]()
+    /// What each device's new places may still do (`found`).
+    private var moves = [PersonKey: PersonAccount]()
     private let patience: PersonPatience
     private let near: PersonAccount
     private let meeting: PersonAccount
@@ -114,6 +121,23 @@ final class PersonLinks {
     func wake() {
         rested()
         waited = [:]
+        reach()
+    }
+
+    /// That device is somewhere else on the own network now. A new place wakes its own device, at most so often: for it alone this does what
+    /// `wake` does for all. With nothing left in its account every rest stays as it is, and the try at its end finds the new place by itself.
+    func found(_ fp: String) {
+        guard !stopped, let key = (try? whom())?.pins.first(where: { $0.fp == fp })?.pub else { return }
+        let account = moves[key] ?? PersonAccount(deps.line.clock, calm: PersonLinks.places, back: PersonLinks.placeBack)
+        moves[key] = account
+        if account.left() > 0 {
+            if lines[key] == nil, !trying.contains(key) { rest(key) } // without any way to it no rest was running, and then none would end
+            return
+        }
+        account.spend(1)
+        rests[key]?.stop()
+        rests[key] = nil
+        waited[key] = nil
         reach()
     }
 
@@ -259,6 +283,7 @@ final class PersonLinks {
                 rest(pin.pub) // the other one opens it, unless it cannot
             }
         }
+        if !whom.pins.isEmpty { deps.knows() }
     }
 
     private func rested() {

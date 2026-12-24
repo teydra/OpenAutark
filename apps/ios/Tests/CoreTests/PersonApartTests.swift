@@ -49,6 +49,19 @@ final class PersonApartTests: XCTestCase {
         XCTAssertTrue(place.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"), "for this device only")
     }
 
+    /// The build for a phone has nothing that could put the private key into a file.
+    func testWhatStandsInForTheKeychainIsBuiltForTheSimulatorOnly() throws {
+        let parts = try XCTUnwrap(try sources().first { $0.name == "PersonPlace.swift" }).code.components(separatedBy: "#if targetEnvironment(simulator)")
+        XCTAssertEqual(parts.count, 2)
+        let split = try XCTUnwrap(parts.last).components(separatedBy: "#else")
+        XCTAssertEqual(split.count, 2)
+        XCTAssertTrue(split[0].contains("StandIn: PersonVault") && !split[0].contains("#endif"), "the simulator's part")
+        let phone = parts[0] + (split.last ?? "")
+        XCTAssertTrue(phone.contains("simulator = false") && phone.contains("-> PersonVault? { nil }"))
+        XCTAssertEqual(try matches(#"(\bStandIn\b|contentsOfDirectory|"keys"|\.write\()"#, in: phone), [])
+        XCTAssertEqual(try matches(#"(PersonFolder\()"#, in: phone).count, 1, "the folder of the record, which holds no private key")
+    }
+
     func testNoneOfItsFilesWritesALog() throws {
         for file in try sources() where own(file.name) {
             XCTAssertEqual(try matches(#"\b(print|debugPrint|dump|NSLog|os_log|Logger|OSLog|FileHandle\.standardError)\b"#, in: file.code), [], file.name)

@@ -54,6 +54,27 @@ final class PersonNearTests: XCTestCase {
         XCTAssertEqual(bench.opened, 1, "the same sockets go on")
     }
 
+    /// Nobody to ask: no question and no socket. As soon as somebody is there it asks, and once is enough.
+    func testWithNobodyToAskItAsksNobodyUntilThereIsSomebody() {
+        let bench = NearBench(knows: [], listens: nil)
+        bench.near.start()
+        bench.near.others()
+        bench.near.refresh()
+        bench.time.run(60_000)
+        XCTAssertEqual([bench.told().count, bench.opened, bench.time.waiting], [0, 0, 0])
+        bench.knows = [person("B")]
+        bench.near.others()
+        XCTAssertEqual(bench.told().count, 1)
+        bench.near.others()
+        XCTAssertEqual(bench.told().count, 0, "it has asked already")
+        bench.time.run(1_000)
+        XCTAssertEqual(bench.told().count, 1, "a question goes out twice")
+        bench.knows = []
+        bench.near.refresh()
+        bench.time.run(60_000)
+        XCTAssertEqual(bench.told().count, 0, "the last other one is gone")
+    }
+
     // MARK: a place
 
     func testAPlaceIsForgottenWhenItsLineEndsOrNeverStood() throws {
@@ -153,15 +174,18 @@ final class PersonNearTests: XCTestCase {
             probe.close()
         }
         queue.ask {}
-        func near(_ me: Named, _ other: Named, listens: Int?, _ found: @escaping () -> Void) -> PersonNear {
+        func near(_ me: Named, _ other: Named, listens: Int?, _ found: @escaping (String) -> Void) -> PersonNear {
             let clock = { Int64(Date().timeIntervalSince1970 * 1_000) }
             return PersonNear(PersonNear.Deps(clock: clock, timers: { queue.later($0, $1) }, air: { hears in LoopAir(queue, port, answers: listens != nil, hears) },
                                               targets: { ["127.0.0.1"] }, opens: { _, _, then in then(nil) }, listens: listens),
                               PersonNear.Hear(long: long, me: fingerprint(me.key), known: { [fingerprint(other.key)] }, found: found))
         }
         queue.ask {
-            pc = near(b, a, listens: 50_321) {}
-            phone = near(a, b, listens: nil) { heard.fulfill() }
+            pc = near(b, a, listens: 50_321) { _ in }
+            phone = near(a, b, listens: nil) {
+                XCTAssertEqual($0, fingerprint(b.key))
+                heard.fulfill()
+            }
             pc.start()
             phone.start()
         }
@@ -290,7 +314,7 @@ private final class NearBench: PersonAir {
     private(set) var opened = 0
     private(set) var closed = 0
     var noNetwork = false
-    private let knows: [Named]
+    var knows: [Named]
     private var hears: ((Bytes, PersonAt) -> Void)?
     private var says = [JSONObject]()
     private var found = [JSONObject]()
@@ -316,7 +340,7 @@ private final class NearBench: PersonAir {
             draw: { [unowned self] in self.drawn += 1; return Crypto.fromB64url(self.draws[self.drawn - 1]) ?? [] },
             opens: { [unowned self] url, gone, then in if let looks = self.looks { looks(url) } else { self.dialled.append((url: url, gone: gone, then: then)) } },
             listens: listens
-        ), PersonNear.Hear(long: long, me: fingerprint(person(me).key), known: { [unowned self] in self.knows.map { fingerprint($0.key) } }, found: { [unowned self] in self.finds() }))
+        ), PersonNear.Hear(long: long, me: fingerprint(person(me).key), known: { [unowned self] in self.knows.map { fingerprint($0.key) } }, found: { [unowned self] in self.finds($0) }))
     }
 
     func passes(to moment: Int64) { time.run(max(0, LineCases.begin + moment - time.at)) }
@@ -334,8 +358,8 @@ private final class NearBench: PersonAir {
         return says + found
     }
 
-    private func finds() {
-        for one in knows {
+    private func finds(_ fp: String) {
+        for one in knows where fingerprint(one.key) == fp {
             var at: String?
             looks = { at = $0 }
             near.way(fingerprint(one.key))? { _ in }

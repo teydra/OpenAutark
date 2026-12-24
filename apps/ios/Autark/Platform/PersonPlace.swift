@@ -4,21 +4,54 @@
 // - its files in a folder of the app that no backup takes along and that opens at the same moment as that key. So whoever could read the
 //   record can also open the key, and "not there" is then really so.
 // The keychain stays when the app is deleted and the folder goes; so a new install begins anew (PersonRecord), and drops the old key then.
-// An unsigned simulator build has no keychain entitlement (errSecMissingEntitlement); there files in that folder stand in, as in KeychainStore.
+// A simulator build that is not signed has no keychain entitlement (errSecMissingEntitlement). There, and only there, files in that folder stand
+// in: a build for a phone does not contain them. On a phone that same answer means that the keychain is shut (PersonVaultAnswer), as every other
+// failure does: the private key is never in a file, and a key that does not open right now is not a lost one.
 // Owns: those two places. Never: what stands in them, a value in a log.
 import Foundation
 import Security
 import AutarkCore
 
+#if targetEnvironment(simulator)
+private let simulator = true
+private func standIn(_ folder: URL) -> PersonVault? { StandIn(folder.appendingPathComponent("keys", isDirectory: true).path) }
+
+private final class StandIn: PersonVault {
+    private let path: String
+    private let files: PersonFolder
+    init(_ path: String) { self.path = path; files = PersonFolder(path) }
+
+    func read(_ name: String) -> PersonVaultLook {
+        do { return try files.read(name).map { .here(Crypto.string($0)) } ?? .none } catch { return .shut }
+    }
+    func keep(_ name: String, _ value: String) -> Bool {
+        do { try files.write(name, Crypto.utf8(value)); return true } catch { return false }
+    }
+    func drop(_ name: String) { try? files.remove(name) }
+    func names() -> [String]? { try? FileManager.default.contentsOfDirectory(atPath: path) }
+}
+#else
+private let simulator = false
+private func standIn(_ folder: URL) -> PersonVault? { nil }
+#endif
+
 public final class PersonKeychain: PersonVault {
     private let service: String
-    private let stand: PersonFolder
-    private let standPath: String
+    /// nil on every phone.
+    private let stand: PersonVault?
 
     public init(service: String = "com.teydralab.autark.my-id", folder: URL = PersonPlace.folder) {
         self.service = service
-        standPath = folder.appendingPathComponent("keys", isDirectory: true).path
-        stand = PersonFolder(standPath)
+        stand = standIn(folder)
+    }
+
+    private func answer(_ status: OSStatus) -> PersonVaultAnswer {
+        switch status {
+        case errSecSuccess: return PersonVaultAnswer(.done, simulator: simulator)
+        case errSecItemNotFound: return PersonVaultAnswer(.notThere, simulator: simulator)
+        case errSecMissingEntitlement: return PersonVaultAnswer(.noEntitlement, simulator: simulator)
+        default: return PersonVaultAnswer(.failed, simulator: simulator)
+        }
     }
 
     private func item(_ name: String?) -> [String: Any] {
@@ -32,15 +65,15 @@ public final class PersonKeychain: PersonVault {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        switch SecItemCopyMatching(query as CFDictionary, &out) {
-        case errSecSuccess:
+        switch answer(SecItemCopyMatching(query as CFDictionary, &out)) {
+        case .done:
             guard let data = out as? Data, let value = String(data: data, encoding: .utf8) else { return .shut }
             return .here(value)
-        case errSecItemNotFound:
+        case .notThere:
             return .none
-        case errSecMissingEntitlement:
-            do { return try stand.read(name).map { .here(Crypto.string($0)) } ?? .none } catch { return .shut }
-        default:
+        case .standIn:
+            return stand?.read(name) ?? .shut
+        case .shut:
             return .shut
         }
     }
@@ -50,20 +83,17 @@ public final class PersonKeychain: PersonVault {
         new[kSecValueData as String] = Data(value.utf8)
         new[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         new[kSecAttrSynchronizable as String] = false
-        switch SecItemAdd(new as CFDictionary, nil) {
-        case errSecSuccess:
-            return true
-        case errSecDuplicateItem: // the name is a key's public half, so what is there is the same key
-            return read(name) == .here(value)
-        case errSecMissingEntitlement:
-            do { try stand.write(name, Crypto.utf8(value)); return true } catch { return false }
-        default:
-            return false
+        let status = SecItemAdd(new as CFDictionary, nil)
+        if status == errSecDuplicateItem { return read(name) == .here(value) } // the name is a key's public half, so what is there is the same key
+        switch answer(status) {
+        case .done: return true
+        case .standIn: return stand?.keep(name, value) ?? false
+        case .notThere, .shut: return false
         }
     }
 
     public func drop(_ name: String) {
-        if SecItemDelete(item(name) as CFDictionary) == errSecMissingEntitlement { try? stand.remove(name) }
+        if answer(SecItemDelete(item(name) as CFDictionary)) == .standIn { stand?.drop(name) }
     }
 
     public func names() -> [String]? {
@@ -71,11 +101,11 @@ public final class PersonKeychain: PersonVault {
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var out: CFTypeRef?
-        switch SecItemCopyMatching(query as CFDictionary, &out) {
-        case errSecSuccess: return (out as? [[String: Any]])?.compactMap { $0[kSecAttrAccount as String] as? String }
-        case errSecItemNotFound: return []
-        case errSecMissingEntitlement: return try? FileManager.default.contentsOfDirectory(atPath: standPath)
-        default: return nil
+        switch answer(SecItemCopyMatching(query as CFDictionary, &out)) {
+        case .done: return (out as? [[String: Any]])?.compactMap { $0[kSecAttrAccount as String] as? String }
+        case .notThere: return []
+        case .standIn: return stand?.names()
+        case .shut: return nil
         }
     }
 }

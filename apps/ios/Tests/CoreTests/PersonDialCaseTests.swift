@@ -11,6 +11,27 @@ final class PersonDialCaseTests: XCTestCase {
             XCTAssertEqual(LineCases.same(got), LineCases.same(one.rows("happens")), one.name)
         }
     }
+
+    /// `found` in a case: that device has a new place. Written as the shared file writes its cases, so that those with it are read as well.
+    func testANewPlaceInACase() throws {
+        let cases = [#"""
+        {"name": "a new place: its device is tried at once, three times at most", "me": "B", "other": "A", "list": [0, 1], "smaller": "B",
+         "events": [{"at": 0, "way": "fails", "start": true}, {"at": 5000, "found": "C"}, {"at": 20000, "found": "A"}, {"at": 20100, "found": "A"},
+                    {"at": 20200, "found": "A"}, {"at": 20300, "found": "A"}], "until": 35000,
+         "happens": [{"at": 0, "does": "dials"}, {"at": 2000, "does": "dials"}, {"at": 6000, "does": "dials"}, {"at": 14000, "does": "dials"},
+                     {"at": 20000, "does": "dials"}, {"at": 20100, "does": "dials"}, {"at": 20200, "does": "dials"}, {"at": 22200, "does": "dials"},
+                     {"at": 26200, "does": "dials"}, {"at": 34200, "does": "dials"}]}
+        """#, #"""
+        {"name": "a new place: the larger one leaves it to the other once more", "me": "A", "other": "B", "list": [0, 1], "smaller": "B",
+         "events": [{"at": 0, "way": "fails", "start": true}, {"at": 20000, "found": "B"}], "until": 35000,
+         "happens": [{"at": 2000, "does": "dials"}, {"at": 6000, "does": "dials"}, {"at": 14000, "does": "dials"}, {"at": 22000, "does": "dials"},
+                     {"at": 26000, "does": "dials"}, {"at": 34000, "does": "dials"}]}
+        """#]
+        for text in cases {
+            let one = LineCase(group: "dial", it: try Json.object(text))
+            XCTAssertEqual(LineCases.same(try DialBench(one).runs()), LineCases.same(one.rows("happens")), one.name)
+        }
+    }
 }
 
 /// One phone with its lines, and the other device as far as a case has it: it dials when told to, and answers.
@@ -77,6 +98,7 @@ private final class DialBench {
         }
         if event["start"] != nil { links.reach() }
         if event["wake"] != nil { links.wake() }
+        if let name = event["found"] as? String { links.found(fingerprint(person(name).key)) }
         if event["breaks"] != nil { for line in lines.sorted(by: { $0.key < $1.key }) { line.value.channel.close() } }
         for _ in 0..<(LineCases.whole(event["knocks"]) ?? 0) {
             let (near, far) = TestPipe.pair(time)
