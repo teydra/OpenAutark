@@ -29,8 +29,6 @@ public final class WakeWordTest {
         return source.substring(at, source.indexOf(to, at + from.length()));
     }
 
-    /** Task 2.1.171: a still dark phone is not looked at every 2 s any more (WakeLook), so each state followWake reads has to tell of its
-     *  change. One of these lines gone, and the phone lies there deaf until the rare look. */
     /** Task 8.1.28: the locked phone with no PC in reach. It takes his words down, they are heard once the PC is there, and then they are
      *  words in the line and nothing more. */
     private static void withoutPc(String button, String follow, String begins) throws Exception {
@@ -44,6 +42,8 @@ public final class WakeWordTest {
         check(over.indexOf("if (take.waits()) {") > 0 && over.indexOf("if (take.waits()) {") < over.indexOf("if (take == darkTake && sendAfter == null)")
                 && part(over, "if (take.waits()) {", "return;").contains("dropSend();") && part(over, "if (take.waits()) {", "return;").contains("oneMoreLater();"),
                 "kept: no Send goes on without its words, and the PC's return brings them");
+        check(part(over, "if (take.waits()) {", "return;").contains("say(link != null && link.reachable() ? \"Autark could not hear it yet. Your words are kept.\" : \"No connection to Autark. Your words are kept.\");"),
+                "a PC that is there and could not hear is not called gone");
         String later = part(button, "    private void oneMoreLater() {", "    /** A kept recording needs no line");
         for (String acts : new String[] { "SpokenTurn", "WakeTalk", "WakeHost", "calls.said", "submit(", "callByVoice", "startCall", "messages.send", "finishDictation", "hangUp" })
             check(!later.contains(acts), "what was asked for hours ago does not begin by itself: " + acts);
@@ -62,6 +62,8 @@ public final class WakeWordTest {
         check(dictation.contains("if ((!held.isEmpty() || link != null && !link.reachable()) && held.waits()) {") && dictation.contains("held.later(null);"), "heard to its end with the PC there it is a take like any other");
     }
 
+    /** Task 2.1.171: a still dark phone is not looked at every 2 s any more (WakeLook), so each state followWake reads has to tell of its
+     *  change. One of these lines gone, and the phone lies there deaf until the rare look. */
     private static void quietDark(String button, String follow, String hotword) throws Exception {
         String at = "app/src/main/java/com/teydralab/autark/android/";
         String begins = part(button, "    void start() {", "\n    }"), ends = part(button, "    void close() {", "\n    }\n");

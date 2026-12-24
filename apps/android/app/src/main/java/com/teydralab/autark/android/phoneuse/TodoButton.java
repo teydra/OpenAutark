@@ -4271,7 +4271,7 @@ final class TodoButton {
         if (take.waits()) { // said to the locked phone with no PC there: nothing of it acts any more, its words come into the line later
             darkTake = wakeWords = null;
             dropSend();
-            say("No connection to Autark. Your words are kept.");
+            say(link != null && link.reachable() ? "Autark could not hear it yet. Your words are kept." : "No connection to Autark. Your words are kept.");
             oneMoreLater();
             return;
         }
