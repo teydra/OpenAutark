@@ -11,35 +11,39 @@
 //              A dictation ends every conversation.
 //   author:    16.1.20 (24.12.2026): a take belongs to whoever recorded it. When the person at this page changes, whatever still
 //              runs ends and is held for its author (leaveTakes): no words, chip or toast of it reach the next person. Its author finds
-//              the recording in the same draft again once they are back and the PC's drafts are in (restoreHeld); no microphone opens then.
-// Owns: which conversation and take run, for whom, and their state signals. Never: audio processing or the conversation loop.
+//              the recording in the same draft again once they are back and the PC's drafts are in (held-takes.ts restoreHeld); no microphone opens then.
+// Owns: which conversation and take run, and for whom (their state signals: take-wait.ts; what was not heard: held-takes.ts). Never: audio
+// processing or the conversation loop.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { batch, effect, signal, untracked } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
-import type { FileRef } from '../../../shared/model/system.ts';
 import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
 import { showVoiceState } from './voice-state.ts';
 import { loaded, shownConversationId } from '../../lib/store.ts';
 import { can } from '../../lib/session.ts';
-import { dismissToastsWhere, pushToast, toastError, toasts, type Toast } from '../../lib/toasts.ts';
-import { toAttachment, uploadRef } from '../../lib/files.ts';
-import { authorConnected, checkAuthor, localAuthor } from '../../lib/draft-author.ts';
+import { pushToast, toastError } from '../../lib/toasts.ts';
+import { localAuthor } from '../../lib/draft-author.ts';
 import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
-import { heldAttachment, heldKey, HELD_PREFIX, takeStore, type HeldTake } from '../../lib/take-store.ts';
+import { heldKey } from '../../lib/take-store.ts';
 import type { MarkedText } from '../../../shared/voice/marks.ts';
-import { draftFor, draftsReady, draftsSeeded, isBlank, saveDraftLocally, updateDraft } from './draft.ts';
+import { draftFor, draftsSeeded, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
 import { insertMarked } from './draft-marks.ts';
 import type { DictationTarget } from './dictation-insert.ts';
 import { betterWords, keepSound, keepTake } from './draft-takes.ts';
 import { placeOf, targets } from './take-targets.ts';
 import { primeSpeech } from './conversation-audio.ts';
-import { fieldTake, keepOf } from './field-words.ts';
-import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome, type TakeEnd } from './take-outcome.ts';
+import { keepOf } from './field-words.ts';
+import { flushHeld, forgetUploads, restoreHeld, swapOffers, uploadedChip } from './held-takes.ts';
+import { dropChip, dropRecording, endedEarly, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
+import { awaited, dictating, dictationStarting, setTranscribing, settleIn, stay, takes, track, transcribing, waitFor } from './take-wait.ts';
 import { setCallMuted } from '../call/mute.ts';
 import { cannotSpeak } from './device-speech.ts';
 import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
+
+export { offerRetry, retryField, uploadedChip } from './held-takes.ts';
+export { dictating, dictationStarting, transcribing } from './take-wait.ts';
 
 /** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
 export function conversationAvailable(): boolean {
@@ -94,10 +98,6 @@ export async function stopVoice(conversationId = voiceSession.peek()?.conversati
 
 // ------------------------------------------------------------------ dictation
 
-/** Conversation id whose composer is currently dictating (one microphone at a time). */
-export const dictating = signal<string | null>(null);
-/** D13: the chat whose dictation is starting (tap → microphone open): its mic button shows it at once; a second tap starts nothing. */
-export const dictationStarting = signal<string | null>(null);
 /** D13: where the caret goes after a take was inserted (the composer applies it, `seq` makes each one new). */
 export const dictationCaret = signal<{ conversationId: string; caret: number; seq: number } | null>(null);
 /** How the running take ends: transcribed, or kept as a recording (nothing can hear it right now). */
@@ -106,9 +106,6 @@ let take: 'take' | 'recording' | null = null;
 let carets = 0;
 /** The start that is opening the microphone now (null: none); a Cancel clears it, so that start no longer counts. */
 let startTicket: symbol | null = null;
-
-/** Who is at this page, since when, and whether their held pieces are chips of their drafts again. */
-let stay = { author: untracked(localAuthor), since: Date.now(), restored: false };
 
 /** Someone else is at this page now: the takes of whoever was here end (the effect below; asked again before each start and stop, which may run inside a batch). */
 function settleAuthor(): void {
@@ -122,11 +119,12 @@ function settleAuthor(): void {
  */
 function leaveTakes(now: string): void {
   const before = stay.author;
-  stay = { author: now, since: Date.now(), restored: false };
+  settleIn(now);
   for (const ticket of awaited.values()) ticket.left = true;
   awaited.clear();
   for (const waiting of takes.values()) waiting.cut();
-  for (const map of [takes, retrying, targets, uploadedHeld, uploadedRefs]) map.clear();
+  for (const map of [takes, retrying, targets]) map.clear();
+  forgetUploads();
   take = null;
   startTicket = null;
   batch(() => {
@@ -207,14 +205,6 @@ function insertTake(conversationId: string, piece: MarkedText, file?: string): v
   if (at?.focused) dictationCaret.value = { conversationId, caret: inserted.caret, seq: ++carets };
 }
 
-/** Chats whose stopped dictation is still being uploaded or transcribed (seconds on a phone). */
-export const transcribing = signal<ReadonlySet<string>>(new Set());
-
-/** One wait for a stopped take or a retry: `left` – its author is not at this page any more; `done` – it was handed over. */
-interface Ticket { left?: true; done?: true }
-/** Feedback 08604667 (18.11.2026, "kein abbrechen button beim transkribiren"): the stopped take each chat waits for. */
-const awaited = new Map<string, Ticket>();
-
 /**
  * Stops waiting for a chat's take that is still being transcribed: the spinner goes at once, the draft stays as it is,
  * and the text that comes later is dropped (the next take of the chat may start right away).
@@ -226,23 +216,6 @@ export function cancelTranscribing(conversationId: string): void {
   setTranscribing(conversationId, false);
   takes.get(conversationId)?.cut(); // a Send waiting for this take is over now (false: it sends nothing); the next one asks again
   takes.delete(conversationId);
-}
-
-function setTranscribing(conversationId: string, on: boolean): void {
-  const next = new Set(transcribing.value);
-  if (on) next.add(conversationId); else next.delete(conversationId);
-  transcribing.value = next;
-}
-
-/** `key` waits for a take from now on, its spinner running. `ended`: how that ended early, if it did – the × (cancelTranscribing) or its author left; `end` stops the spinner, unless ended. */
-function waitFor(key: string): { ended: () => TakeEnd | undefined; end: () => void } {
-  const ticket: Ticket = {};
-  awaited.set(key, ticket);
-  setTranscribing(key, true);
-  return {
-    ended: () => (ticket.left ? 'left' : ticket.done || awaited.get(key) === ticket ? undefined : 'cancelled'),
-    end: () => { if (awaited.get(key) === ticket) { ticket.done = true; awaited.delete(key); setTranscribing(key, false); } },
-  };
 }
 
 export interface StopDictationOptions {
@@ -332,20 +305,6 @@ function landInDraft(conversationId: string, sending: boolean, result: Dictation
   if (chips.length) updateDraft(conversationId, { attachments: [...list, ...chips] });
 }
 
-/** Feedback FCMWNZ0H/FCMWNSOZ (20.11.2026): per chat, the take on its way into the draft (true: its words are in). */
-const takes = new Map<string, { done: Promise<boolean>; cut: () => void }>();
-
-/** The take as a Send waits for it: `cut` (the cancel) ends the waiting as false, whenever the recognizer answers. */
-function track(conversationId: string, take: Promise<boolean>): Promise<boolean> {
-  let cut = () => undefined as void;
-  const done = new Promise<boolean>((resolve, reject) => { cut = () => resolve(false); take.then(resolve, reject); });
-  const entry = { done, cut };
-  takes.set(conversationId, entry);
-  const forget = () => { if (takes.get(conversationId) === entry) takes.delete(conversationId); };
-  done.then(forget, forget);
-  return done;
-}
-
 /**
  * Before a send (feedback FCMWNZ0H, 20.11.2026: "direkt aus der Aufnahme abschicken"): the chat's running take stops
  * and its words go into the draft; a stopped one still being heard is waited for. True when the draft now holds what
@@ -426,158 +385,6 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
     if (!ended()) retrying.delete(conversationId);
     end();
   }
-}
-
-/** The kept recordings' toasts: they stay, and one may hold words, so each shows only while its author is at this page. */
-const OFFER = 'dictation-kept';
-type Offer = Omit<Toast, 'id'>;
-const away = new Map<string, Offer[]>();
-
-function sayKept(toast: Offer, author = stay.author): void {
-  const offer = { ...toast, tag: OFFER };
-  if (author === stay.author) pushToast(offer, 0);
-  else away.set(author, [...(away.get(author) ?? []), offer]);
-}
-
-/** The toasts of `before` wait for them; those of `now` are there again. */
-function swapOffers(before: string, now: string): void {
-  const open = toasts.peek().filter((toast) => toast.tag === OFFER).map(({ id: _id, ...offer }) => offer);
-  dismissToastsWhere((toast) => toast.tag === OFFER);
-  if (open.length) away.set(before, [...(away.get(before) ?? []), ...open]);
-  const waiting = away.get(now) ?? [];
-  away.delete(now);
-  for (const offer of waiting) pushToast(offer, 0);
-}
-
-/** A field without chips (the Tasks page): a kept recording as a lasting toast whose "Transcribe again" gives `onText` its words;
- *  `key`: the field's – while they are heard it shows so (its + an ×) and an Add waits for them (field-words.ts); `author`: whose recording it is. */
-export function offerRetry(attachment: Attachment, onText: (text: string) => void, error?: string, key?: string, author?: string): void {
-  const held = heldKey(attachment.fileId) !== undefined;
-  if (held) heldFields.set(heldKey(attachment.fileId) as string, { onText, ...(key ? { key } : {}) }); // its words still go to this field once uploaded
-  const run = () => retryField(attachment, onText, key);
-  // `action`: the toast's button (lib/toasts.ts) – a held recording has none until it is uploaded.
-  const toast = { title: 'Dictation not transcribed', tone: 'error' as const, body: `${error ? `${error} ` : ''}${held ? 'The recording waits in this page.' : 'The recording is kept.'}`, ...(held ? {} : { action: { label: 'Transcribe again', run } }) };
-  sayKept(toast, author);
-}
-
-/** Hears a field's kept recording again: its words go to `onText` (or the Add that waits), and it leaves the line that kept it. */
-export function retryField(attachment: Attachment, onText: (text: string) => void, key?: string): void {
-  const free = key !== undefined && dictating.peek() !== key && !transcribing.peek().has(key); // a take of its own runs: the retry stays apart
-  const words = hearKept(attachment, onText, free ? key : undefined).then((said) => { if (said) keepOf(key)?.drop(attachment.fileId); return said; });
-  if (free) void fieldTake(key, words, onText); else void words.then((said) => { if (said) onText(said); });
-}
-
-/** Held pieces uploaded before their chip reached the draft (the take was still running or finishing): their uploads. */
-const uploadedHeld = new Map<string, Attachment>();
-/** Held pieces on the PC already whose bytes stay here a while longer (landHeld): the next round does not upload them again. */
-const uploadedRefs = new Map<string, FileRef>();
-/** Held pieces whose uploaded file a draft or field has: it never gets one twice, also when the person removed or sent it since. */
-const handed = new Set<string>();
-/** A held piece of a field without chips (offerRetry): where its words go (and that field's key). */
-const heldFields = new Map<string, { onText: (text: string) => void; key?: string }>();
-
-/** The toast's "Transcribe again": the words ('' when none); `key` marks the field as transcribing, so its × can drop them. */
-async function hearKept(attachment: Attachment, onText: (text: string) => void, key?: string): Promise<string> {
-  const { author } = stay;
-  const wait = key ? waitFor(key) : undefined;
-  const ended = (): TakeEnd | undefined => (wait ? wait.ended() : author === stay.author ? undefined : 'left');
-  try {
-    const heard = await dictation.hear(attachment.fileId, { language: navigator.language, author });
-    if (!ended()) {
-      if (!heard.text.trim()) pushToast({ title: 'Nothing heard in the recording' });
-      return heard.text.trim();
-    }
-  } catch (failed) {
-    if (!ended()) offerRetry(attachment, onText, failed instanceof Error ? failed.message : undefined, key);
-  } finally {
-    wait?.end();
-  }
-  if (ended() === 'left') offerRetry(attachment, onText, undefined, key, author); // its author finds the offer again
-  return '';
-}
-
-/** A kept piece's chip as it goes into the draft: the uploaded file when its held piece was uploaded meanwhile. */
-export function uploadedChip(attachment: Attachment): Attachment {
-  const key = heldKey(attachment.fileId);
-  const uploaded = key ? uploadedHeld.get(key) : undefined;
-  if (!key || !uploaded) return attachment;
-  uploadedHeld.delete(key);
-  handed.add(key);
-  flushHeld(); // its bytes waited for this
-  return uploaded;
-}
-
-/** A take of `key` records or is still being heard: it hands its own pieces over when it ends. */
-const busy = (key: string): boolean => dictating.peek() === key || transcribing.peek().has(key);
-
-/** Uploads the pieces this person's page held while the link was down; each one's chip becomes the uploaded file (a field's: a toast, and a chip where its line keeps it). */
-function flushHeld(): void {
-  const { author } = stay;
-  const upload = async (blob: Blob, name: string, _owner: string | undefined, key: string): Promise<FileRef> => {
-    const known = uploadedRefs.get(key);
-    if (known) return known;
-    const ref = await uploadRef(blob, name, undefined, undefined, { beforeCall: () => checkAuthor(author) });
-    if (author === stay.author) uploadedRefs.set(key, ref);
-    return ref;
-  };
-  void takeStore.flush(upload, landHeld, () => authorConnected() && draftsSeeded.peek());
-}
-
-/** A held piece is on the PC: false keeps its bytes on this device, because its take still runs or this device has not saved its draft yet. */
-async function landHeld(held: HeldTake, ref: FileRef): Promise<boolean> {
-  const attachment = toAttachment(ref);
-  const line = keepOf(held.owner);
-  const landed = !held.owner || line ? landInField(held, attachment, line) : await landAsChip(held, held.owner, attachment);
-  if (landed) uploadedRefs.delete(held.key);
-  return landed;
-}
-
-function landInField(held: HeldTake, attachment: Attachment, line: ReturnType<typeof keepOf>): boolean {
-  if (handed.has(held.key)) return true;
-  line?.add(attachment);
-  if (held.owner && busy(held.owner)) { uploadedHeld.set(held.key, attachment); return false; } // its Stop offers it
-  handed.add(held.key);
-  const field = heldFields.get(held.key);
-  heldFields.delete(held.key);
-  if (line && dictationNote()) return true; // nothing here can hear it: the chip says enough
-  offerRetry(attachment, field?.onText ?? line?.say ?? ((text) => sayKept({ title: 'Dictation', body: text })), undefined, field?.key ?? held.owner);
-  return true;
-}
-
-async function landAsChip(held: HeldTake, owner: string, attachment: Attachment): Promise<boolean> {
-  const id = HELD_PREFIX + held.key;
-  const list = draftFor(owner).peek().attachments;
-  const there = list.some((entry) => entry.fileId === attachment.fileId);
-  if (list.some((entry) => entry.fileId === id)) {
-    updateDraft(owner, { attachments: there ? list.filter((entry) => entry.fileId !== id) : list.map((entry) => (entry.fileId === id ? attachment : entry)) });
-  } else if (handed.has(held.key)) {
-    if (!there) return true; // removed or sent since
-  } else {
-    if (busy(owner)) { uploadedHeld.set(held.key, attachment); return false; } // no chip yet: landInDraft puts the uploaded file in (uploadedChip)
-    if (!there) updateDraft(owner, { attachments: [...list, attachment] });
-  }
-  handed.add(held.key);
-  return owner.startsWith('local:') || saveDraftLocally(owner);
-}
-
-/** The held pieces of whoever is here are chips of their drafts again (after a reload, or once that person is back), then they upload. */
-async function restoreHeld(): Promise<void> {
-  const here = stay;
-  for (let ready = draftsReady(); ;) {
-    await ready;
-    if (ready === draftsReady()) break;
-    ready = draftsReady(); // another person's drafts are being read since
-  }
-  const list = await takeStore.list();
-  if (here !== stay || !draftsSeeded.peek()) return; // the effect below asks again
-  here.restored = true;
-  for (const held of list) {
-    if (!held.owner || keepOf(held.owner) || handed.has(held.key)) continue; // a line's piece joins it once uploaded
-    if (held.at > here.since && busy(held.owner)) continue; // the running take's own: it puts them in
-    const { attachments } = draftFor(held.owner).peek();
-    if (!attachments.some((entry) => entry.fileId === HELD_PREFIX + held.key)) updateDraft(held.owner, { attachments: [...attachments, heldAttachment(held)] });
-  }
-  flushHeld();
 }
 
 effect(() => { localAuthor(); settleAuthor(); });
