@@ -19,6 +19,10 @@ export const ZOOM_MAX = 6;
 export const PAGE_PIXELS = 12_000_000;
 const SIDE_MAX = 8192;
 
+/** The worker reads a scan before it can scale it to the page. A4 at 300 dpi fits (8.7 MP), at 600 dpi it doesn't
+ * (35 MP). Without stopAtErrors pdf.js drops the image and continues as if the page were really blank. */
+export const SCAN_LIMITS = { maxImageSize: 24_000_000, canvasMaxAreaInBytes: 4 * PAGE_PIXELS, stopAtErrors: true };
+
 /** The scale a page of `size` (its points) is drawn at so it is sharp `width` CSS pixels wide on a screen of `ratio`, within PAGE_PIXELS. */
 export function drawScale(size: PageSize, width: number, ratio: number): number {
   const wanted = (width / size.width) * ratio;

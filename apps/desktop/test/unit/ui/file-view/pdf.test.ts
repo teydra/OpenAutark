@@ -1,6 +1,6 @@
 // The PDF view's sums and its packs (24.12.2026): sharp pages within a phone's memory, a pinch that keeps its place, the files
 // scripts/pdf-files.mjs puts beside the interface, read back the way the page reads them, and the PDFs of pdf-samples-files.ts.
-// Owns: these assertions only. Never: draws a PDF.
+// Owns: these assertions only. Never: needs a window or a real document.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { packed, pdfFiles } from '../../../../scripts/pdf-files.mjs';
 import { getDocument, PasswordResponses, VerbosityLevel, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boxOn, placeOf } from '../../../../src/ui/workspace/file-view/pdf/links.ts';
-import { drawScale, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
-import { newDrawing, put } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
+import { drawScale, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, SCAN_LIMITS, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
+import { drawingDone, newDrawing, put } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
 import { files, PASSWORD } from './pdf-samples-files.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -99,7 +99,7 @@ const inside = (name: string) => `${path.join(root, 'node_modules/pdfjs-dist', n
 /** Opens one of the made files the way open-pdf.ts does; `passwords` are given one after another. */
 function open(name: string, passwords: string[] = []) {
   const { bytes } = files().find((file) => file.name === name)!;
-  const task = getDocument({ data: new Uint8Array(bytes), cMapUrl: inside('cmaps'), standardFontDataUrl: inside('standard_fonts'), wasmUrl: inside('wasm'), verbosity: VerbosityLevel.ERRORS });
+  const task = getDocument({ ...SCAN_LIMITS, data: new Uint8Array(bytes), cMapUrl: inside('cmaps'), standardFontDataUrl: inside('standard_fonts'), wasmUrl: inside('wasm'), verbosity: VerbosityLevel.ERRORS });
   const asked: boolean[] = []; // for each question: was it because of a wrong password?
   task.onPassword = (give: (password: string) => void, reason: number) => { asked.push(reason === PasswordResponses.INCORRECT_PASSWORD); give(passwords[asked.length - 1]!); };
   return { task, asked };
@@ -109,6 +109,21 @@ async function read<T>(name: string, use: (pdf: PDFDocumentProxy) => Promise<T>)
   try { return await use(await task.promise); } finally { await task.destroy(); }
 }
 const words = async (pdf: PDFDocumentProxy, number: number) => (await (await pdf.getPage(number)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
+
+test('a 300 dpi scan draws; a 600 dpi scan fails the page rather than showing blank paper, also on a redraw', async () => {
+  await read('scans.pdf', async (pdf) => {
+    const draw = async (number: number) => {
+      const page = await pdf.getPage(number);
+      const viewport = page.getViewport({ scale: 0.25 });
+      const { canvas, context } = pdf.canvasFactory.create(Math.floor(viewport.width), Math.floor(viewport.height));
+      await drawingDone(page, page.render({ canvas, viewport }));
+      return [20, 100].map((y) => context.getImageData(70, y, 1, 1).data[0]);
+    };
+    assert.deepEqual(await draw(1), [255, 0]);
+    await assert.rejects(draw(2), /Image exceeded maximum allowed size/);
+    await assert.rejects(draw(2), /Image exceeded maximum allowed size/);
+  });
+});
 
 test('the made PDFs hold what a person is sent: umlauts, letters the file does not bring, pages of every direction', async () => {
   assert.match(await read('invoice.pdf', (pdf) => words(pdf, 1)), /Übungsstraße 12.*619,92 €/);

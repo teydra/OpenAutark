@@ -189,6 +189,19 @@ function pictures(): Uint8Array {
     { dict: '<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode >>', stream: scan }]);
 }
 
+/** A4 scanned at 300 and 600 dpi: the same black stripe on white, no text or other drawing on either page. */
+function scans(): Uint8Array {
+  const pictures = [1, 2].map((factor) => {
+    const width = 2480 * factor;
+    const height = 3508 * factor;
+    const pixels = Buffer.alloc((width / 8) * height, 255);
+    pixels.fill(0, pixels.length / 4, pixels.length * 3 / 4);
+    return packed(pixels, `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 1 >>`);
+  });
+  return book([{ content: 'q 595 0 0 842 0 0 cm /A Do Q' }, { content: 'q 595 0 0 842 0 0 cm /B Do Q' }],
+    (first) => `/XObject << /A ${first} 0 R /B ${first + 1} 0 R >>`, pictures);
+}
+
 /** Fonts the file only names: an office font, a serif one, a typewriter, and Japanese through one of Adobe's character maps. */
 function borrowed(): Uint8Array {
   const plain = (name: string, flags: number): string => `<< /Type /Font /Subtype /TrueType /BaseFont /${name} /Encoding /WinAnsiEncoding /FontDescriptor << /Type /FontDescriptor /FontName /${name} /Flags ${flags} /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >> >>`;
@@ -222,7 +235,7 @@ function locked(): Uint8Array {
 export function files(): MadeFile[] {
   const pdf = (name: string, bytes: Uint8Array): MadeFile => ({ name, mime: 'application/pdf', bytes });
   return [
-    pdf('invoice.pdf', invoice()), pdf('contract, 60 pages.pdf', contract()), pdf('high and wide.pdf', directions()), pdf('pictures.pdf', pictures()),
+    pdf('invoice.pdf', invoice()), pdf('contract, 60 pages.pdf', contract()), pdf('high and wide.pdf', directions()), pdf('pictures.pdf', pictures()), pdf('scans.pdf', scans()),
     pdf('borrowed fonts.pdf', borrowed()), pdf('locked.pdf', locked()), pdf('damaged.pdf', invoice().slice(0, 300)),
   ];
 }

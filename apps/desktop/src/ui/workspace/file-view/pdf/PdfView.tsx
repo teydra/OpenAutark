@@ -11,7 +11,7 @@ import type { ViewProps } from '../view-file.ts';
 import { pageLinks, type Place } from './links.ts';
 import { openPdf, pdfJs } from './open-pdf.ts';
 import { drawScale, PAGES_AT_ONCE, pageWindow, type PageSize } from './pages.ts';
-import { newDrawing, put } from './paper.ts';
+import { drawingDone, newDrawing, put } from './paper.ts';
 import { useZoom } from './zoom.ts';
 
 /** The widest a page is laid out at zoom 1 (a wide window reads better with a page of a sheet's size). */
@@ -161,7 +161,7 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
       canvas.height = Math.floor(viewport.height);
       const drawing = page.render({ canvas, viewport });
       stop = () => drawing.cancel();
-      await drawing.promise;
+      await drawingDone(page, drawing);
       if (!alive) return;
       const words = document.createElement('div');
       words.className = 'pdf-words';

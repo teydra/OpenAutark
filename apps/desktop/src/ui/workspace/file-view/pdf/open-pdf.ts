@@ -6,7 +6,7 @@
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { retrying } from '../../../blocks/mermaid.ts';
-import { unpack } from './pages.ts';
+import { SCAN_LIMITS, unpack } from './pages.ts';
 
 const beside = (file: string): string => new URL(`pdf/${file}`, document.baseURI).href;
 
@@ -43,7 +43,7 @@ export function openPdf(bytes: Uint8Array<ArrayBuffer>, ask: (give: (password: s
     const own = beside('');
     const task = lib.getDocument({
       data: bytes, BinaryDataFactory: PackedFiles, useWorkerFetch: false, cMapUrl: own, standardFontDataUrl: own, wasmUrl: own,
-      verbosity: lib.VerbosityLevel.ERRORS,
+      ...SCAN_LIMITS, verbosity: lib.VerbosityLevel.ERRORS,
     });
     task.onPassword = (give: (password: string) => void, reason: number) => ask(give, reason === lib.PasswordResponses.INCORRECT_PASSWORD);
     close = () => { void task.destroy(); };
