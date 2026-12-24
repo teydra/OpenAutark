@@ -1,8 +1,9 @@
 // 23.12.2026 (2.1.180): a phone that deleted its only company has no link left to tap "Add to this phone" over. It asks with the
 // Company ID and shows its own goodbye, signed over to its new key (shared/company/proofs.ts Back), and is in again with no
 // Accept (remote/service.ts back). One test per case: in again, whether its goodbye was heard or not; taken out by somebody,
-// before or after, also by its own person, from one company or from all; one that was linked twice; a goodbye somebody else saw,
-// or a changed one; the phone of another person; the old goodbye afterwards.
+// before or after, also by its own person, from one company or from all; one whose entry ended without a word about who did it;
+// one that was linked twice; a goodbye somebody else saw, or a changed one; the phone of another person; the old goodbye
+// afterwards.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,6 +131,19 @@ test('a phone its own person removed needs the Accept when it asks for itself; a
   await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye was heard first');
   await waits(dev, await comes(dev, (pub) => ({ back: backOf(gone, old, pub) })), 'without its mark');
   assert.equal(dev.remote.standing(OWNER, { kind: 'phone', name: phone.name, key: gone.key, mark: phone.mark })?.as, 'accept', 'nobody speaks for it');
+});
+
+test('a phone whose entry ended without a word about who did it needs the Accept when it asks for itself, also where nobody but its person is in the company', async () => {
+  const { dev, phone, old } = await linked('back-unsaid');
+  dev.repo.patch(phone.idIn(dev), { revokedAt: dev.clock.now(), status: 'revoked' });
+  assert.deepEqual(phones(dev), []);
+  dev.clock.advance(1_000);
+  const gone = goneOf(dev, old);
+  assert.equal(byTap(dev, phone, gone.key), 'tap', 'a tap in another company of theirs would bring it in');
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye comes with it');
+  await dev.company.takeGone([gone]);
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye was heard first');
+  await waits(dev, await comes(dev, (pub) => ({ back: backOf(gone, old, pub) })), 'without its mark');
 });
 
 test('a phone its own person removed from all their companies needs the Accept in each of them', async () => {
