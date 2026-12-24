@@ -103,12 +103,15 @@ for (const [what, answer] of [['does not know the question', { ok: true }], ['sa
 
 test('a clock that was far ahead when it asked and is right again does not keep the question from being asked', async () => {
   const { desk, laptop, mark, first } = await twice();
+  onlyAnswers(laptop);
   const count = answering(laptop, () => ({ ok: true }));
   later(24 * 60 * MINUTE, desk);
   await link(desk, first, mark);
+  await level(desk, laptop);
   assert.equal(count.asked, 1);
   later(-24 * 60 * MINUTE + 2 * MINUTE, desk);
   await link(desk, first, mark);
+  await level(desk, laptop);
   assert.equal(count.asked, 2);
 });
 
@@ -124,6 +127,22 @@ test('the phone turns up on the later entry right after that PC gave its word: t
   assert.ok(count.asked > 0);
   assert.ok(phonesOf(laptop).includes(first), 'it keeps its word');
   assert.deepEqual(phonesOf(desk), phonesOf(laptop));
+});
+
+test('the word that the phone linked on the later entry got lost: that PC says so when it is asked, and both stay', async () => {
+  const { desk, laptop, mark, first, second } = await twice();
+  onlyAnswers(laptop);
+  (laptop.entries!.marks as unknown as { send(): void }).send = () => undefined; // what it says unasked does not arrive
+  await link(laptop, second, mark);
+  later(MINUTE, desk, laptop);
+  const linkedAt = (pc: Pc) => pc.entries!.marks.of(row(desk, second)!.publicKey!).linkedAt;
+  assert.equal(linkedAt(desk), undefined, 'the desk PC does not know of the link');
+  const count = answering(laptop, (own) => { assert.equal(own.keeps, true, 'it keeps the first one, so its word alone would end the second'); return own; });
+  await link(desk, first, mark);
+  await level(desk, laptop);
+  assert.equal(count.asked, 1);
+  assert.equal(linkedAt(desk), linkedAt(laptop), 'now it does');
+  assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]]);
 });
 
 test('the first entry was paired again under its key at a PC the other one does not reach: one is left', async () => {
