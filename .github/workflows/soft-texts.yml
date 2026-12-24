@@ -1,0 +1,52 @@
+name: Soft calls to the end (throwaway)
+on:
+  push:
+    branches: ['ci/hey-soft-texts-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  texts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        room: ['-78', '-66']
+        what: [noises]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Recognizer and sounds
+        run: |
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy piper-tts sherpa-onnx
+          cd ~; curl -sfL --retry 3 -o p.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+          mkdir -p parakeet && tar xjf p.tar.bz2 -C parakeet --strip-components=1 && ls -l parakeet
+          mkdir -p voice noises calls
+          get() { for end in onnx onnx.json; do curl -sfL --retry 3 -o voice/$1.$end "https://huggingface.co/rhasspy/piper-voices/resolve/main/$2.$end" || { echo "no voice $1"; exit 1; }; done; }
+          if [ '${{ matrix.what }}' = calls ]; then
+            get thorsten de/de_DE/thorsten/medium/de_DE-thorsten-medium; get eva de/de_DE/eva_k/x_low/de_DE-eva_k-x_low
+            get ramona de/de_DE/ramona/low/de_DE-ramona-low; get kerstin de/de_DE/kerstin/low/de_DE-kerstin-low
+            get vctk en/en_GB/vctk/medium/en_GB-vctk-medium; get libritts en/en_US/libritts/high/en_US-libritts-high
+            ~/v/bin/python "$GITHUB_WORKSPACE/probe/speak.py" voice calls
+          else
+            for n in 343904 377736 417750 257921 94750; do for s in dev eval; do curl -sfL --retry 3 -o noises/$n.wav "https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/main/clips/$s/$n.wav" && break; done; [ -s noises/$n.wav ] || { echo "no sound $n"; exit 1; }; done
+          fi
+      - name: Through the listener, the take and the word check
+        run: |
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          curl -sfL --retry 3 -o bc.jar https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar
+          A=apps/android/app/src/main; P=$A/java/com/teydralab/autark/android/phoneuse
+          # Hotword touches Android; the one number the probe needs from it stands in a stub
+          back=$(sed -n 's/.*static final int BACK_MS = \([0-9_]*\).*/\1/p' $P/Hotword.java | head -1); test -n "$back"
+          mkdir -p stub out; printf 'package com.teydralab.autark.android.phoneuse;\nfinal class Hotword { static final int BACK_MS = %s; }\n' "$back" > stub/Hotword.java
+          for c in SpokenAudio LiveMic MicRun MicSource WakeEar WakeWord Lift VoiceEar VoiceGate SoundGate WordEar WakeCheck; do echo $P/$c.java; done > list
+          javac -encoding UTF-8 -cp bc.jar -d out -sourcepath $A/java stub/Hotword.java @list probe/Through.java probe/Noise.java probe/Texts.java
+          loud=-30,-50,-55,-60,-65; [ '${{ matrix.what }}' = calls ] || loud=-61,-55,-49,-42,-36,-24
+          java -cp out:bc.jar com.teydralab.autark.android.phoneuse.Texts $A/res/raw/hey_autark.bin $A/res/raw/silero_vad.bin 0.56 ${{ matrix.room }} ${{ matrix.what }} "$loud" ~/${{ matrix.what }} ~/v/bin/python probe/read.py ~/parakeet | tee texts.txt | grep --line-buffered SUM
+          test "$(grep -c SUM texts.txt)" -ge 5
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'texts-${{ matrix.what }}${{ matrix.room }}', path: texts.txt, retention-days: 7, if-no-files-found: ignore }
