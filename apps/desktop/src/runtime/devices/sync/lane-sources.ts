@@ -24,6 +24,8 @@ export interface Sources {
   failed?: true;
   /** In order of the last failed attempts, oldest first. A single piece cannot clear a miss: check the whole version. */
   missed?: string[];
+  /** A bad mix does not say whose bytes were wrong. Give the last PC a turn from zero if its way allows. */
+  prefer?: string;
 }
 
 /** Before misses were recorded, a failure says which PC failed only if there was just one. */
@@ -35,6 +37,10 @@ export function candidates({ want, missed, failed }: Sources): readonly string[]
  * If every available source has failed, retry the least recently tried one after the file's backoff. */
 export function source(item: Sources, way: (id: string) => 'near' | 'far' | undefined, tunnel: () => boolean, retry: boolean) {
   const fresh = candidates(item);
+  if (item.prefer && fresh.includes(item.prefer)) {
+    const route = way(item.prefer);
+    if (route === 'near' || (route === 'far' && tunnel())) return { peer: item.prefer, far: route === 'far' };
+  }
   const near = fresh.find((id) => way(id) === 'near');
   if (near) return { peer: near, far: false };
   const allowed = tunnel();

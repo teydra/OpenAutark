@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import type { Device } from '../../../src/shared/model/devices.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { allowanceOf } from '../../../src/runtime/devices/folders/allowance.ts';
 import { filePulse } from '../../../src/runtime/devices/sync/lane-activity.ts';
 import { Lane, type Want } from '../../../src/runtime/devices/sync/lane-files.ts';
@@ -155,6 +156,25 @@ test('a stale prefix from B is not a miss for A: visit after midnight, then retr
   a.status = 'online';
   await r.resume();
   assert.deepEqual(offsets, [4096, 0]);
+  assert.equal(r.pending.has(id), false);
+});
+
+test('a stale prefix followed by a timeout: retry the other PC from zero even after the pause is gone', async (t) => {
+  const r = rig(t, [pc('A', { status: 'online', via: 'tunnel' }), pc('B', { status: 'online', via: 'direct' })]);
+  const good = Buffer.alloc(8192, 1);
+  const id = createHash('sha256').update(good).digest('hex');
+  const offsets: number[] = [];
+  r.serve.piece = (peer, offset) => {
+    if (peer === 'B' && offset) throw new WorkforceError('timeout', 'dropped');
+    if (peer === 'A') offsets.push(offset);
+    const bytes = peer === 'B' ? Buffer.alloc(4096) : good.subarray(offset, offset + 4096);
+    return { data: bytes.toString('base64'), size: good.length };
+  };
+  r.wait(id, { peers: ['B', 'A'], size: good.length });
+  await r.idle();
+  assert.deepEqual(r.pulls, ['B', 'B', 'A']);
+  await r.restart(); // clears the pause and the backoff, leaves both PCs online
+  assert.deepEqual(offsets, [4096, 0, 4096]);
   assert.equal(r.pending.has(id), false);
 });
 

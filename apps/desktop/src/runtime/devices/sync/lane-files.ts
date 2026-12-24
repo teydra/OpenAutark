@@ -145,7 +145,7 @@ export class Lane {
     const same = old !== undefined && old.want.sha === want.sha;
     const peers = same ? [...new Set([...old.want.peers, ...want.peers])] : want.peers;
     const known = same && peers.length === old.want.peers.length && (!wire || old.wire?.l === wire.l);
-    if (!same) Object.assign(item, { at: now, tries: 0, next: 0, plain: undefined, size: undefined, failed: undefined, missed: undefined });
+    if (!same) Object.assign(item, { at: now, tries: 0, next: 0, plain: undefined, size: undefined, failed: undefined, missed: undefined, mixed: undefined, prefer: undefined });
     else if (peers.length > item.want.peers.length) {
       if (item.failed && !item.missed && item.want.peers.length === 1) item.missed = [...item.want.peers];
       Object.assign(item, { failed: undefined, tries: 0, next: 0 });
@@ -339,7 +339,8 @@ export class Lane {
     if (!want.sealed && item.have) item.have = (await stat(this.partOf(want)).catch(() => undefined))?.size ?? 0;
     if (item.want.sha !== want.sha) return;
     item.mixed = error instanceof MixedBytes;
-    if (!item.mixed) miss(item, peer);
+    if (item.mixed) item.prefer = peer;
+    else miss(item, peer);
     this.save(item);
     item.next = now + againIn(++item.tries, AGAIN); // pick still lets an untried source through
     this.s.log.info('waiting file not taken', { kind: want.kind, error: errorText(error) });
@@ -383,7 +384,7 @@ export class Lane {
     }
   }
 
-  private save({ want, wire, from, at, since, of, failed, missed, plain }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed, missed, plain } satisfies Kept, this.s.clock.now()); }
+  private save({ want, wire, from, at, since, of, failed, missed, plain, prefer }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed, missed, plain, prefer } satisfies Kept, this.s.clock.now()); }
 
   private partOf(want: Want): string { return path.join(this.dir, nameOf(keyOf(want))); }
 
