@@ -58,6 +58,16 @@ function dateParts(value: string) {
   return { wall, timed: !!h, utc: !!utc, seconds: !!Number(s) };
 }
 
+/** "PT1H30M" in words; what is no such length stays as it stands. */
+export function lengthOf(value: string): string {
+  const match = /^\+?P(?:(\d{1,5})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,5})H)?(?:(\d{1,5})M)?(?:(\d{1,5})S)?)?$/i.exec(value);
+  const words = ['week', 'day', 'hour', 'minute', 'second'].flatMap((unit, i) => {
+    const count = Number(match?.[i + 1] ?? 0);
+    return count ? [count + ' ' + unit + (count === 1 ? '' : 's')] : [];
+  });
+  return words.join(' ') || value;
+}
+
 export function dates(language?: string, local = new Intl.DateTimeFormat().resolvedOptions().timeZone) {
   const cache = new Map<string, Intl.DateTimeFormat>();
   function show(ms: number, kind: 'day' | 'birthday' | 'minute' | 'second', zone = 'UTC') {

@@ -80,6 +80,13 @@ test('contacts and invitations as phones and offices really write them', () => {
   assert.equal(event.rows[0].text, 'Nicol\u00e0\nn@example.invalid');
 });
 
+test('an event that gives its length instead of an end says it in words', () => {
+  const length = (value: string) => read('BEGIN:VEVENT\nSUMMARY:Test\nDTSTART:20260609T160000Z\nDURATION:' + value + '\nEND:VEVENT')[0].rows[1].text;
+  assert.deepEqual(['PT1H30M', 'P1D', 'P2W', 'PT0S', '-PT5M'].map(length), ['1 hour 30 minutes', '1 day', '2 weeks', 'PT0S', '-PT5M']);
+  const [busy] = read('BEGIN:VFREEBUSY\nFREEBUSY:20261202T090000Z/PT2H\nEND:VFREEBUSY');
+  assert.match(busy.rows[0].text, /09:00 · UTC · 2 hours$/);
+});
+
 test('a large list is searchable before formatting any dates or pictures', () => {
   const result = parseCards(examples[4].bytes);
   assert.equal(result.entries.length, 3000);

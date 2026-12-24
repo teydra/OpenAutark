@@ -3,7 +3,7 @@
 
 import { asciiBytes, fromBase64 } from '../mail/letters.ts';
 import { viewByBytes } from '../view-file.ts';
-import { dates } from './dates.ts';
+import { dates, lengthOf } from './dates.ts';
 import { pieces, plain, type Entry, type Field } from './read.ts';
 import { repeats } from './repeat.ts';
 
@@ -109,7 +109,7 @@ function appointment(entry: Entry, get: (name: string) => string, calendar: Retu
   }
   const due = first('DUE');
   if (due) rows.push({ label: 'Due', text: calendar.when(due.value, zone(due)) });
-  if (get('DURATION')) rows.push({ label: 'Duration', text: get('DURATION') });
+  if (get('DURATION')) rows.push({ label: 'Duration', text: lengthOf(get('DURATION')) });
   if (get('LOCATION')) rows.push({ label: 'Location', text: get('LOCATION') });
   for (const f of entry.fields) {
     const text = plain(f.value);
@@ -126,7 +126,7 @@ function appointment(entry: Entry, get: (name: string) => string, calendar: Retu
         const times = text.split(',');
         const shown = times.length <= 64 ? times.map((period) => {
           const [a, b] = period.split('/');
-          return b ? calendar.when(a) + ' – ' + calendar.when(b) : period;
+          return b ? calendar.when(a) + (/^\+?P/i.test(b) ? ' · ' + lengthOf(b) : ' – ' + calendar.when(b)) : period;
         }).join('\n') : text;
         rows.push({ label: f.params.get('FBTYPE') ?? 'Busy', text: shown });
         break;
