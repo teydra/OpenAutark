@@ -5,6 +5,8 @@
 // activity of those agents, their spaces) – each payload seen from the person's perspective (perspective.ts).
 // 18.11.2026: from 'system' only tabs.changed, as the tabs shared with them (rpc-pane.ts sharedPane; 21.11.2026 with their
 // own space 'person:<id>' as their global pane) – and for a CEO agentCore.changed (an agent id: its page reads SYSTEM.md again).
+// 24.12.2026: and their own settings view (perspective.ts personSettings: the company's name and logo, their name and
+// picture) as settings.updated the moment it changed (ownSettingsNews) – never the owner's settings, nor that those moved.
 // Also the rights key of a person's connection
 // (personRights): changed rights close it (rpc/server.ts).
 // F13: a CEO's device hears every company chat it reads (access.ts chatAccess) and their tasks (readsTask), and gets
@@ -23,14 +25,14 @@ import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
-import { viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
+import { personSettings, viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
 import { sharedPane } from './rpc-pane.ts';
 import type { PaneTabs } from '../../shared/api/methods-tabs.ts';
 import type { SplitGroupView } from '../../shared/model/splits.ts';
 import type { SplitService } from '../contracts/splits.ts';
 
 type PersonScope = Extract<ClientScope, { kind: 'person' }>;
-type Services = Pick<RuntimeServices, 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people' | 'org' | 'runs' | 'splits'>>;
+type Services = Pick<RuntimeServices, 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people' | 'org' | 'runs' | 'splits' | 'settings'>>;
 /** What judging a split's run or live work needs: the chats and (B-057) the split service. */
 type ChatsAndSplits = Pick<Services, 'chats' | 'splits'>;
 /** An event frame to send instead of the original one. */
@@ -59,7 +61,7 @@ function access(s: Services, personId: string, id: string) {
 
 /** May a person's device hold a subscription to `topic`? ('chat:<id>' only for a chat they read.) */
 export function personMaySubscribe(s: Services, scope: PersonScope, topic: Topic): boolean {
-  if (topic === 'chats' || topic === 'tasks' || topic === 'org' || topic === 'system') return true; // system: tabs.changed only
+  if (topic === 'chats' || topic === 'tasks' || topic === 'org' || topic === 'system') return true; // system: tabs.changed and their own settings view
   const match = /^chat:(.+)$/.exec(topic);
   return Boolean(match && access(s, scope.personId, match[1]));
 }
@@ -100,6 +102,26 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
     return event === 'space.upserted' ? maySeeSpace(person, (data as Space).id) : visibleAgents(s.db, person)(data as Agent);
   }
   return false;
+}
+
+/** What each open connection of a person last heard of their settings view. */
+const heard = new WeakMap<object, string>();
+
+/**
+ * A person's open app shows the company's name and logo and their own name and picture from their settings view. When
+ * that view is another one than this connection last heard, it gets the new one – so the owner's other settings tell a
+ * member nothing, not even that something moved. The first look (as the connection opens) only remembers; one that does
+ * not listen to 'system' yet hears it as soon as it does.
+ */
+export function ownSettingsNews(s: Services, client: { scope: ClientScope; topics: ReadonlySet<Topic> }): Replacement | undefined {
+  const person = client.scope.kind === 'person' ? personOf(s, client.scope.personId) : undefined;
+  if (!person || !s.settings) return undefined;
+  const data = personSettings(s.settings.get(), person);
+  const now = JSON.stringify(data.profile);
+  const before = heard.get(client);
+  if (before === now || (before !== undefined && !client.topics.has('system'))) return undefined;
+  heard.set(client, now);
+  return before === undefined ? undefined : { event: 'settings.updated', data };
 }
 
 /** A chat a person may no longer see (they left or were removed): its list row becomes 'conversation.removed'. */

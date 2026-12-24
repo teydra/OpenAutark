@@ -51,7 +51,7 @@ import { openWorkOf } from './handlers/org.ts';
 import { OpenWorkLook, stillOpen } from './open-work.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
-import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
+import { ownSettingsNews, personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { HandlerContext, HandlerTable } from './table.ts';
 
@@ -138,7 +138,7 @@ export class RpcServer {
         if (!this.clients.size) this.releaseBus();
       },
     };
-    if (scope.kind === 'person') client.rights = this.rightsOf(scope.personId);
+    if (scope.kind === 'person') { client.rights = this.rightsOf(scope.personId); this.ownSettings(client); }
     this.clients.add(client);
     this.relinked(scope, client.abort.signal);
     this.ensureBus();
@@ -214,7 +214,7 @@ export class RpcServer {
     }
     if (replied || client.closed) return;
     this.send(client, reply);
-    if (before) { this.sendKept(client, before); this.sendOpen(client, before); }
+    if (before) { this.sendKept(client, before); this.sendOpen(client, before); this.ownSettings(client); }
   }
 
   /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
@@ -273,6 +273,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event === 'settings.updated' || event === 'person.upserted') for (const client of this.clients) this.ownSettings(client);
     let topic: Topic;
     if (event === 'run.item') {
       // Run items travel only on the insight stream of their agent (not to every 'org' subscriber).
@@ -367,6 +368,11 @@ export class RpcServer {
       return;
     }
     this.send(client, { event, data: personView(services, client.scope, event, data) });
+  }
+
+  /** A person's own settings view (company name and logo, their name and picture) when it changed (people/events.ts). */
+  private ownSettings(client: Client): void {
+    try { const news = ownSettingsNews(this.deps.services(), client); if (news) this.send(client, news); } catch { /* no people here */ }
   }
 
   /**
