@@ -138,6 +138,10 @@ function setup(t: TestContext, script: { opened?: (root: string, threadId: strin
           child.send({ id: msg.id, result: { thread: { id: threadId } } });
           break;
         case 'thread/unsubscribe': child.send({ id: msg.id, result: { status: 'unsubscribed' } }); break;
+        case 'turn/interrupt':
+          child.send({ id: msg.id, result: {} });
+          child.send({ method: 'turn/completed', params: { threadId, turn: { id: msg.params.turnId, status: 'interrupted' } } });
+          break;
         case 'turn/start': {
           const id = `turn_${++turns}`;
           const tell = (method: string, params: object) => child.send({ method, params: { threadId, turnId: id, ...params } });
@@ -212,6 +216,31 @@ test("codex requests: a recording that takes long to read holds the turn 2 s at 
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(h.records.map(([kind]) => kind), ['engine']);
   assert.equal(reads.length, 1, 'and nobody goes on looking');
+});
+
+test("codex requests: a stopped turn whose end Codex never writes down is over within 2 s with the app's own record; the next message on its thread has its own request", async (t) => {
+  let codex: Recorder | undefined;
+  const stop = new AbortController();
+  let stoppedAt = 0;
+  const h = setup(t, {
+    opened: (root, threadId) => codex = new Recorder(root, threadId),
+    turn: ({ id, done }) => {
+      if (id === 'turn_1') return void setTimeout(() => { stoppedAt = performance.now(); stop.abort(); }, 30);
+      codex!.sent('turn_1', posted('of the stopped turn')); // written down late, on a busy PC
+      codex!.sent(id, posted('next'));
+      done();
+      codex!.ended(id);
+    },
+  });
+  const first = await h.run({ signal: stop.signal });
+  const took = performance.now() - stoppedAt;
+  assert.equal(first.stop, 'interrupted');
+  assert.ok(took < 4_000, `${Math.round(took)} ms`);
+  assert.deepEqual(h.records.map(([kind, body]) => [kind, body.method]), [['engine', 'turn/start']]);
+  h.records.length = 0;
+  assert.equal((await h.run({ session: first.session })).stop, 'done');
+  assert.deepEqual(h.records, [['http', seen('next')]]);
+  assert.deepEqual([h.sent('turn/interrupt'), h.sent('turn/start'), h.sent('thread/resume')], [1, 2, 0]);
 });
 
 test('codex requests: a thread that left the process takes its folder along; one opened again keeps the new one', async (t) => {

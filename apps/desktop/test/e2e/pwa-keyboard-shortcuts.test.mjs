@@ -58,7 +58,9 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
 
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the keyboard is back in the message field');
+  // asserted at the end, so a lost focus leaves the rest checked
+  const focused = await page.evaluate(() => `${document.activeElement?.tagName.toLowerCase()}.${document.activeElement?.className}`);
+  const held = await field.evaluate((el) => el === document.activeElement);
   assert.equal(await field.inputValue(), 'half a sentence');
 
   await page.setViewportSize({ width: 390, height: 780 });
@@ -71,4 +73,5 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   await page.evaluate(() => { location.hash = '#/chats'; });
   await page.locator('.mobile-shell .chat-list .chat-rows').first().waitFor();
   assert.equal(await page.locator('.mobile-shell').getByRole('button', { name: 'New chat' }).count(), 0);
+  assert.equal(held, true, `the keyboard is back in the message field (after Escape it was in ${focused})`);
 });

@@ -16,8 +16,11 @@ import { Icon } from './icons.tsx';
 /** From this width on a panel takes the whole main zone. */
 const WIDE = 640;
 
-interface Entry { wide: boolean; close(): void }
+/** `openers`: who gets the focus back, the nearest first; the ones behind it are for when that one is gone by then. */
+interface Entry { wide: boolean; openers: HTMLElement[]; holds(at: Element): boolean; close(): void }
 const stack = signal<Entry[]>([]);
+/** The openers of the panel that closes right now, until one of them has the focus or the next panel took them over. */
+let returning: HTMLElement[] | undefined;
 const host = signal<HTMLElement | null>(null);
 
 /** True while any panel is open: the shell keeps room for the area; a restart or update waits. */
@@ -61,6 +64,16 @@ export interface PanelProps {
   children: ComponentChildren;
 }
 
+/** Who a panel opening now gives the focus back to. Search closes in the same step in which its entry opens a panel, so its
+ *  field is no place to go back to: behind it stands whoever search itself would have given the focus back to. */
+function openersNow(): HTMLElement[] {
+  const at = document.activeElement as HTMLElement | null;
+  if (at && at !== document.body) return [at, ...(stack.peek().find((entry) => entry.holds(at))?.openers ?? [])];
+  const taken = returning ?? [];
+  returning = undefined;
+  return taken;
+}
+
 function OpenPanel(props: PanelProps) {
   const ref = useRef<HTMLElement>(null);
   const [footer, setFooter] = useState<HTMLElement | null>(null);
@@ -68,8 +81,8 @@ function OpenPanel(props: PanelProps) {
   close.current = props.onClose;
   const wide = (props.width ?? 0) >= WIDE;
   useLayoutEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const entry: Entry = { wide, close: () => close.current() };
+    const openers = openersNow();
+    const entry: Entry = { wide, openers, holds: (at) => !!ref.current?.contains(at), close: () => close.current() };
     stack.value = [...stack.peek(), entry];
     queueMicrotask(() => {
       const panel = ref.current;
@@ -80,7 +93,14 @@ function OpenPanel(props: PanelProps) {
       const panel = ref.current;
       const held = !panel || panel.contains(document.activeElement) || document.activeElement === document.body;
       stack.value = stack.peek().filter((other) => other !== entry);
-      if (held && opener?.isConnected) queueMicrotask(() => opener.focus({ preventScroll: true }));
+      if (!held) return;
+      returning = openers;
+      queueMicrotask(() => {
+        if (returning !== openers) return; // a panel that opened in the same step has them now
+        returning = undefined;
+        const at = document.activeElement;
+        if (!at || at === document.body) openers.find((opener) => opener.isConnected)?.focus({ preventScroll: true });
+      });
     };
   }, []);
   const panel = (

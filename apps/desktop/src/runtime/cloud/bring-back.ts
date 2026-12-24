@@ -1,13 +1,13 @@
 // What a cloud job left behind comes back in pieces: the named files, each checked by its sha256, and a part of its output.
 // Owns: which pieces are asked for, and the size and hash each file is held to. Never: a wait or a message of its own
-// (cloud/jobs.ts asks), and nothing that came back is run or read here.
+// (cloud/calls.ts asks), and nothing that came back is run or read here.
 
 import type { CloudFile, CloudJob } from '../../shared/model/cloud-machine.ts';
 import { about, plain } from './answers.ts';
 import { CloudError } from './channel.ts';
 import type { Transcript } from './claude/transcript.ts';
 import type { JobFiles } from './files.ts';
-import { Closed, ignoreSilence, JobOver, Silent } from './job-faults.ts';
+import { Closed, Halted, ignoreSilence, JobOver, Silent } from './job-faults.ts';
 import { bytesOf, type Marker } from './marker.ts';
 import { getMessage, PIECE_OUT, sha256 } from './messages.ts';
 
@@ -43,9 +43,10 @@ export async function resultsOf(back: Back, job: CloudJob, end: Marker): Promise
   return out;
 }
 
-/** Why a file did not come. A machine started anew before the question ends it with JobOver, one during it with a CloudError without words (cloud/jobs.ts through). */
+/** Why a file did not come. A machine started anew before the question ends it with JobOver, one during it with a CloudError without words (cloud/calls.ts). */
 function problemOf(error: unknown): string {
-  if (error instanceof Silent) return 'the machine did not send it';
+  if (error instanceof Silent) return error.message || 'the machine did not send it';
+  if (error instanceof Halted) return 'the job was stopped';
   if (error instanceof JobOver || (error instanceof CloudError && error.fault === 'gone' && !error.message)) return 'the machine was started anew';
   return error instanceof Error ? error.message : String(error);
 }

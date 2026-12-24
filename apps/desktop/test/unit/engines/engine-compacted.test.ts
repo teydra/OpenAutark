@@ -10,7 +10,7 @@ import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/files.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
+import { account, fakeFinder, fakeSpawn, helpAnswered, testSupervisor, turnInput } from './fakes.ts';
 
 type Compaction = 'item' | 'notification' | undefined;
 
@@ -67,7 +67,9 @@ test('claude: a main-thread system/compact_boundary sets result.compacted; a sub
   assert.equal(parser.state.compacted, true);
 
   let compactNext = false;
-  const { spawn } = fakeSpawn(({ args, child }) => {
+  const { spawn } = fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { args, child } = call;
     const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
     const session = args[at + 1];
     child.onLine = (message) => {
