@@ -13,7 +13,7 @@ import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
 import { CALL_LOST, REPEAT_HINT, spokenMeta } from '../../../src/shared/voice/conversation.ts';
-import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { connectionFailure, LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { ECHO_TAIL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
@@ -29,7 +29,7 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
@@ -66,7 +66,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
         if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
-        if (method === 'calls.live') return { calls: [] };
+        if (method === 'calls.live') return { calls: (options.live ?? []).map((id) => ({ callId: `call_${id}`, conversationId: id, state: 'running' })) };
         return { ok: true };
       }) as PageConversationDeps['rpc']['call'],
       on: ((event: string, listener: (message: Message) => void) => { (event === 'calls.live' ? lists : observers).push(listener); return () => {}; }) as PageConversationDeps['rpc']['on'],
@@ -437,6 +437,65 @@ test('a line the connection loses again and again ends the call in its own words
   assert.equal(f.sends().length, 3, 'twice more, then no longer');
   assert.equal(f.conversation.active, false);
   assert.equal(f.errors.at(-1), CALL_LOST);
+});
+
+test('7.1.13: the link goes away while a conversation starts: it starts once the link is back, with one microphone, one session and its call', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  for (const lost of ['chats.get', 'calls.start']) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost] });
+    const started = f.conversation.start('ch_1').then(() => 'started', (error: unknown) => error);
+    await tick();
+    assert.equal(rpc.status.value, 'closed', `${lost}: it broke under the start`);
+    assert.equal(f.log.filter((entry) => entry === lost).length, 1, `${lost}: nothing goes out while the link is down`);
+    rpc.status.value = 'open';
+    await tick();
+    assert.equal(await started, 'started', lost);
+    assert.equal(f.log.filter((entry) => entry === lost).length, 2, `${lost}: once more`);
+    assert.equal(f.log.filter((entry) => entry === 'microphone').length, 1, lost);
+    assert.deepEqual(f.conversation.chats().map((entry) => entry.conversationId), ['ch_1'], lost);
+    f.conversation.stopAll();
+    await tick();
+    assert.equal(f.calls.find((call) => call.method === 'calls.end')?.params.callId, 'call_ch_1', `${lost}: hanging up ends its call`);
+  }
+});
+
+test('7.1.13: a link that stays away under a start ends it in words the person sees; the call the PC opened for it is left', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const lost of ['chats.get', 'calls.start']) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost], live: lost === 'calls.start' ? ['ch_1'] : [] });
+    let failed: unknown = null;
+    void f.conversation.start('ch_1').catch((error: unknown) => { failed = error; });
+    await tick();
+    t.mock.timers.tick(DROP_GRACE_MS);
+    await tick();
+    assert.equal(f.conversation.active, false, lost);
+    assert.ok(f.log.includes('microphone closed'), lost);
+    const said = [f.errors.at(-1), failed instanceof Error && failed.name !== 'ConversationCancelled' ? failed.message : undefined].filter(Boolean);
+    assert.equal(said.length, 1, `${lost}: one sentence: ${said.join(' | ')}`);
+    assert.equal(connectionFailure(new Error(said[0])), null, `${lost}: one the toasts show`);
+    rpc.status.value = 'open';
+    await tick();
+    assert.equal(f.log.filter((entry) => entry === lost).length, 1, `${lost}: nothing starts late`);
+    assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params.callId), lost === 'calls.start' ? ['call_ch_1'] : [], lost);
+  }
+});
+
+test('7.1.13: hung up while the link is away under its start: no session when it is back, and its call is left', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  rpc.status.value = 'open';
+  const f = setup({ lost: ['calls.start'], live: ['ch_1'] });
+  const started = assert.rejects(f.conversation.start('ch_1'), { name: 'ConversationCancelled' });
+  await tick();
+  f.conversation.stop('ch_1');
+  rpc.status.value = 'open';
+  await started;
+  await tick();
+  assert.equal(f.conversation.active, false);
+  assert.equal(f.log.filter((entry) => entry === 'calls.start').length, 1);
+  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params.callId), ['call_ch_1']);
 });
 
 test('ending while the chat is looked up starts nothing: no session, held topic or listening view is left behind', async () => {
