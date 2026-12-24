@@ -93,6 +93,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
+import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
@@ -621,6 +622,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
+            case "call.hungUp": DotCall.PHONE.hungUp(text(in, "chat")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), in.optBoolean("starting"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;

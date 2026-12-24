@@ -25,6 +25,7 @@ import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
+import { sendNative } from '../../pwa/native-port.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
@@ -35,7 +36,7 @@ import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
-import { cancelStart, sameTurn, startsNow } from './start-turn.ts';
+import { cancelStart, sameTurn, startingChat, startsNow } from './start-turn.ts';
 import { silentTrack } from './quiet-line.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
@@ -412,6 +413,9 @@ function clear(): void {
 
 /** The person hangs up: this device's live or realtime voice ends, and a start still on its way no longer counts. With `conversationId` only that chat's. */
 export function stopRealtime(conversationId?: string): void {
+  // Tell Android before voice.live goes off. Without this, the bubble retries a quiet start on an intentional End.
+  const ending = conversationId ?? startingChat.peek() ?? realtimeChat.peek() ?? voiceSessions.peek().find((chat) => chat.phase === 'starting')?.conversationId;
+  if (ending && (startsNow(ending) || talking(ending))) sendNative({ t: 'call.hungUp', chat: ending });
   cancelStart(conversationId); // the chat shown may be the last call's, while another chat's start is on its way
   if (conversationId !== undefined && realtimeChat.peek() !== conversationId) return;
   const call = current;
