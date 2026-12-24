@@ -14,9 +14,18 @@ import { sameStay } from './stay.ts';
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
 export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
+// A phone changes channels without changing its RPC connection. Keep its process marker in memory only, even when
+// the call has not started yet. An older app and other callers have none: their redial works as before (3.1.237).
+const phoneRuns = new WeakMap<AbortSignal, string>();
+export function relinkLegs(legs: Member[], signal: AbortSignal, run?: string): void {
+  if (run) phoneRuns.set(signal, run);
+  for (const leg of legs) leg.relink?.(signal);
+}
+
 /** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. A phone's link is redialed whenever its app probes it: the new connection (CallLog.relinked) or the next request into the call takes the leg up again, so a silent call holds too. */
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
   let bound = signal;
+  let run = signal && phoneRuns.get(signal);
   let timer: unknown;
   let spare: AbortSignal | undefined; // the device's newest other connection: on a network change it comes up before the old one is found dead
   const stop = () => { if (timer !== undefined) { timers.clear(timer); timer = undefined; } };
@@ -24,13 +33,14 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
     stop();
     if (device.personId === undefined) return leave();
     const next = spare; spare = undefined;
-    if (next !== undefined && !next.aborted) return back(next);
+    if (next && !next.aborted && (!run || phoneRuns.get(next) === run)) return back(next);
     timer = timers.set(() => { timer = undefined; leave(); }, DROP_GRACE_MS);
   };
   bound?.addEventListener('abort', drop, { once: true });
   const back = (next?: AbortSignal) => {
     stop();
-    if (next === spare) spare = undefined;
+    run = next && phoneRuns.get(next);
+    if (next === spare || (spare && run && phoneRuns.get(spare) !== run)) spare = undefined;
     if (next === bound) return;
     bound?.removeEventListener('abort', drop);
     bound = next;
@@ -42,7 +52,28 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
     off: () => { bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
     back,
     /** A new connection of the device comes up: a leg that waits out its grace goes on with it; a leg whose connection is alive keeps it as its spare. */
-    relink: (next) => { if (next.aborted || next === bound) return; if (timer !== undefined) back(next); else spare = next; },
+    relink: (next) => {
+      if (next.aborted) return;
+      const incoming = phoneRuns.get(next);
+      if (next === bound) {
+        if (!run) run = incoming;
+        if (incoming && incoming !== run) {
+          // A fresh Android process on an overlapping channel. Its service alone cannot speak for the old page.
+          bound.removeEventListener('abort', drop);
+          bound = spare = undefined;
+          drop();
+        }
+        return;
+      }
+      // An attachment precedes its marker: neither that bare attachment nor a different process rescues a
+      // tagged leg. A real Join goes through back(), cancels the grace and binds the new stay instead.
+      if (run && incoming !== run) {
+        if (next === spare) spare = undefined;
+        return;
+      }
+      if (timer !== undefined) back(next);
+      else spare = next;
+    },
   };
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
