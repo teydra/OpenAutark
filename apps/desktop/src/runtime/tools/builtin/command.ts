@@ -305,7 +305,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const parts = ShellOutput.sofar(streams, redact, starts, 'running', silent);
     return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
   };
-  limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => (open[index] ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
+  limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => ((limit.log ? open[index] : stream.waits(redact, starts)) ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
   const cut = () => { timedOut = true; abort(); };
   const arm = () => {
     clearTimeout(timer);

@@ -59,7 +59,7 @@ import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, En
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
-import { ClaudeStatus } from './status.ts';
+import { ClaudeStatus, NO_CLI_CRON } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
 import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText, unheardLine } from '../shared.ts';
@@ -168,7 +168,7 @@ export class ClaudeEngine implements Engine {
 
   /** The CLI's `--help` (lean.ts CliFlags); one that did not come whole is no answer. */
   private async help(exe: Executable, timeoutMs: number): Promise<string> {
-    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
+    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: { ...(this.deps.env ?? process.env), ...NO_CLI_CRON }, cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
     if (help.timedOut || help.code !== 0) throw new Error('claude --help did not answer');
     return help.stdout;
   }
