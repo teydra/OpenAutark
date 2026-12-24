@@ -13,7 +13,7 @@ import { SealedTalk, type Word } from '../../../src/runtime/person/join/sealed.t
 import { goneOf, saysOut } from '../../../src/runtime/person/join/told.ts';
 import { Tries } from '../../../src/runtime/person/join/tries.ts';
 import { verify } from '../../../src/runtime/person/own.ts';
-import { cheat, clockOf, comes, deskOf, ended, first, holds, others, someKey, talks, word, type DeskRig } from './join-rig.ts';
+import { asks, cheat, clockOf, comes, deskOf, ended, first, holds, others, someKey, talks, word, type DeskRig } from './join-rig.ts';
 import { until } from './homes.ts';
 import { joins, pc, removes } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
@@ -270,8 +270,106 @@ test('a scanned code of somebody else who stands behind the number is not enough
   const one = asking(t, { to: codeOf(rig, new Uint8Array(16).fill(9)) });
   one.request.add(rig.found());
   one.request.complete();
-  assert.equal((await one.stop()).stop, 'nobody');
+  assert.equal((await one.stop()).stop, 'scan', 'a code that is over: scan the one that stands there now');
   assert.equal(rig.desk.state(), undefined);
+});
+
+/** Somebody carries the words between a new device and `rig`: he has the first ones and passes them on when he likes. */
+function carrier(rig: DeskRig) {
+  const [mine, his] = talks();
+  let theirs: Awaited<ReturnType<Found['ask']>> | undefined;
+  let kept: Parameters<Found['ask']> | undefined;
+  const found: Found = { person: rig.found().person, ask: async (...words) => { kept = words; return mine; } };
+  return {
+    found,
+    asked: () => until('it was asked', () => kept),
+    pass: async () => {
+      const passed = theirs = await rig.found().ask(...kept!);
+      passed.hear({ word: (one) => his.say(one), end: (code) => his.end(code) });
+      his.hear({ word: (one) => passed.say(one), end: (code) => passed.end(code) });
+    },
+    say: (one: string) => his.say(one),
+    /** The old device hears that it is over, the new one nothing. */
+    cut: () => theirs!.end(),
+  };
+}
+const calm = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+test('a scan that is said to be asked and is held back shows no digits, and half a minute later the code is to be scanned again', async (t) => {
+  const rig = await first(t);
+  const held = carrier(rig);
+  const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
+  one.request.add(held.found);
+  one.request.complete();
+  await held.asked();
+  await calm();
+  assert.equal(one.request.shown, undefined);
+  one.time.run(29_999);
+  await calm();
+  assert.deepEqual([one.request.shown, one.over()], [undefined, undefined]);
+  one.time.run(1);
+  assert.deepEqual(await one.stop(), { stop: 'scan' });
+});
+
+test('a scan that was passed on and then cut off: its digits stand there, and the old device tries them against nobody', async (t) => {
+  const rig = await first(t);
+  const held = carrier(rig);
+  const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
+  one.request.add(held.found);
+  await held.asked();
+  await held.pass();
+  const digits = await one.digits();
+  assert.equal(one.request.shown!.until, one.time.at + 5 * MINUTE, 'five minutes from here');
+  const strangers = [await asks(rig, { digits }), await asks(rig, { digits: others(digits) })];
+  held.cut();
+  await holds(rig, 2);
+  assert.deepEqual(await rig.desk.enter(digits), { no: 'scan' });
+  rig.desk.openCode();
+  assert.deepEqual(await rig.desk.enter(digits), { no: 'scan' });
+  await calm();
+  assert.deepEqual(strangers.map(({ words, over }) => [words, over]), [[[], false], [[], false]]);
+});
+
+test('what does not come from the scanned device itself shows no digits', async (t) => {
+  const rig = await first(t);
+  const held = carrier(rig);
+  const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
+  one.request.add(held.found);
+  await held.asked();
+  held.say('{"t":"here"}'); // whoever carries it can write this, and cannot seal it
+  await calm();
+  assert.equal(one.request.shown, undefined);
+  one.request.complete();
+  assert.equal((await one.stop()).stop, 'scan');
+});
+
+test('the word that a scan is held counts once and only for a scan: a second one does not make the digits stand longer', async (t) => {
+  const rig = await first(t);
+  const own = await cheat(rig.root, { key: rig.pc.me });
+  const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
+  one.request.add(own.found);
+  one.request.complete();
+  await until('it was asked', () => own.asked());
+  await calm();
+  own.talk().say({ t: 'here' });
+  await one.digits();
+  const stands = one.request.shown!.until;
+  one.time.run(4 * MINUTE);
+  own.talk().say({ t: 'here' });
+  await calm();
+  assert.equal(one.request.shown!.until, stands);
+  one.time.run(MINUTE);
+  assert.equal((await one.stop()).stop, 'late');
+
+  const typed = asking(t);
+  const other = await cheat(someKey());
+  typed.request.add(other.found);
+  await typed.digits();
+  const before = typed.request.shown!.until;
+  typed.time.run(MINUTE);
+  other.talk().say({ t: 'here' });
+  await calm();
+  assert.equal(typed.request.shown!.until, before);
 });
 
 test('one request has one pair of digits for all, and the next one has its own', async (t) => {
