@@ -36,7 +36,7 @@ const NAMES = {
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
-// Whether the DMG is stored is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
+// Whether the release has the DMG is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
 // /get/mac-zip is always the ZIP. Button, install steps, hash command and llms.txt follow this one value, and
 // release-check.mjs stops the build when worker/release-map.mjs does not match it.
 export const MAC_DOWNLOAD = 'dmg';
@@ -130,10 +130,10 @@ export const platforms = [
 ];
 export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: 'Phone' }];
 
-// The site's own stable file addresses: /get/<id> redirects (vercel.json, plus a small page for other
-// hosts) to the release channel above, so when the repository changes, links in posts, in the app and in
-// search results keep working. The older /download/<id> addresses keep working too: windows, mac, linux
-// and android are the platform pages now, checksums still redirects to the file.
+// The site's own stable file addresses: /get/<id> redirects to the reviewed file in its GitHub release
+// (file-links.mjs), so when the repository changes, links in posts, in the app and in search results keep
+// working. The older /download/<id> addresses keep working too: windows, mac, linux and android are the
+// platform pages now, checksums still redirects to the file.
 export const downloads = [
   ...platforms.filter((p) => p.file).map(({ id, os, detail, file }) => ({ id, os: id === 'linux' ? 'Linux (AppImage)' : os, detail: id === 'linux' ? 'x64 · AppImage' : detail, file, path: `get/${id}` })),
   { id: 'mac-zip', os: 'macOS (ZIP)', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, page: 'mac', path: 'get/mac-zip' },
