@@ -87,8 +87,8 @@ silent() {
     --predicate 'process == "liveactivitiesd" AND eventMessage CONTAINS "as stale"' > "$OUT/silent.log" 2>&1 || true
   grep -a 'activity as stale' "$OUT/silent.log" | cut -c1-200 | sed 's/^/SILENT /' || { echo "error: iOS did not mark the activity of the closed Autark as old"; return 1; }
   xcrun simctl terminate "$UDID" "$over" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(en)" -AppleLocale en_US > /dev/null || { echo "error: Autark did not start again"; return 1; }
-  sleep 15
+  xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(en)" -AppleLocale en_US > /dev/null || { sleep 5; xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(en)" -AppleLocale en_US > /dev/null; } || { echo "error: Autark did not start again"; return 1; }
+  sleep 45 # a start takes up to half a minute on a busy Mac
   xcrun simctl io "$UDID" screenshot "$OUT/silent-back.png" > /dev/null 2>&1 || true
   start app:net.whatsapp.WhatsApp "$OUT/after.json" keep || { echo "error: no answer from the start after that"; return 1; }
   read -r _ _ _ _ found states < "$OUT/after.json.live" || true
