@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { claudeAccount as bareAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
 import { tick, type SpawnCall } from './fakes.ts';
 import { readTry } from '../../../src/runtime/engines/claude/tries.ts';
+import { limitViews } from '../../../src/runtime/accounts/limits.ts';
 import { CLAUDE_MODELS, newerKnown } from '../../../src/runtime/engines/claude/models.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -170,6 +171,29 @@ test('a yes outlives a restart, is asked again after a week, and a no then takes
   await until(() => again.told.length > 0, 400);
   again.later();
   assert.ok(!(await again.list()).includes(OPUS));
+});
+
+test('a window the probe saw used up counts, also when a turn has reported another window since', async () => {
+  const DAY = 24 * 60 * 60_000;
+  const used = (weeklyPercent: number) => ({ subscription_type: 'max', rate_limits_available: true, rate_limits: { five_hour: { utilization: 25, resets_at: new Date(NOW + DAY / 8).toISOString() }, seven_day: { utilization: weeklyPercent, resets_at: new Date(NOW + DAY).toISOString() } } });
+  // the week as it stood ten minutes ago, the five hours as a turn just reported them
+  const limits = { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 30, resetsAt: NOW + DAY / 8 }, weekly(95, NOW + DAY)], readAt: NOW + 30_000 };
+  for (const [weeklyPercent, tried] of [[100, []], [96, [OPUS, SONNET]]] as const) {
+    const s = setup((model) => [yes(model)], { script: { usage: used(weeklyPercent) } });
+    await s.list(claudeAccount({ limits }));
+    await s.settle();
+    assert.deepEqual(s.tried(), tried, `week at ${weeklyPercent} %`);
+  }
+});
+
+test('limitViews: a reading as old as the stored limits takes back no extra usage, a newer one stands alone', () => {
+  const stored = { windows: [weekly(20, NOW + 60_000)], readAt: NOW, overageUntil: NOW + 60_000 };
+  const reading = (readAt: number) => ({ windows: [weekly(40, NOW + 60_000)], readAt });
+  assert.deepEqual(limitViews(stored, undefined), [stored]);
+  assert.deepEqual(limitViews(undefined, reading(NOW)), [reading(NOW)]);
+  assert.deepEqual(limitViews(stored, reading(NOW)), [stored, reading(NOW)]);
+  assert.deepEqual(limitViews(stored, reading(NOW - 1)), [stored, reading(NOW - 1)]);
+  assert.deepEqual(limitViews(stored, reading(NOW + 1)), [reading(NOW + 1)]);
 });
 
 test('a yes on one account says nothing about another', async () => {

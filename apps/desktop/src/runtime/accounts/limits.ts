@@ -299,8 +299,11 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   return { windows: [...byName.values()], readAt: next.readAt, ...(observed.size ? { accountWideReadAt: Object.fromEntries(observed) } : {}), ...(next.stale ? { stale: true } : {}), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }
 
-/** What is known now of an account whose stored limits and a separate reading (a probe's, minutes old when it was cached) are both
- *  at hand: a reading older than the stored limits says nothing new, so it never takes back what a turn reported since. */
-export function newerLimits(stored: AccountLimits | undefined, reading: AccountLimits | undefined): AccountLimits | undefined {
-  return !reading || (stored && stored.readAt > reading.readAt) ? stored : mergeLimits(stored, reading);
+/** What may hold now of an account whose stored limits and a separate reading (a probe's, up to a minute old when it was cached)
+ *  are both at hand. An older reading takes back nothing a turn reported since; a turn's report names one window only, so the
+ *  other windows of the stored limits can be older than the reading. Then both views count: free of cost is what is free on each. */
+export function limitViews(stored: AccountLimits | undefined, reading: AccountLimits | undefined): Array<AccountLimits | undefined> {
+  if (!reading) return [stored];
+  const joined = mergeLimits(stored, reading);
+  return stored && stored.readAt >= reading.readAt ? [stored, joined] : [joined];
 }
