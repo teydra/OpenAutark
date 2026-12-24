@@ -34,8 +34,8 @@ function folder(): string {
   return dir;
 }
 
-async function start(dir: string, key?: Buffer, more: { start?: 'join' } = {}) {
-  const options = { dataDir: dir, resourcesDir: dir, workspaceDir: path.join(dir, 'workspace'), staticDir: dir, version: 'test', launchToken: 'test', fakeEngine: true, port: 0, relay: '', peer: 'self' as const };
+async function start(dir: string, key?: Buffer, more: { start?: 'join' } = {}, peer: 'self' | 'off' | 'lan' = 'self') {
+  const options = { dataDir: dir, resourcesDir: dir, workspaceDir: path.join(dir, 'workspace'), staticDir: dir, version: 'test', launchToken: 'test', fakeEngine: true, port: 0, relay: '', peer };
   const runtime = await createRuntime({ ...options, host: createNodeHost({ ...options, ...(key ? { key } : {}), ...more }) });
   const s = runtime.services;
   return { runtime, s, remote: runtime.network.extras.remote, peer: runtime.network.peer, kv: new KvRepo(s.db), stop: () => runtime.shutdown('quit') };
@@ -178,6 +178,27 @@ test('a folder that holds a company made another way is refused before the start
   await running.stop();
   running = undefined;
   assert.throws(() => checkOwnFolder(dir), ELSEWHERE);
+});
+
+test('it never offers to relay a meeting of the company, though the setting says lan there too; a PC with that setting does', { timeout: 90_000 }, async (t) => {
+  // A test profile relays at this address alone, and an offer opens nothing.
+  const relay = process.env.WORKFORCE_TEST_RELAY;
+  Object.assign(process.env, { WORKFORCE_TEST_DATA: 'own-company', WORKFORCE_TEST_RELAY: '127.0.0.1' });
+  t.after(() => {
+    delete process.env.WORKFORCE_TEST_DATA;
+    if (relay === undefined) delete process.env.WORKFORCE_TEST_RELAY; else process.env.WORKFORCE_TEST_RELAY = relay;
+  });
+  const offer = async (peer: 'self' | 'off' | 'lan') => {
+    const dir = folder();
+    const running = await start(dir, undefined, {}, peer);
+    try {
+      const { devices, settings } = running.s;
+      assert.equal(settings.get().devices.peer, 'lan');
+      return await devices.call(devices.self().id, 'calls.relay', { op: 'offer' }) as { no?: string };
+    } finally { await running.stop(); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+  };
+  assert.equal((await offer('lan')).no, undefined);
+  for (const peer of ['self', 'off'] as const) assert.deepEqual(await offer(peer), { no: 'off' }, peer);
 });
 
 test('a key that comes late ends the start with a sentence, a key that does not open says so', async (t) => {
