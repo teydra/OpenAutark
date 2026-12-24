@@ -142,9 +142,10 @@ export class Desk {
     this.#forgetCode();
     const value = new Uint8Array(randomBytes(SCAN_BYTES));
     this.#code = { value };
-    this.#deps.tries.loud();
     this.#wrong = 0;
-    this.#deps.events.changed();
+    const { quiet } = this;
+    this.#deps.tries.loud();
+    if (quiet) this.#deps.events.changed(); // told only then: a screen that asks again at every change would ask for ever
     return { ...place, value: value.slice() };
   }
 

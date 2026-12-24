@@ -80,6 +80,8 @@ export class MyIdService {
   /** Who began that request, and who typed digits here last. */
   #joins: Press | undefined;
   #types: Press | undefined;
+  /** Counts connect, again and cancel: what still waits for its turn is overtaken by the next of them. */
+  #asked = 0;
   #sealed: 'sealed' | 'copied' | undefined;
   #sealedAt = 0;
   #busy = false;
@@ -199,13 +201,16 @@ export class MyIdService {
   // ---------------------------------------------------------------- joining
 
   /** This device asks to join the My ID typed or scanned. It comes back at once; the digits and the rest show in `get`. */
-  join(to: Target, { instead = false }: { instead?: boolean }, press: Press): Promise<void> {
-    return this.#next(async () => {
-      onlyAPress(press);
+  async join(to: Target, { instead = false }: { instead?: boolean }, press: Press): Promise<void> {
+    onlyAPress(press);
+    const mine = ++this.#asked;
+    await this.#next(async () => {
+      if (mine !== this.#asked) return;
       const { is, root } = this.#look();
       if (is === 'newer') throw newer();
       if (is === 'in' && !this.#sealed) {
         const own = root && await personNumberOf(await longOf(root));
+        if (mine !== this.#asked) return;
         if (own === ('number' in to ? to.number : to.code.number)) throw new WorkforceError('conflict', 'This device is in this My ID already.');
         if (!instead) throw new WorkforceError('conflict', 'This device already has a My ID.');
       }
@@ -215,16 +220,19 @@ export class MyIdService {
   }
 
   /** "New numbers", or once more for a list that never came. */
-  joinAgain(press: Press): Promise<void> {
-    return this.#next(async () => {
-      onlyAPress(press);
+  async joinAgain(press: Press): Promise<void> {
+    onlyAPress(press);
+    const mine = ++this.#asked;
+    await this.#next(async () => {
+      if (mine !== this.#asked) return;
       this.#joins = press;
       const { joining } = this.#look();
       if (joining?.by) await this.#joining.run.resume(joining); else await this.#joining.run.again();
     });
   }
 
-  joinCancel(press: Press): void { onlyAPress(press); this.#joining.run.cancel(); }
+  /** Also what has not begun yet, because it waits for its turn or for the key. */
+  joinCancel(press: Press): void { onlyAPress(press); this.#asked++; this.#joining.run.cancel(); }
 
   /** Two digits a new device shows, 0-9 (the field turns other scripts' digits into these). */
   async enter(digits: string, press: Press): Promise<Entered> {
