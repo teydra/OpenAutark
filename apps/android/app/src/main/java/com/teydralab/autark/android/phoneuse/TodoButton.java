@@ -1219,14 +1219,30 @@ final class TodoButton {
         overWords.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE); // as the editor breaks its lines
         overWords.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         overWords.setText(draft);
-        overWords.setOnClickListener(v -> inWindow(() -> {
-            if (activity == null || field == null || busy) { windowWanted = false; settleSoon(); return; }
-            activity.focusOnOpen(field);
-            if (Build.VERSION.SDK_INT < 30) field.callOnClick(); // no keyboard insets there (addEditor)
-        }));
+        overWords.setOnClickListener(v -> openEditor(-1));
+        // The finger landed on a stand-in. Its gesture stays with that window, even after the real editor opens.
+        android.graphics.PointF down = new android.graphics.PointF();
+        overWords.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) down.set(event.getX(), event.getY());
+            return false;
+        });
+        overWords.setOnLongClickListener(v -> {
+            openEditor(((TextView) v).getOffsetForPosition(down.x, down.y));
+            return true;
+        });
         editorSlot.addView(overWords, new FrameLayout.LayoutParams(-1, -2));
         next.hold(panel);
         root.addView(next, new FrameLayout.LayoutParams(-1, -2));
+    }
+
+    /** A tap resumes at the saved caret. A hold belongs to the word under the finger, even if the keyboard moves it. */
+    private void openEditor(int held) {
+        inWindow(() -> {
+            if (activity == null || field == null || busy) { windowWanted = false; settleSoon(); return; }
+            if (held >= 0) activity.holdOnOpen(field, held);
+            activity.focusOnOpen(field);
+            if (Build.VERSION.SDK_INT < 30) field.callOnClick(); // no keyboard insets there (addEditor)
+        });
     }
 
     private void dropLeft() {

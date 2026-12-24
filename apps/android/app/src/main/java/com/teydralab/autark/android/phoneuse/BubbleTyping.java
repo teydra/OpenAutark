@@ -217,6 +217,31 @@ public final class BubbleTyping extends Activity {
     /** The reply line opens for immediate typing. The task panel waits for a tap. */
     void focusOnOpen(EditText editor) { focusOnOpen = editor; }
 
+    /** Hand a hold in the stand-in to Android's editor. It needs the down position to choose the word or show
+     *  insertion actions. Only this view sees the gesture; no touch goes to the app behind it. */
+    void holdOnOpen(EditText editor, int offset) {
+        int at = Math.min(offset, editor.length());
+        editor.setSelection(at);
+        whenFocused(() -> editor.post(() -> {
+            if (open != this || !editor.hasWindowFocus() || !editor.isEnabled() || editor.getSelectionEnd() != at) return;
+            android.text.Layout layout = editor.getLayout();
+            if (layout == null) return;
+            int row = layout.getLineForOffset(at);
+            float x = editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(at) - editor.getScrollX();
+            float y = editor.getTotalPaddingTop() + (layout.getLineTop(row) + layout.getLineBottom(row)) / 2f - editor.getScrollY();
+            long now = SystemClock.uptimeMillis();
+            MotionEvent touch = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+            try {
+                touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                editor.dispatchTouchEvent(touch);
+                editor.cancelLongPress();
+                editor.performLongClick(x, y);
+                touch.setAction(MotionEvent.ACTION_UP);
+                editor.dispatchTouchEvent(touch);
+            } finally { touch.recycle(); }
+        }));
+    }
+
     /** Android shows the clipboard only to the window with the focus, which a new window gets a moment later (or, on some
      *  screens, never: then it goes on without). */
     void whenFocused(Runnable then) {
@@ -367,6 +392,11 @@ public final class BubbleTyping extends Activity {
     EditText editor() {
         // Android 10 and older give no keyboard insets: TodoButton.watchKeyboard sees the keyboard go however it closes.
         EditText input = new EditText(this);
+        // TodoButton measures the panel before the window is attached. At that first text layout Android
+        // finds no window for selection handles and leaves them disabled. Show the cursor after attachment
+        // so EditText checks the real window and enables its own handles and editing menu.
+        input.setCursorVisible(false);
+        input.post(() -> input.setCursorVisible(true));
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
