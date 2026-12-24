@@ -64,8 +64,9 @@ import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
 import { ClaudeTries, type TriesHost } from './tries.ts';
-import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText, unheardLine } from '../shared.ts';
+import { ERR, HUB_SERVER, earlierText, sameFolder, declinedError } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
+import { userContent } from './content.ts';
 import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
@@ -238,7 +239,7 @@ export class ClaudeEngine implements Engine {
       if (historyFile) await this.files.writeFile(historyFile, transcript!);
       args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])]
         : [...(historyFile ? ['--resume', historyFile, '--fork-session'] : []), '--session-id', sessionId]));
-      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await this.content(input)];
+      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await userContent(this.files, input)];
       if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = security ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
@@ -309,7 +310,7 @@ export class ClaudeEngine implements Engine {
     if (ref && !this.kept.has(ref)) return { text: '', stop: 'error', error: KEPT_GONE };
     ref ??= await this.startKept(exe, input);
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
-    const line = await this.kept.say(ref, await this.content(input), emit, input.signal, input.beforeDispatch);
+    const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch);
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
@@ -405,30 +406,6 @@ export class ClaudeEngine implements Engine {
     let windows = this.windows.get(accountId);
     if (!windows) this.windows.set(accountId, windows = new Map());
     rememberWindows(windows, reported);
-  }
-
-  /**
-   * The user message: a standing update first, marked as the system's (shared.ts standingText – Claude Code's stream-json input
-   * takes only user lines: 2.1.352 answers a role "system" with "Expected message role 'user', got 'system'" and drops a line of
-   * type "system", tried 20.12.2026), then the live context block, then the turn's input (text, images, files).
-   */
-  private async content(input: EngineTurnInput): Promise<Array<Record<string, unknown>>> {
-    const out: Array<Record<string, unknown>> = [];
-    const standing = standingText(input.system.standing);
-    if (standing) out.push({ type: 'text', text: standing });
-    const context = contextText(input.system.volatile);
-    if (context) out.push({ type: 'text', text: context });
-    for (const item of input.input) {
-      if (item.type === 'text') out.push({ type: 'text', text: item.text });
-      else if (item.type === 'image') {
-        try {
-          const data = Buffer.from(await this.files.readFile(item.path)).toString('base64');
-          out.push({ type: 'image', source: { type: 'base64', media_type: item.mime, data } });
-        } catch { out.push({ type: 'text', text: `[image unavailable: ${path.basename(item.path)}]` }); }
-      } else out.push({ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item) }); // 2.1.84: a recording with its words
-    }
-    if (!out.length) out.push({ type: 'text', text: '(continue)' });
-    return out;
   }
 
   /**
