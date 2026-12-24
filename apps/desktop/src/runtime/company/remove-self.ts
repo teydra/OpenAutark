@@ -9,6 +9,7 @@
 // Owns: the request, its answer and whom to ask. Never: signs, sets the mark, or decides who may ask here (rpc/handlers/devices.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
+import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -46,7 +47,7 @@ export class RemoveSelf {
   constructor(deps: RemoveSelfDeps) {
     this.deps = deps;
     this.repo = new DevicesRepo(deps.s.db);
-    deps.mesh.register(REMOVE_ME_METHOD, async (_params, from) => this.asked(from), ['ceo', 'employee', 'employer']);
+    deps.mesh.register(REMOVE_ME_METHOD, async (_params, from) => this.asked(from), EVERY_LINK);
   }
 
   /** A linked PC asks to be removed. */
