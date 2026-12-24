@@ -299,7 +299,7 @@ final class PersonSpeakerTests: XCTestCase {
         let key = try b.speaker.newKey()
         let sig = try b.speaker.joinBy(root: try a.root, by: try a.me, join: join).get()
         let before = a.place.files
-        let nothing = try found(PersonSignature(String(repeating: "A", count: 86)))
+        let nothing = person("X").sign("something else")
         XCTAssertEqual(try a.speaker.letIn(key, join: String(repeating: "k", count: 22), sig: sig), .refused)
         XCTAssertEqual(try a.speaker.letIn(key, join: join, sig: nothing), .refused)
         XCTAssertEqual(try a.speaker.letIn(person("X").key, join: join, sig: sig), .refused)

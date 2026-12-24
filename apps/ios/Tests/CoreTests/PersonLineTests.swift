@@ -305,7 +305,7 @@ final class PersonLineTests: XCTestCase {
         XCTAssertTrue(try a.phone.entries.contains(held))
         XCTAssertEqual(a.changed, 1, "what was new is passed on all the same")
         XCTAssertNil(a.notes.read().cards[key], "and nothing beside such a list counts")
-        XCTAssertEqual(a.patience.left(key, out: false), PersonPatience.first)
+        XCTAssertEqual(a.patience.left(key, out: false), PersonPatience.first - Double(PersonTurns.pause), "the pause after the turn is over already")
     }
 
     func testARecordThatCannotBeWrittenEndsTheLineAndTheNextOneBringsItAgain() throws {
@@ -317,7 +317,7 @@ final class PersonLineTests: XCTestCase {
         try connect(a, b)
         XCTAssertTrue(b.wire.closed)
         XCTAssertEqual(try b.phone.there.count, 2)
-        XCTAssertEqual(b.patience.left(try a.phone.me, out: false), PersonPatience.first)
+        XCTAssertEqual(b.patience.left(try a.phone.me, out: false), PersonPatience.first - Double(PersonTurns.pause))
         b.phone.place.full = false
         b.time.at += Int64(PersonPatience.first)
         try connect(a, b)
