@@ -128,7 +128,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     });
     if (!deps.demo) this.signers.recover(this.repo.list());
     this.removed = new RemovedLogins({
-      db: deps.db, app: deps.demo ? undefined : deps.app, numbers: deps.numbers, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); },
+      db: deps.db, app: deps.demo ? undefined : deps.app, numbers: deps.numbers, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); }, move: async (id) => { await this.forSignIn(id, {}); void this.monitor.checkNow(id); },
       env: () => this.env(), homeDir: () => deps.homeDir ?? os.homedir(), now: () => this.now(), log: deps.log, call: deps.callCompany,
     });
     this.acp = new AcpPlans({
@@ -154,7 +154,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       this.checking = true;
     }
     const twins = new Twins({
-      list: () => this.repo.list(), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
+      list: () => this.repo.list().filter((account) => this.homes.itself(account) === account), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
       forget: (twin, keep) => this.forget(twin, { twinOf: keep }), move: (id, home) => { this.save({ ...this.require(id), home }); },
     });
     twins.merge(); // an installation from before may hold them already
@@ -341,7 +341,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
     if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
-      try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
+      try { withdrawHome(this.deps.app, this.homes.itself(account).home!); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
     }
     this.forget(account, options);
     if (everywhere) await this.removed.spread([account]).then(() => void this.otherPcs?.tellRemoved());
@@ -352,7 +352,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
     // detection must not add it back; a twin's login is the kept row's
-    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
+    this.dismissed.addAccount(this.homes.itself(account), twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 

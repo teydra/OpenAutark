@@ -21,7 +21,8 @@
 // goes to the others too (kind.ts Written `left`).
 // With it travels which workspace a Claude Code login is for (two plans of one address stay two, accounts/removed-logins.ts:
 // a login of another account id goes only into the plan of its own workspace, and never says whose that plan is; a plan
-// whose home here was found by its address alone leaves it when its login is not the one there, accounts/address-home.ts)
+// whose home here was found by its address alone leaves it when its login is not the one there, accounts/address-home.ts;
+// a login this person's home of another company here has already is that home's, and the plan moves into it)
 // and which device it was signed in on, so a plan somebody else shares is never taken for the person's own; one
 // that comes while a sign-in to its plan runs here waits for that one's end (accounts/signer.ts).
 // Owns: reading and writing these files as units. Never: logs, journals or returns their content, or shows them to an
@@ -34,7 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
-import { loginDir, loginFiles, oneLogin, onePerPc, planWho, readNote, sharedLogins, signedOut, writeNote } from '../../../accounts/cli-homes.ts';
+import { loginDir, loginFiles, oneLogin, onePerPc, personLogins, planWho, readNote, sameEmail, sharedLogins, signedOut, writeNote } from '../../../accounts/cli-homes.ts';
 import { byAddress, homeOfLogin } from '../../../accounts/address-home.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
 import { markAgain, signerOf, takeArrived } from '../../../accounts/signer.ts';
@@ -85,15 +86,15 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const marks = () => ({ db: s.db, app: s.host?.app, numbers: s.numbers, env: deps.env, homeDir: deps.homeDir });
   let applying: Promise<unknown> = Promise.resolve();
 
-  /** Another home of the provider here that holds the refresh token of `file` (a plan's of this company, or any in this PC's logins folders, whoever's). */
-  const heldElsewhere = async (account: Account, file: Json): Promise<{ id: string } | undefined> => {
+  /** Another home of the provider here that holds the refresh token of `file`: a plan's of this company (`row`), or any in this PC's logins folders, whoever's. */
+  const heldElsewhere = async (account: Account, file: Json): Promise<{ id: string; home: string; row?: true } | undefined> => {
     const token = refreshToken(account.provider, file);
     const home = homeOf(account);
     if (!token || !home) return undefined;
-    const homes = new Map<string, { id: string; home: string }>();
+    const homes = new Map<string, { id: string; home: string; row?: true }>();
     for (const other of plans()) {
       const there = other.provider === account.provider ? homeOf(other) : undefined;
-      if (there) homes.set(homeKey(there), { id: other.id, home: there });
+      if (there) homes.set(homeKey(there), { id: other.id, home: there, row: true });
     }
     for (const shared of s.paths?.accounts ? loginStores(s.paths.accounts).flatMap((root) => sharedLogins(root, platform)) : []) {
       if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home }); // Codex and Claude Code only: home = login folder
@@ -111,7 +112,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const read = async (account: Account): Promise<Login | undefined> => {
     const home = homeOf(account);
     const names = loginFiles(account.provider, platform);
-    if (!home || !names.length || byAddress.has(s.db, account.id)) return undefined; // marked: what lies there may be another plan's
+    if (!home || !names.length || byAddress.has(s.db, account)) return undefined; // marked: what lies there may be another plan's
     const files: LoginFile[] = [];
     const signer = signerOf(marks(), account); // before and after: a login put here meanwhile must not leave under another's name
     let at = 0;
@@ -168,6 +169,10 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     if (note.signer !== 'open' && note.who !== who) writeNote(home, { who });
   };
 
+  /** Whether that home, which no plan of this company runs in, is this person's for the plan's address: the login it holds is the plan's, so the plan belongs in it. */
+  const itsHome = ({ email }: Account, twin: { home: string; row?: true }): boolean => !twin.row && personLogins(s.paths.accounts, s.host?.app)
+    .some((there) => homeKey(there.home) === homeKey(twin.home) && there.signedIn === true && (!there.email || sameEmail(there.email, email)));
+
   const write = async (id: string, state: State, ctx: Ctx): Promise<Written> => {
     const login = loginOf(state);
     if (!login) throw new Error('not a login');
@@ -182,8 +187,10 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const before = home;
     let here = await loginHere(target, path.join(home, names[0]));
     let same = sameOwner(target.provider, here?.json, first);
-    const found = target.id === id && byAddress.has(s.db, id);
+    const found = target.id === id && byAddress.has(s.db, target);
     if (found && same !== true && !(here?.at ? login.who !== undefined && login.who === whoOf(target) : oneLogin(login.who, whoOf(target)))) { // another plan's home, as far as can be told
+      // an older one can as well be this home's own, renewed here since: in a home of its own it would be a used-up copy. The next renewal tells
+      if (same === undefined && here && here.at >= login.at && oneLogin(login.who, whoOf(target))) return undefined;
       target = await s.accounts.forSignIn?.(id, { home: homeOfLogin(s.paths.accounts, s.host?.app, target, first, login.who) }) ?? target;
       home = homeOf(target)!;
       here = await loginHere(target, path.join(home, names[0]));
@@ -202,6 +209,13 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
+    if (twin && target.id === id && target.home && itsHome(target, twin)) { // one login has one home: another company of this person has it here
+      target = await s.accounts.forSignIn?.(id, { home: twin.home }) ?? target;
+      if (login.who && !whoOf(target)) noteWho(target, login.who);
+      s.log.info('plan moved to the home its login has here', { account: id });
+      void s.accounts.checkNow?.(id);
+      return undefined;
+    }
     if (twin) {
       s.log.warn('login of another plan here not taken', { account: target.id, holder: twin.id });
       if (home !== before) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left

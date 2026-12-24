@@ -316,13 +316,17 @@ export class CliHomes {
   }
 
   /** Whether another person may run the account's home too, or it may hold the login of another plan at its address (address-home.ts). */
-  isAnothers(account: Account): boolean { return sharedWithOthers(this.deps.app, account) || byAddress.has(this.deps.db, account.id); }
+  isAnothers(account: Account): boolean { return sharedWithOthers(this.deps.app, account) || byAddress.has(this.deps.db, account); }
+
+  /** The account as its removal may name it: not by a home its address alone led to (address-home.ts); any other account is itself. */
+  itself(account: Account): Account { return byAddress.itself(this.deps.db, account); }
 
   /** The account moves to `home`, else to a new one of its own with no sign-in in it yet; the one it ran in stays as it is. */
   async leave(account: Account, synced = false, home = this.homeFor(account.provider, account.id, synced)): Promise<Account> {
     await this.mkdir(home);
+    const moved = this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
     byAddress.clear(this.deps.db, account.id);
-    return this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
+    return moved;
   }
 
   private homeFor(provider: ProviderId, id: string, synced = false): string {

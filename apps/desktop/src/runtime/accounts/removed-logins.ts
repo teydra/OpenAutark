@@ -6,6 +6,8 @@
 // name where the CLI tells no address. A plan added after that time is a new one and stays. So does the second of two plans
 // at one address (the person's own and a team's): a removal means the workspace it names. A PC that does not know a login's
 // workspace takes it for the removed one only while no second workspace of that address is known where the other side looks.
+// A plan that has its home here by its address alone (address-home.ts) names no login: the one in that home may be the person's
+// other plan's. Only the folder of its own id means it, here and in its removal, and it leaves a home whose login was removed.
 // A plan somebody else brought into the company (devices/sync/employee.ts planFrom) or signed in to (signer.ts) is not this
 // person's to remove everywhere.
 // Its sign-in here goes at once, only in a home nobody but this person ever used (home-access.ts) and no company added it
@@ -30,6 +32,7 @@ import { KvRepo } from '../store/kv.ts';
 import { loginStores } from '../system/paths.ts';
 import { loginDir, loginFiles, ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
 import { homeKey, otherCompanies, otherUse } from './company-homes.ts';
+import { byAddress } from './address-home.ts';
 import { homeLoginKey, loginKey, whoseKey } from './dismissed.ts';
 import { exclusiveHome, withdrawHome } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
@@ -56,6 +59,8 @@ export interface RemovedLoginsDeps {
   list(): Account[];
   /** Takes the row out of this company, as Remove in this company alone does. */
   drop(id: string): Promise<void>;
+  /** Moves the plan to a home of its own with no sign-in in it. */
+  move(id: string): Promise<void>;
   env(): NodeJS.ProcessEnv;
   homeDir(): string;
   now(): number;
@@ -106,9 +111,10 @@ export class RemovedLogins {
     return new Set(known.flatMap(({ email: other, who }) => (who && sameEmail(email, other) ? [who] : []))).size < 2;
   }
 
-  /** Whether the removal `key` means this login. */
-  private names(key: string, account: Login): boolean {
-    const { provider, home } = account;
+  /** Whether the removal `key` means this login; with `id`: this plan, whose home here may be by its address alone. */
+  private names(key: string, account: Login & { id?: string }): boolean {
+    const { provider, home, id } = account;
+    if (id !== undefined && byAddress.has(this.deps.db, { id, home })) return key === homeLoginKey(provider, id);
     if (key === (home ? homeLoginKey(provider, home) : loginKey(provider))) return true;
     const { email, who } = this.login(account);
     if (!email) return false;
@@ -119,7 +125,8 @@ export class RemovedLogins {
    * (devices/sync/access.ts), so with several of them a plan whose signer is not known goes from this company only. */
   private hers(app: NonNullable<AccountServiceDeps['app']>, account: Account): boolean {
     const { db, numbers } = this.deps;
-    return !planFrom(db, account.id) && (signedByMe(app, account) ?? !(numbers && severalCeos(numbers)));
+    const mine = byAddress.has(db, account) ? undefined : signedByMe(app, account); // who signed in to a home found by address says nothing of this plan
+    return !planFrom(db, account.id) && (mine ?? !(numbers && severalCeos(numbers)));
   }
 
   /**
@@ -128,11 +135,12 @@ export class RemovedLogins {
    */
   note(account: Account): boolean {
     if (account.auth !== 'cli' || (account.state === 'needs_login' && !account.email)) return false;
-    const { email, who } = this.login(account);
+    const itself = byAddress.itself(this.deps.db, account);
+    const { email, who } = itself === account ? this.login(account) : {};
     try {
       const person = this.person();
       if (!person || !this.hers(person.app, account)) return false;
-      const { provider, home } = account;
+      const { provider, home } = itself;
       const keys = !email ? [home ? homeLoginKey(provider, home) : loginKey(provider)]
         : [whoseKey(provider, email, who), ...(who && this.single(provider, email) ? [onlyKey(provider, email)] : [])];
       owners(person.app, (db) => {
@@ -200,11 +208,14 @@ export class RemovedLogins {
     const out = [...gone];
     const open = await takingOut(db, news.map(([key]) => KEY.exec(key)?.[1] as ProviderId), async () => {
       // all of them first: whether an address has a second plan is asked before the first one goes
-      const meant = this.deps.list().filter((account) => account.auth === 'cli' && news.some(([key, at]) => account.createdAt <= at && this.names(key, account)) && this.hers(person.app, account));
+      const plans = this.deps.list().filter((account) => account.auth === 'cli');
+      const guests = plans.filter((account) => byAddress.has(db, account) && news.some(([key]) => this.names(key, { provider: account.provider, home: account.home })));
+      const meant = plans.filter((account) => news.some(([key, at]) => account.createdAt <= at && this.names(key, account)) && this.hers(person.app, account));
       for (const account of meant) {
         await this.deps.drop(account.id);
         out.push(account);
       }
+      for (const { id } of guests) if (!meant.some((account) => account.id === id)) await this.deps.move(id); // else the removed login would stay for a plan it may not be of
       return this.signOut(person.app, news, out);
     });
     const done = news.some(([key]) => !open.has(key));
