@@ -12,8 +12,10 @@
 // may have counted long ago, at any PC that held the call.
 // Owns: that memory of one open call; it goes with the call (OpenCall.notes). Never: whose word counts, or the call's row.
 
+import { grantAudio, soundLeg } from '../../shared/model/call-audio.ts';
 import { callDevices, callHolder, callMember, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { noteCounts, takesPart, type notedHere } from './call-peer.ts';
@@ -55,6 +57,14 @@ const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device
  */
 export function overtook(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord, { device, left, recording }: Noted): CallRecord {
   return left && !recording && device.stay && takesPart(s, conversationId, device.pc) ? hungUp(record, [], device.stay).record : record;
+}
+
+/** The row `after` a phone only moved: the sound it had by the stay that is over (`before`, on it or one of its `legs`) goes along to its leg of the `next` stay, not to a quiet device of its person. */
+function soundAlong(after: CallRecord, before: CallRecord, device: CallJoin, legs: readonly CallJoin[]): CallRecord {
+  const had = device.personId ? soundLeg(before, device.personId) : undefined;
+  if (!had || ![device, ...legs].some((leg) => callHolder(leg) === had && sameStay(device.stay, legStay(before, leg)))) return after;
+  const now = callDevices(after).find((leg) => samePhone(leg, device) && legStay(after, leg) === device.next);
+  return now ? grantAudio(after, callHolder(now)) : after;
 }
 
 /** Whether the row still has the noted device in by the very stay the note ends. */
@@ -110,7 +120,8 @@ export class HeardNotes {
     const goesOn = noted.hungUp && next !== undefined && legStay(record, leg) !== next && takesPart(s, conversationId, leg.pc) && !this.undone({ id: message.id, createdAt: message.createdAt, stay: next }, noted);
     const ended = noted.left && noted.hungUp, legs = ended ? phoneLegs(s, record, noted.device) : [];
     const after = applyNote(goesOn ? applyNote(record, { device, left: false }) : record, noted, legs);
-    if (!ended || movedOn(after, noted.device) || leaveChat(s, conversationId).room) return after;
+    if (ended && movedOn(after, noted.device)) return soundAlong(after, record, noted.device, legs);
+    if (!ended || leaveChat(s, conversationId).room) return after;
     const loud = [noted.device, ...legs].map(callHolder).find((who) => !callMember(after, who) && quietWith(record, who).length > 0);
     return loud === undefined ? after : withoutQuiet(after, record, loud);
   }

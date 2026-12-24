@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { audioLegs } from '../../../src/shared/model/call-audio.ts';
-import { callDevices, callHolder, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { callDevices, callHolder, callRecord, type CallDevice, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -26,8 +26,8 @@ const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord =
 
 type Kind = 'two' | 'group' | 'room';
 
-/** Ava's PC (`self`) holds the row in a chat of her and Ben, with Dee in a group. */
-function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
+/** Ava's PC (`self`) holds the row in a chat of her and Ben, with Dee in a group; `holder`: her device there that called, else her window. */
+function setup(t: { after: (fn: () => void) => void }, kind: Kind, holder: CallDevice = { ...AVA, stay: 'ava-window' }) {
   const h = harness();
   h.org.add(agent('ag_cleo', 'Cleo'));
   const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(kind === 'room' ? { settings: { room: true as const } } : {}) });
@@ -39,7 +39,7 @@ function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
   Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Ava' } }) }, devices: { online: () => true, call: async () => ({ ok: true }) } });
   const s = h.services as RuntimeServices, log = new CallLog(() => s);
   t.after(() => log.stop());
-  const callId = log.start(chat.id, { ...AVA, stay: 'ava-window' });
+  const callId = log.start(chat.id, holder);
   const row = () => h.chats.messages(chat.id, { limit: 200 }).find((message) => callRecord(message)?.id === callId)!;
   const record = (): CallRecord => callRecord(row())!;
   const note = (device: object, how: { left?: true; hungUp?: true; from?: string } = {}) =>
@@ -166,6 +166,23 @@ test('my phone went on through another PC, which tells the end of its earlier st
   assert.ok(h.legs().some((leg) => leg.startsWith(again)), h.legs().join(', '));
   assert.ok(h.legs().some((leg) => leg.startsWith(tablet)), h.legs().join(', '));
   assert.equal(h.log.live(h.chat.id, h.callId, 'tablet'), true, 'its leg here');
+});
+
+test('my phone holds the call here, my tablet sits in it quiet, and the phone goes on through another PC: nobody hung up, the tablet stays in quiet; the phone hangs up there, and it has my sound', (t) => {
+  for (const kind of ['two', 'group'] as const) {
+    const h = setup(t, kind, { key: 'dev_phone', name: 'my phone', personId: 'user:1', stay: 'my-phone' }), tablet = 'dev_ava/device:tablet', again = 'dev_third/device:dev_phone';
+    new DevicesRepo(h.s.db).upsert(pcRecord('dev_third'));
+    h.note(BEN_WINDOW);
+    h.log.attach(h.chat.id, h.callId, { key: 'tablet', name: 'tablet', personId: 'user:1', stay: 'my-tablet' }, { handoff: true });
+    h.log.attach(h.chat.id, h.callId, { key: 'dev_phone', name: 'my phone', personId: 'user:1', stay: 'my-phone' }, { handoff: true });
+    assert.ok(h.legs().includes(`${tablet} quiet`), h.legs().join(', '));
+    const phone = { participant: 'device:dev_phone', name: 'my phone', pc: 'dev_third', personId: 'user:1' };
+    h.mine({ device: { ...phone, stay: 'my-phone', next: 'my-phone-2' }, left: true, hungUp: true });
+    assert.deepEqual([h.record().endedAt, h.legs().sort(), h.sound()], [undefined, [tablet, WINDOW, again].sort(), [WINDOW, again].sort()], kind); // it holds the call's place now, the sound went along with the phone
+    assert.deepEqual([h.log.live(h.chat.id, h.callId, 'tablet'), h.log.soundElsewhere(h.chat.id, h.callId, { key: 'tablet', name: 'tablet', personId: 'user:1' })], [true, true], `${kind}: its leg here, without a microphone`);
+    h.mine({ device: { ...phone, stay: 'my-phone-2' }, left: true, hungUp: true });
+    assert.deepEqual([h.record().endedAt, h.legs().sort(), h.sound()], [undefined, [tablet, WINDOW].sort(), [tablet, WINDOW].sort()], `${kind}: the one that holds the call stays in`);
+  }
 });
 
 test('my windows on two PCs, each with a stay of its own: my hang-up on the one with my sound takes the quiet one along', (t) => {

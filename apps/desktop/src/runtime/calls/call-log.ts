@@ -226,10 +226,10 @@ export class CallLog {
       return void (held && this.write(held.rowId, (record) => over(record, asked))); // that stay has no leg here: the other PCs read it in the row
     }
     this.note(chat, callId, next ? { ...phone, next } : phone, true, true);
-    this.phoneOut(chat, callId, deviceKey, stay); // a note that goes by the mesh is not written here
+    this.phoneOut(chat, callId, deviceKey, stay, next); // a note that goes by the mesh is not written here
   }
 
-  /** A phone hung up, here or on another PC: its leg on this PC goes too, without a note of its own. */
+  /** A phone hung up, here or on another PC: its leg on this PC goes too, without a note of its own. `next`: it only moved, to that stay. */
   private phoneOut(conversationId: string, callId: string, key: string, stay?: string, next?: string): void {
     const call = this.calls.get(callId), guest = this.guests.get(callId);
     if (((call ?? guest)?.conversationId ?? this.chatOf?.(callId)) !== conversationId) return;
@@ -237,7 +237,7 @@ export class CallLog {
     if (call) call.joined = without(call.joined, key, stay);
     if (guest) guest.members = without(guest.members, key, stay);
     if (guest && !guest.members.length) { this.guests.delete(callId); keepOpenRow(this.s, guest.rowId, false); }
-    if (call?.holder.device.key === key && sameStay(stay, call.holder.device.stay) && !this.record(conversationId, callId)?.holderOut) this.end(callId, key);
+    if (call?.holder.device.key === key && sameStay(stay, call.holder.device.stay) && !this.record(conversationId, callId)?.holderOut) this.end(callId, key, false, next !== undefined && !this.ended(callId, this.record(conversationId, callId), next));
   }
 
   /** The device hung up: a late line of it is a line only. By its stay, when it says one: a newer stay is not meant. */
@@ -258,9 +258,9 @@ export class CallLog {
   /**
    * A device leaves its call (no device: the whole call ends). A joined device leaves alone; the holder gives the call to
    * the next device in it (handOn), and the last one ends it. A device not in the call: forbidden. `dropped`: its
-   * connection closed – unlike a leave with calls.end, its next line names the call and is in again.
+   * connection closed – unlike a leave with calls.end, its next line names the call and is in again. `moved`: it goes on through another PC, so its person's quiet devices stay in.
    */
-  end(callId: string, deviceKey?: string, dropped = false): void {
+  end(callId: string, deviceKey?: string, dropped = false, moved = false): void {
     const guest = this.guests.get(callId);
     if (guest) { leaveGuest(this.leave, this.guests, guest, deviceKey, dropped); return; }
     const call = this.calls.get(callId);
@@ -268,7 +268,7 @@ export class CallLog {
     if (deviceKey !== undefined && deviceKey !== call.holder.device.key) { leaveBeside(this.leave, call, deviceKey, dropped); return; }
     if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey, call.holder.device.stay);
     const chat = deviceKey !== undefined ? leaveChat(this.s, call.conversationId) : undefined;
-    if (chat && !dropped && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
+    if (chat && !dropped && !moved && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
     if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);
