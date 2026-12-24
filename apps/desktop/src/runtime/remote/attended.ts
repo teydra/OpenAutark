@@ -14,6 +14,10 @@
 // 23.12.2026, because a sleeping phone's processor stands still and a timer in here with it:
 //   runtime → app              {"due":<ms since 1970>|null}  when the next work is due, at each change, the first before `ready`
 //   app → runtime              {"due":true}  its alarm for that time went off: do what is due now
+// 24.12.2026, because Android hides the phone's networks from this runtime (devices/phone-nets.ts checks and keeps the list):
+//   app → runtime              {"nets":[{"name","kind","addresses":["192.168.1.23/24",…],"gateway"?},…]}  after the key, and when an
+//                              address came or left; in one line with "reconnect":true when the phone changed network
+//   runtime → app              {"nets":true}  send the list of this moment: the next `nets` line is the answer
 // - The key opens everything stored here and a grant holds the company's private key: neither is ever in a log line or an
 //   error text, and the key gets no answer. Nothing is opened before the key is here; without it the runtime ends (cli.ts).
 // - One reader takes stdin from the first line to the last. A second one would lose what came together with the key.
@@ -40,6 +44,7 @@ export type AttendedSay =
   | { due: number | null }
   | OwnGrant
   | { peer: number | null }
+  | { nets: true }
   | ProgramSay;
 
 export interface AttendedDeps {
@@ -51,6 +56,8 @@ export interface AttendedDeps {
   /** The goodbye 'left' to every PC that is linked now. */
   leave(): Promise<void>;
   reconnect(): void;
+  /** The phone's networks as the app sees them, unchecked; `moved`: the same line said `reconnect`. */
+  nets?(value: unknown, moved: boolean): void;
   /** The app's alarm woke the phone for the time `due` named. */
   due(): void;
   /** The person wants this program here (only on a phone). */
@@ -92,9 +99,10 @@ export async function attend(deps: AttendedDeps): Promise<void> {
   };
   for await (const line of deps.lines) {
     if (!line.trim()) continue;
-    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown; due?: unknown; get?: unknown; phone?: unknown } | null;
+    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown; due?: unknown; get?: unknown; phone?: unknown; nets?: unknown } | null;
     // The line itself is never repeated: it may hold a code.
     try { asked = JSON.parse(line) as typeof asked; } catch { deps.log('[attended] a line that is no JSON was skipped'); continue; }
+    if (asked?.nets !== undefined) deps.nets?.(asked.nets, asked.reconnect === true); // before the reconnect, which then knows the new addresses
     if (asked?.reconnect === true) deps.reconnect();
     if (asked?.due === true) deps.due();
     if (typeof asked?.get === 'string') deps.get?.(asked.get);

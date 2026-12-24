@@ -4,7 +4,7 @@
 // Owns: checking those lines like any outside input, the last list, who hears a change, and asking for a fresh one.
 // Never: decides what a change does (net-change.ts) or which network a port may open on; says anything on a PC (`phoneNets()` is undefined).
 
-import { isIP } from 'node:net';
+import { SocketAddress, isIP } from 'node:net';
 
 export type PhoneNetKind = 'wifi' | 'ethernet' | 'cellular' | 'vpn' | 'hotspot' | 'other';
 /** One network of the phone. `addresses` carry their prefix: "192.168.1.23/24". */
@@ -17,36 +17,47 @@ export interface PhoneNets {
   fresh(limitMs?: number): Promise<PhoneNet[] | undefined>;
   /** Hears every list that differs from the one before, also a change that redials nothing; returns the stop. */
   onChange(listener: (nets: PhoneNet[]) => void): () => void;
+  /** Hears every line with a list, also one equal to the last, after `onChange`; `moved`: the app says the phone changed network. Returns the stop. */
+  onLine(listener: (moved: boolean) => void): () => void;
 }
-/** The end the app's lines arrive at (remote/attended.ts). */
-export interface PhoneNetsInbox extends PhoneNets { take(value: unknown): void }
+/** The end the app's lines arrive at (remote/attended.ts); `moved`: the same line said `reconnect`. */
+export interface PhoneNetsInbox extends PhoneNets { take(value: unknown, moved?: boolean): void }
 
 const FRESH_MS = 1000;
 const MOST = 64; // networks, and addresses of one: a phone has a handful
 const KINDS: ReadonlySet<string> = new Set<PhoneNetKind>(['wifi', 'ethernet', 'cellular', 'vpn', 'hotspot', 'other']);
 
+/** An address as this runtime's own sockets name it: Java may write 2001:db8:0:0:0:0:0:20 for 2001:db8::20, and a live link would look gone. */
+const named = (address: string) => (isIP(address) === 6 ? new SocketAddress({ address, family: 'ipv6' }).address : address);
+
 /** "192.168.1.23/24" → its address and prefix; undefined when it is none. */
 export function addressOf(text: string): { address: string; prefix: number; family: 4 | 6 } | undefined {
   const [, address = '', bits = ''] = /^([0-9a-f.:]{2,45})\/(\d{1,3})$/i.exec(text) ?? [];
   const family = isIP(address), prefix = Number(bits);
-  return family && prefix <= (family === 4 ? 32 : 128) ? { address, prefix, family: family as 4 | 6 } : undefined;
+  return family && prefix <= (family === 4 ? 32 : 128) ? { address: named(address), prefix, family: family as 4 | 6 } : undefined;
 }
 
 /** One entry of the app's list; undefined when it is malformed. A kind this version does not know is `other`, which opens nothing. */
 function netOf(value: unknown): PhoneNet | undefined {
   const { name, kind, addresses, gateway } = (value ?? {}) as Record<string, unknown>;
   if (typeof name !== 'string' || !/^[\w.:-]{1,32}$/.test(name) || typeof kind !== 'string') return undefined;
-  if (!Array.isArray(addresses) || addresses.length > MOST || !addresses.every((one) => typeof one === 'string' && addressOf(one))) return undefined;
+  if (!Array.isArray(addresses) || addresses.length > MOST) return undefined;
+  const own = addresses.map((one) => (typeof one === 'string' ? addressOf(one) : undefined));
+  if (!own.every((one) => one !== undefined)) return undefined;
+  const way = typeof gateway === 'string' ? addressOf(`${gateway}/0`)?.address : undefined;
   return {
-    name, kind: KINDS.has(kind) ? kind as PhoneNetKind : 'other', addresses: [...new Set(addresses as string[])].sort(),
-    ...(typeof gateway === 'string' && isIP(gateway) ? { gateway } : {}),
+    name, kind: KINDS.has(kind) ? kind as PhoneNetKind : 'other', addresses: [...new Set(own.map((one) => `${one.address}/${one.prefix}`))].sort(),
+    ...(way ? { gateway: way } : {}),
   };
 }
 
 /** The list of this phone; `ask` writes the line that asks the app for it. */
 export function createPhoneNets(ask: () => void): PhoneNetsInbox {
   let last: PhoneNet[] | undefined, print: string | undefined;
-  const listeners = new Set<(nets: PhoneNet[]) => void>(), waiting = new Set<() => void>();
+  const listeners = new Set<(nets: PhoneNet[]) => void>(), lines = new Set<(moved: boolean) => void>(), waiting = new Set<() => void>();
+  const tell = <T>(all: Set<(value: T) => void>, value: T) => {
+    for (const listener of [...all]) { try { listener(value); } catch { /* a listener logs its own failures */ } }
+  };
   return {
     list: () => last,
     fresh: (limitMs = FRESH_MS) => new Promise((resolve) => {
@@ -57,12 +68,14 @@ export function createPhoneNets(ask: () => void): PhoneNetsInbox {
       try { if (!asked) ask(); } catch { done(); }
     }),
     onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    take: (value) => {
+    onLine: (listener) => { lines.add(listener); return () => { lines.delete(listener); }; },
+    take: (value, moved = false) => {
       if (!Array.isArray(value)) return;
       const nets = value.slice(0, MOST).map(netOf).filter((net) => net !== undefined).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       const now = JSON.stringify(nets), changed = now !== print;
       last = nets; print = now;
-      if (changed) for (const listener of [...listeners]) { try { listener(nets); } catch { /* a listener logs its own failures */ } }
+      if (changed) tell(listeners, nets);
+      tell(lines, moved);
       for (const done of [...waiting]) done();
     },
   };

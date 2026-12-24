@@ -98,7 +98,8 @@ export interface DevicesInput {
   rpc(): RpcAttach;
   /**
    * Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. 'self' (23.12.2026): only
-   * this device dials it – it listens on 127.0.0.1, and no address or port of it goes out; others come through the meeting server.
+   * this device dials it – it listens on 127.0.0.1; others come through the meeting server, and a phone of the company also through
+   * the port it asked for there, open for seconds (`door`).
    */
   peerMode?: PeerMode | 'self';
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
