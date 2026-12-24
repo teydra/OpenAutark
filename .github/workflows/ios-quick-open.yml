@@ -88,10 +88,18 @@ jobs:
       - name: Open them on the newest iOS
         env:
           UDID: ${{ steps.sim.outputs.newest }}
-        run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd"
+        run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/seen/newest"
 
       - name: Open them on iOS 18
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.sim.outputs.eighteen != '' && steps.sim.outputs.eighteen != steps.sim.outputs.newest }}
         env:
           UDID: ${{ steps.sim.outputs.eighteen }}
-        run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd"
+        run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/seen/ios18"
+
+      - name: Keep the pictures of what came up
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quick-open-seen
+          path: ${{ runner.temp }}/seen
+          retention-days: 5

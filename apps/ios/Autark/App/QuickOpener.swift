@@ -6,11 +6,14 @@
 import Accessibility
 import AuthenticationServices
 import UIKit
+import UserNotifications
 import AutarkCore
 
 enum QuickOpener {
     static let behind = "Autark is not in front on this iPhone, and iOS lets an app open something only while it is. The person opens Autark, then this works."
     static let missing = "Nothing opened: this app is not on this iPhone, or its links are set to open in the browser."
+    /// iOS gives an app its notifications page only once the person was asked, and says nothing when it opens Settings without the page.
+    static let notAsked = "Autark has not asked for notifications on this iPhone yet, so iOS has no page for them. The person turns them on in Autark first."
 
     /// The settings pages this iOS version opens for an app.
     static var pages: Set<QuickOpen.Page> {
@@ -63,7 +66,11 @@ enum QuickOpener {
         }
         switch page {
         case .autark: link(URL(string: UIApplication.openSettingsURLString), only: false, finish)
-        case .notifications: link(URL(string: UIApplication.openNotificationSettingsURLString), only: false, finish)
+        case .notifications:
+            UNUserNotificationCenter.current().getNotificationSettings { now in
+                let asked = now.authorizationStatus != .notDetermined
+                onMain { if asked { link(URL(string: UIApplication.openNotificationSettingsURLString), only: false, finish) } else { finish(notAsked) } }
+            }
         case .defaultApps:
             if #available(iOS 18.3, *) { link(URL(string: UIApplication.openDefaultApplicationsSettingsURLString), only: false, finish) } else { finish(old) }
         case .passwords: ASSettingsHelper.openCredentialProviderAppSettings { ended($0) }

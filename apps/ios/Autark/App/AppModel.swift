@@ -201,7 +201,11 @@ final class AppModel: ObservableObject {
         if let id = argument("-AutarkQuickOpen") {
             // what phone.open does on this phone, without a PC (E2E/QuickOpenUITests.swift); pairs with nothing
             screen = .start
-            QuickOpener.runDemo(id, reply: argument("-AutarkQuickOpenReply"))
+            let reply = argument("-AutarkQuickOpenReply")
+            // -AutarkQuickOpenAsk 1: the app has asked for notifications by then, as one in use has
+            if argument("-AutarkQuickOpenAsk") != nil, let notifier = notifier {
+                notifier.requestAuthorization { _ in onMain { QuickOpener.runDemo(id, reply: reply) } }
+            } else { QuickOpener.runDemo(id, reply: reply) }
             return
         }
         #endif
