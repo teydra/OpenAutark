@@ -9,7 +9,7 @@
 // the focus back, and when the page asks ({t:'call.sound', why}: its voice connected, or its playback stands still). By itself it only
 // restores a call mode that nobody has and a route the web view changed, right after each player or recording that starts or stops, after
 // each change of the route and at each look, for as long as the call lasts (ModeKeeper, RouteKeeper; until 24.12.2026 the mode three times
-// and the route only with it, and a long call then ran on without them, 10.1.6). The route waits while another app has the sound
+// and the route only with it, and a long call then ran on without them, 10.1.6). With the mode in order the route waits while another app has the sound
 // (CallAudioRouteRule.ours): that app's call may be a private one at the ear. `mends` is how often either was put back in this call so far.
 // connected() is KeepAlive's word that the page's voice is up, of every kind (a voice the page connects itself, one over the PC, the
 // chat's own voice conversation); from then on what plays as media is the agent (CallLoudness).
@@ -143,7 +143,7 @@ final class CallSound {
     /** The call's sound goes to another device now, whoever sent it there. */
     static void moved() { keep(); }
 
-    /** The call mode again when nobody has it, and the route when the call left it and no other app has the sound. */
+    /** The call mode again when nobody has it, and the route when the call left it: with a lost mode always, else only while no other app has the sound. */
     private static void keep() {
         AudioManager audio = audio();
         if (audio == null) return;

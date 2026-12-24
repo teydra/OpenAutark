@@ -237,6 +237,11 @@ public final class CallRingPlanTest {
         check(route.contains("switched = device -> { CallSound.moved(); CallLoudness.moved(); changed.run(); };") && sound.contains("static void moved() { keep(); }")
                 && sound.contains("CallAudioRoute.look();\n        keep();") && route.contains("if (audio == null || !started || CallConnectionService.accepted() != null) return false;"),
                 "a route the web view changed goes back at once, also with the mode in order; Telecom's call and an ended one are left alone (10.1.6)");
+        String begin = route.substring(route.indexOf("static synchronized void begin("), route.indexOf("static synchronized void mend("));
+        check(begin.contains("keeper = new CallAudioRouteRule.RouteKeeper();") && begin.contains("if (chosen) keeper.sent(true, chosenAt);")
+                && begin.indexOf("keeper.sent(true, chosenAt);") > begin.indexOf("keeper = new "), "a headset chosen just before the call starts gets its time to connect: the new call's keeper knows when it was asked for (10.1.6)");
+        String mode = route.substring(route.indexOf("static synchronized void mode("), route.indexOf("static synchronized boolean strayed("));
+        check(mode.contains("audio.setMode(AudioManager.MODE_IN_COMMUNICATION);") && !mode.contains("go("), "a lost call mode comes back without asking a connecting headset again (10.1.6)");
         String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
         check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
                 && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");
