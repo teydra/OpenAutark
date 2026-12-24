@@ -2,7 +2,7 @@
 // `agent.activity` event (each status change of each running turn) – 37 ms a pass with 175 open tasks, about ten passes a
 // second with 40 turns at work – and the runtime's one thread fell so far behind that engines timed out connecting to
 // Autark's tools. A cheap pass (a small company) is never delayed.
-// Owns: when the list is computed again. Never: sends anything (rpc/server.ts does).
+// Owns: when the list is computed again. Never: sends anything (running-work.ts does).
 import type { OpenWork } from '../../shared/api/events.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 

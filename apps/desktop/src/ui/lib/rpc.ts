@@ -158,8 +158,8 @@ function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  tell('events.subscribe', [...topics.keys()]);
   emitLocal('rpc.opening');
+  tell('events.subscribe', [...topics.keys()]);
   for (const request of queue.take()) { watchAnswer(); next.send(request); }
   emitLocal('rpc.open');
 }
@@ -401,7 +401,7 @@ function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () 
 
 /** Called after every (re)connect – used by the store to reload snapshots. */
 const onOpenEvent = (fn: () => void) => onLocal('rpc.open', fn);
-/** Called on every (re)connect before the queued requests go out: what the PC must know of this page before it acts on them. */
+/** Called on every (re)connect before the topics and the queued requests go out: what the PC must know of this page before it acts on them. */
 const onOpening = (fn: () => void) => onLocal('rpc.opening', fn);
 
 function onLocal(name: string, fn: () => void): () => void {

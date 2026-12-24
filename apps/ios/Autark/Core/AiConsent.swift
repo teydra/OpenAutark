@@ -23,7 +23,7 @@ public final class AiConsent {
         "devices.list", "devices.bye", "devices.rename", "devices.revoke", "devices.wake", "devices.commOnly",
         "remote.state", "remote.relay", "remote.qr", "remote.decide", "remote.cancel",
         // reading
-        "accounts.list", "agents.activity", "agents.context", "agents.get", "agents.instructions", "agents.list", "agents.log",
+        "accounts.list", "agents.activity", "agents.context", "agents.follow", "agents.get", "agents.instructions", "agents.list", "agents.log",
         "agents.runs", "agents.voices", "apps.list", "blocks.appHtml", "blocks.file", "blocks.sandboxDoc", "blocks.sandboxUrl",
         "blocks.state", "browser.list", "calendar.list", "calendar.sources", "calls.recent", "calls.state", "chats.get", "chats.list",
         "chats.members", "chats.search", "chats.thread", "chats.threadNews", "companies.list", "computer.activity", "files.get",

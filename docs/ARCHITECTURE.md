@@ -526,10 +526,15 @@ watcher's ring and morning-pass timers §4.3).
   own chat (a split part's: its group's chat), a chat whose person's line was folded into it (`dispatch-steer.ts`), the
   chat its task was given in (`TaskLedger.givenIn`), and for a run with no chat of its own the chat it posted into last;
   a chat a run only posted into shows nothing. Windows and phones hear the list – this PC's runs and the person's other
-  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/server.ts` maps the event through
+  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/running-work.ts` maps the event through
   `allActivity`, `agents.activity` answers with it at every (re)connect, a person's device gets it narrowed to their
   chats (`people/events.ts personActivity`); a step or chat change without a new list from the dispatcher is announced
-  by the same event (the first at once, further ones together after 500 ms). No chat summary carries it
+  by the same event (the first at once, further ones together after 500 ms). A page asks for it with `agents.follow`
+  (24.12.2026, `rpc/follow-runs.ts`, UI `lib/follow-work.ts`): it gets the whole list once and then `activity.changed` –
+  the changed runs, the ids of ended ones, `open` when it changed – with a number that rises by one each time, taken
+  after the person's filter; a gap has it ask for the whole list again. It follows only while somebody sees the page or a
+  call runs on it, says so again every 20 s (the PC stops after 90 s without a word) and then gets no `agent.activity`;
+  a client that never asked (an older app, `wf events`) keeps getting the whole list. No chat summary carries it
   (`ConversationSummary` has no `live` or `working`). The UI derives every "working" from that one list
   (`ui/lib/working.ts` `runsIn(chatId)`, `workingIn`, `isWorking(agentId)`, `ownRun`) and says what a run does with one
   formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
@@ -2698,7 +2703,7 @@ server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`,
 of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
 (`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
 them). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
-running work never changes an agent: a step travels in `agent.activity` only (the running runs, §4.2) – a per-step
+running work never changes an agent: a step travels with the running runs only (`agent.activity`, `activity.changed`, §4.2) – a per-step
 `agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner

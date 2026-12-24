@@ -39,7 +39,7 @@ export type LoadCall = <M extends MethodName>(method: M, params?: ParamsOf<M>) =
  */
 export type OptionalSnapshot = 'accounts.list' | 'usage.list';
 
-/** Snapshots behind a device capability: skipped or refused → an empty list, not a failed load. */
+/** Snapshots behind a device capability: skipped or refused → an empty list, not a failed load. agents.activity only on an older PC, which cannot be followed (lib/follow-work.ts). */
 export const SCOPED_SNAPSHOTS = ['chats.list', 'agents.activity', 'tasks.list'] as const;
 export type ScopedSnapshot = typeof SCOPED_SNAPSHOTS[number];
 

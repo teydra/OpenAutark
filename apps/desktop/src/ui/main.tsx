@@ -16,6 +16,9 @@ import { atDevice } from './lib/at-device.ts';
 import { rpc } from './lib/rpc.ts';
 import { claimConnector } from './lib/runtime-port.ts';
 import { wireEvents } from './lib/store-events.ts';
+import { followWork } from './lib/follow-work.ts';
+import { voiceSessions } from './lib/shell-state.ts';
+import { realtimeChat } from './chat/call/realtime-call.ts';
 import { startRepairWatch } from './repair/repair-state.ts';
 import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
@@ -79,6 +82,7 @@ async function boot(): Promise<void> {
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
+  followWork(() => realtimeChat.value !== null || voiceSessions.value.length > 0); // who works: only while somebody sees this page or talks on it
   watchGonePictures(); // a removed or replaced profile picture leaves this device
   startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
   followTextSizes();
