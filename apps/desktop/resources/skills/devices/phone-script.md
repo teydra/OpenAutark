@@ -107,7 +107,8 @@ return { count: found.length, found: found.slice(0, 100) };
   tell the person instead of deleting for good with another call.
 
 ## When it goes wrong
-- An error in the code comes with its line and with what `autark.log` wrote before. I mend it and run it again.
+- An error in the code comes with its line and with what `autark.log` wrote before. I mend it and run it again. In a `catch` I go by the
+  message: some of Android's errors are only called `InternalError` there.
 - The time ran out: a longer `seconds` (120 at most) or less work per call. What was done before that stays done.
 - The answer is cut at 256 KB and says so; a result that is too long then ends in the middle of its JSON. I return counts and the fields I need, not whole tables.
 

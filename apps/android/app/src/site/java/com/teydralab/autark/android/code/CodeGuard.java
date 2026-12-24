@@ -55,6 +55,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         "java.lang.ProcessBuilder", "java.io.ObjectInputStream", "java.security.KeyStore", "sun.misc.Unsafe", "jdk.internal", "libcore.io.Libcore",
         "libcore.io.Os", "android.system.Os", "android.security", "android.os.Debug", "android.app.ActivityThread", "android.app.AppGlobals",
         "android.app.Instrumentation", "android.app.AppComponentFactory", "android.os.ServiceManager",
+        "android.os.ServiceManagerNative", "com.android.internal.os", // not all of com.android: a connection to the internet comes from there
         "android.app.job", "android.app.JobSchedulerImpl", // it would call off the app's own jobs by their number
     };
     private static final String OWN = "com.teydralab", WEB = "android.webkit.";
