@@ -78,7 +78,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     s.wakes.wake({ agentId: job.agentId, reason: 'schedule', ...(job.taskId ? { taskId: job.taskId } : job.conversationId ? { conversationId: job.conversationId } : {}), coalesceKey: keyOf(job), note });
   };
   const jobs = new CloudJobs({
-    kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
+    kv, channel, machines, files, clock, log: s.log, changed, whole: (act) => { s.db.tx(act); }, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job, machine) => { const note = jobHeldNote(job, machine, `${dateText(clock.now(), profileZone(s))} ${clockText(clock.now(), profileZone(s))}`); if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, note)) wakeAgent(job, note); },

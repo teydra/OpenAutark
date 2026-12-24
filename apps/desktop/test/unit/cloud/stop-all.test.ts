@@ -198,10 +198,11 @@ test('a job that stood still for a sign-in and is stopped: the word that its end
 test('Autark ends in the moment that job is stopped: the word goes with a stop that was kept, and stays while the job goes on', async (t) => {
   for (const kept of [true, false]) {
     const { a, id } = await standsStill(t);
-    const set = KvRepo.prototype.set;
+    const set = KvRepo.prototype.set; let ended = false; // from the job's own row on nothing is written any more
     const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
-      if (row[0] !== 'cloud.jobs' || kept) set.apply(this, row);
-      if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+      if (!ended && (row[0] !== 'cloud.jobs' || kept)) set.apply(this, row);
+      ended ||= row[0] === 'cloud.jobs';
+      if (ended) throw new Error('Autark ended here');
     });
     assert.throws(() => a.jobs().stopAll('the person had stopped all agent work'), /Autark ended here/);
     crash.mock.restore();
