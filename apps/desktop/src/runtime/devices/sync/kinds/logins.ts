@@ -15,8 +15,8 @@
 // login-file.ts sameOwner): the plan moves to a home of its own first (accounts/home-access.ts). It is written whole (files/writer.ts: temp beside it, mode 0600) into the plan's home here – its own <accounts>/<provider>/<id>,
 // or a CLI's default home for a login found there – or into this PC's own account of the same login (provider and e-mail).
 // A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
-// time; the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
-// login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
+// time on this PC, whichever company it came to (system/pc-lock.ts); the account is checked when it is not signed in yet.
+// 16.11.2026: a plan's home is this PC's one home of that login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
 // A CLI may renew a login the moment it arrives: what was written is noted, not what a later look finds, so that renewal
 // goes to the others too (kind.ts Written `left`).
 // With it travels which workspace a Claude Code login is for (two plans of one address stay two, accounts/removed-logins.ts:
@@ -39,7 +39,8 @@ import { loginDir, loginFiles, oneLogin, onePerPc, personLogins, planWho, readNo
 import { byAddress, homeOfLogin } from '../../../accounts/address-home.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
 import { markAgain, signerOf, takeArrived } from '../../../accounts/signer.ts';
-import { loginStores } from '../../../system/paths.ts';
+import { firstLogins, loginStores } from '../../../system/paths.ts';
+import { aloneOnPc } from '../../../system/pc-lock.ts';
 import { loginTime, parseLogin, refreshToken, sameOwner, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State, Written } from './kind.ts';
@@ -85,6 +86,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   /** Where the marks of who signed in are kept (accounts/signer.ts). */
   const marks = () => ({ db: s.db, app: s.host?.app, numbers: s.numbers, env: deps.env, homeDir: deps.homeDir });
   let applying: Promise<unknown> = Promise.resolve();
+  /** The lock on what arrives in this PC's logins folders: a login reaches several companies at once, and each looks first whether another has it here. */
+  const arriving = () => (s.paths?.accounts ? path.join(firstLogins(s.paths.accounts) ?? s.paths.accounts, '.arriving.lock') : undefined);
 
   /** Another home of the provider here that holds the refresh token of `file`: a plan's of this company (`row`), or any in this PC's logins folders, whoever's. */
   const heldElsewhere = async (account: Account, file: Json): Promise<{ id: string; home: string; row?: true } | undefined> => {
@@ -199,7 +202,11 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     } else if (found && here?.at) byAddress.clear(s.db, id); // its own login lies there
     // the same plan added again after its sign-out here ends that; another one at its address never does
     if (found && target.home && proven() && target.createdAt > (readNote(target.home).signedOut ?? Infinity)) signedOut.clear(s.db, target);
-    if (signedOut.has(s.db, target)) { s.log.info('login of a plan signed out here not taken', { account: target.id }); return undefined; }
+    if (signedOut.has(s.db, target)) {
+      s.log.info('login of a plan signed out here not taken', { account: target.id });
+      if (home !== before) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
+      return undefined;
+    }
     // found by its address alone: of two plans at one address it is this one only when both name the same workspace
     const another = target.id !== id && same !== true && login.who !== undefined && login.who !== whoOf(target);
     const verdict = another ? 'other' : newerToken(here?.at, login.at, same);
@@ -263,7 +270,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     has: (id) => Boolean(s.accounts.get(id)),
     keys: () => plans().map((account) => account.id),
     write: (id, state, ctx) => {
-      const run = applying.then(() => write(id, state, ctx)); // one login checked and written at a time
+      const missed = () => s.log.info('login checked without the lock of this PC', { account: id });
+      const run = applying.then(() => aloneOnPc(arriving(), () => write(id, state, ctx), { missed })); // one login checked and written at a time
       applying = run.catch(() => undefined);
       return run;
     },

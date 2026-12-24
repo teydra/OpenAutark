@@ -11,7 +11,19 @@ import { TurnClient, carried } from './turn-client.ts';
 
 const HOME = '84.150.20.30'; // the outside address of the router the relaying PC is behind
 
-function meeting() {
+const NOBODY = '192.0.2.77'; // one of the addresses the relay gives its clients, but nobody in these tests has it
+
+/** The relay gives each client one of only 762 addresses, and a permission names an address without its port. When two clients
+ * share one, or one of them has NOBODY, the relay rightly answers 0 where these tests expect 403, so the draw is made again. */
+function meeting(): ReturnType<typeof drawn> {
+  for (let draw = 0; draw < 20; draw++) {
+    const clients = drawn();
+    if (new Set([NOBODY, ...[clients.a, clients.b, clients.c].map((client) => client.relayed!.ip)]).size === 4) return clients;
+  }
+  throw new Error('20 draws, and never three addresses of their own: the relay no longer draws them by chance');
+}
+
+function drawn() {
   let now = 1_800_000_000_000;
   const relay = new Relay({ now: () => now });
   relay.hold('meeting one', [{ name: 'guest-a', word: 'word-a' }, { name: 'guest-b', word: 'word-b' }]);
@@ -39,7 +51,7 @@ const FORBIDDEN4: Record<string, string> = {
   'IETF protocol assignments': '192.0.0.1',
   '6to4 relay anycast': '192.88.99.1',
   'benchmarking 198.18/15': '198.18.0.1',
-  'documentation, the relay\'s own names, nobody there': '192.0.2.77',
+  'documentation, the relay\'s own names, nobody there': NOBODY,
   multicast: '224.0.0.251',
   'multicast: device discovery': '239.255.255.250',
   reserved: '240.0.0.1',

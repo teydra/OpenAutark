@@ -188,7 +188,7 @@ function listsOf(deps: GrantDeps, numbers: Numbers): Lists {
       const record = id ? repo.get(id) : undefined;
       return id && device.key ? [{ ...rowDeviceOf(device, id), ...(record?.kind === 'pc' && record.addresses.length ? { addresses: record.addresses.slice(0, 8) } : {}) }] : [];
     }),
-    removed: deps.company.state.removals().map((removal) => deps.company.confirmed(removal)),
+    removed: deps.company.state.said().map((removal) => deps.company.confirmed(removal)),
   };
 }
 

@@ -33,11 +33,13 @@ import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
 import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
+import { agentByRef, managerRef, noAgent, severalNamed } from './agent-ref.ts';
 import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
 import { pinFor } from './agent-pin.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { checkModeSwitch, knownMode } from '../../modes/strategy.ts';
 import { paletteIndex } from '../../org/avatar.ts';
+import { ROLE_MAX } from '../../org/validate.ts';
 import { homeElsewhere, homesOf, isCeoPc, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
@@ -97,7 +99,9 @@ type UpdateArgs = {
 function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | string {
   const org = ctx.services.org;
   const patch: Partial<Agent> = {};
-  if (args.manager !== undefined) patch.managerId = args.manager || undefined; // '' = reports to the person; OrgService refuses cycles
+  const unclear = severalNamed(ctx, args.manager);
+  if (unclear) return unclear;
+  if (args.manager !== undefined) patch.managerId = managerRef(ctx, args.manager) || undefined; // '' = reports to the person; OrgService refuses cycles
   if (args.space !== undefined) {
     const space = org.spaces().find((entry) => entry.id === args.space);
     if (!space) return 'This space does not exist or is archived (spaces.list shows the active ones).';
@@ -119,7 +123,7 @@ const updateAgent = defineTool<UpdateArgs>({
   inputSchema: {
     type: 'object',
     properties: {
-      agent: { type: 'string', description: 'Id or name; default me.' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
+      agent: { type: 'string', description: 'Id or name; default me.' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: ROLE_MAX },
       instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: my role and what I have here. The app adds the team\'s standard text each turn; a "# How I work" of my own, as its first part, stands in that one\'s place.' },
       mode: { type: 'string', description: 'Its default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
       team: { type: 'string' },
@@ -127,7 +131,7 @@ const updateAgent = defineTool<UpdateArgs>({
       model: { type: 'string', description: 'The model it settles on: the smallest that does the hardest step of its work as well as the strongest would. It runs there from its next context, since another model rereads the whole context, and stays on it until it, its lead or the person names another. "" is automatic: its kind settles it, leading on the frontier tier, executing on the strong one.' },
       device: { type: 'integer', minimum: 1, description: "The number of the PC it works on. On one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An agent stays on its PC, also while that PC is off, and its work waits there; so I move it when the person asks for it." },
       homes: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 20, description: "The person's own PCs it is at home on, by number: its home-project files and browser sign-ins are kept on them too, so a move among them finds them. [] (the default): all of them, one linked later too." },
-      manager: { type: 'string', description: '"" is the person; this is how I hand my team over.' }, space: { type: 'string' },
+      manager: { type: 'string', description: 'Id or name; "" is the person. This is how I hand my team over.' }, space: { type: 'string' },
       avatar: {
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
         description: '{emoji} ("" shows the initials), {color: 0–5} or {fileId} of a portrait my run made; a photo the person chose stays.',
@@ -138,17 +142,18 @@ const updateAgent = defineTool<UpdateArgs>({
     additionalProperties: false,
   },
   category: 'agents',
-  needs: { more: (args, ctx) => (typeof args.agent === 'string' && args.agent.trim() && args.agent.trim() !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team
+  needs: { more: (args, ctx) => (typeof args.agent === 'string' && args.agent.trim() && args.agent.trim() !== ctx.agentId && ctx.resource !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team; my own name is me (describe's resource)
   describe: (args, ctx) => {
-    const id = args.agent ?? ctx.agent.id;
+    const agent = agentByRef(ctx, args.agent);
+    const id = agent?.id ?? args.agent ?? ctx.agent.id;
     const reason = args.reason?.trim();
-    const name = ctx.services.org.get(id)?.name ?? id;
+    const name = agent?.name ?? id;
     const home = args.home === undefined ? undefined : homeAction(ctx, args.home);
     const parts = [
       args.mode === undefined ? '' : `mode ${args.mode}`,
       args.device === undefined ? '' : `works on ${worksOnLabel(ctx, args.device)}`,
       args.homes === undefined ? '' : args.homes.length ? `at home on ${args.homes.map((value) => worksOnLabel(ctx, value)).join(', ')}` : 'at home on all of my PCs',
-      args.manager === undefined ? '' : `reports to ${ctx.services.org.get(args.manager)?.name ?? args.manager}`,
+      args.manager === undefined ? '' : `reports to ${ctx.services.org.get(managerRef(ctx, args.manager))?.name ?? args.manager}`,
       args.space === undefined ? '' : `moves to ${ctx.services.org.spaces().find((space) => space.id === args.space)?.name ?? args.space}`,
       home?.part ?? '',
     ].filter(Boolean);
@@ -158,9 +163,9 @@ const updateAgent = defineTool<UpdateArgs>({
     };
   },
   async run(args, ctx) {
-    const targetId = args.agent ?? ctx.agent.id;
-    const target = ctx.services.org.get(targetId);
-    if (!target) return failure('Agent not found.');
+    const target = agentByRef(ctx, args.agent);
+    if (!target) return failure(noAgent(ctx, args.agent));
+    const targetId = target.id;
     const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode); // refused before anything changes, a move included
     if (mode && 'error' in mode) return failure(mode.error);
     const patch: AgentPatch = {};

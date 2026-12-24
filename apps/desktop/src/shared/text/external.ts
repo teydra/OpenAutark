@@ -11,13 +11,14 @@
 import { linkWords } from './clean.ts';
 
 /**
- * Characters people cannot see but models read: zero-width and bidi controls, soft hyphen, the
+ * Characters people cannot see but models read: control characters other than the ones that are space (tab, line breaks, form feed;
+ * an escape sequence loses its first byte), zero-width and bidi controls, soft hyphen, the
  * combining grapheme joiner, Arabic letter mark, Mongolian vowel separator, Hangul fillers, invisible
  * operators and deprecated format controls, interlinear annotation marks, the Unicode tag block ("ASCII
  * smuggling": text written in tag characters; an emoji subdivision flag loses its tags too) and the
  * supplementary variation selectors.
  */
-const INVISIBLE = /[\u{AD}\u{34F}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+const INVISIBLE = /[\u{0}-\u{8}\u{E}-\u{1F}\u{7F}-\u{9F}\u{AD}\u{34F}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
 /** Variation selectors 1–16: one text/emoji selector (FE0E/FE0F) right after an emoji or a keycap base stays; any other run carries hidden data. */
 const SELECTORS = /(\p{Extended_Pictographic}|[#*0-9])?([\u{FE00}-\u{FE0F}]+)/gu;
 const TEXT_STYLE = String.fromCodePoint(0xFE0E);
@@ -26,7 +27,8 @@ const EMOJI_STYLE = String.fromCodePoint(0xFE0F);
 /** `text` without invisible characters, and how many were removed. */
 export function stripInvisible(text: string): { text: string; removed: number } {
   let removed = 0;
-  const visible = text.replace(INVISIBLE, () => { removed++; return ''; }).replace(SELECTORS, (_match, base: string | undefined, run: string) => {
+  // U+0085 is a line break of old systems, or a "…" read in the wrong character set: a space, so the words beside it stay two.
+  const visible = text.replace(/\u{85}/gu, ' ').replace(INVISIBLE, () => { removed++; return ''; }).replace(SELECTORS, (_match, base: string | undefined, run: string) => {
     if (base && (run === EMOJI_STYLE || run === TEXT_STYLE)) return base + run;
     removed += run.length;
     return base ?? '';

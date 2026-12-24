@@ -1,5 +1,5 @@
 // What the phone proofs share (turn.mjs, join.mjs, plans.mjs): a stand-in for the model that answers from here, starting the real headless
-// runtime, and calling its methods.
+// runtime, calling its methods, and a port the phone can open too.
 // Owns: the stand-in (how it is asked and answers: dialects.mjs) that walks a list of tool calls named in the person's line and closes the
 // app's own tasks, its book of every turn and what each step gave, the runtime's start and its last error lines,
 // and what a process and those under it hold in memory.
@@ -7,6 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { dialectOf } from './dialects.mjs';
 
@@ -16,6 +17,17 @@ export const clip = (text, max = 700) => { const one = String(text).trim(); retu
 export function logger() {
   const t0 = Date.now();
   return (text) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${text}`);
+}
+
+/** A free port under those a system gives to connections going out (Linux and Android: from 32768). The phone opens the same number at
+ *  its own loopback address (adb reverse), anew after every restart, and one from up there can be taken by then: "cannot bind listener:
+ *  Address already in use" (24.12.2026, Android 11 just started; what held it was not written down, EmulatorPhone.ways now does). */
+export async function lowPort(host = '127.0.0.1') {
+  for (let tries = 1; ; tries++) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000), probe = net.createServer();
+    if (await new Promise((resolve) => { probe.once('error', () => resolve(false)); probe.listen(port, host, () => probe.close(() => resolve(true))); })) return port;
+    if (tries === 50) throw new Error('no free port between 20000 and 32000');
+  }
 }
 
 /** What the turn is about: its last words from outside the model. A to-do of the app's own that came due (context/quest-text.ts names
@@ -72,7 +84,10 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       if (wait) void wait.then(write); else write();
     });
   });
-  return new Promise((resolve) => server.listen(0, host, () => resolve({ port: server.address().port, seen, close: () => { server.close(); server.closeAllConnections(); } })));
+  return lowPort(host).then((port) => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => resolve({ port, seen, close: () => { server.close(); server.closeAllConnections(); } }));
+  }));
 }
 
 /** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */
