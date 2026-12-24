@@ -126,12 +126,22 @@ test("a PC of the company from before the note leaves the one that is there; wha
 /** The note's line in a company PC's change list: no sync runs in this rig, which would keep it. */
 const noted = (node: Node, l: number, at: number) => new Feed(node.db, () => 0).put('settings', 'profile.companyNote', { l, at, by: idOf(node) });
 
-test('a PC of the company that was off does not bring its older note back; every newer one counts, also an emptied one', async (t) => {
-  const { a, b, company, member, quiet } = await pair(t);
+/** Another PC of the company starts and links to the member's; nothing syncs it with the first one. */
+async function otherPc(t: TestContext, b: Node) {
   const temp = tempDir();
   const c = await makeNode('Studio', 'http://10.0.0.3:47811');
   const studio = withCard(c, temp.dir, 'Northlight Studio');
   t.after(async () => { studio.card.stop(); c.mesh.close(); await settle(); temp.cleanup(); });
+  studio.card.start();
+  b.mesh.add(c.mesh.selfInfo(), { side: 'joiner' });
+  c.mesh.add(b.mesh.selfInfo(), { side: 'inviter', personId: 'per_ben' });
+  new DevicesRepo(b.db).patch(idOf(c), { joinedAs: 'employee' });
+  await until(() => b.mesh.online(idOf(c)) && c.mesh.online(idOf(b)), 'the link to the other PC');
+  return { c, studio };
+}
+
+test('a PC of the company that was off does not bring its older note back; every newer one counts, also an emptied one', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
   const note = () => member.profile().companyNote || null;
   noted(a, 50, 5_000);
   company.settings.update({ profile: { companyNote: 'The office PC is for the team.' } });
@@ -142,11 +152,7 @@ test('a PC of the company that was off does not bring its older note back; every
   assert.equal(note(), 'The office PC is for the team.');
 
   // The other PC starts: it never had a note, then holds the older one, each with a new name of the company.
-  studio.card.start();
-  b.mesh.add(c.mesh.selfInfo(), { side: 'joiner' });
-  c.mesh.add(b.mesh.selfInfo(), { side: 'inviter', personId: 'per_ben' });
-  new DevicesRepo(b.db).patch(idOf(c), { joinedAs: 'employee' });
-  await until(() => b.mesh.online(idOf(c)) && c.mesh.online(idOf(b)), 'the link to the other PC');
+  const { c, studio } = await otherPc(t, b);
   studio.settings.update({ profile: { company: 'Northlight One' } });
   await quiet();
   assert.deepEqual([member.profile().company, note()], ['Northlight One', 'The office PC is for the team.'], 'never had one');
@@ -189,6 +195,33 @@ test('a PC of the company that was off does not bring its older note back; every
   company.settings.update({ profile: { companyNote: 'Of the next company.' } });
   await quiet();
   assert.equal(note(), 'Of the next company.');
+});
+
+test("the note of a PC that was removed before it synced goes as the list says so; one that is only off keeps it", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
+  noted(a, 50, 5_000);
+  company.settings.update({ profile: { companyNote: 'The office PC is for the team.' } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  const { c, studio } = await otherPc(t, b);
+  noted(c, 60, 8_000);
+  studio.settings.update({ profile: { companyNote: 'Nobody works after eight.' } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'Nobody works after eight.');
+
+  c.mesh.unlink();
+  await settle();
+  company.settings.update({ profile: { company: 'Northlight One' } });
+  lists(b);
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote], ['Northlight One', 'Nobody works after eight.'], 'only off');
+
+  b.db.run('UPDATE devices SET revoked_at = ? WHERE id = ?', [b.clock.now(), idOf(c)]); // as the company's list writes it (numbers/lists.ts)
+  lists(b);
+  await quiet();
+  assert.equal(member.profile().companyNote, 'The office PC is for the team.', "the company's own again, on the same link");
 });
 
 test('a change while the PC was away is there with the next link', async (t) => {

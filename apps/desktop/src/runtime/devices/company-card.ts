@@ -146,8 +146,8 @@ export class CompanyCard {
     this.waiting.add(id);
     this.line = this.line.then(async () => {
       this.waiting.delete(id); // told again from here on: asked again
-      if (!this.mayTake(id) || !await this.take(id)) return;
-      this.taken.add(id);
+      if (!this.mayTake(id)) return;
+      if (await this.take(id)) this.taken.add(id); else this.taken.delete(id); // not all of it: asked again when the list moves
       this.forget(id);
     }).catch((error: unknown) => {
       this.deps.s.log.info('the company\'s name, logo and note were not taken', { error: errorText(error) });
@@ -176,15 +176,17 @@ export class CompanyCard {
     return !this.stopped && mesh.online(id) && linkOf(this.repo.get(id))?.kind === 'employer' && underCompany(s.db);
   }
 
+  /** Writes the card of `id`; false: not all of it – this PC left the company meanwhile, or the note there is an older one. */
   private async take(id: string): Promise<boolean> {
     const { s, mesh } = this.deps;
     const card = readCard(await mesh.call(id, CARD, {}, undefined, ANSWER_MS));
-    if (!this.mayTake(id)) return false; // left the company meanwhile
-    if (card.note !== undefined && !this.outdated(id, card.noteAt)) {
+    if (!this.mayTake(id)) return false;
+    const older = card.note !== undefined && this.outdated(id, card.noteAt);
+    if (card.note !== undefined && !older) {
       this.keep({ companyNote: card.note || null }); // also an emptied one: it no longer holds here
       new KvRepo(s.db).set(TAKEN, NOTE, { ...card.noteAt, from: id, joined: joinedAt(s.db) }, Date.now());
     }
-    if (!card.company && !card.logo) return true; // no name or logo of its own yet: what is here stays
+    if (!card.company && !card.logo) return !older; // no name or logo of its own yet: what is here stays
     if (card.company) this.keep({ company: card.company }); // the name does not wait for the picture
     if (card.logo && !await this.here(card.logo)) {
       const { logo } = card;
@@ -195,18 +197,20 @@ export class CompanyCard {
       if (!this.mayTake(id)) return false;
     }
     this.keep({ logoFileId: card.logo });
-    return true;
+    return !older;
   }
 
   /**
    * Whether the note PC `from` has is older than the one here, which another PC of the same company gave. Older by both
    * times: two PCs that have not synced may each hold a real change, and their clocks may differ. What the same PC says
-   * always counts, also when it went back to a backup.
+   * always counts, also when it went back to a backup. A PC that was removed from the company holds nothing back: a change
+   * it did not sync before is no longer the company's.
    */
   private outdated(from: string, now: NoteAt): boolean {
     const { db } = this.deps.s;
     const had = new KvRepo(db).get<NoteAt & { from: string; joined?: number }>(TAKEN, NOTE);
-    return had !== undefined && had.from !== from && had.joined === joinedAt(db) && now.l < had.l && now.at < had.at;
+    return had !== undefined && had.from !== from && had.joined === joinedAt(db) && now.l < had.l && now.at < had.at
+      && linkOf(this.repo.get(had.from))?.kind === 'employer';
   }
 
   /** Writes the value unless it is there already (a value set a moment ago counts). */
