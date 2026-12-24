@@ -116,12 +116,15 @@ final class HeldAudio {
         return out;
     }
 
-    /** The company a take's folder names; null: none, "": it cannot be read now, and then it is nobody's. */
+    /** The company a take's folder names; null: none. Also when the name is empty or cannot be read (the power went as it was written):
+     *  then the take is the draft's as any other, else it waited for nobody and its words were never seen again. */
     private static String waitsFor(File folder) {
         File mark = new File(folder, LATER);
         if (!mark.exists()) return null;
-        try { return new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8); }
-        catch (IOException | RuntimeException unread) { return ""; }
+        try {
+            String company = new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8);
+            return company.isEmpty() ? null : company;
+        } catch (IOException | RuntimeException unread) { return null; }
     }
 
     /** The take is one of the locked phone: its folder says so from its first piece on, so a crash in the middle of it leaves it to
@@ -136,7 +139,7 @@ final class HeldAudio {
         if (folder == null) return;
         File mark = new File(folder, LATER);
         if (company == null) { mark.delete(); return; }
-        if (!folder.isDirectory() || mark.exists()) return;
+        if (!folder.isDirectory() || company.equals(waitsFor(folder))) return;
         try { commit(mark, company.getBytes(StandardCharsets.UTF_8)); } catch (IOException | RuntimeException noRoom) { /* waits() says so */ }
     }
 

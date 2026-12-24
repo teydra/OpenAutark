@@ -122,7 +122,14 @@ final class Dictation {
         this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
-        check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
+        check.near(this::named);
+    }
+
+    /** A worker thread: whether the PC takes a text near the name for it (WakeCheck.Near); null when no PC is in reach, or it went meanwhile. */
+    private Boolean named(String text) throws Exception {
+        if (link == null || !link.reachable()) return null;
+        try { return WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)); }
+        catch (UseLink.Refused refused) { if (!link.reachable()) return null; throw refused; }
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -385,7 +392,7 @@ final class Dictation {
 
     /** The worker: what the take's first seconds held (WakeCheck.answer). */
     private void checked(Boolean words) {
-        if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
+        if (words == null || cancelled) return; // nobody could hear them now, or say whether it is the name: on, unchecked
         if (confirmed) return; // the one hearing or the other found them (soFar): the take is somebody's
         if (words) confirmed = true;
         else if (patient) { doubted = true; return; } // the turn hears of it (doubted)
