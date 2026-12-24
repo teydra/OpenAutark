@@ -14,6 +14,7 @@ final class TakeSound {
 
     /** In running talk every word has an edge within a second. */
     static final int AMID_MS = 1_000;
+    static final int PAUSE_CUT_MS = 500; // less than the shortest quiet a look waits for (SpokenTurn.EARLY_MS)
 
     private final Keep keep;
     private final long most;
@@ -49,10 +50,11 @@ final class TakeSound {
     }
 
     /** What was said until now becomes a piece of its own (Dictation.soFar), and the take goes on. `amid`: somebody still speaks. Then it ends in the
-     *  quietest moment of the last AMID_MS, and what comes after that opens the next piece: a word cut in two is heard by nobody. */
+     *  quietest moment of the last AMID_MS, and what comes after that opens the next piece: a word cut in two is heard by nobody. In a pause it ends
+     *  in the quiet of its last PAUSE_CUT_MS, because the next word may begin just then. */
     synchronized void cut(boolean amid) {
         if (closed || length == 0) return;
-        piece(amid ? SpokenAudio.quietCut(buffer, length, AMID_MS) : length);
+        piece(SpokenAudio.quietCut(buffer, length, amid ? AMID_MS : PAUSE_CUT_MS));
     }
 
     /** Guarded by this: the first `count` samples go to the disk, the rest stays. Inside the lock the pieces queue in the order they were spoken. */
