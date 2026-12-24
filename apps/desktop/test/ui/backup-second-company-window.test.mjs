@@ -26,10 +26,10 @@ const windows = process.platform === 'win32';
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', windows ? 'electron.exe' : 'electron');
 const throwaway = windows ? process.env.RUNNER_ENVIRONMENT === 'github-hosted' : process.platform === 'linux'; // a runner of one's own keeps its AppData
 const skip = !(process.env.GITHUB_ACTIONS && throwaway) && 'the real app without a test profile: only on GitHub, Linux and its own Windows machines';
-/** The processes started here: on Linux by the throwaway folder in their environment, on Windows by the Electron of this checkout. */
+/** The processes started here: on Linux by the throwaway folder in their environment, on Windows the Electron of this checkout and the adb server it starts. */
 function ours(base) {
   if (windows) {
-    const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process electron -ErrorAction SilentlyContinue | Where-Object Path -eq $env:OURS | ForEach-Object Id; exit 0'], { env: { ...process.env, OURS: electronPath }, encoding: 'utf8' });
+    const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process electron -ErrorAction SilentlyContinue | Where-Object Path -eq $env:OURS | ForEach-Object Id; Get-Process adb -ErrorAction SilentlyContinue | ForEach-Object Id; exit 0'], { env: { ...process.env, OURS: electronPath }, encoding: 'utf8', timeout: 30_000 });
     return list.split(/\s+/).filter(Boolean).map(Number);
   }
   return readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).map(Number).filter((pid) => {
@@ -44,7 +44,9 @@ function logs(dir) {
   return files.map((name) => { try { return `--- ${name}\n${readFileSync(path.join(dir, name), 'utf8').slice(-4000)}`; } catch (error) { return `--- ${name}: ${error.message}`; } }).join('\n') || 'the second company wrote no log';
 }
 
-test('Restore opens the backup as a second company beside the running one', { timeout: 400_000, skip }, async (t) => {
+test('Restore opens the backup as a second company beside the running one', { timeout: 300_000, skip }, async (t) => {
+  const begun = Date.now();
+  const step = (words) => console.log(`${((Date.now() - begun) / 1000).toFixed(1)} s: ${words}`); // at once: a run that hangs shows where
   const base = await mkdtemp(path.join(os.tmpdir(), 'workforce-second-company-'));
   for (const dir of ['config', 'home']) await mkdir(path.join(base, dir));
   const first = path.join(windows ? process.env.APPDATA : path.join(base, 'config'), 'Autark');
@@ -57,23 +59,27 @@ test('Restore opens the backup as a second company beside the running one', { ti
   let app, one, two, passed = false;
   t.after(async () => {
     if (!passed) t.diagnostic(logs(companies)); // before they go: why the copy did not open
+    step(passed ? 'done, the apps close' : 'not passed, the apps close');
     one?.close(); two?.close();
-    await app?.close().catch(() => undefined);
-    for (const pid of ours(base)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+    await Promise.race([app?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
+    try { for (const pid of ours(base)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } catch (error) { step(`processes not listed: ${error.message}`); }
     await new Promise((r) => setTimeout(r, 1000));
     for (const dir of windows ? [base, first, companies] : [base]) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
+  step('the app starts');
   app = await electron.launch({ executablePath: electronPath, args: [root], cwd: root, timeout: 60_000, env });
   assert.equal(await app.evaluate(({ app: a }) => a.getPath('userData')), first, 'the throwaway folder, no real one');
   // Playwright puts its own switches before the app's path; a person's start has the path first (companies.ts appCommand).
   await app.evaluate((_, dir) => { process.argv.splice(1, process.argv.length - 1, dir); }, root);
   const page = await app.firstWindow();
+  step('its window is there');
   const info = await runtimeInfo(first);
   one = await connect(info.port, info.token);
   assert.equal((await one.call('settings.get')).devices.relay, '', 'no meeting server');
   await one.call('settings.update', { onboarding: { step: 'done' }, profile: { company: 'Proof Company' } });
   const manager = (await one.call('agents.list')).find((a) => a.template === 'manager');
   const chat = await one.call('chats.create', { title: 'Brought along', agentIds: [manager.id] });
+  step('the backup is made');
   const backup = await one.call('system.backup', { dir: path.join(base, 'snapshot') });
   // Backups made up to 0.3.76-beta.7 carry this folder of Chromium's, and the new company's window holds its own open.
   const state = 'Extension State';
@@ -82,6 +88,7 @@ test('Restore opens the backup as a second company beside the running one', { ti
   const untouched = unchanged(backup.path);
   const after = await one.call('chats.create', { title: 'Made after the backup', agentIds: [manager.id] });
 
+  step('the backup is there, Settings opens');
   await page.waitForSelector('.shell', { timeout: 60_000 });
   // Outside a test profile a new install asks for the terms before any page (runtime/root/terms.ts termsWaived).
   await page.locator('.first-run-card[data-card="terms"]').getByRole('button', { name: 'Accept and continue', exact: true }).click({ timeout: 20_000 });
@@ -91,6 +98,7 @@ test('Restore opens the backup as a second company beside the running one', { ti
   await row.locator('input[aria-label="Backup folder"]').fill(backup.path);
   await row.getByRole('button', { name: 'Restore', exact: true }).click();
   await row.getByRole('button', { name: 'Open', exact: true }).click();
+  step('Restore and Open are pressed');
 
   let id;
   for (const end = Date.now() + 60_000; !id && Date.now() < end; await new Promise((r) => setTimeout(r, 300))) {
@@ -98,8 +106,10 @@ test('Restore opens the backup as a second company beside the running one', { ti
   }
   assert.ok(id, `a new company folder; the row says: ${await row.textContent()}`);
   const second = path.join(companies, id);
+  step(`the new company's folder is there: ${id}`);
   const info2 = await runtimeInfo(second, 90_000);
   two = await connect(info2.port, info2.token);
+  step('the new company answers');
   const [names1, names2] = await Promise.all([one, two].map(async (c) => (await c.call('settings.get')).profile.company));
   assert.deepEqual([names1, names2], ['Proof Company', 'Proof Company (backup)']);
   const work = await two.call('work.state');
