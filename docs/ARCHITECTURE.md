@@ -2779,11 +2779,15 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
 * **One hearing job** (Einfach-Runde 29.11.2026, `voice/hear-file.ts`): dictation, a voice message arriving and an agent
   hearing a file all ask `hearFile(fileId, {purpose})`; it checks for voice once, runs the one chain (`tryWays`) in the
   order the person chose (`hearingOrder`: a chosen local model means local only – privacy; otherwise the ChatGPT plan,
-  then a listening model, then the speech-to-text endpoint, then a downloaded local model; `off` hears nothing), stores
+  then a listening model, then the speech-to-text endpoint, then another PC of the person, then a downloaded local model; `off` hears nothing), stores
   the text once with the file (`files.text_preview`) and answers from it the next time; a failure that may pass is
   tried again after `againIn(tries, PACE.work)`. There is no correction pass any more (the owner: a listening model
   simply transcribes; local is for cost or privacy, never beside it). For a dictation the listening model writes what it
   is unsure of as "Kasse [oder: Tasse]". The older description below names the ways; their order is the one above.
+  Another PC (7.1.15, `voice/linked-hearing.ts`): what this PC cannot hear goes, up to 5 MB, to an online PC of the same
+  person (`voice.hear`, own PCs only). It hears with its own ways (`hearAlone`) and asks no further PC; one that says it
+  cannot hear is left out for ten minutes. The sound leaves it once heard (`files/store.ts` `borrow`); the entry with the words
+  stays, because removing it would travel back. Before, a call on a notebook without a working way sent a bare sound file.
 * **Transcription** (`voice/transcribe.ts`), the ways: a dictation goes to the person's ChatGPT plan when
   its login is here (B-092: the login `accounts.list()` names – a Codex plan, enabled, signed in, an 'ok' one first – so a
   used-up week or a cooling account no longer switches hearing to the slow lane) (B-088, `voice/plan-transcribe.ts`: one request to the Codex app's own dictation endpoint, the take
@@ -2799,7 +2803,7 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
 * **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
   helper run on gpt-6-luna, low (`engines/codex/helper-thread.ts`); the plan voice meter counts session time, silence
   included. `voice.transcribe { fileId, language?, chatId?, before?, live? }` answers plain text + `marks` (SpanMark[]),
-  plus who heard it (`by`: plan, local, service or listener) and `planMissed` when the plan was asked first and gave
+  plus who heard it (`by`: plan, local, service, listener or linked) and `planMissed` when the plan was asked first and gave
   nothing – then the take shows one info line ("ChatGPT dictation was not reachable", 16.11.);
   inline ⟦?…⟧ exists only inside the hearing and in the agent's view. A message body is plain; unsure/dictated spans
   travel as `meta.marks` (`shared/voice/marks.ts`, checked by `cleanMarks`, dropped on edit and on condensed/search

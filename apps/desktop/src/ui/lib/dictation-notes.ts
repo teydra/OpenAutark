@@ -14,8 +14,8 @@ import { models, settings } from './store.ts';
 
 /** F27: what finish() says once per take when the ChatGPT plan's dictation gave no text and `by` heard the take. */
 export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; body: string } {
-  const who = by === 'local' ? 'This PC\'s speech model wrote it' : by === 'service' ? 'The transcription service wrote it' : 'A listening model wrote it';
-  return { title: 'ChatGPT dictation was not reachable', body: by === 'service' ? `${who}.` : `${who}; unsure words are highlighted.` };
+  const who = by === 'local' ? 'This PC\'s speech model wrote it' : by === 'service' ? 'The transcription service wrote it' : by === 'linked' ? 'Another PC of yours wrote it' : 'A listening model wrote it';
+  return { title: 'ChatGPT dictation was not reachable', body: by === 'service' || by === 'linked' ? `${who}.` : `${who}; unsure words are highlighted.` };
 }
 
 /** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
