@@ -75,7 +75,8 @@ let press = { left: false, done: true };
 /** An answer can take half a minute. Whoever goes back in that time has ended the request, so it is ended once more when the
  *  answer shows that it began after all; and after a newer press the older answer counts for nothing. */
 async function join(ask: () => Promise<MyId | null>): Promise<MyId | null> {
-  const mine = press = { left: false, done: false };
+  const mine: typeof press = { left: false, done: false };
+  press = mine;
   try {
     return await change(async () => {
       const next = await ask();

@@ -240,8 +240,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       answer: (method, ...said) => page.evaluate(([one, list]) => { window.answers[one] = list; }, [`myId.${method}`, said]),
       open: async () => { await button('Profile menu').click(); await popover.waitFor({ timeout: 5000 }); await settled(); },
       see: (words) => popover.getByText(words, { exact: typeof words === 'string' }).first().waitFor({ timeout: 5000 }),
-      /** No pop-up, nothing past the menu's edge, nothing past the window's. */
+      /** No pop-up, nothing past the menu's edge, nothing past the window's; measured once the menu has slid in. */
       fits: async (what) => {
+        await settled();
         const out = await page.evaluate(() => {
           const menu = document.querySelector('.popover.profile-menu');
           const box = menu.getBoundingClientRect();
