@@ -1,4 +1,4 @@
-# THROWAWAY: the jobs E1 to E4 of the second nap proof. nap.py lends its tools (load); rig.py says which calls count and keeps the table.
+# THROWAWAY: the jobs E1 to E6 of the second nap proof (E5 is E1 on a second phone: its long silence fits into a job only once). nap.py lends its tools (load); rig.py says which calls count and keeps the table.
 # A file of its own with the clock lent as well (now, pause), so that second_test.py can run every job on a PC without an emulator.
 import json
 import rig as rules
@@ -130,14 +130,15 @@ def spoiled(t):
     return rules.fault(list(HAL), t - 3, t)
 
 
-# ---------------------------------------------------------------- E1, point 1: no nap while Autark holds the processor; the trial begins with the nap
+# ---------------------------------------------------------------- E1, point 1: the first nap 30 minutes after the lock; the trial begins with the nap
 MORE = 'does not sleep between the looks, so it naps no more'
+STARTS = 60           # after the lock the listener opens anew, on an emulator twice (control_calls): the time counts from when it gives sound
 LIMIT_SLACK = 2 * 60  # it is one long wait: it may end 2 minutes later than anything else may begin
 
 
 def course():
     """How long point 1 lies silent."""
-    return HOLD + AFTER_HOLD + TRIAL + 150
+    return FIRST + STARTS + TRIAL + 90
 
 
 def last_hold(path, since, what='autark:phone-use'):
@@ -167,7 +168,7 @@ def hold_row(point, planned, samples, still, due):
 
 
 def nap_row(point, begin, free, still):
-    """Whether the first nap began at the first look after the hold (nap.py, AFTER_HOLD), and not before its end."""
+    """Whether a nap that the hold kept back began at the first look after it (nap.py, AFTER_HOLD), and not before its end."""
     since = begin - free if free else None
     good = since is not None and -10 <= since <= AFTER_HOLD + 45  # 10 s: how exactly the samples show the end of the hold
     reason = None if good or since is None or since < 0 else rules.fault(list(HAL), begin - since, begin)
@@ -177,20 +178,16 @@ def nap_row(point, begin, free, still):
 
 def trial_rule():
     control_calls([0, 1, 2])
-    for attempt in (1, 2):
-        if attempt == 2 and not fits(course() + 90 - LIMIT_SLACK):
-            row('1 first nap and trial', 'the whole course once more', 'no time left for it', '', 'void'); return
-        if trial_once(renewed(), f'samples{attempt}.txt'):
-            return
+    trial_once(renewed(), 'samples1.txt')
 
 
 def trial_once(still, samples):
     """Whether the course came to its end, right or wrong; False: the rig spoiled it."""
     stop = sampler(samples)
-    begin = rested('nap', still, HOLD + AFTER_HOLD + 150)
+    begin = rested('nap', still, FIRST + STARTS + 120)
     if not begin:
         stop(); reason = rules.fault(list(HAL), still, now())
-        row('1 first nap and trial', f'a nap begins {HOLD / 60:.0f} to {(HOLD + AFTER_HOLD) / 60:.0f} min after the lock', f'none within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG')
+        row('1 first nap and trial', f'a nap begins {FIRST / 60:.0f} min after the lock', f'none within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG')
         return not reason
     over = None
     while now() < still + course():
@@ -205,7 +202,10 @@ def trial_once(still, samples):
         return False
     free = hold_row('1a Autark lets the processor go', f'{HOLD} s after the lock (30 s less to 60 s more)', samples, still, HOLD)
     keep(lock=still, nap=begin, hold_gone=free, over=over)
-    nap_row('1b the first nap begins', begin, free, still)
+    reason = rules.fault(list(HAL), still, begin)  # a microphone that fails is opened anew, and the time counts from there
+    good = -5 <= begin - still - FIRST <= STARTS
+    row('1b the first nap begins', f'{FIRST} s after the lock (5 s less to {STARTS} s more)', f'{at_(begin, still)} from the lock' + ('' if good or not reason else f'; {reason}'), 'recordings of 1.3 s every 5 s from then on (events.txt)',
+        'right' if good else 'void' if reason and begin > still + FIRST else 'WRONG')
     planned = f'{TRIAL} s after the nap began (10 s less to 20 s more): the emulator never sleeps'
     if not over:
         row('1c it gives the nap up', planned, f'no such line within {course() / 60:.0f} min', '', 'WRONG')
@@ -235,7 +235,7 @@ def renewed_hold():
     whole = STEPS_AT[-1] + HOLD + AFTER_HOLD + STAYS
     if not fits(whole + 60):
         row(point, 'planned', 'no time left for it', '', 'void'); return True
-    linked(); pace(0)
+    linked(); pace(MIDDLE, holds=True)  # without the hold it would nap two minutes after the lock and after each step
     began = now(); still = renewed()
     if not wait('TestLink: the PC is there', began, 30):
         row(point, 'the stand-in for the PC is there', 'the app did not reach it', '', 'void'); return False
@@ -406,9 +406,10 @@ MIDDLE = 120  # E2: long enough that the calls after a nap that something ended 
 SOON_NOW = []
 
 
-def pace(seconds):
-    """After how many quiet seconds the next process naps; 0: as built."""
-    sh(f"printf '%{seconds}s' '' | run-as {PKG} sh -c 'cat > {SOON}'" if seconds else f'run-as {PKG} rm -f {SOON}'); SOON_NOW[:] = [seconds]
+def pace(seconds, holds=False):
+    """After how many quiet seconds the next process naps; 0: as built. `holds`: Autark's own hold stays as built."""
+    sh(f'run-as {PKG} ' + ('touch files/holds' if holds else 'rm -f files/holds'))
+    sh(f"printf '%{seconds}s' '' | run-as {PKG} sh -c 'cat > {SOON}'" if seconds else f'run-as {PKG} rm -f {SOON}'); SOON_NOW[:] = [] if holds else [seconds]
 
 
 def soon(seconds=SHORT):
@@ -524,7 +525,35 @@ def after_waking():
         'void' if len(count) < 6 else 'right' if all(a == b for a, b in count.values()) else 'WRONG')
 
 
-JOBS = {'E1': trial_rule, 'E2': three_points, 'E3': repeats, 'E4': after_waking}
+# ---------------------------------------------------------------- E6, point 8: a sound or a small movement keeps it fully awake for 10 minutes, not 30
+def shake():
+    emu('sensor', 'set', 'acceleration', '0.9:9.7:0.8')  # it lay at 0:9.8:0.8: a turn by some 5 degrees (WakeLay.MOVED)
+
+
+def passing():
+    begin = rested('the first nap', renewed(), FIRST + STARTS + 120)
+    if not begin or not ready(begin):
+        return missing('8 what passes', begin)
+    for point, happens, why in (('8a it is moved a little', shake, 'it was moved'), ('8b a sound', hum, 'a sound')):
+        calm(); at = now(); happens()
+        over = wait('nap over', at, 15)
+        reason = spoiled(over[0]) if over else None
+        good = over and why in over[1]
+        row(point, f'the nap ends at the next look: "{why}"', f'it ended {over[0] - at:.1f} s after it' + (f'; {reason}' if reason and not good else '') if over else 'the nap went on for 15 s', show(over), 'right' if good else 'void' if reason else 'WRONG')
+        if not over:
+            return
+        begin = rested(f'nap after {why}', over[0], PASSING + STARTS + 60)
+        reason = rules.fault(list(HAL), over[0], begin or now())
+        planned = f'full listening without a break, then the nap goes on {PASSING} s later (5 s less to {STARTS} s more)'
+        if not begin:
+            row(point + ', then', planned, f'no nap within {now() - over[0]:.0f} s' + (f'; {reason}' if reason else ''), '', 'void' if reason else 'WRONG'); return
+        opened = max(r[0] for r in recordings(over[0] - 8) if r[1] == begin)
+        good = -5 <= begin - over[0] - PASSING <= STARTS and opened <= over[0] + 3
+        row(point + ', then', planned, f'one recording from {at_(opened, over[0])} to {at_(begin, over[0])}' + (f'; {reason}' if reason and not good else ''), 'recordings (events.txt)', 'right' if good else 'void' if reason else 'WRONG')
+        ready(begin)
+
+
+JOBS = {'E1': trial_rule, 'E2': three_points, 'E3': repeats, 'E4': after_waking, 'E5': trial_rule, 'E6': passing}
 
 
 def run(job):

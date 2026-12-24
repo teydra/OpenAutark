@@ -76,7 +76,7 @@ final class WakeRhythm {
         long now = phone.now();
         if (ear != null && ear != listens) {
             over("another listener");
-            nap.refused(now); // no sound ended it, so the new one waits as long as for a first nap
+            nap.passes(now); // the new one has not heard the room yet
         }
         if (listens == null) {
             nap.stir(now);
@@ -84,7 +84,7 @@ final class WakeRhythm {
         }
         if (ear == null) {
             long last = now - listens.still();
-            if (last > heard + SLACK_MS) nap.sound(heard = last);
+            if (last > heard + SLACK_MS) nap.passes(heard = last);
         }
         boolean naps = naps(now);
         if (naps && ear == null) begin(listens, now);
@@ -100,10 +100,16 @@ final class WakeRhythm {
 
     boolean napping() { return ear != null; }
 
-    /** The phone was lifted or moved. */
+    /** The phone was lifted, or somebody walks with it. */
     void stir() {
         nap.stir(phone.now());
         if (ear != null) leave("somebody is there");
+    }
+
+    /** It was moved a little, as on a bed somebody turns over in. */
+    void shook() {
+        nap.passes(phone.now());
+        if (ear != null) leave("it was moved");
     }
 
     /** Somebody said the words: their take has the microphone now, and TodoButton the processor. */
@@ -126,7 +132,7 @@ final class WakeRhythm {
             return;
         }
         if (looking) { // this microphone is too slow for it
-            nap.sound(now);
+            nap.passes(now);
             leave("a look took too long");
             return;
         }
@@ -149,14 +155,15 @@ final class WakeRhythm {
         looked = now;
         next(now);
         if (ear.look(() -> phone.main(() -> still(look)), () -> phone.main(() -> stirred(look)))) return;
-        nap.sound(now);
+        nap.passes(now);
         leave("no microphone");
     }
 
     /** The service ends. */
     void close() { if (ear != null) over("closed"); phone.awake(false); }
 
-    private boolean naps(long now) { return nap.naps(now, alone(), phone.need(), phone.dim()); }
+    /** The PC's next step, or a phone that naps badly, is nobody at the phone: the time since somebody was there runs on. */
+    private boolean naps(long now) { return nap.naps(now, phone.alone(), phone.need(), phone.dim()) && alone(); }
 
     /** Nothing stands against a nap but time, sound and light. */
     private boolean alone() { return phone.alone() && !phone.kept() && !poor(); }
@@ -168,8 +175,8 @@ final class WakeRhythm {
     }
 
     private void begin(WakeWord listens, long now) {
-        if (!listens.rest()) {
-            nap.refused(now);
+        if (!listens.rest()) { // something is to be heard just now
+            nap.passes(now);
             return;
         }
         ear = listens;
@@ -197,7 +204,7 @@ final class WakeRhythm {
     }
 
     private void stirs() {
-        nap.sound(heard = phone.now());
+        nap.passes(heard = phone.now());
         leave("a sound");
     }
 

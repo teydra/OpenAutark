@@ -7,9 +7,9 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 OUT = tempfile.mkdtemp()
 TICK = 0.02
-EXPECTED = {k: int(v) for k, v in re.findall(r'^(HOLD|AFTER_HOLD|TRIAL) = (\d+)', open(HERE + '/nap.py', encoding='utf-8').read(), re.M)}
-CHECK, SETTLE, SURE, AGAIN = 2, 5, 300, 120  # WakeLook.CHECK_MS and SETTLE, WakeNap.SURE_MS and AGAIN_MS
-HOLD, AFTER_HOLD, TRIAL = (EXPECTED[k] for k in ('HOLD', 'AFTER_HOLD', 'TRIAL'))
+EXPECTED = {k: int(v) for k, v in re.findall(r'^(HOLD|FIRST|PASSING|AFTER_HOLD|TRIAL) = (\d+)', open(HERE + '/nap.py', encoding='utf-8').read(), re.M)}
+CHECK, SETTLE = 2, 5  # WakeLook.CHECK_MS and SETTLE
+HOLD, FIRST, PASSING, AFTER_HOLD, TRIAL = (EXPECTED[k] for k in ('HOLD', 'FIRST', 'PASSING', 'AFTER_HOLD', 'TRIAL'))
 FULL, NAP, TAKE, GONE = 'full', 'nap', 'take', 'gone'
 
 
@@ -19,7 +19,7 @@ class Phone:
     def __init__(self, **ill):
         self.t, self.log, self.recs, self.sounds, self.later, self.ill = 1000.0, [], [], [], [], ill
         self.state, self.soon, self.other, self.op, self.wakes, self.faults, self.pc = GONE, False, False, 'foreground', True, [], False
-        self.lock, self.quiet, self.poor, self.first, self.holds = 1000.0, 1000.0, False, True, []
+        self.lock, self.somebody, self.passed, self.poor, self.holds, self.built = 1000.0, 1000.0, 1000.0, False, [], False
         self.settle, self.check = SETTLE, 1000.0
 
     def say(self, text):
@@ -33,7 +33,7 @@ class Phone:
         self.shut(); self.recs.append([self.t, None])
 
     def listen(self):
-        self.state, self.quiet = FULL, self.t; self.open(); self.event()
+        self.state, self.somebody = FULL, self.t; self.open(); self.event()
 
     def event(self):
         """Something the app is told of: it looks at once and SETTLE times more (WakeLook)."""
@@ -41,12 +41,12 @@ class Phone:
 
     def looks(self):
         """TodoButton.followWake while it listens: a nap, or when it looks again. While the hold runs no nap is due, so the still phone's rare look finds its end."""
-        alone = not self.poor and not self.wakes and not self.other and (self.ill.get('old_nap') or not self.held(self.t))
-        if not alone:
-            self.quiet = self.t
-        due = self.quiet + (self.soon or (SURE if self.first else AGAIN)) if alone else 1e12
+        if self.wakes or self.other:
+            self.somebody = self.t
+        kept = self.held(self.t) and not self.ill.get('old_nap')
+        due = 1e12 if self.wakes or self.other or self.poor or kept else max(self.somebody + (self.soon or self.ill.get('first', FIRST)), self.passed + (self.soon or self.ill.get('passing', PASSING)))
         if self.t >= due:
-            self.state, self.free, self.first, self.next = NAP, self.lock if self.ill.get('old_trial') else self.t, False, self.t + 5; self.shut()
+            self.state, self.free, self.next = NAP, self.lock if self.ill.get('old_trial') else self.t, self.t + 5; self.shut()
         elif self.settle:
             self.settle -= 1; self.check = self.t + CHECK
         else:
@@ -57,7 +57,9 @@ class Phone:
 
     def over(self, why):
         if self.state == NAP:
-            self.say(f'Hey Autark: nap over ({why}): n looks'); self.state, self.quiet = FULL, self.t; self.event()
+            self.say(f'Hey Autark: nap over ({why}): n looks'); self.state = FULL; self.event()
+            self.passed = self.t if why in ('a sound', 'it was moved') else self.passed
+            self.somebody = self.t if self.ill.get('all_somebody') else self.somebody
             if self.recs[-1][1] is not None:  # a look that hears something stays open
                 self.open()
 
@@ -65,11 +67,11 @@ class Phone:
         return any(a <= t < b for a, b in self.holds)
 
     def hold(self):
-        self.holds.append((self.t, self.t + (self.ill.get('soon_hold', 7) if self.soon else HOLD)))
+        self.holds.append((self.t, self.t + (self.ill.get('soon_hold', 7) if self.soon and not self.built else HOLD)))
 
     def locked(self):
         self.holds = [(a, min(b, self.t)) for a, b in self.holds]; self.hold()
-        self.shut(); self.lock, self.poor, self.wakes, self.first = self.t, False, False, True; self.listen()
+        self.shut(); self.lock, self.poor, self.wakes = self.t, False, False; self.listen(); self.somebody += self.ill.get('opens', 0)
 
     def tick(self):
         self.t = round(self.t + TICK, 3)
@@ -183,6 +185,8 @@ def run(job, **ill):
     def sh(command):
         if '> files/soon' in command:
             p.soon = int(re.search(r"printf '%(\d+)s'", command)[1])
+        if 'files/holds' in command:
+            p.built = 'touch' in command
         if 'rm -f files/soon' in command:
             p.soon = False
         if 'appops get' in command:
@@ -201,8 +205,16 @@ def run(job, **ill):
             p.wakes = True; p.then(0.1 if way != 'tilt' else 0.3, lambda: p.over('the phone is not alone'))
 
     def emu(*args):
-        pause(0.1); woken('tilt')
+        pause(0.1)
+        if args[-1].startswith('0.9'):
+            p.ill.get('unmoved') or p.then(0.3, lambda: p.over('it was moved'))
+        else:
+            woken('tilt')
         return 'OK'
+
+    def hum():
+        p.sounds.append([p.t + 0.1, p.t + 7.1, 'judged']); pause(7.3)
+        return p.t - 7.2, p.t - 0.2
 
     def recorder():
         p.other = True
@@ -222,7 +234,7 @@ def run(job, **ill):
                  recordings=recordings, logged=logged, wait=wait, ours=lambda *a: [], monitor=lambda: ['com.android.shell records'], rested=rested, renewed=renewed,
                  words=lambda take: ('x', 1.0), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
                  sounded=lambda a, b: True, lines_of=lines_of, lines_at=lines_of, clock=lambda: 0.0, sampler=lambda name: lambda: None, recorder=recorder, step=step,
-                 press=lambda key: p.then(0.5, lambda: woken('key')), quickly=lambda a, b, c: wait(a, b, c, TICK))
+                 hum=hum, press=lambda key: p.then(0.5, lambda: woken('key')), quickly=lambda a, b, c: wait(a, b, c, TICK))
     s.load(tools); s.END[0] = 1000 + s.LIMIT
     pause(4); renewed(); pause(6); s.run(job)
     rows = s.rules.ROWS
@@ -246,13 +258,23 @@ def of(rows, point, word):
     return any(r[0].startswith(point) and r[4] == word for r in rows)
 
 
-for job in ('E1', 'E2', 'E3', 'E4'):
+for job in ('E1', 'E2', 'E3', 'E4', 'E5', 'E6'):
     rows, n, minutes, said = run(job)
     check(f'{job}, a phone and a rig without fault: {n}, {minutes:.1f} min', not n['WRONG'] and not n['void'] and minutes < 55, rows, said)
     rows, n, minutes, said = run(job, faults=[(a, a + 12) for a in range(1300, 5000, 407)])
     check(f'{job}, the microphone fails for 12 s about every 7 min: {n}, {minutes:.1f} min', not n['WRONG'] and minutes < 61, rows, said)
-rows, n, m, said = run('E1', old_nap=True)
-check(f'E1, the old rule (it naps while Autark holds the processor): {n}', of(rows, '1b', 'WRONG'), rows, said)
+rows, n, m, said = run('E6', all_somebody=True)
+check(f'E6, a small movement counts as somebody: {n}', of(rows, '8a it is moved a little, then', 'WRONG'), rows, said)
+rows, n, m, said = run('E6', passing=120)
+check(f'E6, after two minutes it naps again: {n}', of(rows, '8a it is moved a little, then', 'WRONG') and of(rows, '8b a sound, then', 'WRONG'), rows, said)
+rows, n, m, said = run('E6', unmoved=True)
+check(f'E6, a small movement ends no nap: {n}', of(rows, '8a', 'WRONG'), rows, said)
+rows, n, m, said = run('E1', opens=40)
+check(f'E1, the microphone gives sound only 40 s after the lock: {n}', not n['WRONG'] and not n['void'], rows, said)
+rows, n, m, said = run('E1', first=900)
+check(f'E1, it naps after 15 minutes: {n}', of(rows, '1b', 'WRONG'), rows, said)
+rows, n, m, said = run('E1', first=2400)
+check(f'E1, it naps only after 40 minutes: {n}', of(rows, '1 ', 'WRONG'), rows, said)
 rows, n, m, said = run('E1', old_trial=True)
 check(f'E1, a trial that runs from the lock on: {n}', of(rows, '1', 'WRONG'), rows, said)
 rows, n, m, said = run('E2', old_nap=True)

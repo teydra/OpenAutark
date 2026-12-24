@@ -55,7 +55,7 @@ final class WakeDoze implements WakeRhythm.Phone {
         this.held.setReferenceCounted(false);
         this.rhythm = new WakeRhythm(this);
         this.alarm = new WakeAlarm(context, WakeAlarm.LOOK, true, rhythm::rang);
-        this.sense = new WakeSense(context, main, rhythm::stir);
+        this.sense = new WakeSense(context, main, rhythm::stir, rhythm::shook);
     }
 
     /** Each look of the bubble: whether its listener naps, so that the processor may sleep. `on`: it may listen (WakeWhen.may) – switched off or

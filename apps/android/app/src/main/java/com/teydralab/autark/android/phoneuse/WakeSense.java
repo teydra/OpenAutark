@@ -1,7 +1,8 @@
-// Owns: the sensors behind a nap of "Hey Autark" (WakeRhythm), read only while the phone is dark, locked and left alone: somebody lifts
-// or moves it (`somebody`), and whether light falls on it (dim). Tilt and significant motion wake a sleeping phone by themselves where
-// it has them; the accelerometer and the light do not, their values arrive when the next look wakes it, a few seconds later at most. A
-// phone without a light sensor counts as lit: it naps only at hours that nobody needs. Nothing is kept or sent.
+// Owns: the sensors behind a nap of "Hey Autark" (WakeRhythm), read only while the phone is dark, locked and left alone: somebody lifts it
+// or walks with it (`somebody`: tilt, significant motion), it is moved a little (`moved`: the accelerometer), and whether light falls on it
+// (dim). Tilt and significant motion wake a sleeping phone by themselves where it has them; the accelerometer and the light do not, their
+// values arrive when the next look wakes it, a few seconds later at most. A phone without a light sensor counts as lit: it naps only at
+// hours that nobody needs. Nothing is kept or sent.
 // Never: decides about the nap (WakeNap), or needs a permission.
 package com.teydralab.autark.android.phoneuse;
 
@@ -24,7 +25,7 @@ final class WakeSense {
 
     private final SensorManager sensors;
     private final Handler main;
-    private final Runnable somebody;
+    private final Runnable somebody, moved;
     private final WakeLay lay = new WakeLay();
     private boolean on;
     private float lux = Float.NaN;
@@ -34,7 +35,8 @@ final class WakeSense {
             if (!on) return;
             int type = event.sensor.getType();
             if (type == Sensor.TYPE_LIGHT) lux = event.values[0];
-            else if (type == TILT || lay.moved(event.values[0], event.values[1], event.values[2])) somebody.run();
+            else if (type == TILT) somebody.run();
+            else if (lay.moved(event.values[0], event.values[1], event.values[2])) moved.run();
         }
 
         @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
@@ -48,11 +50,12 @@ final class WakeSense {
         }
     };
 
-    /** `somebody` runs on the main thread each time the phone was moved. */
-    WakeSense(Context context, Handler main, Runnable somebody) {
+    /** Both run on the main thread, each time. */
+    WakeSense(Context context, Handler main, Runnable somebody, Runnable moved) {
         this.sensors = context.getSystemService(SensorManager.class);
         this.main = main;
         this.somebody = somebody;
+        this.moved = moved;
     }
 
     /** Main thread, each look: whether the phone is left alone. */

@@ -1,5 +1,5 @@
 # THROWAWAY: lets a locked emulator lie still until "Hey Autark" naps, and writes down what the phone itself says about it.
-# nap.py <A|B1|B2|C1|C2|D1|D2|E1|E2|E3|E4> <voice folder> <out>; E1 to E4 are the second proof (second.py). Sound goes into the host's null sink 'room';
+# nap.py <A|B1|B2|C1|C2|D1|D2|E1|E2|E3|E4|E5|E6> <voice folder> <out>; E1 to E6 are the second proof (second.py). Sound goes into the host's null sink 'room';
 # bridge.py carries the room to the phone's microphone.
 import calendar, json, os, re, subprocess, sys, threading, time
 import second
@@ -12,7 +12,9 @@ RATE = 16000
 LEVEL = 60 if JOB == 'B1' else 12
 # What the app is expected to do, in seconds; E1 and E2 plan and judge by these alone (second_test.py reads them here too).
 HOLD = 600        # Autark's own hold (autark:phone-use) after the screen went off, and anew after each step of the PC (AwakeRule.REACH_MS)
-AFTER_HOLD = 300  # the first nap begins at the first look after that hold, never before its end: the still phone looks only this often (WakeLook.SAFE_MS)
+FIRST = 1800      # so long nobody has to be at the phone before it naps (WakeNap.SOMEBODY_MS); the look comes when that is over
+PASSING = 600     # and so long nothing has to be heard or to move it (WakeNap.PASSING_MS)
+AFTER_HOLD = 300  # a nap that the hold keeps back begins at the first look after it: the still phone looks only this often (WakeLook.SAFE_MS)
 TRIAL = 600       # from the beginning of a nap until a phone that never slept in it gives it up (WakeRhythm.TRIAL_MS)
 os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
@@ -895,6 +897,11 @@ def step(what):
         LINKS[-1].sendall((json.dumps(dict(step=what)) + '\n').encode())
 
 
+def hum():
+    """A noise of 7 s, long enough to be there in a look whenever it begins."""
+    return play(clip('hum', np.random.default_rng(7).normal(0, 2500, 7 * RATE)))
+
+
 def second_proof():
     second.load(dict(globals(), pause=time.sleep, lines_of=lines_at, clock=lambda: OFF))
     second.END[0] = T0 + OFF + second.LIMIT
@@ -926,7 +933,7 @@ try:
     if JOB in ('B1', 'B2'):
         control([0, 1, 2, 3, 4]); still = renewed()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
-     'D1': lost_microphone, 'D2': kept_words, **{f'E{i}': second_proof for i in range(1, 5)},
+     'D1': lost_microphone, 'D2': kept_words, **{f'E{i}': second_proof for i in range(1, 7)},
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:
     sh('dumpsys battery reset')
