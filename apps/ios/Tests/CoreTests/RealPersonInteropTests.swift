@@ -12,7 +12,7 @@ private final class RealPCs {
     /// The questions go on over all tests: one script answers them all.
     private static let asked = Locked(0)
     private let out: URL
-    let url: String
+    private(set) var url: String
 
     init() throws {
         guard let path = ProcessInfo.processInfo.environment["AUTARK_PERSON_PC"], !path.isEmpty else { throw XCTSkip("no PC to talk to: start Tools/person-pc.mjs and set AUTARK_PERSON_PC") }
