@@ -15,7 +15,7 @@ import { otherCompanies } from '../../../src/runtime/accounts/company-homes.ts';
 import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/files.ts';
-import { deleteStale } from '../../../src/runtime/engines/claude/stale.ts';
+import { deleteLeft, deleteStale } from '../../../src/runtime/engines/claude/stale.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManagedPathStore } from '../../../src/runtime/engines/managed-path.ts';
@@ -234,6 +234,21 @@ test('Claude Code: the project folder is compared without case, and a long one b
   assert.deepEqual(await at('c--Work-Co', 'C:\\Work\\Co'), ['deleted', 2]);
   assert.deepEqual(await at(`${folderName(long).slice(0, 200)}-1x2y3z`, long), ['deleted', 2]);
   assert.deepEqual(await at('c--Work-Co-2', 'C:\\Work\\Co'), ['kept', 0]);
+});
+
+test('Claude Code: of a folder only our own calls run in, every old session goes; nothing by a shortened name, and what is held stops no other', async () => {
+  const long = `/w/${'a'.repeat(250)}`;
+  const at = async (folder: string, cwd: string, held = '') => {
+    const gone: string[] = [];
+    const changed: Record<string, number> = { 'a.jsonl': 1, 'b.jsonl': 1, 'young.jsonl': 2 };
+    const files = { ...nodeFiles, folders: async () => [folder], files: async () => [...Object.keys(changed), 'note.txt'], changedAt: async (f: string) => changed[path.basename(f)], rmDir: async () => {}, rm: async (f: string) => { if (path.basename(f) === held) throw new Error('EBUSY'); gone.push(path.basename(f)); } };
+    await deleteLeft(files, '/home', cwd, 2);
+    return gone;
+  };
+  assert.deepEqual(await at('c--Work-Co', 'C:\\Work\\Co'), ['a.jsonl', 'b.jsonl']);
+  assert.deepEqual(await at('c--Work-Co', 'C:\\Work\\Co', 'a.jsonl'), ['b.jsonl']);
+  assert.deepEqual(await at('c--Work-Co-2', 'C:\\Work\\Co'), []);
+  assert.deepEqual(await at(`${folderName(long).slice(0, 200)}-1x2y3z`, long), []);
 });
 
 test('it runs when a turn ended, once an hour, never at the start; Codex only for the account whose turn ended; after stop never', async (t) => {

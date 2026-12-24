@@ -3,6 +3,7 @@
 // transcripts and long tool results. The CLI has no command for one session, only for a whole home (purge.ts).
 // It goes only from the project folders of the folders the caller names – a home holds other companies' sessions too –, only
 // under a session id, only when the file was last written before `stale.before`, and only while nothing needs it at that moment.
+// deleteLeft clears a folder that only Autark's own one-shot calls run in (cloud/claude/cli.ts): there every old session goes.
 // Owns: those checks and the deletion. Never: reads a transcript, lists another project folder's files.
 
 import { realpathSync } from 'node:fs';
@@ -45,4 +46,20 @@ export async function deleteStale(files: FileOps, home: string, ref: string, sta
     await files.rm(file);
   }
   return 'deleted';
+}
+
+/** Deletes every session of `cwd`, a folder no person and no agent works in, that was last written before `before`. A name that
+ *  Claude Code had to shorten may stand for another folder too, so nothing goes there. What is held open now goes the next time. */
+export async function deleteLeft(files: FileOps, home: string, cwd: string, before: number): Promise<void> {
+  const own = [cwd, real(cwd)].map((dir) => projectFolder(dir).toLowerCase()).filter((name) => name.length <= NAME_MAX);
+  const projects = path.join(home, 'projects');
+  for (const folder of await files.folders(projects)) {
+    if (!own.includes(folder.toLowerCase())) continue;
+    for (const name of (await files.files(path.join(projects, folder))).filter((one) => one.endsWith('.jsonl'))) {
+      const file = path.join(projects, folder, name);
+      const at = await files.changedAt(file);
+      if (at === undefined || at >= before) continue;
+      try { await files.rmDir(file.slice(0, -'.jsonl'.length)); await files.rm(file); } catch { /* another program holds it */ }
+    }
+  }
 }

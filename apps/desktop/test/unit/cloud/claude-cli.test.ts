@@ -5,11 +5,14 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { ClaudeChannel } from '../../../src/runtime/cloud/claude/channel.ts';
+import { projectFolder } from '../../../src/runtime/engines/claude/stale.ts';
 import { classify, cloudEnv, readText, resetsAt, sendText } from '../../../src/runtime/cloud/claude/cli.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { hello } from '../../../src/runtime/cloud/messages.ts';
@@ -65,8 +68,40 @@ test('a message goes in on stdin, in an empty folder, with the plan of this acco
 test('a look costs no model call and leaves no copy among the sessions of the person', async (t) => {
   const { account, deps, calls, home } = setup(t);
   assert.equal(await readText(deps, account, 'cloud:cm_1', SESSION), '{"type":"user"}\n');
-  assert.deepEqual([calls()[1].args, calls()[1].text], [['-p', '--teleport', SESSION, '--output-format', 'json'], '/cost']);
+  assert.deepEqual([calls()[1].args, calls()[1].text], [['-p', '--teleport', SESSION, '--output-format', 'json'], '/model']); // 2.1.256: /cost reads every session saved under the plan first
   assert.deepEqual(readdirSync(path.join(home, 'projects', 'some-folder')), ['mine.jsonl']);
+});
+
+test('2.1.256: copies that looks cut off left behind go with the next look, also when that one fails; what is new and what lies elsewhere stays', async (t) => {
+  const { account, deps, home } = setup(t);
+  mkdirSync(deps.cwd, { recursive: true });
+  const own = path.join(home, 'projects', projectFolder(deps.cwd)); const other = path.join(home, 'projects', 'C--Work');
+  const put = (folder: string, name: string, minutes: number) => {
+    mkdirSync(path.join(folder, name), { recursive: true });
+    writeFileSync(path.join(folder, `${name}.jsonl`), 'a copy');
+    const at = new Date(Date.now() - minutes * 60_000); utimesSync(path.join(folder, `${name}.jsonl`), at, at);
+  };
+  put(own, 'old', 30); put(own, 'now', 5); put(other, 'old', 600); // another look may still write one of five minutes ago
+  writeFileSync(path.join(home, 'fault.txt'), 'connect ECONNREFUSED 127.0.0.1:9');
+  await assert.rejects(readText(deps, account, 'cloud:cm_1', SESSION), { fault: 'offline', why: undefined });
+  assert.deepEqual([readdirSync(own).sort(), readdirSync(other).sort()], [['now', 'now.jsonl'], ['old', 'old.jsonl']]);
+});
+
+test('a call that takes longer than its two minutes says that this PC was slow, not that the machine is gone', async (t) => {
+  const { account, deps } = setup(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let started = () => {}; const spawned = new Promise<void>((resolve) => { started = resolve; });
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() }); // it never answers
+  const supervisor = { spawnAlone: async () => { started(); return { child, releaseAfter: async () => {} }; } } as never;
+  let ended = false;
+  const look = readText({ ...deps, supervisor }, account, 'cloud:cm_1', SESSION).finally(() => { ended = true; });
+  const said = assert.rejects(look, { fault: 'offline', why: 'slow', message: 'Claude Code did not answer in 2 minutes.' });
+  const pass = async (ms: number) => { t.mock.timers.tick(ms); await new Promise(setImmediate); };
+  await spawned; await pass(0);
+  await pass(119_999);
+  assert.equal(ended, false);
+  await pass(1);
+  await said;
 });
 
 test('calls about one machine run one after another', async (t) => {
