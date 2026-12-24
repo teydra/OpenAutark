@@ -137,6 +137,22 @@ test('the phone line of a company of its own: an answer for each, in their order
   assert.deepEqual([joined.said, joined.logs], [[], []]);
 });
 
+test("the phone's networks: handed on as they came, before the reconnect of the same line; old and new partners pass over what they do not know", async () => {
+  const order: unknown[] = [];
+  const phone = app(undefined, { nets: (value, moved) => { order.push([value, moved]); }, reconnect: () => { order.push('reconnect'); } });
+  const wifi = [{ name: 'wlan0', kind: 'wifi', addresses: ['192.0.2.23/24'] }];
+  await phone.send({ nets: wifi });
+  await phone.send({ reconnect: true, nets: [] });
+  await phone.send({ reconnect: true }); // an app from before the list
+  await phone.send({ nets: null }); // not a list: whoever keeps it decides (devices/phone-nets.ts)
+  assert.deepEqual(order, [[wifi, false], [[], true], 'reconnect', 'reconnect', [null, false]]);
+  assert.deepEqual([phone.said, phone.logs], [[], []], 'no answer, and no address in the log');
+  const without = app(); // a runtime that keeps no list still redials by the same line
+  await without.send({ nets: wifi });
+  await without.send({ reconnect: true, nets: wifi });
+  assert.deepEqual([without.did, without.said, without.logs], [['reconnect'], [], []]);
+});
+
 test('the key is the first line; what came with it waits in the same reader', async () => {
   const key = Buffer.alloc(32, 7).toString('base64');
   async function* lines(...all: string[]) { yield* all; }

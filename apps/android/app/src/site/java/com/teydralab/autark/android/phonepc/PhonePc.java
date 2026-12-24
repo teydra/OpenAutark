@@ -270,7 +270,8 @@ public final class PhonePc {
     }
 
     static void joined(Context context) { prefs(context).edit().putBoolean(JOINED, true).apply(); }
-    static void network() { tell(PcRun::network); }
+    static void network(String gone) { tell((now) -> now.network(gone)); }
+    static void nets(String gone) { tell((now) -> now.nets(gone)); }
     /** To the run there is, if there is one. */
     static void tell(Consumer<PcRun> word) { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null) word.accept(now); }
     /** Runs and is not on its way out; what it says is last(). */
@@ -348,7 +349,7 @@ public final class PhonePc {
             String phone = prefs(app).getString(PHONE, null);
             boolean own = OwnStart.own(prefs(app));
             List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0",
-                // no port open to the networks a phone passes through: it reaches a PC's company by itself, and its own is for this app, on 127.0.0.1
+                // it listens on 127.0.0.1 only: a PC's company it reaches by itself, and its own is for this app. The networks a phone passes through find no port that stays open
                 "--peer", own ? "self" : "off", "--attended", "--key-in", "--name", name(app)));
             if (own) command.add("--own");
             if (phone != null) { command.add("--phone"); command.add(phone); }
@@ -363,5 +364,6 @@ public final class PhonePc {
             });
         }
         @Override public void newNames() throws IOException { linux().refreshNames(); }
+        @Override public String nets(String gone) { return AndroidPhone.nets(app, gone); }
     }
 }

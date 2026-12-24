@@ -19,6 +19,7 @@ import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { PcRtc, pcOffer } from '../../../src/runtime/devices/rendezvous/pc-rtc.ts';
 import { allowedAddress, allowedCandidate, guardSctp, onlyFromPairs, peerConfig, rtcStun } from '../../../src/runtime/devices/rendezvous/rtc.ts';
+import { createPhoneNets, usePhoneNets } from '../../../src/runtime/devices/phone-nets.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
@@ -140,6 +141,18 @@ async function stunServer() {
   await new Promise<void>((resolve) => socket.bind(0, host, resolve));
   return { url: `stun:${host}:${socket.address().port}`, asked: () => asked, close: () => socket.close() };
 }
+
+test("inside a phone the app's list tells werift the addresses it cannot see there; on a PC nothing is added", (t) => {
+  t.after(() => usePhoneNets(undefined));
+  const pc = peerConfig([]);
+  assert.ok(!('iceAdditionalHostAddresses' in pc));
+  const nets = createPhoneNets(() => undefined);
+  usePhoneNets(nets);
+  assert.deepEqual(Object.keys(peerConfig([])), Object.keys(pc), 'no list yet');
+  nets.take([{ name: 'wlan0', kind: 'wifi', addresses: ['10.20.30.40/24', '2001:db8::20/64', 'fe80::1/64'] }, { name: 'x0', kind: 'other', addresses: ['169.254.3.4/16', '127.0.0.9/8'] }]);
+  const { iceAdditionalHostAddresses } = peerConfig([]) as { iceAdditionalHostAddresses?: string[] };
+  assert.deepEqual(iceAdditionalHostAddresses, ['10.20.30.40', '2001:db8::20'], 'none that leads nowhere');
+});
 
 test('the STUN list of the settings is the one werift asks: the offer carries the server-reflexive candidate it learned there', async (t) => {
   const stun = await stunServer();
