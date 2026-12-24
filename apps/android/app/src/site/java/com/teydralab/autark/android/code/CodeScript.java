@@ -186,7 +186,7 @@ final class CodeScript {
         Function body;
         try { body = cx.compileFunction(scope, "function(context, autark) {" + CodeWords.read(code) + "\n}", NAME, 1, null); }
         catch (EvaluatorException unread) {
-            String hint = NEWER.matcher(code).find() ? " (This JavaScript has no async, await, class or import, and no ... in a call or in a pattern of names; autark.until waits for a callback.)" : "";
+            String hint = NEWER.matcher(code).find() ? " (This JavaScript has no async, await, class or import, and no ... in a call, in an arrow function's names or in a pattern of names; autark.until waits for a callback.)" : "";
             throw new EvaluatorException("SyntaxError: " + unread.details() + hint, unread.sourceName(), unread.lineNumber());
         }
         Object result = body.call(cx, scope, scope, new Object[]{Context.javaToJS(context, scope), autark});

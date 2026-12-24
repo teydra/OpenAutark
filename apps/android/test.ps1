@@ -49,6 +49,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'test/phonepc/own/OwnCompanyTest.java') +
     (Join-Path $root 'test/phonepc/own/OwnWordsTest.java') +
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/code/CodeRules.java') + (Join-Path $root 'test/code/CodeRulesTest.java') +
+    (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/code/CodeAttempt.java') + (Join-Path $root 'test/code/CodeAttemptTest.java') +
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/code/CodeWords.java') + (Join-Path $root 'test/code/CodeWordsTest.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdatePhoneGate.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java') +
@@ -179,7 +180,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'phoneuse.CoverTouchTest', 'InstallHintTest', 'WebViewAgeTest', 'WaitingLinkTest', 'RemovedMarkTest', 'OfferAsksTest', 'phonepc.PcRunTest', 'phonepc.BackRuleTest', 'phonepc.LeftoversTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'shell.ShellWordsTest', 'shell.ShellTwoStepsTest', 'shell.ShellPortsTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'code.CodeRulesTest', 'code.CodeWordsTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'phoneuse.CoverTouchTest', 'InstallHintTest', 'WebViewAgeTest', 'WaitingLinkTest', 'RemovedMarkTest', 'OfferAsksTest', 'phonepc.PcRunTest', 'phonepc.BackRuleTest', 'phonepc.LeftoversTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'shell.ShellWordsTest', 'shell.ShellTwoStepsTest', 'shell.ShellPortsTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'code.CodeRulesTest', 'code.CodeAttemptTest', 'code.CodeWordsTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }

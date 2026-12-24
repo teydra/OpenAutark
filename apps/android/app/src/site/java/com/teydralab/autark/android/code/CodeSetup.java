@@ -1,6 +1,7 @@
 // Owns: the page "Code from agents" on this phone: what the switch allows in plain words, and the switch itself. On needs the
 // person's fingerprint, face or screen lock; off needs nothing and ends what runs.
-// Never: on without that proof, or for another company than the one the app is linked to right now.
+// Never: on without that proof, by an attempt during which an agent touched the phone (CodeAttempt), or for another company than the one
+// the app is linked to right now.
 package com.teydralab.autark.android.code;
 
 import android.app.Activity;
@@ -13,6 +14,7 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.SystemClock;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -20,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import com.teydralab.autark.android.phoneuse.UseLink;
+import com.teydralab.autark.android.phoneuse.UseService;
 
 public final class CodeSetup extends Activity {
     private static final int LOCK = 91;
@@ -27,6 +30,9 @@ public final class CodeSetup extends Activity {
     private static final String WHAT = "Let this company's AI agents run small programs of their own inside the Autark app on this phone, for example to read the location or to sort photos.\n\n"
         + "Such a program can do what the Autark app may do here: read, change and delete files the app can reach, and use what you have allowed Autark in Android, like the microphone, the camera or the location. "
         + "For anything new, Android asks you first.\n\nYou can turn this off here at any time.";
+
+    /** Of the app, not of this page: Android makes the page anew when the phone is turned while its lock is asked. */
+    private static final CodeAttempt attempt = new CodeAttempt();
 
     private String device;
     private CancellationSignal auth;
@@ -98,6 +104,7 @@ public final class CodeSetup extends Activity {
         if (!current() || auth != null && !auth.isCanceled()) return;
         KeyguardManager lock = getSystemService(KeyguardManager.class);
         if (lock == null || !lock.isDeviceSecure()) { failed(NO_LOCK); return; }
+        if (!attempt.begin(SystemClock.elapsedRealtime(), UseService.acted())) { failed(CodeAttempt.AGENT); return; }
         try {
             if (Build.VERSION.SDK_INT < 30) { older(lock); return; }
             auth = new CancellationSignal();
@@ -120,17 +127,20 @@ public final class CodeSetup extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == LOCK && result == RESULT_OK) verified();
+        if (code != LOCK) return;
+        if (result == RESULT_OK) verified(); else attempt.end();
     }
 
     private void failed(CharSequence error) {
         auth = null;
+        attempt.end();
         if (status != null) status.setText(error);
     }
 
     private void verified() {
         auth = null;
         if (!current() || isFinishing() || isDestroyed()) return;
+        if (!attempt.person(UseService.acted())) { failed(CodeAttempt.AGENT); return; }
         boolean saved = CodeSwitch.set(this, device, true);
         render();
         if (!saved) status.setText("Could not save On. Please try again.");

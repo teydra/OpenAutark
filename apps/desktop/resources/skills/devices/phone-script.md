@@ -20,14 +20,17 @@ copying files to a PC or back with `phone.files` and `phone.push_media`.
   agents** › Manage. It counts for one company, and turning it on takes their fingerprint or screen lock. That is theirs to
   do: I say what I need it for and where it stands.
 - Android's own permission, where the code needs one. `autark.ask` shows Android's question on the phone and waits for the
-  answer; that time does not count against `seconds`. A no is an answer, and I do not ask again in a loop.
+  answer; that time does not count against `seconds`. The answer is theirs, so I do not tap it. A no is an answer too, and I do
+  not ask again in a loop.
 
 ## The language
 The code is the body of a function: `return` gives the result, as JSON. It has `let`, `const`, arrow functions, template
-strings and `Promise` (a returned one is waited for), but no `async`, `await` or `class`, and no `...` in a call or in a
-pattern of names: `Math.max.apply(null, list)`, `list.slice(1)`. Two things in a loop go wrong without an error:
-- A callback made in a `for` sees the last round's value. I copy it inside first (`const mine = x;`) or take `forEach`.
-- A `let` without a value keeps the one of the round before, so I write `let found = null;`.
+strings and `Promise` (a returned one is waited for), but no `async`, `await` or `class`, no `...` in a call, in an arrow
+function's names or in a pattern of names (`Math.max.apply(null, list)`, `list.slice(1)`), and no default inside an arrow
+function's pattern (`({a, b = 2}) => …`). Three things go wrong without an error:
+- A `const` that gets a new value takes it.
+- In a loop, a callback made in a `for` sees the last round's value. I copy it inside first (`const mine = x;`) or take `forEach`.
+- In a loop, a `let` without a value keeps the one of the round before, so I write `let found = null;`.
 
 `context` is the app, and Android's classes stand under their full names (`android.…`, `java.…`, others under `Packages.…`).
 Where Java wants an interface I give a function or `new android.….Name({method: function (…) {…}})`.
