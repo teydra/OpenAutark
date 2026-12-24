@@ -305,7 +305,7 @@ public final class ShellSetup extends Activity {
         ShellPairing.stop();
         Context app = getApplicationContext();
         new Thread(() -> {
-            try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken); } finally { connecting = false; }
+            try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken, ShellReturn.leftOn(app)); } finally { connecting = false; }
         }, "full-access-connect").start();
         watch();
     }

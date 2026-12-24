@@ -55,6 +55,7 @@ public final class BubbleTyping extends Activity {
     }
 
     private static volatile long aiUntil;
+    private static final LockedTouch LOCKED = new LockedTouch();
     private static long launch;
     private static Panel waiting;
     private static BubbleTyping open;
@@ -105,10 +106,12 @@ public final class BubbleTyping extends Activity {
         return true;
     }
 
-    static void aiGesture(long ms) { aiUntil = SystemClock.uptimeMillis() + ms; }
+    /** An agent touches the screen now, for ms. `locked`: the phone is, so what that opens may come only with the unlock. */
+    static void aiGesture(long ms, boolean locked) { aiUntil = SystemClock.uptimeMillis() + ms; LOCKED.touched(locked); }
+    static void unlocked() { LOCKED.unlocked(SystemClock.uptimeMillis()); }
 
-    /** An agent's touch goes on, or ended less than this long ago. */
-    static boolean aiTouched(long ms) { return SystemClock.uptimeMillis() < aiUntil + ms; }
+    /** An agent's touch goes on, or ended less than this long ago; one on a locked phone counts until this long after the unlock. */
+    static boolean aiTouched(long ms) { long now = SystemClock.uptimeMillis(); return now < aiUntil + ms || LOCKED.counts(now, ms); }
     static boolean aiTouch() { return SystemClock.uptimeMillis() <= aiUntil; }
 
     static void begin(Context context, Panel panel) {

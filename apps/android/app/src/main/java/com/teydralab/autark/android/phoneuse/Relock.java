@@ -55,7 +55,7 @@ final class Relock {
     private volatile String holder;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) met(rule.unlocked(now()));
+            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) { BubbleTyping.unlocked(); met(rule.unlocked(now())); }
             else wentOff();
             look();
         }

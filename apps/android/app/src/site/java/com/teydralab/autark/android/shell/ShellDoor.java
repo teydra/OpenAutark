@@ -36,6 +36,8 @@ public final class ShellDoor extends ContentProvider {
         IBinder before;
         try {
             came.linkToDeath(() -> gone(came), 0);
+            long off = extras.getLong(ShellHelper.OFF, -1);
+            if (off >= 0) ShellState.helperSwitchedOff(context, off); // before the helper counts as here: a look may wait for just this word
             synchronized (LOCK) { before = helper; helper = came; LOCK.notifyAll(); }
         } catch (RemoteException dead) { return Bundle.EMPTY; }
         if (before != null && before != came) tell(before);
@@ -89,6 +91,12 @@ public final class ShellDoor extends ContentProvider {
     }
 
     static void pairingEnds() throws IOException { ask(ShellHelper.PAIRED, in -> { }, out -> ""); }
+
+    /** The app has wireless debugging on for some seconds, or off again: should it end in between, the helper switches it off. A helper from
+     *  before an update may not know this yet, and the app does it all the same. */
+    static void lend(boolean on) {
+        try { ask(ShellHelper.LEND, in -> in.writeInt(on ? 1 : 0), out -> ""); } catch (IOException old) { /* the note on disk stays (ShellState.wirelessOurs) */ }
+    }
 
     static void unpair(String fingerprint) throws IOException { ask(ShellHelper.UNPAIR, in -> in.writeString(fingerprint), out -> ""); }
 
