@@ -360,6 +360,7 @@ public final class SpokenTurnTest {
         int old = f.speak(1_600).quiet(600).turn.looks();
         check(f.speak(800).quiet(600).told().equals("look | look") && f.turn.looks() == old + 1, "a second look while the first is out");
         check(f.quiet(1_000).answer(old, thomas()).answer(old, null).told().isEmpty(), "the old answer starts nothing");
+        check(f.answer(old, said("note", "text", "Build it", "tasks", true, "done", true)).told().isEmpty(), "an old closing order does not send after the person continued");
         check(f.answer(said("call", "conversationId", "c2", "name", "Clara")).told().equals("say Entsperr das Handy, dann startet der Anruf. | call c2"), "the new one does");
         check(f.answer(old, said("stop")).spoken().speak(400).quiet(800).told().equals("look") && f.answer(old, said("stop")).told().isEmpty(), "a stop from before the call does not end it");
         for (int quiet : new int[] { 1_400, 600 }) {

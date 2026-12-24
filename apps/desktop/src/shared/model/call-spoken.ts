@@ -45,8 +45,8 @@ declare module '../api/methods.ts' {
      * `called`: it knows its name by the sound, but `words`, which start where the take does, hold only what a recognizer made of it, or have lost it.
      * `locked`: the phone was locked, so anybody may have spoken.
      * `amid`: somebody is still speaking, so the words are cut off somewhere, and an order may stand in the middle of them.
-     * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat. With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`).
+     * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat (on wake only with `tasksDestination`). With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`).
      * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; tasksDestination?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }
 }

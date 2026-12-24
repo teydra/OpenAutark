@@ -28,7 +28,7 @@
 // cannot talk their way out of it: the model only names a kind of harm, and what follows from it is decided here.
 // A dictation may end in an order about itself ("… Send it to my tasks.", "… Call Thomas."): a stronger model says whether it does, beside the
 // reading (spoken-closing.ts). Then the text goes out, or stays on the phone while it rings; whom the order names is held to the same rules as in a command.
-// At a pause it goes out as a `note`: "… Send it" may still go on "to the customer", and a `send` counts for the phone whatever comes after it.
+// On wake, even a final answer goes out as a `note`: "… Send it" may still go on "to the customer", and a `send` counts for the phone whatever comes after it.
 // Owns: that decision. Never: starts a call, creates a task, posts or keeps the words (the phone acts, calls.auto's line
 // is not written for these: "call Thomas" is no message to Thomas).
 
@@ -279,7 +279,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** What the order at the end does with the text before it. No guessed recipient: the phone knows the selected field. */
   async function close(end: Closing, reading?: SpokenReading): Promise<SpokenCommand | undefined> {
-    const going = (command: SpokenCommand): SpokenCommand => (command.kind === 'send' && !input.final ? { ...command, kind: 'note', done: true } : command);
+    const going = (command: SpokenCommand): SpokenCommand => (command.kind === 'send' && !input.closingOnly ? { ...command, kind: 'note', done: true } : command);
     const text = words.endsWith(end.words) ? words.slice(0, -end.words.length).trimEnd() : '';
     if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && words.trim() === end.words && (end.order === 'send' || end.order === 'task'))) return undefined;
     if (end.order === 'send' || end.order === 'task') {

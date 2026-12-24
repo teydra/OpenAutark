@@ -71,14 +71,14 @@ test("the model's answer counts when it holds together", () => {
   assert.match(closingInput({ words: `${'far away '.repeat(400)}${TEXT}`, chats: [] }), /Chats:\n\(none\)\n\nText:\n… /);
 });
 
-test('"send it" and "send it to my tasks": the text goes out without the order, at once after a long quiet and as a note at a pause', async () => {
+test('"send it" and "send it to my tasks": the text goes out without the order, at once after a long quiet and as a note at a pause (even the final reading expires if speech resumes)', async () => {
   for (const [order, words] of [['send', 'Send it.'], ['task', 'Schick das an meine Tasks.']] as const) {
-    assert.deepEqual(await said({ words: `${TEXT} ${words}`, final: true }, hears(order, words)), { kind: 'send', text: TEXT, ...(order === 'task' ? { tasks: true } : {}) }, words);
+    assert.deepEqual(await said({ words: `${TEXT} ${words}`, final: true }, hears(order, words)), { kind: 'note', done: true, text: TEXT, ...(order === 'task' ? { tasks: true } : {}) }, words);
     assert.deepEqual(await said(`${TEXT} ${words}`, hears(order, words)), { kind: 'note', text: TEXT, done: true, ...(order === 'task' ? { tasks: true } : {}) }, `${words} – "… to the customer" may still come`);
   }
   assert.deepEqual(asked.map((ask) => ask.chats.map((one) => one.id)), [chats.map((one) => one.id)], 'asked once, with the chats an order may name');
   const at = NOW + 1e7;
-  assert.deepEqual(await said({ words: `${TEXT} Send it.`, final: true }, hears('send', 'Send it.'), says('task', { at })), { kind: 'send', text: TEXT, at }, 'the time in it goes along');
+  assert.deepEqual(await said({ words: `${TEXT} Send it.`, final: true }, hears('send', 'Send it.'), says('task', { at })), { kind: 'note', done: true, text: TEXT, at }, 'the time in it goes along');
 });
 
 test('a phone without the Tasks destination never sends an explicit Tasks order to its selected chat', async () => {
@@ -91,12 +91,12 @@ test('a phone without the Tasks destination never sends an explicit Tasks order 
 
 test('a guess by the small model cannot decide where a plain "send it" goes; an order to the tasks goes there all the same', async () => {
   const words = 'Tell Thomas that the tiles come on Monday.', tell = says('tell', { place: placeOf('c-thomas') });
-  assert.deepEqual(await said({ words: `${words} Send it.`, final: true }, hears('send', 'Send it.'), tell), { kind: 'send', text: words });
-  assert.deepEqual(await said({ words: `${words} Send it to my tasks.`, final: true }, hears('task', 'Send it to my tasks.'), tell), { kind: 'send', text: words, tasks: true });
+  assert.deepEqual(await said({ words: `${words} Send it.`, final: true }, hears('send', 'Send it.'), tell), { kind: 'note', done: true, text: words });
+  assert.deepEqual(await said({ words: `${words} Send it to my tasks.`, final: true }, hears('task', 'Send it to my tasks.'), tell), { kind: 'note', done: true, text: words, tasks: true });
 });
 
 test('"send it to Thomas" goes to his chat, "call Thomas" rings him and the text stays', async () => {
-  assert.deepEqual(await said({ words: `${TEXT} Send it to Thomas.`, final: true }, hears('tell', 'Send it to Thomas.', 'c-thomas')), { kind: 'send', text: TEXT, to: THOMAS });
+  assert.deepEqual(await said({ words: `${TEXT} Send it to Thomas.`, final: true }, hears('tell', 'Send it to Thomas.', 'c-thomas')), { kind: 'note', done: true, text: TEXT, to: THOMAS });
   assert.deepEqual(await said(`${TEXT} Send it to Thomas.`, hears('tell', 'Send it to Thomas.', 'c-thomas')), { kind: 'note', text: TEXT, to: THOMAS, done: true });
   for (const order of ['Call Thomas.', 'Und jetzt ruf bitte Thomas an.']) {
     assert.deepEqual(await said(`${TEXT} ${order}`, hears('call', order, 'c-thomas'), says('task')), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas', text: TEXT }, order);
@@ -136,16 +136,16 @@ test('nobody is asked while somebody still speaks, or for the answer to a questi
 
 test('a locked phone holds what an order would send, unless every reading calls it harmless', async () => {
   const input = { words: `${TEXT} Send it.`, final: true, locked: true };
-  assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk: 'none' })), { kind: 'send', text: TEXT });
+  assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk: 'none' })), { kind: 'note', done: true, text: TEXT });
   assert.ok(read.length && read.every((ask) => ask.locked));
-  for (const risk of ['money', undefined] as const) assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk })), { kind: 'send', text: TEXT, hold: true }, String(risk));
+  for (const risk of ['money', undefined] as const) assert.deepEqual(await said(input, hears('send', 'Send it.'), says('note', { risk })), { kind: 'note', done: true, text: TEXT, hold: true }, String(risk));
 });
 
 test('a locked phone keeps a message when the whole dictation including its order was too long for the risk check', async () => {
   const text = 'x'.repeat(5995);
   const input = { words: `${text} Send it to Thomas.`, final: true, locked: true };
   const got = await said(input, hears('tell', 'Send it to Thomas.', 'c-thomas'), says('note', { risk: 'none' }));
-  assert.deepEqual(got, { kind: 'send', text, to: THOMAS, hold: true });
+  assert.deepEqual(got, { kind: 'note', done: true, text, to: THOMAS, hold: true });
 });
 
 test('a smaller model cannot turn a quoted order into a call or a post after a stronger model declined', async () => {
@@ -158,7 +158,7 @@ test('a smaller model cannot turn a quoted order into a call or a post after a s
 
 test('a garbled "Hey Autark" before the text goes, the order is asked for once', async () => {
   const words = `He owed ${TEXT} Send it.`;
-  assert.deepEqual(await said({ words, called: true, final: true }, hears('send', 'Send it.'), says('note', { called: 'He owed' })), { kind: 'send', text: TEXT });
+  assert.deepEqual(await said({ words, called: true, final: true }, hears('send', 'Send it.'), says('note', { called: 'He owed' })), { kind: 'note', done: true, text: TEXT });
   assert.equal(asked.length, 1);
 });
 
