@@ -56,7 +56,8 @@ public enum QuickOpen {
 
     /// Each universal link stands in its owner's apple-app-site-association file for exactly this app (read 24.12.2026).
     public static let apps: [Entry] = [
-        scheme("Maps", "com.apple.Maps", "https://maps.apple.com/", "Karten Apple navigation route"),
+        // The bare address opens the browser; this one is Apple's documented link to the map around the person (Unified Map URLs).
+        scheme("Maps", "com.apple.Maps", "https://maps.apple.com/frame?map=explore&mode=follow", "Karten Apple navigation route"),
         scheme("Messages", "com.apple.MobileSMS", "sms:", "Nachrichten SMS iMessage"),
         scheme("Shortcuts", "com.apple.shortcuts", "shortcuts://", "Kurzbefehle automation"),
         link("Airbnb", "com.airbnb.app", "https://www.airbnb.com/", "travel Reise"),

@@ -124,14 +124,17 @@ final class QuickOpenUITests: XCTestCase {
         XCTFail("\(id) shows \(seen.prefix(12))", line: line)
     }
 
+    /// `shows`: words of that app's screen. XCTest can keep calling an app that is in front a background one, so what it shows counts too:
+    /// it was ended before, and runs only because the entry started it.
     @MainActor
-    private func check(app id: String, brings bundle: String, line: UInt = #line) {
+    private func check(app id: String, brings bundle: String, shows: String? = nil, line: UInt = #line) {
         let other = XCUIApplication(bundleIdentifier: bundle)
         other.terminate()
         let reply = open(id)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
-        let front = other.wait(for: .runningForeground, timeout: 20)
-        print("QUICK-OPEN \(id) front=\(front)")
+        var front = other.wait(for: .runningForeground, timeout: 20)
+        if !front, let shows = shows, other.state != .notRunning { front = words(other).contains { $0.contains(shows) } }
+        print("QUICK-OPEN \(id) front=\(front) state=\(other.state.rawValue)")
         look(id)
         XCTAssertTrue(front, "\(bundle) did not come to the front", line: line)
     }
@@ -198,7 +201,7 @@ final class QuickOpenUITests: XCTestCase {
 
     @MainActor func testShortcuts() { check(app: "app:com.apple.shortcuts", brings: "com.apple.shortcuts") }
 
-    @MainActor func testAWebAddress() { check(app: "https://example.org/", brings: "com.apple.mobilesafari") }
+    @MainActor func testAWebAddress() { check(app: "https://example.org/", brings: "com.apple.mobilesafari", shows: "example.org") }
 
     /// By its universal link, and by its own scheme: neither may end in the browser.
     @MainActor
