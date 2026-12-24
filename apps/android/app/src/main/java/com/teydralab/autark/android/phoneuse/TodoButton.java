@@ -557,7 +557,7 @@ final class TodoButton {
         this.kept = new BubbleDraft(outbox, draftWork);
         this.sound = new BubbleSound(new File(service.getFilesDir(), BubbleSound.FOLDER));
         this.takes = new File(service.getFilesDir(), HeldAudio.FOLDER);
-        this.wakeAlarm = new WakeAlarm(service, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
+        this.wakeAlarm = new WakeAlarm(service, WakeAlarm.TRY, false, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
