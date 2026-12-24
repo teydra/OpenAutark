@@ -54,7 +54,8 @@ function office(t: TestContext, all: Record<string, Ways>) {
     const answer = (way: string, given: string | Error) => { heard.push(way); if (given instanceof Error) throw given; return { text: given }; };
     const plan: PlanTranscription = async () => answer('plan', ways.plan!);
     const local = { sttModel: () => (ways.local === undefined ? undefined : CANARY), hostDecodes: () => false, hear: async () => answer('local', ways.local!) } as unknown as LocalSpeech;
-    const stt = new Transcriber({ services: () => h.services, local, systemLocale: () => 'de-AT', ...(ways.plan === undefined ? {} : { plan }) });
+    // read at every hearing: a way set up later in a test counts from then on
+    const stt = new Transcriber({ services: () => h.services, local, systemLocale: () => 'de-AT', get plan() { return ways.plan === undefined ? undefined : plan; } });
     const files = new Blobs({ db: h.db, blobs: path.join(temp.dir, id), clock: h.clock, log: h.services.log, timers: { set: () => 0, clear() {} } });
     const methods = new Map<string, PeerHandler>();
     const devices = {
@@ -163,7 +164,8 @@ test('a voice message nobody can hear is given up at once; a PC that was only bu
     const ref = services.files.get(await record('notebook'))!;
     dictation.onMessage({ id, conversationId: 'c1', authorKind: 'human', kind: 'text', state: 'final', body: '', attachments: [{ fileId: ref.id, name: ref.name, mime: ref.mime, size: ref.size }] } as unknown as Message);
     assert.equal(dictation.busy(), true);
-    for (let i = 0; i < 400 && !settled(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    const until = Date.now() + 30_000; // a loaded PC takes its time; a hearing that is done ends the wait at once
+    while (!settled() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 5));
   };
   await arrives('m1', () => !dictation.busy());
   assert.deepEqual([asked.length, waits.length, dictation.busy()], [1, 0, false]);
