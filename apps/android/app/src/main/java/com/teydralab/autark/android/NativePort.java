@@ -62,6 +62,8 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
+// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat} with
+// the chat whose call this app just opened ('' when none; OpenedCall: once); 'status' says callOpened:true.
 // 22.12.2026 (task 2.1.110): 'signin' {id, url, port, path, state, open} – a plan's sign-in in this phone's browser, whose answer the app
 // takes itself (PhoneSignIn) – is answered 'signin.back' {id, query, pc?} or {id, error}, again to every new page until its 'signin.done'
 // {id}; 'status' says signIn:true. Without a port it only opens the page over the app until 'signin.done' (signInPage:true).
@@ -182,6 +184,7 @@ final class NativePort {
     private boolean voice;
     /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
     private static final long MOVE_MS = 5_000;
+    private final OpenedCall openedCall = new OpenedCall(com.teydralab.autark.android.phoneuse.DotCall.START_MS);
     /** One native dictation source for mic.start or the opt-in mix.start. A stop invalidates pending answers. */
     private MixedMic mix;
     static final int DICTATION_PERMISSION = 49;
@@ -266,6 +269,15 @@ final class NativePort {
     private void sendAccepted() {
         String id = CallSession.callId();
         try { send(new JSONObject().put("t", "call.accepted").put("callId", id == null ? "" : id)); } catch (JSONException ignored) { /* never for a string */ }
+    }
+
+    /** The app opens `route` in the page now: the call in it, if any, is this app's own. Main thread. */
+    void opening(String route) { openedCall.put(PhoneRoutes.called(route), SystemClock.elapsedRealtime()); }
+
+    /** The chat whose call this app just opened ('' when none): the page starts the call of its address only for this chat. */
+    private void sendOpened() {
+        String chat = openedCall.take(SystemClock.elapsedRealtime());
+        try { send(new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat)); } catch (JSONException ignored) { /* never for a string */ }
     }
 
     /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
@@ -461,7 +473,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -620,6 +632,7 @@ final class NativePort {
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.sound": CallSound.mend(text(in, "why"), true); break;
             case "call.accepted": sendAccepted(); break;
+            case "call.opened": sendOpened(); break;
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
