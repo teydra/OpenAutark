@@ -20,6 +20,10 @@ public final class BubbleCaretTest {
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
         String reply = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         replyUpdates(reply);
+        String over = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleOver.java");
+        check(over.contains("onAttachedToWindow()") && over.contains("ScreenShare.privateWindow(this, true);")
+                && over.contains("onDetachedFromWindow()") && over.contains("ScreenShare.privateWindow(this, false);"),
+                "the draft is private before the keyboard and through the last frame of the fold");
         check(button.contains("busy && field != null && dest == field.getText()") && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
         check(typing.contains("if (!protectEditor())") && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)") && typing.contains("session = session.attached()"), "protect both editors before attachment");
         check(reply.indexOf("if (!person.mayWrite())") > 0 && reply.indexOf("if (!person.mayWrite())") < reply.indexOf("stack.sent(words)"), "lock check before consuming reply");
