@@ -31,7 +31,7 @@ import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
 import { Pinhole } from '../http/pinhole.ts';
-import { PortMap } from '../http/portmap.ts';
+import { peerPortMap } from '../http/portmap.ts';
 import { PushService } from '../pwa/push.ts';
 import { pushPeopleMessages } from '../pwa/person-push.ts';
 import { startReadClear } from '../pwa/read-clear.ts';
@@ -69,6 +69,7 @@ import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { endRemoved } from './removals.ts';
 import { oneEntry } from './one-entry.ts';
+import { CompanyCard } from './company-card.ts';
 import type { DeviceMarks } from './marks.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
@@ -152,10 +153,11 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
 /**
  * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
  * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
- * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
- * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced. `zone`: my
- * person's time zone, from their PC that accepted this one (join-zone.ts). My name comes first: with it the values my person
- * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
+ * that is set stays here (it is the person's or the company's own; on a PC that is only their seat the company's follows,
+ * company-card.ts); an empty name, or the folder name an older sender put there, changes nothing. An older "company-3" left
+ * in profile.company counts as no name and is replaced. `zone`: my person's time zone, from their PC that accepted this one
+ * (join-zone.ts). My name comes first: with it the values my person has in another company of this PC hold
+ * (settings/shared-values.ts), and a zone picked there stays.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
   s.settings.latest?.(); // a name or zone set a moment ago counts
@@ -337,7 +339,7 @@ export function createDevices(input: DevicesInput): Devices {
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
-    admit: async (rows, key, claimedId) => (s.numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
+    admit: async (rows, key, claimedId) => (s.numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {
       const record = devicesRepo.get(deviceId);
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
@@ -361,7 +363,7 @@ export function createDevices(input: DevicesInput): Devices {
     linked: () => hasLinkedPc(mesh.list()) || hasRelayPhone(devicesRepo.list({ kinds: ['phone'] })), // F29: my phone's direct socket
     // B-078: the home router maps the peer port while it listens, b7 G1: and opens its IPv6 firewall for it (a test
     // profile never touches the router)
-    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
+    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: peerPortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
     // A test profile's listener stays on this PC (no Windows Firewall question on a shared screen) and says so: it
     // advertises the loopback address it listens on, not this PC's LAN addresses (another Autark may hold that port there).
     ...(selfOnly ? { hosts: () => ['127.0.0.1'], advertise: () => [] }
@@ -375,6 +377,7 @@ export function createDevices(input: DevicesInput): Devices {
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => (selfOnly ? undefined : listener.port()),
+    outsidePort: () => (selfOnly ? undefined : listener.outsidePort()),
     phones: bridge,
     company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
     stun: () => rtcStun(s.settings.get().devices), // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
@@ -382,6 +385,8 @@ export function createDevices(input: DevicesInput): Devices {
   meeting = meet;
   listener.onChange((state) => { mesh.updateSelf({ addresses: state.addresses }); remote.refresh(); meet.portChanged(); });
   const offSettings = s.bus.on('settings.updated', () => remote.refresh());
+  const card = new CompanyCard({ s, mesh }); // 24.12.2026: the company's name and logo on its members' own PCs
+  card.start();
   const offPower = s.host.onPower((event) => { if (nudgesMeeting(event)) { meet.nudge(); courier.nudge(); } });
   // identity-sync P1 (30.11.2026): a new address (Wi-Fi → cable) without an offline phase – the mesh marks its live links
   // first (a close now gets its retry on either side), then the sockets on an address that left end, the meeting-server
@@ -430,6 +435,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

@@ -3,7 +3,7 @@ description: "I open this when the person wants a setting changed or to be addre
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.9
 -->
 
 # Changing the app's settings
@@ -20,6 +20,13 @@ what holds now; `settings.change {call: {method, params}}` runs one of the comma
 - A device that does not answer says so, and nothing changed there.
 - What asks the person in Secure mode asks here too. The section `security` and the steps marked as the person's own
   stay theirs in every mode. A secret goes in as its `secret://` handle.
+
+## Who uses which devices
+
+In Trust AI, Settings › Security shows one free text, `profile.deviceUse`. When the person tells me how to share
+their devices, I read the current note, keep their other arrangements and save the result with `settings.change`.
+I use names that make sense on other PCs too. It follows them across their devices and companies, so I tell them
+that and keep private content and secrets out. It describes how to work, never grants access. Secure keeps its own rules.
 
 ## The file
 

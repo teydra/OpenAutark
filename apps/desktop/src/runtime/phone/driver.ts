@@ -8,10 +8,12 @@ import type { PhoneSayAnswer } from '../../shared/api/methods-phone.ts';
 import type { PhoneDevice, PhoneNode } from './uiautomator.ts';
 import type { PromptInput } from './prompt-input.ts';
 import type { RawRecording } from '../secrets/input-sequence.ts';
+import type { IphoneEntry } from './iphone-entries.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
- *  the person instead of on the agent's second screen (second-screen.ts). `shortcut`: an entry of the phone's own list (shortcuts.ts), alone. */
-export interface PhoneOpenTarget { url?: string; package?: string; app?: string; shortcut?: PhoneEntry; screen?: 'main' }
+ *  the person instead of on the agent's second screen (second-screen.ts). `shortcut`: an entry of the phone's own list (shortcuts.ts), alone.
+ *  `iphone`: the id of an entry an iPhone listed (iphone-entries.ts), alone too. */
+export interface PhoneOpenTarget { url?: string; package?: string; app?: string; shortcut?: PhoneEntry; iphone?: string; screen?: 'main' }
 
 /** One thing the phone listed that can be opened in one step; only shortcuts.ts makes one, out of `PhoneEntries`. `intent`: a shortcut's
  *  own, as the Autark app read it. `page`: the app that shows a settings page. `way`: only ADB listed it, so the Autark app cannot open it. */
@@ -29,6 +31,8 @@ export interface PhoneEntries {
   shortcuts: Array<{ package: string; id: string; label: string; intent?: string; opens?: string; way?: 'adb' }>;
   cut?: true;
   cached?: true;
+  /** An iPhone's whole list; the three above are empty then. */
+  iphone?: IphoneEntry[];
 }
 
 export interface PhoneStepOptions {
@@ -88,7 +92,7 @@ export type PhonePressed = string | { key: string; dark?: boolean; already?: boo
 
 /** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
  *  screen was tried; `why`: why it is not there but in front of the person. `front`: the app that is in front instead, one it led on to or, where it closed itself, the one from before. */
-export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; screen?: 'second' | 'main'; why?: string };
+export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; /** An iPhone: Autark is behind it now. */ away?: boolean; /** …or behind something else: iOS never confirmed it. */ unsure?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;

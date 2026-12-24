@@ -28,8 +28,9 @@ export function resultStands(s: Partial<Pick<RuntimeServices, 'org' | 'settings'
   const instead = 'What I have to add goes into its chat or into a new to-do.';
   if (task.result?.answer !== undefined) return `${said}, and its result is the answer that was given. ${instead}`;
   if (by !== agentId) return `${said}${by ? ` by ${nameOf(s, by)}` : ''}, and that result stays. ${instead}`;
-  if (status !== undefined && status !== task.status) return `${said}, and how it ended stays. Its result I replace with result alone, without status.`;
-  return undefined;
+  if (status === undefined || status === task.status) return undefined;
+  if (status !== 'done' && status !== 'dropped') return `${said}. Only a person opens it again; more work is a new to-do. Its result I replace with result alone, without status.`;
+  return `${said}, and how it ended stays. Its result I replace with result alone, without status.`;
 }
 
 /** The new result of a finished task by the one who ended it; the same again changes nothing. */

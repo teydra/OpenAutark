@@ -9,7 +9,7 @@ import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
 const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
-const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
+const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'scan', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
 const LISTED = 200; // more than a My ID can hold
 const QR_CHARS = 200_000;
 
@@ -24,7 +24,7 @@ const each = <T>(value: unknown, read: (row: Fields) => T | undefined): T[] => (
   .map((row) => { const found = fields(row); return found && read(found); }).filter((row): row is T => row !== undefined);
 
 const device = (row: Fields): MyDevice | undefined => {
-  const key = text(row.key, 200);
+  const key = text(row.key, 200) ?? (row.key === '' && row.here === true ? '' : undefined); // this device while its key opens
   return key === undefined ? undefined : kept<MyDevice>({
     key, name: text(row.name), kind: kindOf(row.kind), here: row.here === true || undefined, online: row.online === true || undefined,
     lastSeen: count(row.lastSeen), left: count(row.left), behind: row.behind === true || undefined,
@@ -34,9 +34,9 @@ const device = (row: Fields): MyDevice | undefined => {
 const news = (row: Fields): MyIdNews | undefined => {
   const id = text(row.id, 200);
   const at = count(row.at);
-  const name = text(row.device);
+  const name = row.device === '' ? '' : text(row.device); // '': nobody here ever heard its name
   const what = row.what === 'added' || row.what === 'removed' || row.what === 'left' ? row.what : undefined;
-  return id && at !== undefined && name && what ? kept<MyIdNews>({ id, at, what, device: name, by: text(row.by), agent: text(row.agent) }) : undefined;
+  return id && at !== undefined && name !== undefined && what ? kept<MyIdNews>({ id, at, what, device: name, by: text(row.by), agent: text(row.agent) }) : undefined;
 };
 
 const asking = (row?: Fields): MyIdAsking | undefined => {
@@ -49,7 +49,7 @@ const asking = (row?: Fields): MyIdAsking | undefined => {
 const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({
   digits: typeof row.digits === 'string' && /^\d\d$/.test(row.digits) ? row.digits : undefined,
   until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined,
-  stop: STOPS.find((stop) => stop === row.stop), again: count(row.again),
+  stop: STOPS.find((stop) => stop === row.stop), soon: row.soon === true || undefined, again: count(row.again),
 });
 
 export function readMyId(value: unknown): MyId | undefined {

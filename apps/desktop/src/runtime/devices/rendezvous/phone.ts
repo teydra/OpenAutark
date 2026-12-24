@@ -23,8 +23,8 @@
 // {t:'removed'} (23.12.2026): a linked phone's rights here ended – removed, its person's access ended, or given to somebody this
 // PC does not serve. Its channels hear it before they close (phones/link.ts); the app lets the company's plan login go. Only
 // with gone:true did the company let the phone go: then the app says so and offers adding it again (2.1.199).
-// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
-// STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
+// The bytes per phone and path are counted (phone-traffic.ts; what they were: phone-kinds.ts) for Settings › Devices, the
+// daily log line and one STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
 // token, a PC's sync, or serves anything but frames.
 
@@ -209,6 +209,7 @@ export class PhoneBridge {
     }
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);
+    channel.onFrame = (message, bytes, way) => this.traffic.frame(channel.peerId, message, bytes, way);
     const closed = this.traffic.opened(channel.peerId, path);
     const started = (this.deps.now ?? Date.now)();
     const end = () => {

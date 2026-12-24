@@ -116,10 +116,11 @@ test('what a page says as a connection opens goes out before the calls that wait
   const mod = await phonePage(t);
   mod.rpc.onOpening(() => { void mod.rpc.call('calls.showsRecording').catch(() => undefined); });
   void mod.rpc.call('calls.start', { conversationId: 'conv_1' }).catch(() => undefined);
-  const sent = () => FakeSocket.all.at(-1)!.sent.map((frame) => frame.method).filter((method) => method?.startsWith('calls.'));
+  mod.rpc.subscribe(['org']);
+  const sent = () => FakeSocket.all.at(-1)!.sent.map((frame) => frame.method).filter((method) => method?.startsWith('calls.') || method === 'events.subscribe');
   FakeSocket.all[0]!.onopen!();
   await flush();
-  assert.deepEqual(sent(), ['calls.showsRecording', 'calls.start'], 'the PC knows it before the call starts');
+  assert.deepEqual(sent(), ['calls.showsRecording', 'events.subscribe', 'calls.start'], 'the PC knows it before the first event and before the call starts');
   FakeSocket.all[0]!.onclose!({ code: 1006 });
   mock.timers.tick(2_000);
   assert.equal(FakeSocket.all.length, 2);

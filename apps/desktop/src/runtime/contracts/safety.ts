@@ -115,6 +115,8 @@ export interface FileStore {
   put(data: Uint8Array, name: string, mime?: string): Promise<FileRef>;
   /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
   putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
+  /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
+  borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
   /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */
   putPath(path: string, mime?: string): Promise<FileRef>;
   get(id: string): FileRef | undefined;
@@ -167,6 +169,8 @@ export interface NotificationService {
   /** Registers an extra push channel (web push …); returns a function that removes it.
    * Optional so simple fakes stay valid; the shipped implementation (notify/service.ts) has it. */
   addChannel?(channel: NotificationChannel): () => void;
+  /** To-dos are held for the end of quiet hours, in memory only: a company that ends now would never send them. */
+  readonly waiting?: boolean;
 }
 
 export interface RunJournal {

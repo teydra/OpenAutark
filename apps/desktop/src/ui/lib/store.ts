@@ -17,6 +17,7 @@
 
 import { batch, computed, effect, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
+import type { MethodName } from '../../shared/api/methods.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
@@ -254,7 +255,9 @@ export async function loadAll(): Promise<void> {
     const identity = await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), finishedSince: finishedWindow(), local });
+    const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
+    const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
     if (current && !current()) return;
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
@@ -263,7 +266,7 @@ export async function loadAll(): Promise<void> {
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
       }
-      activity.value = snapshot.activity;
+      if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
       if (identity && identity === session.peek()) seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins

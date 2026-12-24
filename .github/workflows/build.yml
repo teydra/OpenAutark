@@ -176,6 +176,10 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test test/unit/tools/shell-job.test.ts test/unit/tools/shell-windows.test.ts
+      - name: Git itself instead of its wrapper (its parent in both PowerShells; hooks, an alias, ssh and a login helper see the same)
+        run: node --test test/unit/git/itself.test.ts test/unit/git/exec.test.ts
+      - name: Prepare three cloud machines while a Windows process still holds the folder open (real Git, no upload)
+        run: node --test test/unit/cloud/job-bundle.test.ts
       - name: Slim wake helper (real AutarkWakeHelper.exe against a stand-in meeting server and app) and the broker's supervisor
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1

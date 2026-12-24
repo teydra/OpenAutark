@@ -32,6 +32,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { runInside } from '../host/inside-process.ts';
+import { endWith } from '../host/process-end.ts';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
 import { createNodeHost, dropKeyFile } from './host-node.ts';
@@ -39,6 +40,7 @@ import { createPowerWatch } from './host-node-power.ts';
 import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
+import { createPhoneNets, usePhoneNets } from './devices/phone-nets.ts';
 import { adbAlone } from './phone/adb-here.ts';
 import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
 import { checkOwnFolder, linkOwnPhone, startOwn, tellPeerPort } from './remote/own-company.ts';
@@ -82,13 +84,13 @@ async function main(): Promise<void> {
   if ((!dataDir && !bundleDir) || (process.argv.includes('--peer') && !PEER_MODES.includes(peer ?? '')) || (process.argv.includes('--join') && !join) || (attended && !!join)
     || relay === null || (process.argv.includes('--relay') && !arg('relay'))) {
     console.error(USAGE);
-    process.exit(2);
+    return endWith(2);
   }
   const own = process.argv.includes('--own');
   const keyIn = process.argv.includes('--key-in');
   if ((own || keyIn) && !attended) {
     console.error(`${own ? '--own' : '--key-in'} needs --attended: an app has to talk to this runtime over stdin.`);
-    process.exit(2);
+    return endWith(2);
   }
   const here = path.dirname(fileURLToPath(import.meta.url)); // app/ when bundled
   const appRoot = path.resolve(here, '..');
@@ -124,11 +126,13 @@ async function main(): Promise<void> {
   const key = keyed && await readKey(keyed);
   if (key && 'why' in key) {
     console.error(`runtime not started: ${key.why}.`);
-    process.exit(3);
+    return endWith(3);
   }
   if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
   if (phone) Object.assign(process.env, await adbAlone()); // before anything here can start adb
+  const nets = attended ? createPhoneNets(() => say({ nets: true })) : undefined;
+  usePhoneNets(nets); // before anything looks for this device's addresses
   const host = createNodeHost({
     dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(key ? { key } : {}),
     ...(join || (attended && !own) ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })), nextDue: (due) => say({ due }) } : {}), ...(phone ? { noScreen: true as const } : {}),
@@ -171,7 +175,7 @@ async function main(): Promise<void> {
   const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
   void programs?.tell();
   await attend({
-    lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), due: () => runtime.services.scheduler.tick(), get: programs?.get, log,
+    lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), due: () => runtime.services.scheduler.tick(), nets: nets?.take, get: programs?.get, log,
     ...(own ? { phone: (value: unknown) => linkOwnPhone(remote, value, log) } : {}),
   });
   offPeer?.();
@@ -181,5 +185,5 @@ async function main(): Promise<void> {
 
 main().catch((error) => {
   console.error('runtime failed to start:', error instanceof Error ? error.message : error);
-  process.exit(1);
+  endWith(1);
 });

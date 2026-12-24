@@ -7,7 +7,7 @@
 // pane, of global); Enter opens an address or a search, Escape puts the page's address back. On Ctrl+F
 // the same slot is the find field (FindField.tsx); on an app tab (Tasks, Notes …) it names the kind, on a
 // file or folder tab it is the path (PathField.tsx).
-// Loading is a thin line on the row's edge. An agent's browser brings its own toolbar in this place
+// While a page loads the loader stands in Reload's place. An agent's browser brings its own toolbar in this place
 // (BrowserLive.tsx).
 // Owns: the row and the address field. Never: opens pages itself (pages.ts) or touches page content.
 
@@ -90,7 +90,7 @@ export function BrowserHeader(props: { id: string | undefined }) {
     <div class="browser-bar" role="toolbar" aria-label="Browser">
       <IconButton icon="caret-left" label="Back" size="small" disabled={!live || !page?.back} onClick={() => go('back')} />
       <IconButton icon="caret-right" label="Forward" size="small" disabled={!live || !page?.forward} onClick={() => go('forward')} />
-      <IconButton icon="arrow-clockwise" label="Reload" size="small" disabled={!live} onClick={() => go('reload')} />
+      <IconButton icon="arrow-clockwise" label="Reload" size="small" disabled={!live} busy={live && page?.loading === true} onClick={() => go('reload')} />
       {PICKS && <IconButton icon="cursor-click" label="Pin an element (Esc ends)" size="small" disabled={!live} pressed={live && page?.picking === true}
         onClick={() => { if (id) void command({ action: 'pick', id, on: page?.picking !== true }); }} />}
       {app?.kind === 'file' || app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
@@ -98,7 +98,6 @@ export function BrowserHeader(props: { id: string | undefined }) {
         ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{tabWord(app)}</span></div></div>
         : finding ? <FindField id={id!} page={page} /> : <Address id={id} page={page} blank={blank} />}
       <PaneMenu id={id} />
-      {live && page?.loading && <span class="browser-loading" aria-hidden="true" />}
     </div>
   );
 }

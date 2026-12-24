@@ -1,6 +1,7 @@
-// Who may remove a device of the person or begin anew (person/own-screen.ts, design 1.4 'Own screen'): only a press in this
-// very window, and this device's own agent. Every other way in is refused here, one test each, through the real calls, and
-// after each of them the list is what it was. The office PC has a laptop beside it, which the caller wants out.
+// Who may let a device in, ask to join, remove a device of the person or begin anew (person/own-screen.ts, design 1.4 'Own
+// screen'): only a press in this very window, and this device's own agent. Every other way in is refused here, one test each,
+// through every real call that signs or stops something, and after each of them the list is what it was. The office PC has a
+// laptop beside it, which the caller wants out.
 
 import { before, beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,12 +15,17 @@ import { watched } from '../../../src/runtime/devices/tools.ts';
 import { pressOf, type AgentRule, type Press } from '../../../src/runtime/person/own-screen.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { scopeDenial } from '../../../src/runtime/rpc/table.ts';
+import { longOf, personNumberOf, scanText } from '../../../src/shared/person/index.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { open, root, TWO, WINDOW, type Company } from './app.ts';
 import { comesIn, home, type Home } from './homes.ts';
 
 const table = createHandlerTable();
 const forbidden = (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden';
+/** Another My ID, typed and scanned. */
+const other = await longOf('a'.repeat(43));
+const NINE = await personNumberOf(other);
+const SCANNED = scanText({ number: NINE, device: 'b'.repeat(64), at: [], value: new Uint8Array(16) });
 const refused = (error: unknown) => error instanceof WorkforceError && (error.code === 'forbidden' || error.code === 'unavailable');
 
 const outside = mkdtempSync(path.join(os.tmpdir(), 'wf-outside-'));
@@ -37,17 +43,25 @@ async function desk(t: TestContext): Promise<Desk> {
   return { office, laptop, app, keys: async () => (await office.get()).devices.map(({ key }) => key).sort() };
 }
 
-/** Both signing calls from `scope`: refused by the table's rule or by the handler, and nothing changed. */
+/** Every call that needs the person's own press, with params that would do. */
+const NEEDS_A_PRESS = (laptop: Home) => [
+  ['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }],
+  ['myId.connect', { number: NINE, instead: true }], ['myId.connect', { url: SCANNED, instead: true }], ['myId.again', {}], ['myId.cancel', {}],
+  ['myId.enter', { digits: '42' }], ['myId.decline', {}],
+] as const;
+
+/** Each of them from `scope`: refused by the table's rule or by the handler, and nothing changed. */
 async function shut(t: TestContext, scope: ClientScope, check: (error: unknown) => boolean = forbidden): Promise<void> {
   const { app, laptop, office, keys } = await desk(t);
   const was = await keys();
   assert.equal(was.length, 2);
-  for (const [method, params] of [['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }]] as const) {
+  for (const [method, params] of NEEDS_A_PRESS(laptop)) {
     if (scopeDenial(table.get(method)!.rule, scope) !== undefined) continue;
     await assert.rejects(app.call(method, params, scope), check, method);
   }
   assert.deepEqual(await keys(), was);
-  assert.equal((await office.get()).is, 'in');
+  const { is, joining } = await office.get();
+  assert.deepEqual({ is, joining }, { is: 'in', joining: undefined });
 }
 
 test('the check itself, without the calls before it: every part of it is needed', () => {
@@ -80,6 +94,7 @@ test('an agent\'s command line, which calls as the owner and names the agent', (
 test('a guest\'s window', (t) => shut(t, { kind: 'owner', desktop: true, person: true, guest: 'guest_1' } as unknown as ClientScope, refused));
 test('a paired phone on its own tunnel', (t) => shut(t, { kind: 'device', deviceId: 'dev_phone1', secure: true }, refused));
 test('a paired browser in the same network', (t) => shut(t, { kind: 'device', deviceId: 'dev_browser1', secure: false }, refused));
+test('a phone whose app shows on another display', (t) => shut(t, { kind: 'device', deviceId: 'dev_phone1', secure: true, aside: true }, refused));
 test('a person of the company, a CEO too', async (t) => {
   await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true } as ClientScope, refused);
   await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true, role: 'ceo' } as ClientScope, refused);
@@ -96,7 +111,7 @@ test('reading is for this device\'s person too: a phone, a linked PC, another pe
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.remove', 'myId.first'] as const) {
+  for (const method of ['myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
@@ -123,16 +138,26 @@ test('what such a door could hand on instead of a press is refused', async (t) =
   for (const press of [{}, { agent: 'Ida' }, { byHand: true }, { role: 'own' }] as Press[]) {
     await assert.rejects(office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press), forbidden);
     await assert.rejects(office.service.first({ instead: true }, press), forbidden);
+    await assert.rejects(office.service.join({ number: NINE }, { instead: true }, press), forbidden);
+    await assert.rejects(office.service.joinAgain(press), forbidden);
+    assert.throws(() => office.service.joinCancel(press), forbidden);
+    await assert.rejects(office.service.enter('42', press), forbidden);
+    await assert.rejects(office.service.decline(press), forbidden);
   }
   assert.deepEqual(await keys(), was);
 });
 
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */
 const KNOWN = [
+  'calls/live/utterance.ts', // SAYS: the person's words in a call
   'devices/tools.ts', // asks only whether it is on, to note another device's click
   'main.ts', // starts it, wakes it, stops it
+  'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
+  'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
 ];
+/** These only pass on what the person just said (said.ts decides whether it counts); neither the service nor the key is in reach. */
+const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/messages.ts'];
 
 test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
   const src = path.resolve(import.meta.dirname, '../../../src/runtime');
@@ -141,6 +166,11 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
+  for (const name of SAYS) {
+    const reached = readFileSync(path.join(src, name), 'utf8').match(new RegExp(reaches.source, 'g'));
+    assert.deepEqual(reached?.length, 1, name);
+    assert.match(readFileSync(path.join(src, name), 'utf8'), /^import \{ said(Here|InCall) \} from '(\.\.\/)+person\/said\.ts';$/m, name);
+  }
 });
 /** computer.act as a linked PC calls it here, in the company `app`. */
 function clicks(app: Company, fromPc: string | undefined, name = 'computer.act') {
@@ -159,7 +189,9 @@ test('Autark\'s own remote control: a linked PC\'s agent that clicks in this win
   const remove = () => app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW);
   // While its step runs, and what the click set off a moment later.
   await clicks(app, 'Ben PC')(async () => { await assert.rejects(remove(), forbidden); });
-  await assert.rejects(remove(), (error: unknown) => forbidden(error) && /Another device is working/.test((error as Error).message));
+  for (const [method, params] of NEEDS_A_PRESS(laptop)) {
+    await assert.rejects(app.call(method, params, WINDOW), (error: unknown) => forbidden(error) && /Another device is working/.test((error as Error).message), method);
+  }
   assert.deepEqual(await keys(), was);
 });
 

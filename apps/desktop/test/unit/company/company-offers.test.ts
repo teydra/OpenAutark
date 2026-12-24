@@ -65,6 +65,20 @@ test('a company of the person comes to their other PC only as an offer; one tap 
   assert.deepEqual([one.ids().length, two.ids().length], [4, 3], 'each link-up asks, none brings');
 });
 
+test('a PC is asked for its offers once per link: again when another link takes over without an offline between, not at every change of its row', async () => {
+  const { two, a1 } = await twoPcs('relink');
+  const id = two.dev(null).identity.deviceId, call = a1.mesh.call.bind(a1.mesh);
+  let asked = 0;
+  a1.mesh.call = ((...args: Parameters<typeof call>) => { if (args[1] === 'account.offers') asked++; return call(...args); }) as typeof a1.mesh.call;
+  const upserted = async () => { a1.bus.emit('device.upserted', a1.repo.get(id) as never); await settle(20); };
+  await upserted();
+  assert.equal(asked, 0, 'the same link');
+  a1.bus.emit('link.up', { deviceId: id });
+  await upserted();
+  await upserted();
+  assert.equal(asked, 1, 'a new one: the answer over the old one may be lost');
+});
+
 test('a company that was quit there starts for the tap; an older PC on the other side is offered nothing it would take by itself', async () => {
   const { one, two, a2Dir, c } = await twoPcs('sleeping');
   assert.deepEqual(await two.offers(a2Dir).addHere(c), { ok: true, id: 'company-2' });

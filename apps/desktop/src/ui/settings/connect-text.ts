@@ -15,7 +15,9 @@ import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
+import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
+import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { pcTitle } from './place.ts';
 
@@ -40,8 +42,12 @@ export function typedCode(value: string): string {
   return /^[\d\s-]*$/.test(value) ? groupDigits(value.replace(/\D/g, '').slice(0, 9)) : value;
 }
 
+/** The code a person's own device shows for a new device of theirs (My ID): it is scanned there and joins no company. */
+const MY_ID_CODE = 'This code belongs to a My ID.';
+
 /** What the field holds: `digits` once it is a whole code; `problem` when it cannot be one (nothing while it is incomplete). */
 export function readCode(value: string): { digits?: string; problem?: string } {
+  if (value.trim().startsWith(SCAN_START)) return { problem: MY_ID_CODE };
   const digits = codeDigits(value);
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
@@ -179,6 +185,8 @@ export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'on
 /** B-084: the Notifications row inside the Android app (the app shows them; Android's own settings turn them off). */
 export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · turn them off in Android’s settings for Autark';
 
+export const FULL_VERSION_HINT = 'With your permission, your AI can read the screen, tap and type on this phone';
+
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
@@ -216,7 +224,7 @@ export function awayText(device: Pick<Device, 'away' | 'status'>, time: (at: num
   if (!away) return '';
   if (away.reason === 'update') return now - away.at < UPDATE_BACK_MS ? `Updating… · since ${time(away.at)}` : `Not back after its update · ${time(away.at)}`;
   if (away.reason === 'session-end') return `Signed out or shut down · ${time(away.at)}`;
-  return `App closed · ${time(away.at)}`;
+  return `${away.rests ? 'Resting' : 'App closed'} · ${time(away.at)}`;
 }
 
 /** When a phone or browser was last in contact: its last sign-in to the PC that answers, or the newest answer over the connection it still holds (`link`). */
@@ -245,7 +253,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
   if (device.outdated) return { dot: 'offline', text: `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link` };
   const away = awayText(device, time, now);
-  if (page.waiting && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
+  if (page.waiting && !device.away?.rests && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
   if (away) return { dot: 'offline', text: away };
   if (device.status === 'online') return connected;
   if (device.status === 'connecting') return { dot: 'connecting', text: 'Connecting…' };
@@ -255,11 +263,13 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
 /**
  * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs or through the
  * meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
+ * Files still to come over the meeting server (16.1.4) are told here, in the quiet line: they come by themselves.
  */
 export function deviceFacts(device: Device, page: { here?: boolean; added?: string } = {}): string[] {
   const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
   const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
-  return [what, page.added ? `Added ${page.added}` : '', via].filter(Boolean);
+  const files = device.waiting, waits = files ? `${files.files} ${files.files === 1 ? 'file' : 'files'} still to come (${fileSize(files.bytes)}), bit by bit or at once over a direct link` : '';
+  return [what, page.added ? `Added ${page.added}` : '', via, waits].filter(Boolean);
 }
 
 /** The mark on the device this page runs on. */

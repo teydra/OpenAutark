@@ -6,6 +6,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
+import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
 import { hashState } from './apply.ts';
@@ -30,7 +31,7 @@ export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
 /** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
 export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]> }
 /**
@@ -68,6 +69,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let chars = 0;
   const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
     if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+    // An older same-user PC would relay this unknown unit as company data. After upgrading it asks once by key (position.ts).
+    if (kind === 'settings' && key === 'profile.deviceUse' && ask.deviceUse !== true) return;
     if (kind === 'area' && !mayHave(sync.s, { k: kind, id: key, s: null }, self, peer)) return;
     added.add(`${kind}/${key}`);
     let wire: Wire | undefined;
@@ -83,6 +86,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     for (const one of outgoing(sync.s, wire, self, peer)) {
       if (!mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
+      if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
       for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
       if (one.k === ASSIGNED) for (const [parent, parentKey] of theirDevices(sync, one)) await add(parent, parentKey);
       const shaped = shapeOut(sync.s, one, self, peer);

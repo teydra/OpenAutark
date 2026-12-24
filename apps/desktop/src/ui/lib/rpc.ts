@@ -25,7 +25,7 @@
 // all calls, only an answer clears it (a beat or an event proves the way in only) – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
 // is replaced within seconds, never minutes; an idle socket that hears nothing for SILENT_MS (shared/api/protocol.ts) is
 // replaced too. While a file's bytes are on the way (MOVING) nothing is probed, and bytes on their way down (READING) get
-// MOVING_LIMIT silent minutes. The new socket reloads everything (rpc.open). The desktop port reports its own end.
+// MOVING_LIMIT silent minutes. The new socket reloads everything (rpc.open). The desktop port reports its own end. The waits, longer on a slow line: line-waits.ts.
 // The PC's version (owner 27.11.2026: the phone app carries its own interface): a socket's first ask, right behind the
 // Hello, is system.info, and the socket counts as open only once its PC names a version this interface works with
 // (lib/pc-floor.ts) – queued calls, subscriptions and loads wait for that. An older PC gets nothing more: its name stays in
@@ -39,12 +39,13 @@ import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
+import { OPEN_LIMIT_MS as OPEN_LIMIT, PROTOCOL_VERSION, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
 import { phoneSocket, serve, serveCall } from '../pwa/phone-link.ts';
 import { isCall } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
+import { LineWaits, MOVING, MOVING_LIMIT, READING } from './line-waits.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
 import { RefusalMemory } from './refusal.ts';
@@ -98,21 +99,10 @@ let attempt = 0; // the current attempt; one that was given up and settles late 
 let attemptAt = 0;
 let giveUp: (() => void) | null = null; // ends the current socket attempt now
 let probing = false; // one liveness probe at a time
+let dead: ReturnType<typeof setTimeout> | undefined; // the probe's wait
+const waits = new LineWaits();
 let reloadOnAnswer = false; // refresh(): the probe's answer reloads everything
 let everOpen = false; // the connection was open once in this page life
-const OPEN_LIMIT = OPEN_LIMIT_MS;
-/** A call that got no answer for this long since it went out probes the socket (probe: 3 s more for the answer). */
-export const ANSWER_QUIET_MS = 4_000;
-const PROBE_MS = 3_000;
-/**
- * Calls that carry a file's bytes in one frame (lib/files.ts: a preview up to 8 MB, an upload chunk of 4 MB): on a slow
- * link that frame takes longer than a probe, which waits behind it: while one is out the socket is not probed. A read holds up
- * the beats too and gets up to MOVING_LIMIT silent minutes (review 27.11.2026: cutting under it would reload, ask again and cut
- * again); under an upload they come between two chunks at the latest, so a silent minute is a dead link (7.1.6).
- */
-const READING = new Set<string>(['files.read']);
-const MOVING = new Set<string>([...READING, 'files.upload', 'files.uploadChunk']);
-const MOVING_LIMIT = 5;
 const moving = (which = MOVING): boolean => [...pending.values()].some((call) => which.has(call.method));
 /** A pending call's error when the connection went away under it (the status line says the rest, never as a line of its own). */
 export const LOST_TEXT = LOST;
@@ -139,6 +129,8 @@ function handleFrame(raw: unknown): void {
     if (!entry) return;
     pending.delete(frame.id);
     clearTimeout(answerDue); answerDue = undefined; // answered: the calls out so far wait without a deadline
+    if (probing) awaitProbe(); // the line carries answers: the probe's is behind the others
+    waits.answered(!pending.size);
     if (frame.error) entry.reject(new RpcError(frame.error));
     else entry.resolve(frame.result);
   }
@@ -156,8 +148,8 @@ function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  tell('events.subscribe', [...topics.keys()]);
   emitLocal('rpc.opening');
+  tell('events.subscribe', [...topics.keys()]);
   for (const request of queue.take()) { watchAnswer(); next.send(request); }
   emitLocal('rpc.open');
 }
@@ -165,7 +157,7 @@ function onOpen(next: Transport): void {
 /** A call went out (phone/browser): unless the one deadline already runs, no answer for ANSWER_QUIET_MS runs the health entry. */
 function watchAnswer(): void {
   if (bridge || answerDue) return;
-  answerDue = setTimeout(() => { answerDue = undefined; if (pending.size) health(false); }, ANSWER_QUIET_MS);
+  answerDue = setTimeout(() => { answerDue = undefined; if (pending.size) health(false); }, waits.answer);
 }
 
 function onClosed(): void {
@@ -220,18 +212,18 @@ function connectSocket(): Promise<void> {
     const socket = link ? (link as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
     const write = (frame: unknown) => { if (onLink) (socket as unknown as { send(data: object): void }).send(frame as object); else socket.send(JSON.stringify(frame)); };
     let silent: ReturnType<typeof setTimeout> | undefined;
-    let waits = 0; // silent minutes in a row a file's bytes were given (READING)
+    let minutes = 0; // silent minutes in a row a file's bytes were given (READING)
     /** SILENT_MS without a frame replaces the socket – unless a file's bytes are on their way here: up to MOVING_LIMIT minutes. */
     const quiet = () => {
       if (transport !== next) return;
-      if (moving(READING) && ++waits < MOVING_LIMIT) silent = setTimeout(quiet, SILENT_MS);
-      else reconnectNow();
+      if (moving(READING) && ++minutes < MOVING_LIMIT) silent = setTimeout(quiet, waits.silence);
+      else { if (pending.size) waits.gaveUp(); reconnectNow(); }
     };
     /** Heard from the PC (or just opened): the silence wait starts over. */
     const heard = () => {
-      waits = 0;
+      minutes = 0;
       clearTimeout(silent);
-      silent = setTimeout(quiet, SILENT_MS);
+      silent = setTimeout(quiet, waits.silence);
     };
     const next: Transport = { send: write, close: () => { clearTimeout(silent); socket.onmessage = null; socket.close(); } };
     let opened = false; // the socket opened (its Hello went out)
@@ -271,7 +263,7 @@ function connectSocket(): Promise<void> {
         socket.send(JSON.stringify(hello));
       }
       heard();
-      limit = setTimeout(end, PROBE_MS); // a PC that never says its version is as dead as one that never opens
+      limit = setTimeout(() => { waits.gaveUp(); end(); }, waits.probe); // a PC that never says its version is as dead as one that never opens
       ask = nextId++;
       pending.set(ask, { method: 'system.info', resolve: (info) => answered(info as SystemInfo), reject: () => answered(null) });
       write({ id: ask, method: 'system.info' });
@@ -362,9 +354,15 @@ export function checkAlive(): void { health(false); }
 
 function probe(): void {
   probing = true;
-  const dead = setTimeout(reconnectNow, PROBE_MS); // every close rejects the probe first, which clears this
+  awaitProbe();
   void call('events.subscribe', { topics: [] }).then(() => { if (reloadOnAnswer) emitLocal('rpc.open'); }, () => undefined)
     .finally(() => { clearTimeout(dead); probing = false; reloadOnAnswer = false; });
+}
+
+/** The probe's wait, from now: without its answer the socket is replaced (every close rejects the probe first, which clears this). */
+function awaitProbe(): void {
+  clearTimeout(dead);
+  dead = setTimeout(() => { waits.gaveUp(); reconnectNow(); }, waits.probe);
 }
 
 /** Pull-down (pwa/pull-refresh.ts): the health entry, and everything reloads. */
@@ -377,6 +375,7 @@ function emitLocal(name: string): void {
 
 function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<ResultOf<M>> {
   start();
+  waits.asked();
   const id = nextId++;
   const request: RpcRequest = params === undefined ? { id, method } : { id, method, params };
   return new Promise<ResultOf<M>>((resolve, reject) => {
@@ -400,7 +399,7 @@ function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () 
 
 /** Called after every (re)connect – used by the store to reload snapshots. */
 const onOpenEvent = (fn: () => void) => onLocal('rpc.open', fn);
-/** Called on every (re)connect before the queued requests go out: what the PC must know of this page before it acts on them. */
+/** Called on every (re)connect before the topics and the queued requests go out: what the PC must know of this page before it acts on them. */
 const onOpening = (fn: () => void) => onLocal('rpc.opening', fn);
 
 function onLocal(name: string, fn: () => void): () => void {

@@ -11,9 +11,10 @@
 // Owns: what is asked, the pages read lately, and the lines. Never: which hit comes first (order.ts), gets round a bot check (the
 // next page is read instead), or reaches a host outside the open web (public-host.ts).
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolContext } from '../tools/types.ts';
 import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
-import { searchWeb, type SearchFetch, type SearchResult } from '../tools/builtin/web-search.ts';
+import { searchWeb, type SearchFetch, type SearchResult, type WebAnswer } from '../tools/builtin/web-search.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import { findRepos } from './github.ts';
 import { craftList, toldList, whoSpeaks, type Found } from './order.ts';
@@ -25,6 +26,12 @@ import { readFound, type AskPage, type FoundPage, type NotRead } from './read.ts
 const LOOK_MS = 6_000;
 /** One question at a time, the craft's first: of several at once the search page turned one away (23.12.2026). A slow one holds the next up no longer than this. */
 const NEXT_MS = 3_000;
+/**
+ * After DuckDuckGo turned a question away, the next one waits this long, and when that one is turned away too, no further one is
+ * asked (24.12.2026). Asked on at once, the next got through in 2 of 5 such cases, after 12 s in 2 of 2: few cases, and a block can
+ * also last minutes, so an agent waits this once and no longer.
+ */
+const REFUSED_MS = 12_000;
 const DEFAULT_HITS = 10;
 /** So many from those for whom it went wrong: the first five held nearly every report the first ten did (22.12.2026). */
 const WRONG_HITS = 6;
@@ -50,8 +57,11 @@ export async function pageAt(ctx: ToolContext, url: string, ask: AskPage): Promi
   return page;
 }
 
-/** The way out: the request, and what a name stands for (public-host.ts). */
-export interface Outside { fetch: FetchFn; addresses: AddressesOf }
+/** The way out: the request, what a name stands for (public-host.ts), and how the search waits (a test does not). */
+export interface Outside { fetch: FetchFn; addresses: AddressesOf; pause?: (ms: number, signal: AbortSignal) => Promise<void> }
+
+/** Waits, and no longer than the run lasts. */
+const wait = (ms: number, signal: AbortSignal): Promise<void> => sleep(ms, undefined, { signal }).catch(() => undefined);
 
 /** One request whose connection goes only to addresses judged at that moment (public-host.ts openWebAgent). */
 const openWebFetch = (out: Outside): FetchFn => async (url, init) => {
@@ -118,11 +128,18 @@ interface Asked { question: string; found: Found[]; note?: string; failed?: Erro
 export async function askOutside(ctx: ToolContext, out: Outside, craft: string, wrong: readonly string[], limit = DEFAULT_HITS): Promise<string> {
   const [query, ...wordings] = [craft, ...wrong].map((each) => ctx.services.secrets.redact(each)); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
   let last: Promise<unknown> = Promise.resolve();
-  const ask = (question: string, where = ''): Promise<Asked> => {
-    const before = last;
+  const away: boolean[] = []; // per question asked: DuckDuckGo turned it away, known before the weaker pages have answered
+  const refused = (): number => away.length - 1 - away.lastIndexOf(false); // so many in a row, up to the last one asked
+  const search = async (question: string, where: string): Promise<WebAnswer> => {
+    if (refused() > 1) throw new Error('not asked, DuckDuckGo had turned away the two before it');
+    const mine = away.push(false) - 1;
     // Bing and Seznam brought book shops and a pharmacy for a case that went wrong, and no case (23.12.2026): they are not asked for one.
-    const answer = before.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal, { strays: !where }));
-    last = before.then(() => Promise.race([answer.catch(() => undefined), new Promise((resolve) => { setTimeout(resolve, NEXT_MS).unref(); })])); // its time begins when it is asked
+    return searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal, { strays: !where, turnedAway: () => { away[mine] = true; } });
+  };
+  const ask = (question: string, where = ''): Promise<Asked> => {
+    const turn = last.then(() => (refused() === 1 ? (out.pause ?? wait)(REFUSED_MS, ctx.signal) : undefined));
+    const answer = turn.then(() => search(question, where));
+    last = turn.then(() => Promise.race([answer.catch(() => undefined), new Promise((resolve) => { setTimeout(resolve, NEXT_MS).unref(); })])); // its time begins when it is asked
     return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, question, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
   };
   const [repos, web, ...bad] = await Promise.all([

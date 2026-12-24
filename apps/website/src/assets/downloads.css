@@ -77,3 +77,9 @@
 .more-ways[open] summary { margin-bottom: 6px; }
 .more-ways p + p { margin-top: .9em; }
 .more-ways .btn { --bh: 44px; }
+/* Android: who made the file right under the button, and the line for people whose browser is not Chrome */
+.android-id { flex-basis: 100%; margin: 4px 0 0; }
+.android-chrome { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.android-chrome[hidden] { display: none; }
+.android-chrome p { margin: 0; max-width: 32em; font-size: 15px; }
+.android-full { --bh: 48px; }

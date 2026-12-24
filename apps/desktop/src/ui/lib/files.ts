@@ -117,7 +117,7 @@ const urls = new Map<string, Signal<string | null>>();
 export const PREVIEW_MAX = 8 * 1024 * 1024;
 /**
  * The most a phone takes over its link, to play or to save. Through the meeting server it is a third more on the wire
- * (base64) out of the 256 MiB a PC gets there per day (runtime/devices/rendezvous/phone-traffic.ts RELAY_DAY_BUDGET).
+ * (base64) out of the 256 MiB a PC gets there per day at full speed (runtime/devices/rendezvous/phone-traffic.ts RELAY_DAY_BUDGET).
  */
 export const PHONE_FILE_MAX = 100 * 1024 * 1024;
 

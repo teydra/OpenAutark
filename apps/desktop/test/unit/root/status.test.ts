@@ -122,7 +122,7 @@ test('a phone past its share of the meeting server\'s daily tunnel budget: one f
   assert.deepEqual(facts.meeting, { status: 'connected', phonesOver: [{ name: 'Pixel 8', mb: 70 }, { name: 'iPhone', mb: 90 }] });
   const lines = statusLines(facts).filter((entry) => entry.part === 'Meeting server');
   assert.deepEqual(lines.map((entry) => entry.word), ['ok', 'fallback']);
-  assert.match(lines[1].reason, /^Pixel 8 \(70 MB\), iPhone \(90 MB\) through its tunnel today – past 25 % of its daily budget per device \(256 MB\); a phone goes direct/);
+  assert.match(lines[1].reason, /^Pixel 8 \(70 MB\), iPhone \(90 MB\) through its tunnel today – past 25 % of its daily budget per device \(256 MB\); a phone goes direct .*; past the budget the tunnel goes on slowly until 00:00 UTC/);
   assert.deepEqual(statusLines({ problems: [], meeting: { status: 'connected' } }).map((entry) => entry.word), ['ok'], 'no phone over: no line');
 });
 // ---- the writer

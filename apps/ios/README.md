@@ -17,7 +17,7 @@ sind **nur gelesen, nicht kompiliert** (kein Mac hier): sie müssen auf einem Ma
 
 | Ordner | Inhalt |
 |---|---|
-| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`; unter Linux swift-crypto), Datei für Datei wie Androids `relay/`: `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Company ID / My ID mit Luhn-Prüfziffer), `Json`, `Proofs` (Firmenzertifikat, versiegelte Zusage), `Membership` (was das Handy von seiner Firma behält), `Presence` (gepinnte PCs und die übrigen Geräte der Firma am Treffpunkt), `RelayLink` (Treffpunkt-Protokoll 2), `RemotePair` (Kopplung v2, byte-gleich mit `shared/link/sas.ts`), `DigitProof` + `Cpace` + `Elligator` (die zwei Ziffern eines neuen eigenen Geräts, byte-gleich mit `shared/link/digit-proof.ts`), `PersonKeys` + `PersonPoint` + `PersonEntries` + `PersonList` + `PersonTaking` + `PersonProof` (My ID: die unterschriebene Geräteliste einer Person, byte-gleich mit `shared/person`; noch ohne Aufrufer), `PhonePairing`/`Pairing`/`PairRun`, `Enrol` (einmaliges Nachholen des Zertifikats), `PeerChannel` (Handshake `wf-peer-v1`, Link-Protokoll 3, Zeile im Hello), `PageLink` (der eine Rahmensatz zwischen Seite, App und Gerät), `AiConsent` (Einwilligung zur Weitergabe an KI-Anbieter: ohne sie lässt `PageLink` nur Lesen, Verbindung, Stoppen und Entfernen durch), `UseLink` (die eigenen Aufrufe der App auf dem Link), `PhoneConnection` + `PcLinks` (ein Kanal je Gerät, die Seite auf dem ersten offenen), `Route`/`DirectPipe`/`Tunnel`/`LinkPipe`, `Entrance` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate`, `DownloadChunks` („Save to phone“), `Wake`, `Notices`, `PushRegistration`, `LiveState`, `UseRules`, `PhoneUseResponder`, `LiveTokens`, `QuickSend` + `ShareInbox`, `KeptDictations` (noch nicht gesendete Diktate, je Aufnahme eine Datei), `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor`, `Again`, `Sync`, `Runner/` |
+| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`; unter Linux swift-crypto), Datei für Datei wie Androids `relay/`: `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Company ID / My ID mit Luhn-Prüfziffer), `Json`, `Proofs` (Firmenzertifikat, versiegelte Zusage), `Membership` (was das Handy von seiner Firma behält), `Presence` (gepinnte PCs und die übrigen Geräte der Firma am Treffpunkt), `RelayLink` (Treffpunkt-Protokoll 2), `RemotePair` (Kopplung v2, byte-gleich mit `shared/link/sas.ts`), `DigitProof` + `Cpace` + `Elligator` (die zwei Ziffern eines neuen eigenen Geräts, byte-gleich mit `shared/link/digit-proof.ts`), `PersonKeys` + `PersonPoint` + `PersonEntries` + `PersonList` + `PersonTaking` + `PersonProof` (My ID: die unterschriebene Geräteliste einer Person, byte-gleich mit `shared/person`; noch ohne Aufrufer), `PhonePairing`/`Pairing`/`PairRun`, `Enrol` (einmaliges Nachholen des Zertifikats), `PeerChannel` (Handshake `wf-peer-v1`, Link-Protokoll 3, Zeile im Hello), `PageLink` (der eine Rahmensatz zwischen Seite, App und Gerät), `AiConsent` (Einwilligung zur Weitergabe an KI-Anbieter: ohne sie lässt `PageLink` nur Lesen, Verbindung, Stoppen und Entfernen durch), `UseLink` (die eigenen Aufrufe der App auf dem Link), `PhoneConnection` + `PcLinks` (ein Kanal je Gerät, die Seite auf dem ersten offenen), `Route`/`DirectPipe`/`Tunnel`/`LinkPipe`, `DirectAgain` (die Schritte zurück auf den Direktweg), `Door` + `OwnNets` (fragt ein anderes Handy nach einem Port), `Entrance` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate`, `DownloadChunks` („Save to phone“), `Wake`, `Notices`, `PushRegistration`, `LiveState`, `UseRules`, `PhoneUseResponder`, `QuickOpen`, `BehindWatch`, `LiveTokens`, `QuickSend` + `ShareInbox`, `KeptDictations` (noch nicht gesendete Diktate, je Aufnahme eine Datei), `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor`, `Again`, `Sync`, `Runner/` |
 | `Autark/Platform/` | `PhoneUi` (die mitgelieferte Oberfläche aus dem App-Bundle `ui/`, `URLSessionUiNet` für die Suche nach einer neueren), `URLSessionSocket` (WebSocket über `URLSessionWebSocketTask`, mit eigenem Verbindungs-Zeitlimit und Rahmengröße je Aufruf), `KeychainStore` (Schlüssel, nur dieses Gerät, `AfterFirstUnlockThisDeviceOnly`) |
 | `Autark/Shared/` | App **und** Widget-Erweiterung: `LiveIntents` (ActivityKit-Attribute `AutarkAgentActivityAttributes`, Knöpfe der Live Activity als `LiveActivityIntent`, Intents der Steuerelemente, `QuickBridge`), `LiveViews` (Sperrbildschirm-Banner, Dynamic Island, Sperrbildschirm-Widgets) |
 | `Autark/Widgets/` | Widget-Erweiterung `AutarkWidgets` (iOS 18): Live Activity, Sperrbildschirm-Widgets, Steuerzentrale (`ControlWidget`) |
@@ -63,7 +63,7 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   Zwischen Versuchen die eine Warteregel (`Again`: vorn 0,5 … 2 s, hinten 1 … 30 s); ein Kanal, der binnen 5 s stirbt, wartet (`PcLinks.ended`).
 - **Die eigenen Aufrufe der App** (`UseLink`, Androids `phoneuse/UseLink`): bei jedem Link `events.subscribe ['system']` und `phoneUse.attach {model, screen,
   ready: false}` – genau die Schlüssel, die der Desktop nimmt (`additionalProperties: false`; das frühere `platform`/`steps` hätte er abgewiesen). Die Antwort
-  listet die PCs der Firma: gepinnt und gespeichert. `phoneUse.request` (nur `say`/`done`, `PhoneUseResponder`) wird auf seinem Aufruf beantwortet;
+  listet die PCs der Firma: gepinnt und gespeichert. `phoneUse.request` (nur `say`/`done`/`shortcuts`/`open`, `PhoneUseResponder`) wird auf seinem Aufruf beantwortet;
   `notify`-Live-Rahmen werden lokale Mitteilungen (`Notifier`, wie Androids `AppNotices`); Schnellzugriffe, Share-Ablage, Diktat, `phone.liveToken`,
   `phoneUse.control` und **„Forget this phone“** (die Firma vorn, wie „Delete from this phone“) laufen auf demselben Kanal.
 - **Eine Firma mit einem Tipp hinzufügen** (`Core/CompanyOffers.swift`, `App/AppOffers.swift`): der PC nennt die Firmen der anderen Geräte
@@ -130,9 +130,16 @@ aufgeht, führt den **gepinnten Handshake** (`wf-peer-v1`, derselbe wie im Tunne
 Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly.“. Das sind die **beiden einzigen Wege** (gespeicherte/gesehene Adresse direkt, sonst Tunnel; kein WebRTC).
 
 - **Wechsel der Route bei Netzwechsel/Vordergrund:** `check()` (aus `scenePhase = .active` und `NWPathMonitor`) setzt die Wartezeiten zurück, prüft Treffpunkt **und** jeden
-  Direktkanal binnen 2 s und versucht den PC der Seite, wenn er über den Tunnel läuft, **einmal** direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
+  Direktkanal binnen 2 s und versucht den PC der Seite, wenn er über den Tunnel läuft, sofort direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
   (das Gerät antwortet auf seinem neuesten Kanal), dann schließt der Tunnel; die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
-  (Direktweg zuerst, sonst Tunnel). Kein Zeitgeber, keine Dauerschleife.
+  (Direktweg zuerst, sonst Tunnel).
+- **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn.
+  Im Hintergrund hält iOS die Schleife an, ein fälliger Schritt läuft, sobald sie weiterläuft. Die Schritte zählen wie `Door` auf einer Uhr, die nie zurückgestellt wird.
+- **Port auf Anfrage (`Door`):** Hat das Gerät keine Adresse (ein Handy, das Autark hält), fragt die App es über den Tunnel mit `direct.open {nets}` nach einem Port, einmal
+  sobald der Tunnel steht, dann auf den Schritten, höchstens dreimal in denselben Netzen. `OwnNets` nennt nur WLAN, Kabel und den eigenen Hotspot. Gewählt werden nur Adressen
+  in diesen Netzen, höchstens vier; sie bleiben im Speicher. Ein gefragter Port hat 1,5 s zum Öffnen und 3 s für den Handshake; so lange öffnet die Schleife kein anderes
+  Gerät. Gibt der Treffpunkt nur einen kleinen Tunnel, geht die Frage vor der Seite hinaus, die für Antwort, Wählen und Handshake zusammen höchstens 5 s wartet;
+  so lange öffnet die Schleife kein weiteres Gerät. Ist davon weniger als 1 s übrig, nimmt die Seite erst den Tunnel, und der Port wird danach mit voller Zeit gewählt.
 - **Lebenszeichen:** URLSession beantwortet die Pings des PCs selbst und zeigt sie der App nicht; `DirectPipe.checkAlive()` pingt deshalb nach 25 s Stille (Pong zählt als Rahmen),
   `probe()` beendet den Socket, wenn binnen 2 s gar kein Rahmen kommt. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
 - **Woher die Adressen kommen:** aus der Zusage der Kopplung (die Geräte der Firma mit ihren Adressen) und aus der Antwort auf `phoneUse.attach` (bei jedem Link, wie Android;
@@ -178,7 +185,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 
 **Zustand (Kern, `LiveState`).** Er besteht aus genau den sieben Schlüsseln des Vertrags `{job, by, line, ask, buttons, state, at}` mit den Grenzen von Android: Zeile 120 Zeichen, höchstens 8 Knöpfe zu je 40 Zeichen, Name 60, Lauf 64. Das Lesen ist nachsichtig, weil ein Push Schlüssel weglassen darf. Die ActivityKit-Attribute heißen **`AutarkAgentActivityAttributes`** `{device}`, denselben Namen nennt der Start-Push des PCs (`attributes-type`).
 
-**Antworten (Kern, `PhoneUseResponder`, `UseRules`).** Die Regeln sind Wort für Wort von Android übernommen (`UseState.java`, `SayChoices.java`). Die App beantwortet nur `say` und `done`, alles andere mit `bad_request` „Unknown step …“, weil auf dem iPhone WebDriverAgent vom PC aus tippt (Teil D1).
+**Antworten (Kern, `PhoneUseResponder`, `UseRules`).** Die Regeln sind Wort für Wort von Android übernommen (`UseState.java`, `SayChoices.java`). Die App beantwortet nur `say`, `done`, `shortcuts` und `open` (nächster Abschnitt), alles andere mit `bad_request` „Unknown step …“, weil auf dem iPhone WebDriverAgent vom PC aus tippt (Teil D1).
 - `say` ohne Frage antwortet sofort `{ok:true}`.
 - `say` mit `ask` oder Knöpfen wartet auf ✓ (`yes`), ✕ (`no`) oder ein Label. Nach 60 s ohne Antwort gilt `none`. Bis dahin hält die Frage die folgenden Schritte an.
 - Pause, Weiter und Stopp gehen als **`phoneUse.control {job, action}`** an den PC.
@@ -194,7 +201,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 
 **Token (Kern, `LiveTokens`).** Die App meldet **`phone.liveToken`** mit `{kind:'start'|'activity', token, env, bundle, job?}`. `token:null` vergisst einen Token. Jeder Token geht einmal raus, bis der PC ihn annimmt, und nur neu, wenn er sich ändert.
 
-**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil das bezahlte Konto und `aps-environment` fehlen. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
+**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil das bezahlte Konto und `aps-environment` fehlen. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|silent|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
 
 **Schnellzugriffe.**
 - **App Intents** (unter „Autark“ in Kurzbefehle, Action-Taste, Zurücktippen, Spotlight, Siri; `AutarkShortcuts`):
@@ -231,6 +238,32 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 - Diktat mit echtem Mikrofon und `voice.transcribe`.
 - Diktat vom Sperrbildschirm (`AudioRecordingIntent`) ist **nicht gebaut**, siehe `PLAN.md` › Teil S.
 - Ein fertiger iCloud-Link für den Kurzbefehl entsteht erst auf einem Gerät (`KURZBEFEHL-ANLEITUNG.md`).
+
+## Etwas in einem Schritt öffnen: `phone.shortcuts` und `phone.open` (14.1.7, 24.12.2026)
+
+`Core/QuickOpen.swift` ist die Liste und sagt, was eine Anfrage meint; `App/QuickOpener.swift` öffnet es mit Apples öffentlichen Aufrufen.
+Alles hier läuft in der App selbst, ohne Kabel und ohne Runner.
+
+- **Apps:** iOS nennt einer App nicht, was installiert ist. Deshalb steht hier eine feste Liste bekannter Apps. Jede öffnet über ihren
+  Universal Link mit `universalLinksOnly` (die App oder nichts, nie der Browser), sonst über das Schema, das ihr Anbieter dokumentiert. Ein
+  neuer Eintrag braucht einen Link, der in `https://app-site-association.cdn-apple.com/a/v1/<domain>` für genau diese App steht, oder die Doku
+  des Anbieters. `canOpenURL` und `LSApplicationQueriesSchemes` braucht es nicht: ein Versuch sagt, ob etwas aufging.
+- **Einstellungen:** nur Seiten, für die Apple einen öffentlichen Aufruf hat (`UIApplication.open…SettingsURLString`, `ASSettingsHelper`,
+  `AccessibilitySettings.openSettings`), je nach iOS-Version. `App-Prefs:` und `prefs:` sind privat, führen zur Ablehnung (Richtlinie 2.5.1) und
+  gehen unter iOS 26 nicht mehr zuverlässig.
+- **Grenze:** iOS öffnet für eine App nur etwas, solange sie vorn ist. Danach ist Autark im Hintergrund (`away` in der Antwort), und das nächste
+  Öffnen geht erst, wenn die Person zurück ist. Dort hält iOS die App nach etwa einer halben Minute an, und ohne Push könnte dann niemand die Live
+  Activity beenden. Darum hält `BehindWatch` diese Zeit offen, solange dort „arbeitet“ steht: Kommt das `done` des PCs nicht rechtzeitig, endet
+  sie kurz vorher, und ein nächster Schritt zeigt sie wieder, sobald Autark vorn ist. Pause und Frage bleiben stehen, damit die Person sie dort
+  beantworten kann. Kommt Autark dort gar nicht mehr zum Zug (die Person hat es geschlossen, oder iOS gab ihm keine Zeit), markiert iOS „arbeitet“
+  zwei Minuten nach dem letzten Schritt selbst als alt (`staleDate`): Dort steht dann „No news from the PC – open Autark“ ohne Knöpfe, und die Live
+  Activity geht, sobald Autark wieder vorn ist (`LiveState.seen`, `LiveController.dropSilent`).
+- **Schema:** hier fragt iOS die Person beim ersten Mal, ob Autark die App öffnen darf. Ihr Abbrechen und eine fehlende App sehen für Autark gleich
+  aus, deshalb nennt die Antwort beides. Geht Autark nach hinten, ohne dass iOS das Öffnen bestätigt, steht `unsure` neben `away`.
+- **Rest:** Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.
+- **Prüfen ohne PC:** `-AutarkQuickOpen <id>` (nur Debug) schickt denselben Schritt durch denselben Weg; `E2E/QuickOpenUITests.swift` sieht nach,
+  was dann vorn ist, und `Tools/quick-open-sim.sh` ohne XCTest, dass die Live Activity rechtzeitig geht: Im Lauf vom 24.12.2026 meldete die App,
+  die der UI-Test gestartet hatte, auf beiden iOS-Versionen keine Grenze für ihre Zeit im Hintergrund (`.github/workflows/ios-quick-open.yml`).
 
 ## iPhone use: der Autark-Runner (Punkt 17, 21.11.2026)
 
