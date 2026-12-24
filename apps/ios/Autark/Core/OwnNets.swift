@@ -4,21 +4,27 @@
 // Never: keeps, sends or logs a network, or finds out who else is on it.
 import Foundation
 
-/// One IPv4 network: 192.168.1.0/24.
+/// One IPv4 network, 192.168.1.0/24, and this phone's address in it.
 struct Net: Hashable {
+    let own: UInt32
     let base: UInt32
     let prefix: Int
 
     /// The network `address` is in; nil for a prefix no network of a phone has.
     init?(address: UInt32, prefix: Int) {
         guard (8...32).contains(prefix) else { return nil }
+        own = address
         base = address & Net.mask(prefix)
         self.prefix = prefix
     }
 
     var text: String { Net.text(base) + "/\(prefix)" }
 
-    func contains(_ ip: UInt32) -> Bool { ip & Net.mask(prefix) == base }
+    /// True for an address a device can have in here: not the first one, the network's own name, nor the last, which means everybody.
+    func contains(_ ip: UInt32) -> Bool {
+        let last = base | ~Net.mask(prefix)
+        return ip & Net.mask(prefix) == base && (prefix > 30 || (ip != base && ip != last))
+    }
 
     private static func mask(_ prefix: Int) -> UInt32 { UInt32.max << UInt32(32 - prefix) }
 

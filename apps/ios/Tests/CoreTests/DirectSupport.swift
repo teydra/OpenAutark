@@ -68,6 +68,7 @@ final class FakeDirect: WebSocketConnector {
     private struct Host { let pc: FakeRelay.Pc; let seed: Bytes? }
     private let lock = NSLock()
     private var hosts = [String: Host]()
+    private var mutes = Set<String>()
     private var attemptsStore = [String](), optionsStore = [WebSocketOptions](), peersStore = [FakePcPeer](), frameSidesStore = [FakePcFrames](), socketsStore = [PipeSocket]()
     var attempts: [String] { lock.lock(); defer { lock.unlock() }; return attemptsStore }
     var options: [WebSocketOptions] { lock.lock(); defer { lock.unlock() }; return optionsStore }
@@ -82,6 +83,9 @@ final class FakeDirect: WebSocketConnector {
         lock.lock(); hosts[address] = Host(pc: pc, seed: impostorSeed); lock.unlock()
     }
 
+    /// A socket at `address` opens and never says a word.
+    func mute(_ address: String) { lock.lock(); mutes.insert(address); lock.unlock() }
+
     func unhost(_ address: String) { lock.lock(); hosts[address] = nil; lock.unlock() }
 
     func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink {
@@ -93,7 +97,12 @@ final class FakeDirect: WebSocketConnector {
         let suffix = "/peer/phone"
         guard url.hasPrefix("ws://"), url.hasSuffix(suffix) else { throw AutarkError("not a peer address") }
         let address = String(url.dropFirst(5).dropLast(suffix.count))
-        lock.lock(); let entry = hosts[address]; let delay = failDelay; lock.unlock()
+        lock.lock(); let entry = hosts[address]; let mute = mutes.contains(address); let delay = failDelay; lock.unlock()
+        if mute {
+            let socket = PipeSocket(pipe: MemoryPipe(), listener: listener)
+            lock.lock(); socketsStore.append(socket); lock.unlock()
+            return socket
+        }
         guard let host = entry else {
             if delay > 0 { Thread.sleep(forTimeInterval: delay) }
             throw AutarkError("The connection was refused.")

@@ -3,10 +3,16 @@
 // moment and names it, and this phone dials it. Whatever goes wrong, the page stays on the tunnel and hears nothing of it.
 // Owns: that question on a tunnel to a device without an address – once when the tunnel stands, then on DirectAgain's steps, at most
 // `tries` times in the same networks (a hotel Wi-Fi that keeps its guests apart would see a port every 5 minutes) –, which of the
-// answered addresses may be dialed, and the small tunnel (LinkPipe.small) kept from the page until the answer is in or its time is up.
+// answered addresses may be dialed and for how long, and the small tunnel (LinkPipe.small) kept from the page until the answer is in or
+// its time is up. Every time in here is upMs: a clock that the person or the network sets back must not hold the page.
 // Never: holds the connection's thread for an answer (it comes on the channel's thread and wakes the loop), dials (PhoneConnection
 // does), decides trust (the pinned handshake does), or keeps, sends on or logs an address: they live in memory, for one dial.
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 final class Door {
     /// One of the app's own calls on this channel (PageLink.appCall).
@@ -19,6 +25,8 @@ final class Door {
     static let maxAddresses = 4
     /// The other phone's port is open at most this long, whatever the answer says.
     static let openMs: Int64 = 20_000
+    /// How long a dialed port may take to answer the handshake: the connection's loop stands still meanwhile and opens no other device.
+    static let welcomeMs = 3_000
 
     /// What was asked on one tunnel and what came back.
     private final class Asked {
@@ -41,19 +49,32 @@ final class Door {
     private let nets: () -> [Net]
     private let answerMs: Int64
     private let calmMs: Int64
+    private let now: () -> Int64
     private let lock = NSLock()
     private var calls: Calls = { _, _, _, _ in }
     private var wake: () -> Void = {}
     private var asked = [Asked]()
-    /// The small tunnels the page does not have yet.
-    private var kept = [(fp: String, tunnel: PeerChannel)]()
-    private var linkedAt: Int64 = 0
+    /// The small tunnels the page does not have yet, and when it gets them at the latest: answer, dial and handshake together.
+    private var kept = [(fp: String, tunnel: PeerChannel, by: Int64)]()
+    /// When a port last gave the direct way; nil: none did.
+    private var linkedAt: Int64?
 
     /// `nets`: this phone's networks now. `answerMs`: how long an answer is waited for (the other phone reads its networks first, which
     /// may take a second). `calmMs`: a link that ended sooner than this is asked for on the steps, not at once – a Wi-Fi that drops each
-    /// link must not move the page back and forth. Tests give their own.
-    init(nets: @escaping () -> [Net] = OwnNets.now, answerMs: Int64 = 5_000, calmMs: Int64 = 60_000) {
-        self.nets = nets; self.answerMs = answerMs; self.calmMs = calmMs
+    /// link must not move the page back and forth. Tests give their own, and their own clock.
+    init(nets: @escaping () -> [Net] = OwnNets.now, answerMs: Int64 = 5_000, calmMs: Int64 = 60_000, now: @escaping () -> Int64 = Door.upMs) {
+        self.nets = nets; self.answerMs = answerMs; self.calmMs = calmMs; self.now = now
+    }
+
+    /// Milliseconds since the phone started, its sleep included: never set back, unlike the time of day (Clock.nowMs).
+    static func upMs() -> Int64 {
+        var time = timespec()
+        #if canImport(Darwin)
+        clock_gettime(CLOCK_MONOTONIC_RAW, &time)
+        #else
+        clock_gettime(CLOCK_BOOTTIME, &time)
+        #endif
+        return Int64(time.tv_sec) * 1000 + Int64(time.tv_nsec) / 1_000_000
     }
 
     /// The connection's side: how a call goes out, and what makes its loop look again.
@@ -65,13 +86,13 @@ final class Door {
         guard lock.guarded({ let state = of(on); return !state.unknown && (due || state.first) }) else { return false }
         let own = nets()
         let names = Set(own.map { $0.text }).sorted()
-        let now = Clock.nowMs()
+        let now = self.now()
         let next: (state: Asked, question: Int, calls: Calls)? = lock.guarded {
             let state = of(on)
-            state.first = false
             let moved = names != state.nets
             if moved { state.nets = names; state.tries = 0 }
             if names.isEmpty || state.tries >= Door.tries || (!moved && now < state.until) { return nil }
+            state.first = false // only now: a tunnel that stood before the Wi-Fi did still has its question
             state.tries += 1
             state.question += 1
             state.until = now + answerMs
@@ -93,7 +114,7 @@ final class Door {
             state.until = 0
             state.unknown = state.unknown || unknown
             state.open = open
-            state.openUntil = Clock.nowMs() + forMs
+            state.openUntil = now() + forMs
             return self.wake
         }
         wake?()
@@ -104,18 +125,24 @@ final class Door {
         lock.guarded {
             let state = of(on)
             defer { state.open = [] }
-            return Clock.nowMs() < state.openUntil ? state.open : []
+            return now() < state.openUntil ? state.open : []
         }
     }
 
+    /// When a dial that starts now has to be over: the connect and the handshake.
+    func dialBy() -> Int64 { now() + Int64(Route.directMs + Door.welcomeMs) }
+
+    /// Milliseconds left until `by`, at most `most`.
+    func left(_ by: Int64, most: Int) -> Int { Int(max(0, min(Int64(most), by - now()))) }
+
     /// A port that was asked for gave the direct way.
-    func linked() { lock.guarded { linkedAt = Clock.nowMs() } }
+    func linked() { lock.guarded { linkedAt = now() } }
 
     /// (Under the lock.) What is known of `on`; ended tunnels are forgotten.
     private func of(_ on: PeerChannel) -> Asked {
         if let state = asked.first(where: { $0.channel === on }) { return state }
         asked.removeAll { $0.channel.isClosed }
-        let state = Asked(on, first: Clock.nowMs() - linkedAt >= calmMs)
+        let state = Asked(on, first: linkedAt.map { now() - $0 >= calmMs } ?? true)
         asked.append(state)
         return state
     }
@@ -124,7 +151,7 @@ final class Door {
 
     /// The page would take the small tunnel up before the question is through: true when Door asked on it and keeps it from the page.
     func keep(_ fp: String, _ tunnel: PeerChannel) -> Bool {
-        lock.guarded { kept.append((fp, tunnel)) } // before the question: its answer may come at once
+        lock.guarded { kept.append((fp, tunnel, now() + answerMs)) } // before the question: its answer may come at once
         if ask(tunnel, due: true) { return true }
         lock.guarded { kept.removeAll { $0.tunnel === tunnel } }
         return false
@@ -132,28 +159,31 @@ final class Door {
 
     func keeps(_ fp: String) -> Bool { lock.guarded { kept.contains { $0.fp == fp } } }
 
-    /// Lets go of the kept tunnels whose question is over: answered, out of time, or the tunnel ended.
-    func through() -> [(fp: String, tunnel: PeerChannel)] {
+    /// Lets go of the kept tunnels whose question is over: answered (the end of a tunnel answers it too, PageLink.channelClosed) or out
+    /// of time. A dial that follows has to be over by `by`.
+    func through() -> [(fp: String, tunnel: PeerChannel, by: Int64)] {
         lock.guarded {
-            let now = Clock.nowMs()
-            let over = kept.filter { $0.tunnel.isClosed || now >= of($0.tunnel).until }
+            let time = now()
+            let over = kept.filter { of($0.tunnel).until == 0 || time >= $0.by }
             kept.removeAll { one in over.contains { $0.tunnel === one.tunnel } }
             return over
         }
     }
 
     /// Milliseconds until the page gets a kept tunnel although no answer came (Int64.max: none is kept).
-    func waitMs(_ now: Int64) -> Int64 { lock.guarded { kept.map { max(0, of($0.tunnel).until - now) }.min() ?? Int64.max } }
+    func waitMs() -> Int64 { lock.guarded { kept.map { of($0.tunnel).until == 0 ? 0 : max(0, $0.by - now()) }.min() ?? Int64.max } }
 
     // MARK: the answer
 
-    /// What may be dialed of `{addresses, forMs}`: plain http, an IPv4 address inside one of the networks asked with, a port and nothing more.
+    /// What may be dialed of `{addresses, forMs}`: plain http, another device's IPv4 address in one of the networks asked with, a port and
+    /// nothing more.
     static func addresses(_ result: Any?, in nets: [Net]) -> [String] {
         var out = [String]()
         for case let address as String in (result as? JSONObject)?["addresses"] as? [Any] ?? [] {
-            guard out.count < maxAddresses, address.count <= 64, address.hasPrefix("http://") else { continue }
+            if out.count == maxAddresses { break }
+            guard address.count <= 64, address.hasPrefix("http://") else { continue }
             let parts = address.dropFirst(7).split(separator: ":", omittingEmptySubsequences: false)
-            guard parts.count == 2, let ip = Net.ipv4(parts[0]), nets.contains(where: { $0.contains(ip) }),
+            guard parts.count == 2, let ip = Net.ipv4(parts[0]), nets.contains(where: { $0.contains(ip) }), !nets.contains(where: { $0.own == ip }),
                   let port = UInt16(parts[1]), port > 0, String(port) == parts[1], !out.contains(address) else { continue }
             out.append(address)
         }

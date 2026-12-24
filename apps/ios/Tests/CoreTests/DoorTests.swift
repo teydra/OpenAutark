@@ -1,7 +1,8 @@
 // Host tests of the question for a port (Door, OwnNets, PhoneConnection.upgrade): a page on the tunnel to a device without an address asks
 // once and moves to the port it is told, hearing nothing of it; an empty answer, an older runtime, an address elsewhere and silence leave
 // it on the tunnel; three questions without a link end the asking until the networks or the tunnel change; a small tunnel carries the
-// question before anything of the page. The Swift side of apps/android/test/relay/DoorTest.java. Never a real network.
+// question before anything of the page; a port that opens and stays silent holds nobody for long, nor does a clock that is set back.
+// The Swift side of apps/android/test/relay/DoorTest.java. Never a real network.
 import Foundation
 import XCTest
 @testable import AutarkCore
@@ -179,6 +180,23 @@ final class DoorTests: XCTestCase {
         XCTAssertEqual(r.relay.peers.count, 1, "the tunnel stayed all the time")
     }
 
+    /// The loop opens no other device while it waits for the port's handshake.
+    func testAPortThatOpensAndStaysSilentHoldsTheLoopForThreeSecondsOnly() throws {
+        let r = DirectRig(addresses: [])
+        let asked = answering(r, ["http://" + hosted])
+        r.direct.mute(hosted)
+        let home = try net("192.168.1.77")
+        let (connection, statuses) = try start(r, Door(nets: { [home] }))
+        defer { connection.stop() }
+        eventually(10, "the port is dialed") { r.direct.sockets.count == 1 }
+        XCTAssertEqual(DirectRig.ping(connection), "Studio PC", "the page works on")
+        eventually(8, "given up long before the 15 s of any other dial") { r.direct.sockets[0].isClosed }
+        XCTAssertEqual(DirectRig.ping(connection), "Studio PC")
+        XCTAssertEqual(asked.value.count, 1)
+        XCTAssertEqual(statuses.value.last, onTunnel)
+        XCTAssertEqual(r.relay.peers.count, 1, "the tunnel stayed all the time")
+    }
+
     func testAnAddressOutsideTheAskedNetworksIsNotDialed() throws {
         let r = DirectRig(addresses: [])
         let asked = answering(r, ["http://192.168.2.23:41234"])
@@ -195,13 +213,15 @@ final class DoorTests: XCTestCase {
     func testWhatOfAnAnswerMayBeDialed() throws {
         let own = [try net("192.168.1.77"), try net("172.20.10.1", 28)]
         let good = "http://192.168.1.23:41234"
-        for bad in ["http://192.168.2.23:41234", "http://172.20.10.16:41234", "http://8.8.8.8:41234", "https://192.168.1.23:41234", "ws://192.168.1.23:41234",
+        for bad in ["http://192.168.2.23:41234", "http://172.20.10.16:41234", "http://8.8.8.8:41234",
+                    "http://192.168.1.0:41234", "http://192.168.1.255:41234", "http://172.20.10.15:41234", "http://192.168.1.77:41234", "http://172.20.10.1:41234",
+                    "https://192.168.1.23:41234", "ws://192.168.1.23:41234",
                     "http://192.168.1.23", "http://192.168.1.23:", "http://192.168.1.23:0", "http://192.168.1.23:70000", "http://192.168.1.23:+80",
                     "http://192.168.1.23:41234/x", "http://a@192.168.1.23:41234", "http://192.168.1.23:1:2", "http://192.168.001.23:41234",
                     "http://3232235799:41234", "http://phone.local:41234", "http://[fe80::1]:41234", " " + good, ""] {
             XCTAssertEqual(Door.addresses(answer([bad]), in: own), [], bad)
         }
-        XCTAssertEqual(Door.addresses(answer([good, "http://172.20.10.15:5000"]), in: own), [good, "http://172.20.10.15:5000"])
+        XCTAssertEqual(Door.addresses(answer([good, "http://172.20.10.14:5000"]), in: own), [good, "http://172.20.10.14:5000"])
         XCTAssertEqual(Door.addresses(["addresses": [7, good, good, NSNull()] as [Any]] as JSONObject, in: own), [good])
         let many = (1...6).map { "http://192.168.1.\($0):41234" }
         XCTAssertEqual(Door.addresses(answer(many), in: own), Array(many.prefix(4)))
@@ -219,6 +239,26 @@ final class DoorTests: XCTestCase {
         eventually(10, "on the tunnel") { statuses.value.contains(self.onTunnel) }
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(asked.value.count, 0)
+    }
+
+    /// The tunnel stood over mobile data before the Wi-Fi did, and the loop comes round without a resume.
+    func testANetworkThatComesLaterIsAskedWithOnce() throws {
+        let r = DirectRig(addresses: [])
+        let asked = answering(r, [])
+        let own = Locked([Net]())
+        let home = try net("192.168.1.77")
+        let (connection, statuses) = try start(r, Door(nets: { own.value }))
+        defer { connection.stop() }
+        eventually(10, "on the tunnel") { statuses.value.contains(self.onTunnel) }
+        connection.nudge()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertEqual(asked.value.count, 0)
+        own.with { $0 = [home] }
+        connection.nudge()
+        eventually(5, "asked with the first network") { asked.value.count == 1 }
+        connection.nudge()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertEqual(asked.value.count, 1, "the next question waits for its step")
     }
 
     func testADeviceWithAnAddressIsNotAsked() throws {
@@ -290,6 +330,22 @@ final class DoorTests: XCTestCase {
         XCTAssertEqual(r.relay.peers.count, 1)
     }
 
+    /// Answer, dial and handshake share the one time limit.
+    func testASilentPortDoesNotHoldThePageOnASmallTunnel() throws {
+        let r = DirectRig(addresses: [])
+        let asked = answering(r, ["http://" + hosted])
+        r.direct.mute(hosted)
+        r.relay.held = "quota"
+        let home = try net("192.168.1.77")
+        let (connection, statuses) = try start(r, Door(nets: { [home] }, answerMs: 800))
+        defer { connection.stop() }
+        eventually(10, "the port is dialed") { r.direct.sockets.count == 1 }
+        eventually(2.2, "the page has the tunnel before the handshake's own 3 s") { statuses.value.last == self.onTunnel }
+        XCTAssertEqual(DirectRig.ping(connection), "Studio PC")
+        XCTAssertEqual(asked.value.count, 1)
+        XCTAssertEqual(r.relay.peers.count, 1)
+    }
+
     func testASmallTunnelThatEndsDuringTheQuestionIsReplaced() throws {
         let r = DirectRig(addresses: [])
         silent(r)
@@ -334,6 +390,27 @@ final class DoorTests: XCTestCase {
 
     // MARK: Door alone
 
+    /// No test can set the time of day back, so this shows that Door never reads it: its own clock is another one, and with a clock
+    /// given by hand every time follows that.
+    func testAClockThatIsSetBackDoesNotHoldThePage() throws {
+        let before = Door.upMs()
+        Thread.sleep(forTimeInterval: 0.05)
+        XCTAssertGreaterThanOrEqual(Door.upMs() - before, 49)
+        XCTAssertGreaterThan(Clock.nowMs() - Door.upMs(), 365 * 86_400_000, "not the time of day")
+        XCTAssertLessThan(abs(Door().dialBy() - Door.upMs() - 4_500), 1_000, "what the app's Door counts on")
+        let rig = try makeLinkRig(), home = try net("192.168.1.77"), clock = Locked<Int64>(1_000)
+        let door = Door(nets: { [home] }, answerMs: 5_000, now: { clock.value })
+        XCTAssertTrue(door.keep("fp", rig.channel))
+        XCTAssertEqual(door.waitMs(), 5_000)
+        clock.value = 5_999
+        XCTAssertEqual(door.waitMs(), 1)
+        XCTAssertEqual(door.through().count, 0, "the question is still out")
+        clock.value = 6_000
+        XCTAssertEqual(door.waitMs(), 0)
+        XCTAssertEqual(door.through().map { $0.by }, [6_000], "the page gets the tunnel")
+        XCTAssertFalse(door.keeps("fp"))
+    }
+
     func testAnAnswerCountsForItsQuestionOnceAndOnlyWhileThePortIsOpen() throws {
         let rig = try makeLinkRig()
         let own = Locked([try net("192.168.1.77")])
@@ -373,7 +450,9 @@ final class DoorTests: XCTestCase {
             try face("en0", "192.168.1.77", "255.255.255.0"), try face("en2", "169.254.10.1", "255.255.0.0"), try face("en3", "10.1.2.3", "255.255.255.0", up: false),
             try face("en4", "10.9.9.9", "255.0.255.0"), try face("bridge100", "172.20.10.1", "255.255.255.240")])
         XCTAssertEqual(picked.map { $0.text }, ["192.168.1.0/24", "172.20.10.0/28"], "Wi-Fi, cable and its own hotspot; never mobile data or a VPN")
-        XCTAssertTrue(picked[1].contains(try XCTUnwrap(Net.ipv4("172.20.10.15"))))
+        XCTAssertTrue(picked[1].contains(try XCTUnwrap(Net.ipv4("172.20.10.14"))))
+        XCTAssertFalse(picked[1].contains(try XCTUnwrap(Net.ipv4("172.20.10.15"))), "everybody's address")
+        XCTAssertTrue(try net("10.0.0.2", 31).contains(try XCTUnwrap(Net.ipv4("10.0.0.3"))), "a network of two has no such address")
         XCTAssertFalse(picked[1].contains(try XCTUnwrap(Net.ipv4("172.20.10.16"))))
         XCTAssertNil(Net(address: 0, prefix: 0), "a network that holds every address is none")
         for bad in ["1.2.3", "1.2.3.4.5", "1.2.3.256", "01.2.3.4", "1.2.3.", "a.b.c.d", "+1.2.3.4", ""] { XCTAssertNil(Net.ipv4(Substring(bad)), bad) }
