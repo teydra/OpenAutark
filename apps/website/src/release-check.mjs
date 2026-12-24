@@ -13,7 +13,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     ['linux-deb', files.linuxDeb, rel.linuxDeb],
     ['android', files.android, rel.android],
     ['android-lite', files.android, rel.android],
-    ['android-full', files.androidFull, rel.android],
+    ['android-full', files.androidFull, rel.androidFull],
   ]) {
     const object = plan[id];
     if (!object || object.name !== file || !(object.key.endsWith('/' + file) || (id === 'mac' && file === files.macDmg && object.key.endsWith('/notarized-' + rel.sums?.[file]?.slice(0, 16) + '.dmg')))  || !Number.isSafeInteger(object.bytes) || object.bytes <= 0 ||

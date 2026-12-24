@@ -71,6 +71,7 @@ import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { endRemoved } from './removals.ts';
 import { oneEntry } from './one-entry.ts';
+import { CompanyCard } from './company-card.ts';
 import type { DeviceMarks } from './marks.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
@@ -157,10 +158,11 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
 /**
  * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
  * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
- * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
- * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced. `zone`: my
- * person's time zone, from their PC that accepted this one (join-zone.ts). My name comes first: with it the values my person
- * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
+ * that is set stays here (it is the person's or the company's own; on a PC that is only their seat the company's follows,
+ * company-card.ts); an empty name, or the folder name an older sender put there, changes nothing. An older "company-3" left
+ * in profile.company counts as no name and is replaced. `zone`: my person's time zone, from their PC that accepted this one
+ * (join-zone.ts). My name comes first: with it the values my person has in another company of this PC hold
+ * (settings/shared-values.ts), and a zone picked there stays.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
   s.settings.latest?.(); // a name or zone set a moment ago counts
@@ -390,6 +392,8 @@ export function createDevices(input: DevicesInput): Devices {
   meeting = meet;
   listener.onChange((state) => { mesh.updateSelf({ addresses: state.addresses }); remote.refresh(); meet.portChanged(); });
   const offSettings = s.bus.on('settings.updated', () => remote.refresh());
+  const card = new CompanyCard({ s, mesh }); // 24.12.2026: the company's name and logo on its members' own PCs
+  card.start();
   const offPower = s.host.onPower((event) => { if (nudgesMeeting(event)) { meet.nudge(); courier.nudge(); } });
   // identity-sync P1 (30.11.2026): a new address (Wi-Fi → cable) without an offline phase – the mesh marks its live links
   // first (a close now gets its retry on either side), then the sockets on an address that left end, the meeting-server
@@ -438,6 +442,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { void door.stop(); offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

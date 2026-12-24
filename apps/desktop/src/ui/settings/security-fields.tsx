@@ -16,13 +16,17 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
-import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
+import { securityOf, type Settings } from '../../shared/model/system.ts';
+import { MAX_TOPIC_TEXT, pcUseOf, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { useAutoHeight, useFitOnWidth } from '../lib/field/auto-height.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { rpc, RpcError } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { receiveSettings, settings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { Note, Row, Segmented, useBusy } from './controls.tsx';
+import { CLEAR, Group, Note, Row, Segmented, useBusy } from './controls.tsx';
 import {
   confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
@@ -109,6 +113,65 @@ function Unsaved(props: { busy: boolean; onAgain: () => void; onDiscard: () => v
         <Button variant="ghost" class="small" disabled={props.busy} onClick={props.onDiscard}>Discard</Button>
       </span>
     </div>
+  );
+}
+
+/**
+ * The person's one Trust AI text, not a local topic. Only Save writes it. Keep the old PC choice outside
+ * the editable value: a note that applied only to this PC must not become a rule for every device.
+ */
+export function DeviceUseGroup(props: { settings: Settings; editable: boolean }) {
+  const shown = props.settings.profile?.deviceUse?.trim() || '';
+  const [edit, setEdit] = useState<{ base: string; draft: string }>();
+  const [busy, run] = useBusy();
+  const draft = edit?.draft ?? shown;
+  const area = useRef<HTMLTextAreaElement>(null);
+  useAutoHeight(area, [draft], Infinity, true);
+  useFitOnWidth(area, Infinity, true);
+  useEffect(() => setEdit((at) => at?.draft === shown ? undefined : at), [shown]);
+  const discard = () => setEdit(undefined);
+  const save = (base: string) => {
+    if (!props.editable || !edit || busy) return;
+    void run(async () => {
+      const current = await rpc.call('settings.get');
+      const live = settings.value; // an event may have arrived while the read was on the wire
+      if (!live || securityOf(live).mode !== 'trust' || (live.profile?.deviceUse?.trim() || '') !== base) return;
+      if ((current.profile?.deviceUse?.trim() || '') !== base || securityOf(current).mode !== 'trust') {
+        receiveSettings(current); // a missed change: keep the draft, let the person compare
+        return;
+      }
+      receiveSettings(await rpc.call('settings.update', { profile: { deviceUse: draft.trim() || CLEAR } }));
+      discard();
+    }, 'Could not save your device agreement');
+  };
+  if (!props.editable && !can('security.topics')) return null;
+  const label = 'Who uses which devices';
+  const fallback = pcUseOf(securityOf(props.settings)) === 'team'
+    ? 'Current setting for this PC only: only the team uses it.'
+    : 'Current setting for this PC only: you use it too.';
+  const clash = edit && edit.base !== shown && draft.trim() !== shown;
+  return (
+    <Group title={label} hint="Name each device and who uses it. One text guides agents in Trust AI across all your devices and companies. It does not grant access.">
+      <div class="sec-topic">
+        {!shown && <Note tone="muted">{props.settings.onboarding?.deviceSetup ? 'Not settled yet. Who uses each device, when should the team stay out of your way, and what is private?' : fallback}</Note>}
+        <textarea ref={area} class="set-textarea sec-topic-text" aria-label={label} rows={3} maxLength={DEVICE_USE_MAX}
+          readOnly={!props.editable || busy} value={draft} spellcheck
+          onInput={(event) => {
+            const typed = event.currentTarget.value;
+            setEdit((at) => typed === shown ? undefined : { base: at?.base ?? shown, draft: typed });
+          }}
+          onKeyDown={(event) => { if (event.key === 'Escape' && !busy) discard(); }} />
+        {props.editable && edit && (clash
+          ? <Clash now={shown} busy={busy} onMine={() => save(shown)} onNew={discard} />
+          : <div class="sec-topic-head">
+            <span class="sec-topic-sub">{`${draft.length} / ${DEVICE_USE_MAX}`}</span>
+            <span class="sec-topic-actions">
+              <Button variant="ghost" class="small" disabled={busy} onClick={discard}>Discard</Button>
+              <Button variant="secondary" class="small" busy={busy} disabled={draft.trim() === shown} onClick={() => save(shown)}>Save</Button>
+            </span>
+          </div>)}
+      </div>
+    </Group>
   );
 }
 

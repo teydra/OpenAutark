@@ -1663,9 +1663,14 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
-  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
-  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
+  that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
+  model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
+  blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
+  strong and weak areas, an estimated cost. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
+  one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
+  auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.
   The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
@@ -2781,11 +2786,15 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
 * **One hearing job** (Einfach-Runde 29.11.2026, `voice/hear-file.ts`): dictation, a voice message arriving and an agent
   hearing a file all ask `hearFile(fileId, {purpose})`; it checks for voice once, runs the one chain (`tryWays`) in the
   order the person chose (`hearingOrder`: a chosen local model means local only – privacy; otherwise the ChatGPT plan,
-  then a listening model, then the speech-to-text endpoint, then a downloaded local model; `off` hears nothing), stores
+  then a listening model, then the speech-to-text endpoint, then another PC of the person, then a downloaded local model; `off` hears nothing), stores
   the text once with the file (`files.text_preview`) and answers from it the next time; a failure that may pass is
   tried again after `againIn(tries, PACE.work)`. There is no correction pass any more (the owner: a listening model
   simply transcribes; local is for cost or privacy, never beside it). For a dictation the listening model writes what it
   is unsure of as "Kasse [oder: Tasse]". The older description below names the ways; their order is the one above.
+  Another PC (7.1.15, `voice/linked-hearing.ts`): what this PC cannot hear goes, up to 5 MB, to an online PC of the same
+  person (`voice.hear`, own PCs only). It hears with its own ways (`hearAlone`) and asks no further PC; one that says it
+  cannot hear is left out for ten minutes. The sound leaves it once heard (`files/store.ts` `borrow`); the entry with the words
+  stays, because removing it would travel back. Before, a call on a notebook without a working way sent a bare sound file.
 * **Transcription** (`voice/transcribe.ts`), the ways: a dictation goes to the person's ChatGPT plan when
   its login is here (B-092: the login `accounts.list()` names – a Codex plan, enabled, signed in, an 'ok' one first – so a
   used-up week or a cooling account no longer switches hearing to the slow lane) (B-088, `voice/plan-transcribe.ts`: one request to the Codex app's own dictation endpoint, the take
@@ -2801,7 +2810,7 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
 * **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
   helper run on gpt-6-luna, low (`engines/codex/helper-thread.ts`); the plan voice meter counts session time, silence
   included. `voice.transcribe { fileId, language?, chatId?, before?, live? }` answers plain text + `marks` (SpanMark[]),
-  plus who heard it (`by`: plan, local, service or listener) and `planMissed` when the plan was asked first and gave
+  plus who heard it (`by`: plan, local, service, listener or linked) and `planMissed` when the plan was asked first and gave
   nothing – then the take shows one info line ("ChatGPT dictation was not reachable", 16.11.);
   inline ⟦?…⟧ exists only inside the hearing and in the agent's view. A message body is plain; unsure/dictated spans
   travel as `meta.marks` (`shared/voice/marks.ts`, checked by `cleanMarks`, dropped on edit and on condensed/search
@@ -3441,10 +3450,14 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below (a few short, optional questions – language, way of working, setting
-  up, names, structure – and what it will do once the person answers). No model runs and nobody wakes at Start (B-090);
-  the person's answer is the Manager's first turn and reads all three lines. No "ask me first", nothing to store as a
-  permission; no technical switch stands behind any of it. A new profile's language is the PC's display language (main
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
+  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
+  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  never as a message from the person. Neither text grants permission. The optional company marker
+  `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
+  `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
+  agents in Trust AI see it on the company page and can update it through settings.change. An older installation
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames
