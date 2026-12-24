@@ -186,6 +186,32 @@ test('5.1.22: a call without a voice ends too, and one whose voice is still open
   assert.deepEqual([log.here(), voices.sessionOf(callId)], [[], undefined]);
 });
 
+test('2.1.255: a call hung up while its voice opens leaves no line that no voice is available; a voice that is refused still does', async (t) => {
+  const { f, owner, chat, records, heard, start, slow } = setup(t);
+  const lines = () => f.chats.messages(chat.id, { limit: 50 }).filter((message) => /no voice available/.test(message.body)).length;
+  const opening = async () => {
+    const callId = await start();
+    const go = slow();
+    const offer = owner.call('calls.voiceOffer', { callId, sdp: OFFER });
+    await settle();
+    return { callId, go, offer };
+  };
+  const first = await opening();
+  await owner.call('calls.end', { callId: first.callId });
+  first.go();
+  await assert.rejects(first.offer, /The call ended while its voice opened/);
+  const record = records().find((one) => one.id === first.callId)!;
+  assert.deepEqual([record.endedAt !== undefined, record.voiceFailures, heard, lines()], [true, undefined, ['closed'], 0], 'nobody waits for this voice any more, and no engine failed');
+  // the device whose leg broke with it reports a miss: the log keeps it, the chat gets no line
+  await owner.call('calls.voiceMiss', { conversationId: chat.id, callId: first.callId, engine: 'gpt-live', why: 'The call ended while its voice opened.' });
+  assert.equal(lines(), 0);
+
+  const second = await opening();
+  second.go(new Error('refused by the provider'));
+  await assert.rejects(second.offer, /refused by the provider|No live voice engine/);
+  assert.deepEqual([records().find((one) => one.id === second.callId)!.voiceFailures?.map((one) => one.why), lines()], [['refused by the provider'], 1], 'this call runs on without a voice, and says so');
+});
+
 /** The person's laptop talks in a call; their phone takes it over, and the phone's voice still opens (`go` lets it). */
 async function takingOver(t: { after: (fn: () => void) => void }) {
   const at = setup(t);

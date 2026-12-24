@@ -124,20 +124,21 @@ export class VoiceCalls {
     const here = whileHere(this.s.db); // a removal while an engine opens is no failure of it: no other is tried and no line says so
     let held!: Held; // the try of now
     let said: { why?: string } | undefined; // what the line may say about the first engine that failed
+    const over = () => here.aborted || held.closed === true || !this.running(callId); // hung up, or a newer leg took over: no engine failed, and nobody waits for a line (2.1.255)
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
       held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', ...(options.seat ? { seat: options.seat } : {}), agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
       const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, agentId, held.source, shared), { offer }, { callId, conversationId, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) }, { signal: here });
       return { sdp: answer ?? '', engine: candidate.offer.id };
     }, (candidate, caught) => {
-      if (here.aborted) return true;
+      if (over()) { try { this.s.log.info('call voice no longer needed', { callId, engine: candidate.offer.id, why: caught.message }); } catch { /* no log */ } return true; }
       const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
       said ??= { why };
-      return held.closed === true || !this.running(callId);
+      return false;
     });
     if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
     // an agent's own mouth has no fallback here: the call goes on in its other voices
     if (mouth) throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this mouth now.');
-    if (failed && !here.aborted) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, undefined, said?.why));
+    if (failed && !over()) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, undefined, said?.why));
     throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this call now.');
   }
 
