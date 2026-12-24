@@ -10,13 +10,8 @@
 import Foundation
 
 final class PersonRelay {
-    struct Deps {
-        /// What the rounds for the number need; `pins` and `other` are told here.
-        let look: () throws -> PersonLook
-        let speaker: PersonCaller
-        let notes: PersonNotes
-        let clock: () -> Int64
-        let timers: PersonTimers
+    /// How this app gets to the server.
+    struct Road {
         let url: String
         /// Its words arrive on the queue (PersonSockets).
         let connector: WebSocketConnector
@@ -25,6 +20,16 @@ final class PersonRelay {
         /// Comes back onto the queue (PersonQueue.go).
         let back: (@escaping () -> Void) -> Void
         var random: () -> Double = { Double.random(in: 0...1) }
+    }
+
+    struct Deps {
+        /// What the rounds for the number need; `pins` and `other` are told here.
+        let look: () throws -> PersonLook
+        let speaker: PersonCaller
+        let notes: PersonNotes
+        let clock: () -> Int64
+        let timers: PersonTimers
+        let road: Road
         /// Whom this device wants to meet (PersonLinks.pins).
         let pins: () throws -> [PersonWhom.Pin]
         /// A device of the person can be reached now.
@@ -48,7 +53,7 @@ final class PersonRelay {
         private(set) var link: RelayLink!
         init(_ owner: PersonRelay) {
             self.owner = owner
-            link = RelayLink(person: self, publicKey: owner.me.bytes, connector: owner.deps.connector)
+            link = RelayLink(person: self, publicKey: owner.me.bytes, connector: owner.deps.road.connector)
         }
         func challenge(_ frame: JSONObject, on link: RelayLink) { owner?.challenged(frame, self) }
         func ready(on link: RelayLink) { owner?.registered(self) }
@@ -132,14 +137,14 @@ final class PersonRelay {
     private func dial() {
         again?()
         again = nil
-        let session = Session(self), link = session.link!, url = deps.url, back = deps.back
+        let session = Session(self), link = session.link!, url = deps.road.url, back = deps.road.back
         let fails = { [weak self] in _ = self?.ended(session) }
         self.session = session
         limit = deps.timers(PersonRelay.registers) { [weak self] in
             self?.limit = nil
             session.link.close()
         }
-        deps.beside {
+        deps.road.beside {
             do { try link.begin(url: url) } catch { back(fails) }
         }
     }
@@ -186,7 +191,7 @@ final class PersonRelay {
         if stopped || session != nil { return }
         if tookOver { tries = max(tries, 4) }
         tries += 1
-        let wait = Double(Again.againIn(tries, Again.link)) * (0.8 + 0.4 * min(max(deps.random(), 0), 1))
+        let wait = Double(Again.againIn(tries, Again.link)) * (0.8 + 0.4 * min(max(deps.road.random(), 0), 1))
         again = deps.timers(Int64(wait.rounded())) { [weak self] in
             guard let self = self else { return }
             self.again = nil
