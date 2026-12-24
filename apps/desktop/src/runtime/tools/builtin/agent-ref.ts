@@ -1,8 +1,9 @@
 // The agent a tool's argument names: by id, or by its whole name in any case.
 // Owns: agentByRef, managerRef, severalNamed and noAgent (agents.update, agents.archive, agents.create, agents.log). An active
-// agent goes before an archived one of the same name. Two active ones of one name exist: each PC guards only the names it knows,
-// so two PCs can both hire a Nora before they sync. Then nobody is meant and the refusal lists the ids. Never: takes part of a
-// name – these tools change or archive whom they find, so a near guess is refused (chat.open guesses: chat-joins.ts namedOne).
+// agent goes before an archived one of the same name, and an archived one that worked before one that left no trace. Two active
+// ones of one name exist: each PC guards only the names it knows, so two PCs can both hire a Nora before they sync. Then nobody
+// is meant and the refusal lists the ids. Never: takes part of a name – these tools change or archive whom they find, so a near
+// guess is refused (chat.open guesses: chat-joins.ts namedOne).
 
 import type { Agent } from '../../../shared/model/org.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
@@ -19,8 +20,11 @@ function agentsNamed(ctx: ToolContext, ref: string | undefined): Agent[] {
   if (byId) return [byId];
   const name = wanted.toLocaleLowerCase();
   const named = (agent: Agent) => agent.name.toLocaleLowerCase() === name;
-  const active = org.list().filter(named);
-  return active.length ? active : org.list({ includeArchived: true }).filter(named);
+  for (const which of [{}, { includeArchived: true }, { includeArchived: true, untouched: true }]) {
+    const found = org.list(which).filter(named);
+    if (found.length) return found;
+  }
+  return [];
 }
 
 /** The one agent `ref` names; undefined when nobody or more than one fits (noAgent says which). */

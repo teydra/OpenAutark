@@ -16,6 +16,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
+import { agentByRef } from '../../../src/runtime/tools/builtin/agent-ref.ts';
 import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
@@ -210,6 +211,18 @@ test('24.12.2026: two active agents of one name: nobody is changed, and the refu
   const human = hire('Human');
   assert.equal((await run(manager, 'agents.update', { agent: 'Dev', manager: 'human' })).failed, false);
   assert.notEqual(org.get(dev.id)?.managerId, human.id, '"human" is the person, whatever an agent is called');
+});
+
+test('24.12.2026: of two archived agents of one name, the one that worked is meant', () => {
+  const { org, db, manager, services } = rig();
+  const ctx = { agent: manager, services } as never;
+  const gone = () => { const agent = org.create({ name: 'Ivo', role: 'Tester', managerId: manager.id, createdBy: manager.id }); org.archive(agent.id); return agent.id; };
+  const undone = gone();
+  assert.equal(agentByRef(ctx, 'ivo')?.id, undone, 'one that left no trace is still found, as agents.list shows it');
+  const worked = gone();
+  assert.equal(agentByRef(ctx, 'Ivo'), undefined, 'two alike: nobody is meant');
+  db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [worked]);
+  assert.equal(agentByRef(ctx, 'Ivo')?.id, worked);
 });
 
 test('24.12.2026: a role has one limit, and the refusal says it', async () => {
