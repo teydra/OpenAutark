@@ -18,7 +18,8 @@
 // A task is never asked back by its title: a locked phone would show it to anybody. Unsure, it goes without a place, and the
 // team's router finds who it is for, as for every line without one.
 // A phone that could not make out its name (doubt) gets a deed only when the reading says that the words were for it; the same
-// reading then says what they want. A locked phone, which anybody may be talking to, gets `hold` on all that could go out unless
+// reading then says what they want. One that knows its name by the sound, though the words hold only what a recognizer made of it
+// (called), gets them read without that. A locked phone, which anybody may be talking to, gets `hold` on all that could go out unless
 // every reading of it said that it is harmless: no model, no answer, words too long to be read whole are held as well. The words
 // cannot talk their way out of it: the model only names a kind of harm, and what follows from it is decided here.
 // Owns: that decision. Never: starts a call, creates a task, posts or keeps the words (the phone acts, calls.auto's line
@@ -47,6 +48,8 @@ export interface SpokenInput {
   places?: boolean;
   /** The phone could not make out its name in the words; they start where the take does. */
   doubt?: boolean;
+  /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
+  called?: boolean;
   /** Anybody may have spoken. */
   locked?: boolean;
   /** Somebody still speaks: the phone did not wait for a pause to have an order read. */
@@ -60,6 +63,8 @@ const END_CHARS = 1_200;
 const LOCKED_CHARS = 6_000;
 /** The bent name is so many words at most; more is no name. */
 const NAME_WORDS = 5;
+/** Fewer letters than this, with a request behind them, are only what became of the "hey". */
+const NAME_LETTERS = 3;
 /** How many names a question back says aloud. */
 const ASK_NAMES = 3;
 /** Below this the model stood between two: asked back (as decision/service.ts SURE_CONFIDENCE). */
@@ -158,8 +163,12 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   return harmless ? command : { ...command, hold: true };
 }
 
-/** The words without the bent name the model found at their start. */
-const bare = (words: string, called = ''): string => (called && plain(called).length <= NAME_WORDS && words.startsWith(called) ? opened(words.slice(called.length)) : words);
+/** The words without the bent name the model found at their start. A lone "He" or "Er" is none: the name has more to it, and the next word would lose its own. */
+function bare(words: string, called = ''): string {
+  if (!called || plain(called).length > NAME_WORDS || !words.startsWith(called)) return words;
+  const rest = opened(words.slice(called.length));
+  return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
+}
 
 async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken): Promise<SpokenJudged> {
   const words = opened(input.words);
@@ -173,17 +182,26 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const clock = () => s.clock?.now() ?? Date.now();
   const by = clock() + TOTAL_MS; // the phone waits once, also when the words are read a second time
   const read: Reads = async (said, final, question) =>
-    model?.({ words: input.locked ? clipped(said, LOCKED_CHARS) : clipped(said), final, question, ...(input.locked && !question ? { locked: true } : {}), ...(input.doubt ? { doubt: true } : {}), ...(input.amid && !final && !question ? { amid: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
+    model?.({ words: input.locked ? clipped(said, LOCKED_CHARS) : clipped(said), final, question, ...(input.locked && !question ? { locked: true } : {}), ...(input.doubt ? { doubt: true } : input.called && !question ? { called: true } : {}), ...(input.amid && !final && !question ? { amid: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
   const sent = ended(words, all.map((target) => target.name));
+  /** The words without the bent name, read as ever, with `reading` for the first answer: it was made of them already. */
+  const without = (own: string, reading?: SpokenReading): Promise<SpokenJudged> => {
+    let first = reading;
+    return commandOf(s, { ...input, words: own, doubt: false, called: false }, chats, running, async (ask) => { const given = first; first = undefined; return given ?? model?.(ask); });
+  };
+  /** The words without a name that was only heard. A single word left over says that the other one belonged to it ("Auto waschen"): both stay, unless it is a stop. */
+  const unnamed = (reading?: SpokenReading): string => {
+    const own = bare(words, reading?.called);
+    return plain(own).length === 1 && !stops(own, all.map((target) => target.name)) ? words : own;
+  };
   if (input.doubt) {
-    let reading = plain(words).length ? await read(sent ?? words, !!input.final || sent !== undefined) : undefined;
+    const reading = plain(words).length ? await read(sent ?? words, !!input.final || sent !== undefined) : undefined;
     const own = bare(words, reading?.called);
     // nobody but who means the phone says the end word; and talk that is meant for it is no answer that fits together
     const meant: SpokenMeant = !reading ? 'unsure' : sent !== undefined ? 'yes' : reading.meant === 'yes' && reading.want === 'talk' && plain(own).length ? 'unsure' : reading.meant ?? 'unsure';
     // the bent name alone is nothing to keep: "Hier o." waited in the bubble like a request (23.12.2026)
     if (meant !== 'yes') return input.final ? { kind: 'request', text: plain(own).length ? words : '', meant } : { kind: 'more', meant };
-    const once: ReadSpoken = async (ask) => { const first = reading; reading = undefined; return first ?? model?.(ask); };
-    return { ...await commandOf(s, { ...input, words: own, doubt: false }, chats, running, once), meant };
+    return { ...await without(own, reading), meant };
   }
   const answer = input.asked && await answered(input, input.asked, all, running, read);
   if (answer) return answer;
@@ -218,6 +236,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
 
   if (sent !== undefined) {
     const reading = await read(sent, true);
+    const own = unnamed(reading);
+    if (own !== words) return without(own, reading);
     const calls = short && reading && (reading.want === 'call' || reading.want === 'join') && reading.sure >= SURE;
     const target = calls ? all.find((one) => one.id === reading.place?.id) : undefined;
     return target && reading ? callOf(target, reading.want, sent) : placed('send', sent, reading);
@@ -245,6 +265,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   }
 
   const reading = await read(words, !!input.final);
+  const own = unnamed(reading);
+  if (own !== words) return without(own, reading);
   if (!reading) { // no model: what the lists know, and nothing guessed
     if (notes(words)) return { kind: 'note', text: words };
     return wants && input.final ? ask(wants.kind, hits.map((hit) => hit.target)) : rest;

@@ -742,11 +742,11 @@ public final class SpokenTurnTest {
     /** The PC does not know a question yet (SpokenRead): what it could not be asked is never taken for a yes. */
     private static void olderPc() throws Exception {
         // which parameters this PC knows; it refuses the others at once, without saying which
-        for (String known : new String[] { "after places", "places", "", "after places doubt locked", "after places doubt locked amid" }) {
+        for (String known : new String[] { "after places", "places", "", "after places doubt locked", "after places doubt locked amid", "after places doubt locked amid called" }) {
             List<Map<String, Object>> asked = new ArrayList<>();
             SpokenRead.Pc pc = (params) -> {
                 asked.add(new HashMap<>(params));
-                for (String one : new String[] { "after", "places", "doubt", "locked", "amid" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
+                for (String one : new String[] { "after", "places", "doubt", "locked", "amid", "called" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
                 return known.contains("locked") ? said("send", "text", "Build it", "meant", "yes") : said("send", "text", "Build it");
             };
             Map<?, ?> read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "places"));
@@ -758,6 +758,10 @@ public final class SpokenTurnTest {
             int before = asked.size();
             read = (Map<?, ?>) SpokenRead.said(pc, question("amid", "places"));
             check(read.get("text").equals("Build it") && read.get("hold") == null && (!known.contains("places") || asked.size() - before == (known.contains("amid") ? 1 : 2)), "running talk is read by an older PC too: " + known + read);
+            int newest = asked.size();
+            read = (Map<?, ?>) SpokenRead.said(pc, question("called", "amid", "locked", "places"));
+            check(read.get("text").equals("Build it") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "a bent name is read by an older PC too, and held where it cannot say what is risky: " + known + read);
+            check(!known.contains("locked") || asked.size() - newest == (known.contains("called") ? 1 : 2), "both newest ones cost one more question: " + known + (asked.size() - newest));
             asked.subList(before, asked.size()).clear();
             check(asked.size() <= 3 * 3, "at most three times for one reading: " + asked.size());
             check(!Boolean.TRUE.equals(((Map<?, ?>) SpokenRead.said(pc, question("places"))).get("hold")), "the unlocked phone holds nothing: " + known);

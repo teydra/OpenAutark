@@ -2,7 +2,8 @@
 // a parameter it does not know, at once, and is asked again without. What it could not be asked is never taken for a yes: from
 // before `locked` it cannot say what is risky, so the words wait (`hold`); from before `doubt` its answer has no `meant`, so a
 // doubt stays one; from before `after` it cannot say whether the words are for Autark, so they are not; from before `places`
-// it still calls and stops; from before `amid` it reads talk that goes on like any words. A link that is only away is no such refusal: that is no answer (SpokenTurn).
+// it still calls and stops; from before `amid` it reads talk that goes on like any words, and from before `called` words with a
+// bent name at their start as they stand. A link that is only away is no such refusal: that is no answer (SpokenTurn).
 // Pure, so a host test runs it. Never: opens a link, or reads the words itself.
 package com.teydralab.autark.android.phoneuse;
 
@@ -24,7 +25,7 @@ final class SpokenRead {
     static Object said(Pc pc, Map<String, Object> params) throws Unknown, InterruptedException {
         try { return pc.ask(params); }
         catch (Unknown older) {
-            if (params.remove("amid") != null) return said(pc, params); // the newest one: it goes first and costs one more question at most
+            if (params.remove("called") != null | params.remove("amid") != null) return said(pc, params); // the newest ones: they go first, and together cost one more question at most
             boolean locked = params.remove("locked") != null, doubt = params.remove("doubt") != null;
             if (locked || doubt) {
                 Object read = said(pc, params);

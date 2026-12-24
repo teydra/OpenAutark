@@ -134,6 +134,40 @@ test('doubtful and locked: one reading for both, held all the same', async () =>
   assert.deepEqual([asked[0].doubt, asked[0].locked], [true, true]);
 });
 
+test('a name that was only heard: the request behind it is read as one and acted on in the one reading, without the bent name', async () => {
+  const note = 'I know that the cellar door is stuck.';
+  assert.deepEqual(await read({ words: `He owed ${note}`, called: true }, says({ want: 'note', called: 'He owed' })), { kind: 'note', text: note });
+  assert.deepEqual([asked.length, asked[0].called, asked[0].doubt], [1, true, undefined]);
+  assert.deepEqual(await read({ words: 'Er auter ruft Thomas an.', called: true }, says({ want: 'call', place, called: 'Er auter' })), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(await read({ words: `He owed ${note} Mission complete.`, called: true }, says({ want: 'note', called: 'He owed' })), { kind: 'send', text: note.slice(0, -1) });
+  assert.equal(asked.length, 1, 'also with the end word');
+  assert.deepEqual(await read({ words: 'Hey, autoplay, stop.', called: true }, says({ want: 'note', called: 'Hey, autoplay' })), { kind: 'stop' });
+  assert.deepEqual(await read({ words: 'He ordered.', called: true, final: true }, says({ want: 'talk', called: 'He ordered.' })), { kind: 'request', text: '' }, 'nothing but the name');
+});
+
+test('a name that was only heard: no word of the request is lost', async () => {
+  // the model took the start of the request for the name, or named what does not stand there
+  for (const [words, called] of [['Milch kaufen.', ''], ['Auto waschen.', 'Auto'], ['He ordered two boxes, write that down.', 'He'], ['Buy milk and bread.', 'milk'], ['Buy milk and bread.', 'Hey Autark']]) {
+    assert.deepEqual(await read({ words, called: true }, says({ want: 'note', called })), { kind: 'note', text: words }, words);
+  }
+  const words = 'He owed I know that the cellar door is stuck.';
+  assert.deepEqual(await read({ words, called: true, final: true }, says(undefined)), { kind: 'request', text: words }, 'no answer: kept as heard');
+});
+
+test('a name that was only heard: what the lists know acts at once, and a locked phone holds as ever', async () => {
+  assert.deepEqual(await read({ words: 'Call Thomas', called: true }, says(undefined)), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' });
+  assert.deepEqual(await read({ words: 'Stop.', called: true }, says(undefined)), { kind: 'stop' });
+  assert.equal(asked.length, 0);
+  const input = { words: 'He ordered buy a car', called: true, locked: true };
+  assert.deepEqual(await read(input, says({ want: 'note', called: 'He ordered', risk: 'money' })), { kind: 'note', text: 'buy a car', hold: true });
+  assert.deepEqual(await read(input, says({ want: 'note', called: 'He ordered', risk: 'none' })), { kind: 'note', text: 'buy a car' });
+  assert.deepEqual([asked.length, asked[0].called, asked[0].locked], [1, true, true]);
+  assert.equal((await read(input, says({ want: 'note', called: 'He ordered' })) as { hold?: true }).hold, true, 'an answer without a risk');
+  await read({ ...input, doubt: true }, says({ want: 'note', meant: 'yes', called: 'He ordered', risk: 'none' }));
+  assert.deepEqual([asked[0].doubt, asked[0].called], [true, undefined], 'a doubt asks more, and is asked alone');
+});
+
 test('a longer request says that it is whole, with what a send would bring; unsaid it is as ever', async () => {
   const words = `Please find out ${'what the people of the town think about it and '.repeat(4)}write it down`;
   const at = NOW + 1e6;
@@ -159,6 +193,10 @@ test('a phone that says neither gets the instructions and the form as they were;
   assert.deepEqual((readingSchema({ locked: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk']);
   assert.deepEqual((readingSchema({ locked: true, doubt: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk', 'called', 'meant']);
   assert.ok(readingSystem({ locked: true, doubt: true }).startsWith(READING_SYSTEM));
+  assert.deepEqual((readingSchema({ locked: true, called: true }) as { required: string[] }).required, ['want', 'to', 'second', 'at', 'sure', 'risk', 'called']);
+  assert.ok(readingSystem({ called: true }).startsWith(READING_SYSTEM) && readingSystem({ called: true }) !== readingSystem({ doubt: true }));
+  assert.equal(readingSystem({ doubt: true, called: true }), readingSystem({ doubt: true }));
+  assert.deepEqual(readingOf('{"want":"unfinished","sure":0.2,"called":"He ordered."}', { places: [], now: NOW, called: true, final: true }), { want: 'talk', sure: 0.2, called: 'He ordered.' });
   assert.deepEqual(readingOf('{"want":"note","sure":1,"risk":"none","meant":"yes"}', { places: [], now: NOW }), { want: 'note', sure: 1 }, 'what was not asked is not taken');
   assert.deepEqual(readingOf('{"want":"note","sure":1}', { places: [], now: NOW, doubt: true }), { want: 'note', sure: 1, meant: 'unsure', called: '' });
 });
@@ -182,7 +220,7 @@ test('whether all was said is asked beside the reading, and not after a long qui
   assert.ok(!systems.includes(DONE_SYSTEM));
 });
 
-test('calls.said takes doubt, locked and amid, and without a model it holds and stays unsure', async (t) => {
+test('calls.said takes doubt, called, locked and amid, and without a model it holds and stays unsure', async (t) => {
   const table = s1Table();
   calls(table);
   const f = rpcFixture({ table });
@@ -195,6 +233,9 @@ test('calls.said takes doubt, locked and amid, and without a model it holds and 
   assert.deepEqual(await owner.call('calls.said', { words: 'The button is too small and', amid: true }), { kind: 'more' }, 'running talk without an order');
   await assert.rejects(owner.call('calls.said', { words, locked: 'yes' }), /locked/);
   await assert.rejects(owner.call('calls.said', { words, amid: 'yes' }), /amid/);
+  await assert.rejects(owner.call('calls.said', { words, called: 'yes' }), /called/);
+  assert.deepEqual(await owner.call('calls.said', { words, called: true }), { kind: 'send', text: 'The button is too small' });
   // Taken and not passed on it would change nothing here, where no model answers: the reading would lose it unseen.
   assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*amid: optBool\(o, 'amid'\)/);
+  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*called: optBool\(o, 'called'\)/);
 });

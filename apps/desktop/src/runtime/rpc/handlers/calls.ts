@@ -208,7 +208,7 @@ export function register(table: HandlerTable): void {
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
     type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. doubt: the phone could not make out its name in these words, which start where the take does; the answer says in meant whether they are for it, and names a deed only with a yes. locked: anybody may have spoken, so a request or a note that asks for something risky or strange comes with hold and waits for the person. amid: somebody is still speaking, so the words are cut off somewhere and an order may stand in the middle of them. after: the line the phone said before these words, without a new "Hey Autark"; when they do not go on with it, the answer is other. Nothing is started or posted.',
+    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. doubt: the phone could not make out its name in these words, which start where the take does; the answer says in meant whether they are for it, and names a deed only with a yes. called: the phone knows its name by the sound, but these words, which start where the take does, hold only what a recognizer made of it; it is left out of the answer. locked: anybody may have spoken, so a request or a note that asks for something risky or strange comes with hold and waits for the person. amid: somebody is still speaking, so the words are cut off somewhere and an order may stand in the middle of them. after: the line the phone said before these words, without a new "Hey Autark"; when they do not go on with it, the answer is other. Nothing is started or posted.',
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
@@ -216,6 +216,7 @@ export function register(table: HandlerTable): void {
       places: { type: ['boolean', 'null'] },
       unsure: { type: ['boolean', 'null'] },
       doubt: { type: ['boolean', 'null'] },
+      called: { type: ['boolean', 'null'] },
       locked: { type: ['boolean', 'null'] },
       amid: { type: ['boolean', 'null'] },
       after: { type: ['string', 'null'], maxLength: 200 },
@@ -231,7 +232,7 @@ export function register(table: HandlerTable): void {
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
     const after = optText(o, 'after', { max: 200 });
-    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, model);
+    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, model);
     const model = spokenModel(ctx.services);
     return after ? saidAfter(after, words, afterModel(ctx.services), model, read) : read(model);
   });

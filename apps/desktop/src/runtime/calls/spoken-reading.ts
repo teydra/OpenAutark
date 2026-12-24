@@ -44,8 +44,9 @@ export interface SpokenReading {
   done?: boolean;
   /** Only for a locked phone (ReadingAsk.locked). */
   risk?: Risk;
-  /** Only for a doubtful take (ReadingAsk.doubt): whether it was said to the phone, and the words at its start that are the bent name. */
+  /** Only for a doubtful take (ReadingAsk.doubt): whether it was said to the phone. */
   meant?: SpokenMeant;
+  /** For that one and for a name that was only heard (ReadingAsk.called): the words at its start that are the bent name. */
   called?: string;
 }
 
@@ -59,6 +60,8 @@ export interface ReadingAsk {
   locked?: boolean;
   /** The phone could not make out its name in these words, which start where the take does: say whether they are for it. */
   doubt?: boolean;
+  /** The phone knows its name by the sound, but these words, which start where the take does, hold only what was made of it. */
+  called?: boolean;
   /** Somebody still speaks: the words are cut off somewhere, and an order may stand in the middle of them. */
   amid?: boolean;
   places: readonly SpokenPlace[];
@@ -116,13 +119,19 @@ meant: whether the person spoke to the phone's assistant.
 - no: plainly other people's talk: somebody in the room is spoken to, by a name, a pet name or as "you" with something only a person there can do or know; a film, the news, a speech, a song, advertising, a story.
 - unsure: anything between. A request that could as well be said to a person in the room is unsure, and so is a sentence that fits a film as well as a phone. A few words that speak to nobody and could be a note, such as things to buy or to do, are unsure too, never no.`;
 
-/** The instructions for one question. A phone that is neither locked nor in doubt gets READING_SYSTEM as it is, the one its measurements are of. */
-export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt'>): string => [READING_SYSTEM, ...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : [])].join('\n\n');
+/** Asked in the same form too. Without it "He owed I know that the cellar door is stuck." (Hey Autark, note that …) was read as other people's talk, 0.97 sure (24.12.2026). */
+const CALLED_SYSTEM = `The phone heard its name for certain: somebody said "Hey Autark" to it right where these words begin. Only the recognizer did not write it as such. ${NAME_SOUND} Having made a word or a person of the name, it also bends what follows to fit: "Hey Autark, note that …" becomes "He owed I know that …", and "Hey Autark, ruf …" becomes "Er auter ruft …". So read what comes behind the bent name as a request to an assistant, the way it was most likely said, and never judge by the odd first words.
+
+called: the words at the very start that are this bent name, with what became of the "hey", copied as they stand. These words are thrown away, so a word of the request in them is lost for good, while a scrap of the name left in the request does no harm. Often the recognizer left the name out altogether, and the words begin with the request itself: then it is "". Test it by reading the words whole, from the first one: when they make a sentence somebody would say or have written down, with that first word as the one who does something or as what it is about ("Otto is coming at three, write that down", "She ordered new chairs, note that"), it is "", however alike the first word sounds. Only words that have no place in the sentence behind them are the bent name. It is never the "he" or "hey" alone with the rest of the name left standing. When nothing but the bent name was said, it is all of it.`;
+
+/** The instructions for one question. A phone that is not locked and heard its name in the words gets READING_SYSTEM as it is, the one its measurements are of. */
+export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string =>
+  [READING_SYSTEM, ...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : ask.called ? [CALLED_SYSTEM] : [])].join('\n\n');
 
 /** The form that belongs to readingSystem. */
-export function readingSchema(ask: Pick<ReadingAsk, 'locked' | 'doubt'>): Record<string, unknown> {
-  if (!ask.locked && !ask.doubt) return READING_SCHEMA;
-  const more = { ...(ask.locked ? { risk: { type: 'string', enum: [...RISKS] } } : {}), ...(ask.doubt ? { called: { type: 'string' }, meant: { type: 'string', enum: [...MEANT] } } : {}) };
+export function readingSchema(ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): Record<string, unknown> {
+  if (!ask.locked && !ask.doubt && !ask.called) return READING_SCHEMA;
+  const more = { ...(ask.locked ? { risk: { type: 'string', enum: [...RISKS] } } : {}), ...(ask.doubt || ask.called ? { called: { type: 'string' } } : {}), ...(ask.doubt ? { meant: { type: 'string', enum: [...MEANT] } } : {}) };
   return { ...READING_SCHEMA, properties: { ...READING_SCHEMA.properties as object, ...more }, required: [...READING_SCHEMA.required as string[], ...Object.keys(more)] };
 }
 
@@ -242,13 +251,13 @@ export function readingInput(ask: ReadingAsk): string {
 }
 
 /** The model's answer as a reading; undefined when it is not the form (then nothing is guessed from it). */
-export function readingOf(answer: string, ask: Pick<ReadingAsk, 'places' | 'now' | 'zone' | 'final' | 'locked' | 'doubt'>): SpokenReading | undefined {
+export function readingOf(answer: string, ask: Pick<ReadingAsk, 'places' | 'now' | 'zone' | 'final' | 'locked' | 'doubt' | 'called'>): SpokenReading | undefined {
   let said: Record<string, unknown>;
   try { said = JSON.parse(answer) as Record<string, unknown>; } catch { return undefined; }
   if (!said || typeof said !== 'object') return undefined;
   const read = WANTS.find((one) => one === said.want);
-  // a bent name alone is read as unfinished, also when nothing more comes: what the doubt asked for stands in that answer all the same
-  const want = read === 'unfinished' && ask.final && ask.doubt ? 'talk' : read;
+  // a bent name alone is read as unfinished, also when nothing more comes: what was asked about the name stands in that answer all the same
+  const want = read === 'unfinished' && ask.final && (ask.doubt || ask.called) ? 'talk' : read;
   if (!want || (want === 'unfinished' && ask.final)) return undefined;
   const needs = NEEDS[want];
   const placeOf = (key: unknown) => ask.places.find((place, n) => place.kind === needs && keyOf(place, n) === key);
@@ -260,7 +269,8 @@ export function readingOf(answer: string, ask: Pick<ReadingAsk, 'places' | 'now'
     want, ...(place ? { place } : {}), ...(second && second !== place ? { second } : {}), ...(at !== undefined ? { at } : {}), sure,
     // what was asked for and is not in the form is never read as harmless, or as meant
     ...(ask.locked ? { risk: RISKS.find((one) => one === said.risk) ?? 'odd' } : {}),
-    ...(ask.doubt ? { meant: MEANT.find((one) => one === said.meant) ?? 'unsure', called: typeof said.called === 'string' ? said.called.trim() : '' } : {}),
+    ...(ask.doubt ? { meant: MEANT.find((one) => one === said.meant) ?? 'unsure' } : {}),
+    ...(ask.doubt || ask.called ? { called: typeof said.called === 'string' ? said.called.trim() : '' } : {}),
   };
 }
 

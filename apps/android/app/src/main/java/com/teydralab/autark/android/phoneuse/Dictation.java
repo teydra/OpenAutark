@@ -75,6 +75,7 @@ final class Dictation {
     private volatile boolean confirmed;
     /** They did not, and nobody judged the take yet. */
     private volatile boolean doubted;
+    private boolean hidden;
     /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
     private String wholeSaid, wholeOf;
     private volatile boolean patient, deaf;
@@ -177,9 +178,17 @@ final class Dictation {
                 }
             }
             String text = all;
-            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? check.after(text, firstSaid) : text : null); });
+            main.post(() -> {
+                if (cancelled || take.closed()) return;
+                String rest = called ? check.after(text, firstSaid) : text;
+                hidden = whole && called && confirmed && check.hidden(text, rest);
+                said.words(whole ? rest : null);
+            });
         });
     }
+
+    /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
+    boolean hidden() { return hidden; }
 
     /** In doubt, the worker: everything said so far heard in one piece, when it was heard in several; else, or when nobody can now,
      *  the text as it is. In memory only: a doubt may end with nothing kept. */
