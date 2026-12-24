@@ -65,9 +65,12 @@ test('a zip that is damaged, locked or larger than it says is refused with a sen
   await assert.rejects(locked.read('secret.txt'), /protected with a password/);
   const claims = new Zip(own(zip([{ name: 'big.txt', data: 'x', claimSize: 0x7fffffff }])));
   await assert.rejects(claims.read('big.txt'), /too large/);
-  const broken = zip([{ name: 'a.txt', data: 'hello '.repeat(100) }]);
-  broken.fill(0xff, 40, 50);
-  await assert.rejects(new Zip(own(broken)).read('a.txt'), CannotShow);
+  const whole = zip([{ name: 'a.txt', data: 'hello '.repeat(100) }]);
+  const list = whole.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+  const data = Buffer.from(whole).fill(0xff, 30 + 'a.txt'.length, list); // the packed bytes alone: the list still reads, the file does not
+  await assert.rejects(new Zip(own(data)).read('a.txt'), CannotShow);
+  assert.throws(() => new Zip(own(Buffer.from(whole).fill(0xff, list, list + 4))), CannotShow, 'a damaged list');
+  assert.throws(() => new Zip(own(whole.subarray(0, whole.length - 30))), CannotShow, 'a file that ends too early');
 });
 
 test('one file cannot unpack into more than its limit, whatever the zip claims', async () => {
