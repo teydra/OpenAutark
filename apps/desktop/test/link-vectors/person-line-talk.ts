@@ -13,8 +13,9 @@ import { BEGIN, device, inShort, known, nameOf, numbersOf, R, type Case } from '
 
 type Kept = ReturnType<Notes['read']>;
 type Beside = Partial<Pick<Kept, 'cards' | 'agents' | 'heard' | 'told' | 'knows'>>;
-/** `tell`: the line has just opened, or the list changed. `gets`: a message of the other device. `line`: a new one with the same device. */
-interface Step { after?: number; tell?: true; gets?: unknown; line?: 'new' }
+/** `tell`: the line has just opened, or the list changed. `gets`: a message of the other device; `waits`: it is not its turn yet.
+ *  `turn`: what waited gets its turn, one after the other. `line`: a new one with the same device. */
+interface Step { after?: number; tell?: true; gets?: unknown; waits?: true; turn?: true; line?: 'new' }
 interface Talk extends Case { me: string; peer: string; holds: Entry[]; beside?: Beside; steps: Step[] }
 
 const CARD: Card = { name: 'My own device', kind: 'pc' };
@@ -33,6 +34,8 @@ async function talked({ name, guards, me, peer, holds, beside = {}, steps }: Tal
     let says: string[] = [];
     let open = true;
     let hear: (message: unknown) => void = () => undefined;
+    let itsTurn = true;
+    const held: Array<() => void> = [];
     const lineNow = (): Line => {
       open = true;
       const channel = {
@@ -42,17 +45,22 @@ async function talked({ name, guards, me, peer, holds, beside = {}, steps }: Tal
       const out = (): boolean => !standingOf(one.store.look().list!).in.has(pub(peer));
       return new Line(channel, {
         store: one.store, speaker: one.speaker, notes: one.notes, clock, card: () => CARD, changed: () => { changed = true; }, noted: () => undefined,
-      }, { may: () => patience.may(pub(peer), out()), spend: (cost) => patience.spend(pub(peer), out(), cost) }, (work) => work());
+      }, { may: () => patience.may(pub(peer), out()), spend: (cost) => patience.spend(pub(peer), out(), cost) }, (work) => { if (itsTurn) work(); else held.push(work); });
     };
     let line = lineNow();
-    const ran = steps.map(({ after = 0, tell, gets, line: another }) => {
+    const ran = steps.map(({ after = 0, tell, gets, waits, turn, line: another }) => {
       clock.at += after;
       says = [];
       changed = false;
       if (another) line = lineNow();
       if (tell) line.tell();
+      itsTurn = !waits;
       if (gets !== undefined) hear(JSON.parse(JSON.stringify(gets)));
-      return { at: clock.at, ...(another ? { line: another } : {}), ...(tell ? { tell } : {}), ...(gets !== undefined ? { gets: JSON.stringify(gets) } : {}), says, open, changed };
+      if (turn) for (const work of held.splice(0)) work();
+      return {
+        at: clock.at, ...(another ? { line: another } : {}), ...(tell ? { tell } : {}), ...(gets !== undefined ? { gets: JSON.stringify(gets) } : {}),
+        ...(waits ? { waits } : {}), ...(turn ? { turn } : {}), says, open, changed,
+      };
     });
     const kept = one.notes.read();
     const { list, is } = one.store.look();
@@ -94,6 +102,7 @@ async function talks(): Promise<Talk[]> {
   const four = ['E', 'F', 'G', 'H'].map((name) => add(R, known('B'), known(name)));
   const strange = { t: 'have', v: 1, h: digestOf(listOf(said('R:A A+B'))) };
   const card = (name: unknown, kind: unknown = 'phone') => listed(own, { card: { name, kind } });
+  const waiting = (count: number, first: object = has(withD)): Step[] => Array.from({ length: count }, (_, i) => ({ gets: i ? has(withD) : first, waits: true }));
   return [
     { name: 'the line opens: the whole list, with the cards and the agents that belong to it and none besides', me: 'A', peer: 'B', holds: without, steps: [{ tell: true }],
       beside: { cards: { [pub('B')]: { name: 'Phone', kind: 'phone', own: true }, [pub('C')]: { name: 'Old PC', kind: 'pc' }, [pub('E')]: { name: 'In no list', kind: 'pc' } }, agents: { [entryId(removal)]: 'Helper', [entryId(four[0]!)]: 'In no list' } } },
@@ -142,6 +151,9 @@ async function talks(): Promise<Talk[]> {
     { name: 'more than ten wrong signatures: what held until then stays, nothing beside the list counts, no answer, and the line ends', guards: 'stranger', me: 'A', peer: 'B', holds: own,
       steps: [{ gets: listed([...own, add(R, known('B'), known('D')), ...falls], { card: { name: 'Never seen', kind: 'phone' } }) }] },
     { name: 'the list of another person: nothing of it is taken', guards: 'stranger', me: 'A', peer: 'B', holds: own, steps: [{ gets: listed(said('R:A A+B B+T', known('R2'))) }] },
+    { name: 'nine messages wait for their turn: the line ends, and nothing of what waited counts', guards: 'stranger', me: 'A', peer: 'B', holds: own, steps: [...waiting(9, listed(withD)), { turn: true }] },
+    { name: 'eight messages wait for their turn: the line stays, all of them are heard, and then eight may wait again', guards: 'cut', me: 'A', peer: 'B', holds: own,
+      steps: [...waiting(8, listed(withD)), { turn: true }, ...waiting(8), { turn: true }] },
   ];
 }
 
@@ -161,6 +173,7 @@ interface Turn { after?: number; of?: string; out?: true; spend?: Cost; may?: tr
 interface Run extends Case { steps: Turn[] }
 const MINUTE = 60_000;
 const OPEN: Turn = { spend: { messages: 3 } };
+const STOPPED: Turn = { spend: { messages: 0, how: 'stopped' } };
 const FAILED: Turn = { spend: { messages: 0, how: 'failed' } };
 
 const RUNS: Run[] = [
@@ -171,12 +184,14 @@ const RUNS: Run[] = [
   { name: 'wrong signatures are paid together: another device with one wrong one has to wait as well, one without any does not', guards: 'cut',
     steps: [{ of: 'thief', spend: { useless: 9 } }, { of: 'second', spend: { useless: 1 } }, { of: 'thief', spend: { useless: 31 } }, { of: 'second', may: true }, { of: 'second' }, { of: 'honest', may: true }, { of: 'honest', spend: { how: 'fine' } }, { of: 'honest' }, { after: 10_000, of: 'second', may: true }] },
   { name: 'the wait grows from one minute to one hour, and a list without fault begins it anew', guards: 'cut',
-    steps: [FAILED, ...Array.from({ length: 7 }, (_, i): Turn => ({ after: MINUTE * 2 ** i, ...FAILED })), { after: 60 * MINUTE, spend: { how: 'fine' } }, FAILED] },
+    steps: [STOPPED, ...Array.from({ length: 7 }, (_, i): Turn => ({ after: MINUTE * 2 ** i, ...STOPPED })), { after: 60 * MINUTE, spend: { how: 'fine' } }, STOPPED] },
+  { name: 'this device could not write down what it heard: one minute each time, for that is its own fault', guards: 'cut', steps: [FAILED, { after: MINUTE, ...FAILED }, { after: MINUTE, ...FAILED }, { after: MINUTE, ...FAILED }, { after: MINUTE }] },
+  { name: 'the same between two faults of the other one: one minute, and the count goes on where it was', steps: [STOPPED, { after: MINUTE, ...STOPPED }, { after: 2 * MINUTE, ...FAILED }, { after: MINUTE, ...STOPPED }] },
   { name: 'a message with too many wrong signatures: the line ends, though there is room in the account', guards: 'stranger', steps: [{ spend: { messages: 0, useless: 11, how: 'stopped' } }, { after: MINUTE }, { spend: { messages: 0, useless: 11, how: 'stopped' } }] },
-  { name: 'a device that is out waits one minute, however often: it has to hear its removal', guards: 'stranger', steps: [{ out: true, ...FAILED }, { after: MINUTE, out: true, ...FAILED }, { after: MINUTE, out: true, ...FAILED }] },
-  { name: 'a removal ends the wait of the device at once', guards: 'stranger', steps: [FAILED, { after: MINUTE, ...FAILED }, { after: 1_000 }, { out: true }] },
+  { name: 'a device that is out waits one minute, however often: it has to hear its removal', guards: 'stranger', steps: [{ out: true, ...STOPPED }, { after: MINUTE, out: true, ...STOPPED }, { after: MINUTE, out: true, ...STOPPED }] },
+  { name: 'a removal ends the wait of the device at once', guards: 'stranger', steps: [STOPPED, { after: MINUTE, ...STOPPED }, { after: 1_000 }, { out: true }] },
   { name: 'one that is out pays nothing for wrong signatures of others and draws nothing', steps: [{ of: 'thief', spend: { useless: 60, how: 'stopped' } }, { of: 'thief', out: true, may: true }, { of: 'thief', out: true }] },
-  { name: 'the clock is set back: the wait is not longer than it was, and nothing comes back for it', guards: 'cut', steps: [FAILED, { after: -86_400_000 }, { after: MINUTE }] },
+  { name: 'the clock is set back: the wait is not longer than it was, and nothing comes back for it', guards: 'cut', steps: [STOPPED, { after: -86_400_000 }, { after: MINUTE }] },
 ];
 
 export function patience(): object[] {

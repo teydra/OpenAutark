@@ -64,10 +64,11 @@
 //     full      the server says that it had no place for one more
 //     learns    another device of the person brought these entries. restart: the app was closed and is open again
 //     from      the new device says `end`, `join`, `gone` (was this `key` removed?) or `way`. `wrong`: the proof or the signature is none
-//     out       `rings`: a notification. `desk`: what the person may see, when it changed: null nobody asks, else how many ask, what `kind`,
-//               until when, whether one had to go away (`full`), one was `scanned`, or it rings no more (`quiet`). `entered`: what the
-//               digits came to, or null so far; two in one step stand there as a list. `came`: who is in. `met`: a device that showed its
-//               way in. `code`: the code on the screen (outside `talks`: the how many-th). `entries`: how many there are in the answer
+//     out       `rings`: a notification, and the kind of device it names. `desk`: what the person may see, when it changed: null nobody
+//               asks, else how many ask, what `kind`, until when, whether one had to go away (`full`), one was `scanned`, or it rings
+//               no more (`quiet`). `entered`: what the digits came to, or null so far; two in one step stand there as a list. `came`: who
+//               is in. `met`: a device that showed its way in. `code`: the code on the screen (outside `talks`: the how many-th).
+//               `entries`: how many there are in the answer
 // - side "in"   the device `me` is in, let in while the device it `asks` was off. `is`: what it was told
 // Not in here: the proof of the digits itself (vectors.ts beside it), a list with as many devices as it can hold, 32 first words at
 // once, more than ten ways in a minute, a request to more than 16 devices.

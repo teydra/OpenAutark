@@ -40,7 +40,7 @@ async function heard(long: string, { name, guards, knows = ['B', 'C'], events, u
   return withChance({ bytes: () => drawnBytes(drawn++), port: OWN_PORT, socket: (made) => sockets.push(made), dialled: (url) => urls.push(url) }, async () => {
     const fps = knows.map((one) => ({ one, fp: fpOf(known(one)) }));
     const near = new Near({ clock: time as never, timers: time.timers, may: () => Promise.resolve(true), targets: () => [EVERYBODY] }, {
-      long: Promise.resolve(long), self: fpOf(known('A')), known: () => fps.map(({ fp }) => fp), incoming: () => undefined,
+      long: Promise.resolve(long), self: fpOf(known('A')), known: () => fps.map(({ fp }) => fp), incoming: () => Promise.resolve(false),
       found: () => {
         for (const { one, fp } of fps) {
           urls.length = 0;

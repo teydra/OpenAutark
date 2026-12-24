@@ -6,7 +6,7 @@ import { webcrypto } from 'node:crypto';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../../src/runtime/devices/channel.ts';
 import { fromB64url } from '../../src/runtime/devices/keys.ts';
 import { entryId } from '../../src/runtime/person/line.ts';
-import { Links, type LinksDeps } from '../../src/runtime/person/links.ts';
+import { Links, type From, type LinksDeps } from '../../src/runtime/person/links.ts';
 import type { Look } from '../../src/runtime/person/look.ts';
 import { TURN_MS, drawn, whomOf } from '../../src/runtime/person/whom.ts';
 import { idOf, type Entry } from '../../src/shared/person/index.ts';
@@ -94,9 +94,10 @@ export function whom(): object[] {
 }
 
 /** What happens, `after` so many ms. `way`: what a dial comes to from now on. `start`: the device begins to reach the others.
- *  `theirs`: that device opens a line here. `knocks`: so many sockets come in that say nothing. `breaks`: every line that stands ends.
+ *  `theirs`: that device opens a line here. `knocks`: so many sockets come in that say nothing. `over`: the way both of them come,
+ *  the own network when it is not there. `breaks`: every line that stands ends.
  *  `wake`: after sleep, or the network changed. `learns`: this device holds that list now. */
-interface Event { after?: number; way?: 'works' | 'fails' | 'none'; start?: true; theirs?: string; knocks?: number; breaks?: true; wake?: true; learns?: string }
+interface Event { after?: number; way?: 'works' | 'fails' | 'none'; start?: true; theirs?: string; knocks?: number; over?: From; breaks?: true; wake?: true; learns?: string }
 interface Dial extends Case { me: string; other: string; list?: string; events: Event[]; until: number }
 
 /** Encryption runs in threads and takes what the machine needs; the clock of a case waits for it. */
@@ -144,11 +145,11 @@ async function dialled({ name, guards, me, other, list = 'R:A A+B', events, unti
       return Promise.resolve(near);
     }],
   });
-  const theirs = async (from: string): Promise<void> => {
+  const theirs = async (from: string, over: From): Promise<void> => {
     const [near, far] = socketPair();
     let code: number | undefined;
     near.onClose((why) => { code = why; });
-    void links.answer(far);
+    void links.answer(far, over);
     try { stands(await connectSecure(near, selfOf(known(from)), fpOf(mine)), from); } catch { does('refuses', { from, ...(code === undefined ? {} : { code }) }); }
   };
   const pass = async (end: number): Promise<void> => {
@@ -156,13 +157,14 @@ async function dialled({ name, guards, me, other, list = 'R:A A+B', events, unti
     time.at = end;
   };
   const happen = async (event: Event): Promise<void> => {
+    const { over = 'near' } = event;
     if (event.way) way = event.way;
     if (event.learns) { if (!one.speaker.take(peer.pub, said(event.learns))?.news) throw new Error('nothing new in that list'); links.tell(); }
     if (event.start) links.reach();
     if (event.wake) links.wake();
     if (event.breaks) for (const channel of [...lines]) channel.close();
-    for (let i = 0; i < (event.knocks ?? 0); i++) { const [near, far] = socketPair(); silent.push(near); void links.answer(far); }
-    if (event.theirs) await theirs(event.theirs);
+    for (let i = 0; i < (event.knocks ?? 0); i++) { const [near, far] = socketPair(); silent.push(near); void links.answer(far, over); }
+    if (event.theirs) await theirs(event.theirs, over);
     await settle();
   };
   try {
@@ -210,6 +212,10 @@ export const dial = (): Promise<object[]> => counted(async () => {
     { name: 'a removal ends the rest of that device', me: small, other: large, list: pair,
       events: [{ way: 'fails', start: true }, { after: 20_000, learns: `${pair} ${small}-${large}` }], until: 40_000 },
     { name: 'twenty sockets at once, and one more: that one gets no answer', me: small, other: large, events: [{ way: 'none', start: true }, { after: 1_000, knocks: 20, theirs: large }, { after: 50, theirs: large }], until: 3_000 },
+    { name: 'twenty sockets on the own network: over the meeting server a device still gets its line', guards: 'cut', me: small, other: large,
+      events: [{ way: 'none', start: true }, { after: 1_000, over: 'near', knocks: 20, theirs: large }, { over: 'meeting', theirs: large }], until: 3_000 },
+    { name: 'twenty sockets over the meeting server: on the own network a device still gets its line', guards: 'cut', me: small, other: large,
+      events: [{ way: 'none', start: true }, { after: 1_000, over: 'meeting', knocks: 20, theirs: large }, { over: 'near', theirs: large }], until: 3_000 },
   ];
   const done: object[] = [];
   for (const one of cases) done.push(await dialled(one));

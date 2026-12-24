@@ -45,7 +45,7 @@ export class OldSide {
       speaker: this.#me.speaker, store: this.#me.store, tries: new Tries(path.join(this.#dir, 'tries'), clock), clock, timers: time.timers,
       box: async () => this.#box, card: () => cardOfOld(this.#me.me.name), place: () => ({ number: this.#number, device: fpOf(this.#me.me), at: [] }),
       events: {
-        changed: () => {}, ring: () => this.#play.tells({ rings: true }),
+        changed: () => {}, ring: (kind) => this.#play.tells({ rings: kind }),
         came: (entry, card, kind) => this.#play.tells({ came: { key: nameOf(entry.key), kind, ...(card ? { card } : {}) } }),
         met: (key) => this.#play.tells({ met: nameOf(key) }),
       },
@@ -113,7 +113,7 @@ export class OldSide {
   enters(at: number, digits: string): Promise<void> {
     return this.#play.act(at, { enters: digits }, () => {
       void this.#desk.enter(digits).then(
-        (is) => this.#play.entered('ok' in is ? { ...is, key: nameOf(is.key), entry: undefined } : is),
+        (is) => this.#play.entered('ok' in is ? { ...is, key: nameOf(is.key) } : is),
         (error: { code?: string }) => this.#play.entered({ error: error.code ?? 'unknown' }),
       );
     });
