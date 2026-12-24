@@ -147,6 +147,15 @@ export class CliFlags {
   }
 }
 
+/** The program a turn starts and the CliFlags that belong to it: changed while it was looked up, it is looked up again, so no answer meets the other one's program. */
+export async function cliWithFlags<T>(flags: () => CliFlags, find: () => Promise<T>): Promise<{ cli: CliFlags; exe: T }> {
+  for (;;) {
+    const cli = flags();
+    const exe = await find();
+    if (cli === flags()) return { cli, exe };
+  }
+}
+
 /** Session settings of every turn (`--settings`): only narrowing keys. A Secure-mode agent turn adds its permission rules (permissions.ts). */
 export const LEAN_SETTINGS = '{"disableAllHooks":true}';
 

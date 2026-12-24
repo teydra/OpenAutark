@@ -70,7 +70,7 @@ import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
 import { deleteStale } from './stale.ts';
-import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, cliWithFlags, hubConfig, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -168,7 +168,7 @@ export class ClaudeEngine implements Engine {
 
   /** The CLI's `--help` (lean.ts CliFlags); one that did not come whole is no answer. */
   private async help(exe: Executable, timeoutMs: number): Promise<string> {
-    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
+    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: this.status.envFor(), cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
     if (help.timedOut || help.code !== 0) throw new Error('claude --help did not answer');
     return help.stdout;
   }
@@ -187,8 +187,7 @@ export class ClaudeEngine implements Engine {
 
   private async runTurn(input: EngineTurnInput, kept: boolean, plain = false): Promise<EngineTurnResult> {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
-    const cli = this.cli; // this turn's own to its end, taken before the program: after a change in between the old one's answers never reach the new flags
-    const exe = await this.deps.finder.find('claude');
+    const { cli, exe } = await cliWithFlags(() => this.cli, () => this.deps.finder.find('claude')); // this turn's own to its end, whatever changes meanwhile
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
     if (kept) return this.keptTurn(exe, input);
     const resume = input.session?.ref;
