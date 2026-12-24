@@ -86,6 +86,17 @@ export const calling = (word: string): boolean => [RINGING, RUNG, COL, RUF].some
 export const ringsMe = (said: readonly string[]): boolean => said.some((word, n) => calling(word)
   && (/^(me|mich|us|uns)$/.test(said.slice(n + 1).find((next) => !SOON.has(next)) ?? '') || (/^(mich|uns)$/.test(said[n - 1] ?? '') && said[n - 2] !== 'fur')));
 
+/** "Thomas ruft an.", "Thomas called.", "Thomas will call." – not "Thomas will ich anrufen." */
+const HE_RINGS = /^(ruft|rief|calls|called|rings|rang|phone[sd]|is calling|(will|would|can|could|wants|wanted|should|might|kann|konnte|mochte|wollte|soll|sollte|wird) (?!(.* )?(ich|i|we|wir|du|you)\b)(.* )?(call|ring|phone|anrufen))\b/;
+/** "Will Thomas call?" */
+const WILL_HE = /(^| )(will|would|can|could|does|did|should|kann|soll|sollte|wird)$/;
+/** The name at `from` is said to ring somebody, and nobody is asked to ring him: that rang Thomas (review of 24.12.2026). "Ruft Thomas an." is an order that was heard so, with a question mark it is none. */
+export function theyRing(piece: string, from: number, count = 1): boolean {
+  const said = plain(piece), before = said.slice(0, from).join(' '), behind = said.slice(from + count).join(' ');
+  if (said.filter(calling).length !== 1) return false;
+  return HE_RINGS.test(behind) || (WILL_HE.test(before) && /^(call|ring|phone|anrufen)\b/.test(behind)) || (/(^| )ruft$/.test(before) && /^an\b/.test(behind) && /\?\s*$/.test(piece));
+}
+
 /** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
 const SAYS = /(^| )(said|says|told|tells|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie))?$/u;
 /** … said to the phone itself, or a way of speaking: "I told you, call Thomas.", "Wie gesagt, ruf Thomas an.", "I said, call Thomas!" */

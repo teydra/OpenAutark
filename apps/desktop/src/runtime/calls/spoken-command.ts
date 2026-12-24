@@ -39,7 +39,7 @@ import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, STOP_WORDS, stops, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -268,7 +268,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const hits = inMeetings.length ? inMeetings : named;
   const called = new Set(hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count)));
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
-  const wants = short && !(heard?.heard && !alone) && !ringsMe(said) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
+  const wants = short && !(heard?.heard && !alone) && !ringsMe(said) && !hits.some((hit) => theyRing(words, hit.from, hit.count)) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
   const behind = said.slice(Math.max(0, ...hits.map((hit) => hit.from + hit.count))); // "Call Thomas and then I would like" is no order yet
   if (wants && alone && !(input.amid && behind.some((word) => word !== 'an'))) {
     if (hits.length) return hits.length === 1 && hits[0].full ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));

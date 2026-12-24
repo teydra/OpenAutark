@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { asksToRing, calling, FILLER, lastSentence, later, MEETING, pieces, plain, RANG, RINGS, ringsMe, rung, saysSo, soundOf, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, later, MEETING, pieces, plain, RANG, RINGS, ringsMe, rung, saysSo, soundOf, tellsAt, tellsBehind, theyRing, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -182,12 +182,15 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
 /**
  * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
  * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
- * Nor is it a call for now when the order is told (toldAt), when they are to ring him, or later: "Call Thomas at nine."
+ * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, or later: "Call Thomas at nine."
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
   const said = plain(text), [hit] = heardNames(said, [target]), cut = pieces(text), parts = cut.map(plain);
   const orders = parts.flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
-  if (toldAt(target, all, cut) >= 0 || (!orders.length && parts.some(ringsMe) && parts.every((part) => ringsMe(part) || !part.some(calling)))) return true;
+  /** He is to ring me, or he is said to ring: no order for him. */
+  const rings = cut.filter((piece, n) => (!orders.length && ringsMe(parts[n])) || heardNames(parts[n], [target]).some((one) => theyRing(piece, one.from, one.count)));
+  const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
+  if (toldAt(target, all, cut) >= 0 || (!given && rings.length)) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
   return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
