@@ -79,6 +79,8 @@ export interface SystemApi {
   resources(): ResourceState;
   /** May the app restart for an update now without losing work? `personBusy`: a person is in a call or types – an update waits for them as long as it takes, for agents only a while (main/updates/restart-gate.ts). */
   restartReadiness(): { ready: boolean; reasons: string[]; personBusy: boolean };
+  /** What keeps this company awake while its window is closed (compose/rest-readiness.ts); `awake`: "Keep this PC awake" is on; `still`: main's last look found nothing. */
+  restReadiness(still?: boolean): { busy: readonly string[]; next: number | null; mark: string; awake: boolean };
   /** A person typed on one of their devices just now (ui.saveDraft). */
   personTyped(): void;
   /** Pause new wakes, checkpoint runs, flush WAL (cancel resumes). B-080: `to` – the update's version, answered at the next start. */

@@ -78,7 +78,8 @@ export interface RunItem {
 /**
  * One running run – the one source of "who is working": an agent works exactly while it has one (the dispatcher's, from
  * before routing to its end, whatever the end; or a run of another of the person's PCs). Windows,
- * phones and the other PCs hear the list as agent.activity / agents.activity (runtime/chat/live.ts adds `step` and `chats`).
+ * phones and the other PCs hear the list as agent.activity / agents.activity (runtime/chat/live.ts adds `step` and `chats`),
+ * a page that asked agents.follow only what changed in it (rpc/follow-runs.ts).
  */
 export interface AgentActivity {
   agentId: string;

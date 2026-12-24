@@ -3,6 +3,7 @@
 // PC could neither link nor be woken. After a connection that worked its addresses stay in <data>/relay-address.json; when a lookup
 // fails, or has given nothing after 2 s, the connection goes to those – only for the host they were kept for. Just the lookup is
 // replaced: the TLS name and the certificate check stay on the host name, so an address that is someone else's by now is refused.
+// Such an address answers, so the connection does not go on to the ones behind it: each new attempt begins with the next (12.1.17).
 // The native wake helper (resources/broker/WakeHelper.cs, RelayAddress) follows the same rule on the same file.
 // Owns: the file's shape, the choice between the lookup's answer and the kept addresses. Never: opens a connection, touches TLS, or
 // is used with a proxy from the environment (http/env-proxy.ts: the proxy looks the name up).
@@ -68,6 +69,8 @@ export class RelayAddresses {
   private turn = 0;
   private patient = false;
   private told = false;
+  /** Attempts at the kept addresses since a connection last worked. */
+  private tries = 0;
 
   constructor(deps: RelayAddressDeps) { this.deps = deps; }
 
@@ -81,8 +84,10 @@ export class RelayAddresses {
       settled = true;
       if (!this.told) this.deps.log?.('the name lookup of the meeting server gave nothing: connecting to its last address');
       this.told = true;
-      if (options.all) callback(null, kept.map((address) => ({ address, family: net.isIP(address) })));
-      else callback(null, kept[0]!, net.isIP(kept[0]!));
+      const first = this.tries++ % kept.length;
+      const list = [...kept.slice(first), ...kept.slice(0, first)];
+      if (options.all) callback(null, list.map((address) => ({ address, family: net.isIP(address) })));
+      else callback(null, list[0]!, net.isIP(list[0]!));
     };
     if (kept.length) {
       timer = setTimeout(() => { if (turn !== this.turn) return; this.patient = !this.patient; useKept(); }, this.patient ? LOOKUP_PATIENT_MS : LOOKUP_WAIT_MS);
@@ -103,6 +108,7 @@ export class RelayAddresses {
   /** A connection to the meeting server at `url` was upgraded, `remote` is its address: kept when the file does not say so yet. */
   worked(url: string, remote: string | undefined): void {
     this.patient = false;
+    this.tries = 0;
     const host = hostOf(url);
     if (!host || net.isIP(host) || !remote) return; // an address in the wake file needs no lookup
     const text = this.deps.read();

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after } from 'node:test';
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { appInfo, appPaths, launchFlags, shouldFailStart } from '../../../src/main/app-paths.ts';
+import { appInfo, appPaths, launchFlags, secondStart, shouldFailStart } from '../../../src/main/app-paths.ts';
 import { PICK_LIMIT, dialogOptions, folderFiles, pickAndUpload } from '../../../src/main/files-pick.ts';
 import { stopHarness } from './stop-harness.ts';
 import { readRunState } from '../../../src/main/launcher.ts';
@@ -29,10 +29,27 @@ test('app paths follow the build layout; AppInfo points the runtime at the app r
   const info = appInfo({ version: '0.2.0', packaged: true, paths, executable: 'C:\\Program Files\\Workforce\\Workforce.exe' });
   assert.equal(info.resourcesDir, paths.root);
   assert.equal(info.dataDir, paths.data);
-  assert.deepEqual(launchFlags(['app.exe', '--background']), { background: true, launcher: false, restarted: false });
-  assert.deepEqual(launchFlags(['app.exe', '--background', '--launcher']), { background: true, launcher: true, restarted: false });
-  assert.deepEqual(launchFlags(['app.exe', '--background', '--restarted']), { background: true, launcher: false, restarted: true });
-  assert.deepEqual(launchFlags(['app.exe']), { background: false, launcher: false, restarted: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background']), { background: true, launcher: false, restarted: false, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--launcher']), { background: true, launcher: true, restarted: false, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--restarted']), { background: true, launcher: false, restarted: true, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--sign-in']), { background: true, launcher: false, restarted: false, signIn: true });
+  assert.deepEqual(launchFlags(['app.exe']), { background: false, launcher: false, restarted: false, signIn: false });
+});
+
+test('a start that finds the app here: a window unless it is a background one; while the app ends it starts anew, the launcher\'s excepted', () => {
+  const seen = (argv: string[], running: 'up' | 'ending' | 'starting') => {
+    const calls: string[] = [];
+    const desktop = { startAgain: (window: boolean) => { calls.push(window ? 'again:window' : 'again'); return running === 'ending'; } };
+    secondStart(['app.exe', ...argv], running === 'starting' ? null : desktop, () => calls.push('show'));
+    return calls;
+  };
+  assert.deepEqual(seen([], 'up'), ['again:window', 'show']);
+  assert.deepEqual(seen(['--background'], 'up'), ['again']);
+  assert.deepEqual(seen([], 'ending'), ['again:window'], 'no window of an app that ends');
+  assert.deepEqual(seen(['--background'], 'ending'), ['again']);
+  assert.deepEqual(seen(['--background', '--launcher'], 'ending'), [], 'the wake helper brings it back');
+  assert.deepEqual(seen([], 'starting'), ['show'], 'shown once it is up');
+  assert.deepEqual(seen(['--background'], 'starting'), []);
 });
 
 test('forced startup failure requires a test profile and the exact opt-in flag', () => {

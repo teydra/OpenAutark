@@ -1,5 +1,5 @@
 // Owns: fast checks of the site's sources: base path from SITE_URL, platform order, file links on OpenAutark, the
-// per-platform pages, a home page without status chips or umbrella links, the iPhone page (native app, TestFlight) – and one offline
+// per-platform pages, a home page without status chips or umbrella links, the store links, the iPhone page – and one offline
 // build (OFFLINE=1 into dist/) for the site's hosting headers.
 // Never: network or a browser (scripts/qa.mjs does the browser pass). Run: node --test apps/website/test/
 import { test } from 'node:test';
@@ -10,11 +10,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker } = await import('../src/config.mjs');
+const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID } = await import('../src/config.mjs');
 const { SUMS_PATH } = await import('../src/file-links.mjs');
 const { BASE } = await import('../src/layout.mjs');
 const { platformPages } = await import('../src/platform.mjs');
-const { installSteps } = await import('../src/data/install.mjs');
+const { installSteps, iphoneCodeNote } = await import('../src/data/install.mjs');
 const home = (await import('../src/pages/home.mjs')).default;
 const download = (await import('../src/pages/download.mjs')).default;
 
@@ -131,22 +131,44 @@ test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to 
   assert.ok(js.includes(`if (os === 'android' || os === 'iphone') $$('[data-phone-hint]')`));
 });
 
-test('iPhone page: the native app through TestFlight, My ID and code, iOS 17, and the honest phone-use note', () => {
+test('Windows page: the direct download is the one main button, the Microsoft Store a quiet line below it', () => {
+  const pages = platformPages(rel);
+  const win = pages.find((p) => p.slug === 'download/windows').html;
+  const at = win.indexOf(`<a href="${stores.microsoft}"`);
+  assert.ok(at > win.indexOf('data-dl="windows"') && at < win.indexOf('id="next-h"'), 'right below the button');
+  assert.equal((win.match(/btn--lg/g) || []).length, 1, 'the Store is a text link, not a second button');
+  assert.ok(pages.every((p) => p.slug === 'download/windows' || !p.html.includes(stores.microsoft)));
+});
+
+test('iPhone page: the App Store is the main button, My ID is the way in, iOS 17, and the honest phone-use note', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
-  assert.ok(html.includes('TestFlight') && html.includes('My ID') && html.includes('iOS 17'));
+  assert.ok(html.includes(`<a class="btn btn--ink btn--lg" href="${stores.apple}"`) && html.includes('My ID') && html.includes('iOS 17'));
+  // The Company ID stands there only in the one sentence that says it does not work yet (IPHONE_COMPANY_ID in config.mjs).
+  const body = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  if (!IPHONE_COMPANY_ID) {
+    assert.equal(body.split(iphoneCodeNote).length, 2, 'the sentence, once');
+    assert.ok(!body.replace(iphoneCodeNote, '').includes('Company ID'), 'nothing else names the Company ID');
+  }
   assert.ok(!html.includes('Remote ID') && !/your PC’s|accept on the PC/.test(html), 'identity-sync P5: a code (Company ID or My ID), accepted on a device of the company');
   assert.ok(!/Home Screen|web app/.test(html), 'no Home Screen web app any more');
   assert.ok(html.includes('cannot use other iPhone apps'));
   assert.ok(!html.includes('Tailscale'));
 });
 
-test('download page and FAQ: the iPhone app comes through TestFlight, no web app, no Wi-Fi or Tailscale', async () => {
+test('download page and FAQ: the iPhone app comes from the App Store, no web app, no Wi-Fi or Tailscale', async () => {
   const html = download(rel);
-  assert.ok(html.includes('TestFlight') && !/Home Screen|web app/.test(html), 'the short iPhone line');
+  assert.ok(html.includes(`href="${stores.apple}"`) && !/Home Screen|web app/.test(html), 'the short iPhone line');
   const { faq } = await import('../src/data/faq.mjs');
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
-  assert.ok(phone.includes('TestFlight') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
+  assert.ok(phone.includes('App Store') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
+});
+
+test('no built page or text sends anyone to TestFlight; the changelog keeps its history', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
+  const texts = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|txt|json)$/.test(f) && !/changelog/.test(f));
+  assert.ok(texts.length > 20);
+  for (const f of texts) assert.ok(!/TestFlight|not in the App Store/i.test(readFileSync(join(root, 'dist', f), 'utf8')), f);
 });
 
 test('/pair/ on an iPhone says to type the code in the Autark app', async () => {
@@ -338,7 +360,7 @@ test('no text names "My day" or the old Work section, and Secure is described on
   }
 });
 
-test('Mac page: the version reads "<version> (macOS preview)" with the not-notarized line below it; the label follows the version from the release, other platforms have none', async () => {
+test('Mac page: the version reads "<version> (macOS preview)" with the notarization line below it; the label follows the version from the release, other platforms have none', async () => {
   for (const version of [rel.mac.version, '0.3.21']) {
     const macFile = platforms.find((p) => p.id === 'mac').file;
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256

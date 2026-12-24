@@ -5,12 +5,15 @@
 // After every hello it says `have` again (number.ts); before that yes nobody finds it.
 // Owns: this one connection and the rounds for the number. Never: what the devices say to each other (line.ts).
 
+import type { Box } from '../../shared/link/index.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { SocketLike } from '../devices/channel.ts';
 import { fromB64url } from '../devices/keys.ts';
 import type { Timers } from '../devices/mesh.ts';
 import { RelayClient, type RelayClientDeps } from '../devices/rendezvous/relay-client.ts';
+import type { Knock } from '../devices/rendezvous/relay-shapes.ts';
+import type { Found } from './join/request.ts';
 import type { Notes } from './notes.ts';
 import { takeNumber } from './number.ts';
 import type { Pin } from './whom.ts';
@@ -31,6 +34,9 @@ export interface MeetingDeps {
   /** A device came online or went. */
   presence(): void;
   incoming(wire: SocketLike): void;
+  /** A new device asks to join; `full`: the server had no place left for one. */
+  ask(knock: Knock): void;
+  full(): void;
   /** The number belonged to somebody else: there is a new key, so this connection is over and a new one is needed. */
   other(): void;
   changed(): void;
@@ -59,7 +65,9 @@ export class PersonMeeting {
         hello: () => { this.#have = false; this.#client.setPeers(this.#deps.pins(), false); },
         presence: () => this.#deps.presence(),
         incoming: (tunnel) => this.#deps.incoming(tunnel),
-        pair: () => Promise.reject(new Error('no pairing here')), // a person's device is asked with `ask` (4b); the server sends it no `pair`
+        pair: () => Promise.reject(new Error('no pairing here')), // a person's device is asked with `ask`; the server sends it no `pair`
+        ask: (knock) => this.#deps.ask(knock),
+        full: () => this.#deps.full(),
       },
     });
   }
@@ -71,6 +79,15 @@ export class PersonMeeting {
 
   /** The list changed: the server hears whom this device wants to meet now. */
   refresh(): void { if (!this.#stopped) this.#client.setPeers(this.#deps.pins(), this.#have); }
+
+  /** What new devices seal their request to, for this session. */
+  get box(): Promise<Box> { return this.#client.ownBox; }
+
+  /** Who answers for that number, and how each is asked. It throws when the server refuses or is away. */
+  async find(number: string): Promise<Found | undefined> {
+    const person = await this.#client.findPerson(number);
+    return person && { person, ask: (fp, first) => this.#client.askPerson(fp, first) };
+  }
 
   way = (fp: string): Promise<SocketLike> | undefined => this.#client.online(fp) ? this.#client.open(fp) : undefined;
 

@@ -13,7 +13,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { companiesDir } from '../../../src/main/companies.ts';
 import { beginLaunch, writeRunState } from '../../../src/main/launcher.ts';
-import { helpClosedCompanies, launchWindowsCompanies } from '../../../src/main/launcher-companies.ts';
+import { launchFlags } from '../../../src/main/app-paths.ts';
+import { helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from '../../../src/main/launcher-companies.ts';
+import { linuxAutostartEntry } from '../../../src/main/launcher-tasks.ts';
 import { WAKE_FILE, sleeperAtLaunch, startSleeper } from '../../../src/main/sleeper.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { RunState } from '../../../src/shared/model/launch.ts';
@@ -158,6 +160,18 @@ test('"Keep agents running" on: a company this PC was taken out of stays closed,
   assert.equal(mode, 'login', 'the others keep the switch');
   assert.deepEqual(started.map((args) => args.at(-1)), ['--company=company-3']);
   assert.deepEqual(spawned, []);
+});
+
+test('the sign-in entry on Linux doesn\'t open a company this PC was taken out of; the person, and the entry of any other company, do', () => {
+  const run = ENDS['the PC restarted'], entry = linuxAutostartEntry({ name: 'Autark company-2', executable: '/opt/a', company: 'company-2' });
+  const signIn = launchFlags(/^Exec="[^"]+" (.+)$/m.exec(entry)![1]!.split(' ')), byHand = launchFlags(['--company=company-2']);
+  assert.equal(signIn.launcher, false, 'so companyLaunchMode is not asked');
+  const out = company(path.join(tmp, 'entry-out'), { openAtLogin: true, run, work: { open: false, next: null, removed: true } });
+  assert.equal(ordinaryLaunchMode(out, signIn.signIn), 'off');
+  assert.equal(ordinaryLaunchMode(out, byHand.signIn), 'login');
+  const member = company(path.join(tmp, 'entry-in'), { openAtLogin: true, run });
+  assert.equal(ordinaryLaunchMode(member, signIn.signIn), 'login');
+  assert.equal(ordinaryLaunchMode(path.join(tmp, 'entry-new'), signIn.signIn), 'login', 'nothing written yet');
 });
 
 test('a company with a mark from this session is left to its own quit or crash; one last seen before the sign-in is looked after (Fast Startup)', () => {
