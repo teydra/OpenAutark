@@ -4,9 +4,9 @@
 // Owns: the pages on the screen and that question. Never: reads the file itself (open-pdf.ts), or keeps a password.
 
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, IconButton, Spinner } from '../../../lib/ui.tsx';
-import { CannotDraw } from '../Parsed.tsx';
+import { CannotDraw, WayToIt } from '../Parsed.tsx';
 import type { ViewProps } from '../view-file.ts';
 import { pageLinks, type Place } from './links.ts';
 import { openPdf, pdfJs } from './open-pdf.ts';
@@ -24,13 +24,15 @@ export default function PdfView({ file }: ViewProps) {
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; first: PageSize } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [failed, setFailed] = useState(false);
+  const [partly, setPartly] = useState(false);
+  const way = useContext(WayToIt);
   useEffect(() => {
     let alive = true;
     let close = () => {};
     void (async () => {
       const bytes = new Uint8Array(await file.blob.arrayBuffer());
       if (!alive) return;
-      const opening = openPdf(bytes, (give, wrong) => { if (alive) setQuestion({ give, wrong }); });
+      const opening = openPdf(bytes, (give, wrong) => { if (alive) setQuestion({ give, wrong }); }, () => { if (alive) setPartly(true); });
       close = opening.close;
       const pdf = await opening.ready;
       const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
@@ -45,7 +47,12 @@ export default function PdfView({ file }: ViewProps) {
   if (failed) return <CannotDraw name={file.name} why="It may be damaged." />;
   if (question) return <Locked question={question} onSend={(password) => { setQuestion(null); question.give(password); }} />;
   if (!doc) return <Spinner label="Loading file" />;
-  return <Pages pdf={doc.pdf} first={doc.first} />;
+  return (
+    <>
+      <Pages pdf={doc.pdf} first={doc.first} />
+      {partly && <p class="pdf-partly pane-note" role="status">A part of this PDF can't be shown.{way ? ` ${way}` : ''}</p>}
+    </>
+  );
 }
 
 function Locked(props: { question: Question; onSend(password: string): void }) {

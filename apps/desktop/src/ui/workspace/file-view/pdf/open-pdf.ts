@@ -6,7 +6,7 @@
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { retrying } from '../../../blocks/mermaid.ts';
-import { SCAN_LIMITS, unpack } from './pages.ts';
+import { LEFT_OUT, SCAN_LIMITS, unpack } from './pages.ts';
 
 const beside = (file: string): string => new URL(`pdf/${file}`, document.baseURI).href;
 
@@ -34,19 +34,27 @@ class PackedFiles {
 
 export interface OpeningPdf { ready: Promise<PDFDocumentProxy>; close(): void }
 
-/** Opens `bytes` (pdf.js takes them over). `ask` is called when the file wants a password, again with `wrong` after a wrong one. */
-export function openPdf(bytes: Uint8Array<ArrayBuffer>, ask: (give: (password: string) => void, wrong: boolean) => void): OpeningPdf {
+/**
+ * Opens `bytes` (pdf.js takes them over). `ask` is called when the file wants a password, again with `wrong` after a wrong one;
+ * `leftOut` each time a page it reads holds something it cannot draw.
+ */
+export function openPdf(bytes: Uint8Array<ArrayBuffer>, ask: (give: (password: string) => void, wrong: boolean) => void, leftOut: () => void): OpeningPdf {
   let closed = false;
   let close = () => {};
-  const ready = pdfJs().then((lib) => {
+  const ready = pdfJs().then(async (lib) => {
     if (closed) throw new Error('closed');
+    const worker = new lib.PDFWorker({ verbosity: lib.VerbosityLevel.WARNINGS }); // below that it would not say what it leaves out
+    close = () => worker.destroy();
+    await worker.promise;
+    if (closed) throw new Error('closed');
+    worker.port.addEventListener('message', ({ data }: MessageEvent) => { if (data === LEFT_OUT) leftOut(); });
     const own = beside('');
     const task = lib.getDocument({
       data: bytes, BinaryDataFactory: PackedFiles, useWorkerFetch: false, cMapUrl: own, standardFontDataUrl: own, wasmUrl: own,
-      ...SCAN_LIMITS, verbosity: lib.VerbosityLevel.ERRORS,
+      ...SCAN_LIMITS, worker, verbosity: lib.VerbosityLevel.ERRORS,
     });
     task.onPassword = (give: (password: string) => void, reason: number) => ask(give, reason === lib.PasswordResponses.INCORRECT_PASSWORD);
-    close = () => { void task.destroy(); };
+    close = () => { void task.destroy().finally(() => worker.destroy()); };
     return task.promise;
   });
   return { ready, close: () => { closed = true; close(); } };

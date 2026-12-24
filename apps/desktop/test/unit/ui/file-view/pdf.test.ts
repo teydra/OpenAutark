@@ -8,10 +8,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packed, pdfFiles } from '../../../../scripts/pdf-files.mjs';
-import { getDocument, PasswordResponses, VerbosityLevel, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { packed, pdfFiles, WORKER_START } from '../../../../scripts/pdf-files.mjs';
+import { getDocument, OPS, PasswordResponses, PDFWorker, VerbosityLevel, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boxOn, placeOf } from '../../../../src/ui/workspace/file-view/pdf/links.ts';
-import { drawScale, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, SCAN_LIMITS, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
+import { drawScale, LEFT_OUT, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, SCAN_LIMITS, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
 import { drawingDone, newDrawing, put } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
 import { files, PASSWORD } from './pdf-samples-files.ts';
 
@@ -89,7 +89,9 @@ test("pdf.js's worker, maps, fonts and decoders lie beside the interface with th
     assert.ok((await read('cmaps.bin')).has('UniGB-UTF16-H.bcmap'));
     assert.ok([...(await read('fonts.bin')).keys()].some((name) => name.startsWith('LiberationSans')));
     assert.deepEqual([...(await read('wasm.bin')).keys()], ['jbig2.wasm', 'openjpeg.wasm']);
-    assert.match(await readFile(path.join(target, 'worker.js'), 'utf8'), /WorkerMessageHandler/);
+    const worker = await readFile(path.join(target, 'worker.js'), 'utf8');
+    assert.ok(worker.startsWith(WORKER_START));
+    assert.match(worker, /WorkerMessageHandler/);
     const licences = await readFile(path.join(target, 'LICENSES.txt'), 'utf8');
     for (const name of ['pdf.js\n', 'LICENSE_FOXIT', 'LICENSE_LIBERATION', 'LICENSE_OPENJPEG', 'LICENSE_JBIG2', 'LICENSE_QCMS']) assert.ok(licences.includes(name), name);
   } finally { await rm(target, { recursive: true, force: true }); }
@@ -97,15 +99,15 @@ test("pdf.js's worker, maps, fonts and decoders lie beside the interface with th
 
 const inside = (name: string) => `${path.join(root, 'node_modules/pdfjs-dist', name).replaceAll('\\', '/')}/`;
 /** Opens one of the made files the way open-pdf.ts does; `passwords` are given one after another. */
-function open(name: string, passwords: string[] = []) {
+function open(name: string, passwords: string[] = [], other: object = {}) {
   const { bytes } = files().find((file) => file.name === name)!;
-  const task = getDocument({ ...SCAN_LIMITS, data: new Uint8Array(bytes), cMapUrl: inside('cmaps'), standardFontDataUrl: inside('standard_fonts'), wasmUrl: inside('wasm'), verbosity: VerbosityLevel.ERRORS });
+  const task = getDocument({ ...SCAN_LIMITS, data: new Uint8Array(bytes), cMapUrl: inside('cmaps'), standardFontDataUrl: inside('standard_fonts'), wasmUrl: inside('wasm'), verbosity: VerbosityLevel.ERRORS, ...other });
   const asked: boolean[] = []; // for each question: was it because of a wrong password?
   task.onPassword = (give: (password: string) => void, reason: number) => { asked.push(reason === PasswordResponses.INCORRECT_PASSWORD); give(passwords[asked.length - 1]!); };
   return { task, asked };
 }
-async function read<T>(name: string, use: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
-  const { task } = open(name);
+async function read<T>(name: string, use: (pdf: PDFDocumentProxy) => Promise<T>, other?: object): Promise<T> {
+  const { task } = open(name, [], other);
   try { return await use(await task.promise); } finally { await task.destroy(); }
 }
 const words = async (pdf: PDFDocumentProxy, number: number) => (await (await pdf.getPage(number)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
@@ -113,19 +115,54 @@ const words = async (pdf: PDFDocumentProxy, number: number) => (await (await pdf
 // Outside a browser pdf.js draws with its optional native canvas; a PC whose policy blocks that file cannot draw here.
 const noCanvas = await import('@napi-rs/canvas').then(() => false as const, () => 'pdf.js has no canvas on this machine');
 
-test('a 300 dpi scan draws; a 600 dpi scan fails the page rather than showing blank paper, also on a redraw', { skip: noCanvas }, async () => {
+/** The scan on a page as drawn: white above its black stripe, and the stripe. */
+async function stripe(pdf: PDFDocumentProxy, number: number) {
+  const page = await pdf.getPage(number);
+  const viewport = page.getViewport({ scale: 0.25 });
+  const { canvas, context } = pdf.canvasFactory.create(Math.floor(viewport.width), Math.floor(viewport.height));
+  await drawingDone(page, page.render({ canvas, viewport }));
+  return [20, 100].map((y) => context.getImageData(70, y, 1, 1).data[0]);
+}
+
+test('an office scan draws at 300 and at 600 dpi', { skip: noCanvas }, async () => {
   await read('scans.pdf', async (pdf) => {
-    const draw = async (number: number) => {
-      const page = await pdf.getPage(number);
-      const viewport = page.getViewport({ scale: 0.25 });
-      const { canvas, context } = pdf.canvasFactory.create(Math.floor(viewport.width), Math.floor(viewport.height));
-      await drawingDone(page, page.render({ canvas, viewport }));
-      return [20, 100].map((y) => context.getImageData(70, y, 1, 1).data[0]);
-    };
-    assert.deepEqual(await draw(1), [255, 0]);
-    await assert.rejects(draw(2), /Image exceeded maximum allowed size/);
-    await assert.rejects(draw(2), /Image exceeded maximum allowed size/);
+    assert.deepEqual(await stripe(pdf, 1), [255, 0]);
+    assert.deepEqual(await stripe(pdf, 2), [255, 0]);
   });
+});
+
+test('a page whose commands end in an error never counts as drawn, also on a redraw', { skip: noCanvas }, async () => {
+  await read('scans.pdf', async (pdf) => {
+    assert.deepEqual(await stripe(pdf, 1), [255, 0]);
+    await assert.rejects(stripe(pdf, 2), /Image exceeded maximum allowed size/);
+    await assert.rejects(stripe(pdf, 2), /Image exceeded maximum allowed size/);
+  }, { maxImageSize: 24_000_000, stopAtErrors: true });
+});
+
+test('what pdf.js leaves out costs only that detail, and the worker says that something is missing', async (t) => {
+  const said: unknown[] = [];
+  const log = {} as Console;
+  new Function('console', 'postMessage', WORKER_START)(log, (message: unknown) => said.push(message));
+  t.mock.method(console, 'warn', log.warn); // without a browser the worker runs in here
+  const worker = new PDFWorker({ verbosity: VerbosityLevel.WARNINGS });
+  const missing = (name: string, number: number, other = {}) => read(name, async (pdf) => {
+    said.length = 0;
+    const page = await pdf.getPage(number);
+    const { fnArray } = await page.getOperatorList();
+    if (name === 'broken parts.pdf') {
+      assert.ok(fnArray.includes(OPS.showText));
+      assert.match(await words(pdf, number), /bleibt lesbar/);
+    }
+    return [...new Set(said)];
+  }, { worker, ...other });
+  try {
+    for (const number of [1, 2, 3]) assert.deepEqual(await missing('broken parts.pdf', number), [LEFT_OUT], `page ${number}`);
+    assert.deepEqual(await missing('broken parts.pdf', 4), []);
+    assert.deepEqual(await missing('scans.pdf', 2, { maxImageSize: 24_000_000 }), [LEFT_OUT]);
+    for (const name of ['invoice.pdf', 'pictures.pdf', 'borrowed fonts.pdf', 'scans.pdf']) assert.deepEqual(await missing(name, 1), [], name);
+    console.warn('Warning: TT: undefined function: 21');
+    assert.deepEqual(said, []);
+  } finally { worker.destroy(); }
 });
 
 test('the made PDFs hold what a person is sent: umlauts, letters the file does not bring, pages of every direction', async () => {

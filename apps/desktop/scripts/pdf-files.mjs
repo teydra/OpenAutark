@@ -4,7 +4,7 @@
 // Owns: which files of pdfjs-dist go along, the pack's layout (src/ui/workspace/file-view/pdf/pages.ts unpack reads it), their licences.
 // Never: changes a file of pdf.js.
 
-import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const PACKS = {
@@ -14,6 +14,16 @@ const PACKS = {
   // files itself, which it does not here (open-pdf.ts); without it pdf.js takes the plain colours
   'wasm.bin': { folder: 'wasm', takes: (name) => ['openjpeg.wasm', 'jbig2.wasm'].includes(name) },
 };
+
+/**
+ * Runs in the worker before pdf.js. pdf.js draws a page without what it cannot read (a damaged scan, letters without their font) and
+ * only writes that into its log, so the worker passes it on: the view (open-pdf.ts, LEFT_OUT) tells the person that something is missing.
+ * The words are those of the pinned version; pdf.test.ts reads broken files with it.
+ */
+export const WORKER_START = `if (typeof document === 'undefined') console.warn = (said) => {
+  if (/Image exceeded maximum|Image dimensions are missing|Unable to decode (inline )?image|getOperatorList - ignoring (XObject|errors)|loadFont - (translateFont|preEvaluateFont) failed/.test(said)) postMessage('left out');
+};
+`;
 
 /** One pack: the list's length, the list as JSON [[name, length], …], the files. */
 export function packed(files) {
@@ -27,7 +37,8 @@ export function packed(files) {
 export async function pdfFiles(modules, target) {
   const from = path.join(modules, 'pdfjs-dist');
   await mkdir(target, { recursive: true });
-  await cp(path.join(from, 'legacy', 'build', 'pdf.worker.min.mjs'), path.join(target, 'worker.js')); // .js: every server of the interface knows its type
+  const worker = await readFile(path.join(from, 'legacy', 'build', 'pdf.worker.min.mjs'), 'utf8');
+  await writeFile(path.join(target, 'worker.js'), WORKER_START + worker); // .js: every server of the interface knows its type
   const licences = [['pdf.js', path.join(from, 'LICENSE')]];
   for (const [pack, { folder, takes }] of Object.entries(PACKS)) {
     const names = (await readdir(path.join(from, folder))).sort();

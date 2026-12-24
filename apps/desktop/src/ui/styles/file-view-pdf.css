@@ -24,6 +24,7 @@
 .pdf-words ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
 
 .pdf-range { display: flex; flex: none; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.pdf-partly { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); }
 .pdf-range .icon-button { width: 44px; height: 44px; }
 
 .pdf-locked > .input { width: min(100%, 280px); }

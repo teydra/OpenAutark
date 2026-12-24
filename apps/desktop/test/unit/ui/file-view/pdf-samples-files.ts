@@ -1,6 +1,6 @@
 // PDFs made here for the PDF view (24.12.2026), each the kind a person is really sent: an invoice with a table, umlauts and an
 // embedded font, a contract of 60 pages, pages of different size and direction, pictures (a plain one and a scanner's), fonts the
-// file does not bring, a file behind a password, a damaged one. The unit test reads them, and the pictures of the view show them.
+// file does not bring, a file behind a password, one with broken parts, a damaged one. The unit test reads them, and the pictures of the view show them.
 // Owns: those files and the small PDF writer behind them. Never: holds a real document or a real name.
 
 import { createHash } from 'node:crypto';
@@ -202,6 +202,18 @@ function scans(): Uint8Array {
     (first) => `/XObject << /A ${first} 0 R /B ${first + 1} 0 R >>`, pictures);
 }
 
+/** Each page a sentence and one thing pdf.js cannot draw: a photo cut to pieces, a stamp that is none, letters without their font. The last page is whole. */
+function broken(): Uint8Array {
+  const said = (n: number) => text('R', 12, 60, 720, `Dieser Satz auf Seite ${n} bleibt lesbar.`);
+  return book([
+    { content: `${text('B', 20, 60, 770, 'Ein Foto fehlt')}${said(1)}q 320 0 0 240 60 440 cm /A Do Q` }, { content: `${text('B', 20, 60, 770, 'Ein Stempel fehlt')}${said(2)}/S Do\n` },
+    { content: `${text('B', 20, 60, 770, 'Eine Schrift fehlt')}${said(3)}${text('X', 12, 60, 690, 'ohne Schrift')}` }, { content: said(4) },
+  ], (first) => `/Font << /R ${first} 0 R /B ${first + 1} 0 R /X ${first + 2} 0 R >> /XObject << /A ${first + 3} 0 R /S ${first + 4} 0 R >>`, [...HELVETICA,
+    { dict: '<< /Type /Font /Subtype /Type0 /BaseFont /Nirgends /Encoding /Identity-H >>' },
+    { dict: '<< /Type /XObject /Subtype /Image /Width 640 /Height 480 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode >>', stream: Buffer.from('ffd8ffe000104a464946', 'hex') },
+    { dict: '<< /Type /XObject /Subtype /Form >>' }]);
+}
+
 /** Fonts the file only names: an office font, a serif one, a typewriter, and Japanese through one of Adobe's character maps. */
 function borrowed(): Uint8Array {
   const plain = (name: string, flags: number): string => `<< /Type /Font /Subtype /TrueType /BaseFont /${name} /Encoding /WinAnsiEncoding /FontDescriptor << /Type /FontDescriptor /FontName /${name} /Flags ${flags} /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >> >>`;
@@ -236,6 +248,6 @@ export function files(): MadeFile[] {
   const pdf = (name: string, bytes: Uint8Array): MadeFile => ({ name, mime: 'application/pdf', bytes });
   return [
     pdf('invoice.pdf', invoice()), pdf('contract, 60 pages.pdf', contract()), pdf('high and wide.pdf', directions()), pdf('pictures.pdf', pictures()), pdf('scans.pdf', scans()),
-    pdf('borrowed fonts.pdf', borrowed()), pdf('locked.pdf', locked()), pdf('damaged.pdf', invoice().slice(0, 300)),
+    pdf('borrowed fonts.pdf', borrowed()), pdf('locked.pdf', locked()), pdf('broken parts.pdf', broken()), pdf('damaged.pdf', invoice().slice(0, 300)),
   ];
 }

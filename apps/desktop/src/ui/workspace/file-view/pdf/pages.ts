@@ -19,9 +19,12 @@ export const ZOOM_MAX = 6;
 export const PAGE_PIXELS = 12_000_000;
 const SIDE_MAX = 8192;
 
-/** The worker reads a scan before it can scale it to the page. A4 at 300 dpi fits (8.7 MP), at 600 dpi it doesn't
- * (35 MP). Without stopAtErrors pdf.js drops the image and continues as if the page were really blank. */
-export const SCAN_LIMITS = { maxImageSize: 24_000_000, canvasMaxAreaInBytes: 4 * PAGE_PIXELS, stopAtErrors: true };
+/** The worker reads a scan before it can scale it to the page: A4 (35 MP) and A3 (70 MP) at 600 dpi fit. What pdf.js cannot read it
+ * leaves out and goes on (its stopAtErrors would give up a whole page for one broken detail); LEFT_OUT then reaches the view. */
+export const SCAN_LIMITS = { maxImageSize: 75_000_000, canvasMaxAreaInBytes: 4 * PAGE_PIXELS };
+
+/** The worker's word (scripts/pdf-files.mjs) that a page holds something pdf.js could not draw. */
+export const LEFT_OUT = 'left out';
 
 /** The scale a page of `size` (its points) is drawn at so it is sharp `width` CSS pixels wide on a screen of `ratio`, within PAGE_PIXELS. */
 export function drawScale(size: PageSize, width: number, ratio: number): number {
