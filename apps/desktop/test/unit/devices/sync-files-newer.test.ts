@@ -202,6 +202,27 @@ test('an older version with the same bytes as the newest one does not set its ve
   assert.equal(core.feed.get('file', KEY)!.l, 102);
 });
 
+test('a text saved here while the same one is on its way from another PC stays the latest', async (t) => {
+  const { pc, core, peer, save, arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const later = applyLines(core, [{ k: 'file', id: 'data:memory/plan.md', l: 150, at: AT, by: peer.id, s: on('plan') }], peer, false);
+  await fetching(1);
+  fetches[0]();
+  assert.deepEqual(await later, [], 'a later change of that PC is here already');
+  const coming = arrive(on('gold'), 100);
+  await fetching(2);
+  save('gold', AT + 1000);
+  pc.h.services.bus.emit('theme.updated', { css: 'gold' });
+  await until(() => version().l === 151); // the save is noted, as the latest change
+  fetches[1]();
+  assert.deepEqual(await coming, []);
+  const between = arrive(on('teal'), 120); // saved on a third PC, before the save here
+  await fetching(3);
+  fetches[2]?.();
+  assert.deepEqual(await between, []);
+  assert.equal(text(), 'gold', 'the save made here last stays');
+  assert.equal(version().l, 151);
+});
+
 test('a write that hangs on a dead link holds back its own file only', async (t) => {
   const { core, peer, data, arrive, text, fetches, fetching, version, on } = await twoRuns(t, 'blue', { turnMs: 100 });
   const left = arrive(on('gold'), 100); // its link died: the piece comes only at the end

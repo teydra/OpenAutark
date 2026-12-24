@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { Piece } from '../../../src/runtime/devices/files/index.ts';
@@ -33,7 +34,8 @@ const HOUR = 60 * 60_000;
 const NEARLY_ALL = 49_600_000;
 
 type Way = 'tunnel' | 'direct' | 'none';
-interface Served { op: string; what: string; at: number; bytes: number }
+/** `bytes` is what a piece weighed on the way. Text travels packed, so only `last` says that the file ends with it. */
+interface Served { op: string; what: string; at: number; bytes: number; last: boolean }
 
 const put = async (base: string, rel: string, bytes: Buffer) => {
   const file = path.join(base, ...rel.split('/'));
@@ -71,7 +73,9 @@ async function pair(first: Way = 'tunnel', files: Record<string, Buffer> = {}, p
   a.handlers.set('sync.file', async (params, from) => {
     const asked = params as { op: string; rel?: string; offset: number };
     const piece = await serve(params, from) as Piece;
-    const one = { op: asked.op, what: asked.rel ?? asked.op, at: piece.from ?? asked.offset, bytes: Math.floor(piece.data.length * 0.75) };
+    const [at, sent] = [piece.from ?? asked.offset, Buffer.from(piece.data, 'base64')];
+    const last = at + (piece.z ? inflateRawSync(sent) : sent).length >= piece.size;
+    const one = { op: asked.op, what: asked.rel ?? asked.op, at, bytes: Math.floor(piece.data.length * 0.75), last };
     served.push(one);
     await pair.gate(one);
     return piece;
@@ -327,15 +331,15 @@ test('a waiting file meets a newer version, a removal and an edit here like any 
 
 test('a waiting file that is put in place while a newer version is on its way does not replace it, and is done', async () => {
   const rig = await pair('none', {}, false);
-  const { a, b, reach, sum } = rig;
+  const { a, b, reach, served } = rig;
   const [large, small] = [randomBytes(200 * KB).toString('hex'), 'the newer one'];
   await writeFile(path.join(a.data, 'theme.css'), large);
   let [lastAsked, smallAsked] = [false, false];
   const [lastGoes, smallGoes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  rig.gate = async ({ what, at, bytes }) => {
-    if (what !== 'theme.css') return;
-    if (at === 0 && bytes < KB) { smallAsked = true; await smallGoes.promise; }
-    else if (at + bytes >= large.length) { lastAsked = true; await lastGoes.promise; }
+  rig.gate = async ({ what, at, last }) => {
+    if (what !== 'theme.css' || !last) return;
+    if (at === 0) { smallAsked = true; await smallGoes.promise; }
+    else { lastAsked = true; await lastGoes.promise; }
   };
   reach('tunnel');
   await until(() => lastAsked, 'the last piece of the large one asked for');
@@ -351,10 +355,11 @@ test('a waiting file that is put in place while a newer version is on its way do
   assert.deepEqual([await css(a), await css(b)], [small, small]);
   const line = (pc: HomePc) => { const { l, by, gone } = pc.sync.core.feed.get('file', 'data:theme.css')!; return { l, by, gone: Boolean(gone) }; };
   assert.deepEqual(line(b), line(a), 'the version of A, no change of B');
-  assert.ok(sum('theme.css') < large.length + KB, 'the large one was sent once');
+  assert.equal(served.filter(({ what, at, last }) => what === 'theme.css' && at === 0 && !last).length, 1, 'the large one was sent once');
   assert.deepEqual(failures(b), []);
   await told(b, 0);
 });
+
 test('a larger data file and a browser\'s sign-ins wait too; the sign-ins never lie on the disk while they come', async () => {
   const rig = await pair('none', {}, false);
   const { a, b, reach, sum } = rig;
