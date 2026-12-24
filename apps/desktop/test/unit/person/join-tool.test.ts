@@ -14,6 +14,7 @@ import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { ASK } from '../../../src/runtime/person/join-tool.ts';
 import { entryId, Line } from '../../../src/runtime/person/line.ts';
+import { Links } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import { localAgentTurn, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
@@ -74,14 +75,16 @@ test('the person says the digits to the agent, the agent lets the phone in, and 
   await phone.service.join({ number }, {}, press());
   const digits = await digitsOf(phone);
   await rings(office);
-  // What the office PC tells the laptop: never the phone's entry without the agent that let it in.
-  const told: (string | undefined)[] = [];
-  const { tell } = Line.prototype;
-  t.mock.method(Line.prototype, 'tell', function tells(this: Line) {
+  // What the office PC tells the laptop: never the phone's entry without the agent that let it in. A line may tell at once or in its
+  // turn, so the name has to be there by the time the lines are asked to: that is an order, whatever the machine's speed.
+  const told: (string | undefined)[] = [], asked: (string | undefined)[] = [];
+  const agentBeside = (to: (string | undefined)[]) => {
     const came = office.pc.store.look().list?.find((entry) => entry.t === 'add' && entry.key !== laptop.pc.me);
-    if (came && this.peer === laptop.pc.me) told.push(new Notes(office.pc.store.notes).read().agents[entryId(came)]);
-    tell.call(this);
-  });
+    if (came) to.push(new Notes(office.pc.store.notes).read().agents[entryId(came)]);
+  };
+  const { tell } = Line.prototype, { tell: tellAll } = Links.prototype;
+  t.mock.method(Line.prototype, 'tell', function tells(this: Line) { if (this.peer === laptop.pc.me) agentBeside(told); tell.call(this); });
+  t.mock.method(Links.prototype, 'tell', function tells(this: Links) { agentBeside(asked); tellAll.call(this); });
   const looked = await add();
   assert.deepEqual({ asking: says(looked).asking, kind: says(looked).kind }, { asking: 1, kind: 'phone' });
   await person(`My new phone shows ${digits[0]} and ${digits[1]}`);
@@ -91,7 +94,7 @@ test('the person says the digits to the agent, the agent lets the phone in, and 
   for (const one of [office, laptop]) {
     await until('it shows who added it', async () => (await one.get()).news.some(({ what, device, by, agent: who }) => what === 'added' && device === 'Phone' && by === 'Office' && who === 'Ida'));
   }
-  assert.deepEqual([...new Set(told)], ['Ida']);
+  assert.deepEqual([[...new Set(asked)], [...new Set(told)]], [['Ida'], ['Ida']]);
   // The agent's answers and this company's log carry neither the digits nor the number nor a key.
   for (const line of [text(looked), text(answer), ...app.seen.lines, ...office.lines]) {
     for (const secret of [number, office.pc.me, phone.pc.me]) assert.ok(!line.includes(secret), 'a key or the number');

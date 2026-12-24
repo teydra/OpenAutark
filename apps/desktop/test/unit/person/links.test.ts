@@ -24,8 +24,8 @@ const fpOf = (key: string): string => fingerprintOf(fromB64url(key));
 interface Site {
   pc: Pc;
   links: Links;
-  /** How often the list was read, one was to be written down, a connection was signed for, and something changed here. */
-  seen: { looks: number; takes: number; signs: number; changed: number };
+  /** How often the list was read, told, one was to be written down, a connection was signed for, and something changed here. */
+  seen: { looks: number; gives: number; takes: number; signs: number; changed: number };
   /** What fails here while it is set. */
   fails: { give?: string; take?: boolean };
   notes: Notes;
@@ -61,13 +61,13 @@ function net(): Net {
 function site(t: TestContext, { time, at }: Net, one: Pc): Site {
   one.now = time.now;
   const { store, speaker } = one;
-  const seen = { looks: 0, takes: 0, signs: 0, changed: 0 };
+  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0 };
   const fails: Site['fails'] = {};
   const notes = new Notes(store.notes);
   const links: Links = new Links({
     store: { look: () => { seen.looks++; return store.look(); } },
     speaker: {
-      give: (to) => { if (fails.give === to) throw new Error('cannot be read'); return speaker.give(to); },
+      give: (to) => { seen.gives++; if (fails.give === to) throw new Error('cannot be read'); return speaker.give(to); },
       take: (from, given) => { seen.takes++; if (fails.take) throw new Error('the disk is full'); return speaker.take(from, given); },
       hear: (from, notice) => speaker.hear(from, notice),
     },
@@ -148,10 +148,12 @@ test('a thousand changes and a thousand true messages at once: one list for all 
   const [a, b] = [site(t, at, office), site(t, at, laptop)];
   a.links.reach(); b.links.reach();
   await at.pass(MINUTE);
-  const before = a.seen.looks;
+  const [before, told, signed] = [a.seen.looks, b.seen.gives, a.seen.signs + b.seen.signs];
   for (let i = 0; i < 1_000; i++) b.links.tell();
   await at.pass(5_000);
-  assert.ok(a.links.online(laptop.me), 'nothing ended for it');
+  // The first at once, and one more for all that changed until its next turn. More would cost it this line, and a new one would stand here.
+  assert.ok(b.seen.gives - told <= 2, `${b.seen.gives - told} lists told`);
+  assert.ok(a.links.online(laptop.me) && a.seen.signs + b.seen.signs === signed, 'nothing ended for it: the same line stands');
   assert.ok(a.seen.looks - before < 30, `the list was read ${a.seen.looks - before} times`);
 
   // The same as a thousand messages, as a device with a fault may send them: it loses the line, and has it back.
@@ -161,12 +163,13 @@ test('a thousand changes and a thousand true messages at once: one list for all 
   await at.pass(5 * MINUTE);
   const { takes } = a.seen;
   // The line ends when too many wait, so it may open a few more until its account is empty. Then it has to wait.
-  for (let line = await mad.open(office); line; line = await mad.open(office)) {
+  const most = CALM / (OPENING + MAX_WAITING) + 2;
+  for (let line = await mad.open(office); line && mad.lines <= most; line = await mad.open(office)) {
     for (let i = 0; i < (mad.lines === 1 ? 1_000 : 30); i++) line.channel.send(mad.says(list(laptop)));
     await at.pass(10_000);
     assert.ok(line.closed());
   }
-  assert.ok(mad.lines >= 1 && mad.lines <= CALM / (OPENING + MAX_WAITING) + 2, `${mad.lines} lines`);
+  assert.ok(mad.lines >= 1 && mad.lines <= most, `it opened ${mad.lines} lines, and its account is still not empty`);
   assert.ok(a.seen.takes - takes < CALM, `${a.seen.takes - takes} lists`);
   assert.equal(office.speaker.trusts(laptop.me), true, 'still one of the person\'s devices');
   const again = site(t, at, laptop);
