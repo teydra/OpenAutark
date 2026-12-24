@@ -1,4 +1,6 @@
-// Restore in place = put a backup back over a company's data. Since 24.12.2026 nothing in the app starts one (a backup opens as a`n// new company beside the others, new-company.ts) and host/company-ownership.ts replacementPolicy keeps it closed. Two steps:`n// stageRestore notes it (a marker file in the data folder) and
+// Restore in place = put a backup back over a company's data. Since 24.12.2026 nothing in the app starts one (a backup opens as a
+// new company beside the others, new-company.ts) and host/company-ownership.ts replacementPolicy keeps it closed. Two steps:
+// stageRestore notes it (a marker file in the data folder) and
 // applyPendingRestore applies it at the next start, BEFORE the database is opened (compose/lifecycle.ts
 // restoreAtStart). Every entry the backup carries replaces the live one, which moves aside into
 // <data>/before-restore-<time>/ (nothing is deleted); settings.json, theme.css, agents/ and memory/ always move aside, so the

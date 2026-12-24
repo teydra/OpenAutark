@@ -20,6 +20,7 @@ import { persistChanges, persistCompletion } from '../../host/replacement-durabi
 import { WorkforceError } from '../../shared/errors.ts';
 import { stripJsonc } from '../../shared/jsonc.ts';
 import { LOCAL_PROFILE_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
+import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, WORKSPACE_SKILLS, checkBackup, isInside } from './backup.ts';
@@ -27,7 +28,7 @@ import { detachCopy, newSyncFeed } from './machine-bound.ts';
 import { NOT_DATA, RESULT_FILE, verifyCopy } from './restore.ts';
 
 /** What the original's own starts and window wrote about themselves; the new company's start has written its own by now. */
-const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json']);
+const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json', 'wake.json']);
 const NAME_MARK = ' (backup)';
 const NAME_MAX = 80;
 
@@ -158,12 +159,21 @@ function workspaceIn(workspace: string, dataDir: string, dir: string): string {
   return path.join(dir, path.relative(path.resolve(dataDir), path.resolve(workspace)));
 }
 
-/** The backup's files, then its database as `part`. What an interrupted start left of them goes first. */
+/** A backup kept read-only must not make a read-only company: its owner may write every copied file and folder. */
+function ownerWritable(entry: string): void {
+  const info = lstatSync(entry);
+  if (info.isSymbolicLink()) return;
+  if (!(info.mode & 0o200)) chmodSync(entry, (info.mode & 0o777) | 0o200);
+  if (info.isDirectory()) for (const name of readdirSync(entry)) ownerWritable(path.join(entry, name));
+}
+
+/** The backup's files, then its database as `part`. What an interrupted start left of them goes first. An older backup can carry a folder of Chromium's; the new window holds its own open. */
 function copyIn(folder: string, dir: string, part: string, workspace: string, now: number): Reentry {
+  if (!exists(folder)) throw new WorkforceError('not_found', 'The backup folder is not there any more. Connect its drive or put the folder back, then try again.');
   checkSnapshot(folder);
   const contents = readdirSync(folder);
   const database = new Set([DB_FILE, ...SIDECARS.map((suffix) => DB_FILE + suffix)]);
-  const entries = contents.filter((name) => !NOT_DATA.has(name) && !database.has(name) && !START_FILES.has(name.toLowerCase()));
+  const entries = contents.filter((name) => !NOT_DATA.has(name) && !database.has(name) && !START_FILES.has(name.toLowerCase()) && !isElectronProfileEntry(name));
   if (entries.some((name) => name.endsWith('.workforce-lock') || name.endsWith(REPLACING) || name.startsWith('before-')
     || name.startsWith(DB_FILE) || [RESTORE_MARKER, RESULT_FILE, 'backups', 'workspace'].includes(name))) {
     throw new WorkforceError('conflict', 'The backup contains entries that are not part of one.');
@@ -175,6 +185,7 @@ function copyIn(folder: string, dir: string, part: string, workspace: string, no
     rmSync(to, { recursive: true, force: true });
     cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     verifyCopy(from, to);
+    ownerWritable(to);
     copies.push(to);
   };
   for (const name of entries) copy(path.join(folder, name), path.join(dir, name));
@@ -186,7 +197,7 @@ function copyIn(folder: string, dir: string, part: string, workspace: string, no
   for (const suffix of ['', ...SIDECARS]) rmSync(part + suffix, { force: true });
   copyFileSync(path.join(folder, DB_FILE), part);
   verifyCopy(path.join(folder, DB_FILE), part);
-  chmodSync(part, 0o600); // a backup kept read-only must not make a read-only company
+  chmodSync(part, 0o600);
   const reentry = prepareDatabase(part, now);
   persistChanges([...copies, part], [...parents]);
   return reentry;

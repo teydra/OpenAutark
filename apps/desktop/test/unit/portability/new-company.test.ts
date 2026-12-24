@@ -122,6 +122,46 @@ test('a folder reached through a link or a short name is the same folder: the ba
   assert.ok(fs.existsSync(path.join(c.target, 'workspace', 'skills', 'voice', 'SKILL.md')));
 });
 
+test('what Chromium holds open in the new folder stays its own: a backup leaves it out, and an older one that carries it opens', async (t) => {
+  const c = company(t);
+  const state = (dir: string) => path.join(dir, 'Extension State');
+  const write = (dir: string) => { fs.mkdirSync(state(dir)); fs.writeFileSync(path.join(state(dir), 'LOG'), 'of the original'); };
+  write(c.f.paths.data);
+  const backup = await c.backup();
+  assert.ok(!fs.existsSync(state(backup.path)), 'browser state is no company data');
+  write(backup.path); // backups made up to 0.3.76-beta.7 carry it
+  await c.f.portability.restore(backup.path);
+  fs.mkdirSync(state(c.target)); // the new company's window is there before its data
+  const held = new DatabaseSync(path.join(state(c.target), 'held.db')); // SQLite opens without the right to delete, as Chromium does: on Windows the folder cannot go
+  t.after(() => { if (held.isOpen) held.close(); });
+  held.exec('CREATE TABLE mine (x)');
+  assert.equal(c.start(), true);
+  held.close();
+  assert.deepEqual(fs.readdirSync(state(c.target)), ['held.db']);
+  assert.equal(same(c.target).length, 1);
+});
+
+test('a backup kept read-only opens, and the new company may write its files; without its folder the start says what to do', async (t) => {
+  const c = company(t);
+  fs.writeFileSync(path.join(c.f.paths.data, 'wake.json'), '{}'); // what the original's wake helper starts from
+  const backup = await c.backup();
+  const settings = path.join(backup.path, 'settings.json');
+  const photo = (dir: string) => path.join(dir, 'blobs', 'photo.bin');
+  const mode = (value: number) => { for (const file of [settings, photo(backup.path)]) fs.chmodSync(file, value); };
+  await c.f.portability.restore(backup.path);
+  mode(0o444);
+  try {
+    fs.renameSync(backup.path, `${backup.path}-away`);
+    assert.throws(c.start, /The backup folder is not there any more/);
+    fs.renameSync(`${backup.path}-away`, backup.path);
+    assert.equal(c.start(), true);
+    assert.equal(fs.statSync(settings).mode & 0o200, 0, 'the backup stays as it was');
+  } finally { mode(0o644); }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(c.target, 'settings.json'), 'utf8')).profile.company, 'Herb Shop (backup)');
+  fs.appendFileSync(photo(c.target), ' and more');
+  assert.ok(!fs.existsSync(path.join(c.target, 'wake.json')), 'no wake helper starts from the note of the original');
+});
+
 test('settings nobody can read do not keep a backup closed: they come along as they are', async (t) => {
   const c = company(t);
   fs.writeFileSync(path.join(c.f.paths.data, 'settings.json'), '{ "profile": { "company": ');

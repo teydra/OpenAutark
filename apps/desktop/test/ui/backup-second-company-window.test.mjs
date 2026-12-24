@@ -1,13 +1,17 @@
 // Restore in the real app, not in a test profile (a test profile opens no second company, main/index.ts): Settings, About,
 // Restore opens the backup as a second company in a second process, that one waits for Start, and the running company and the
 // backup folder stay as they are (6.1.27, runtime/portability/new-company.ts).
-// Only on GitHub's Linux machines: an app without a test profile would meet the real network and, on Windows, the real company
-// folders. Everything lies in a throwaway XDG_CONFIG_HOME, the meeting server is off, and only processes started here are ended.
+// Only on GitHub's machines: an app without a test profile would meet the real network and, on Windows, the real company
+// folders. On Linux everything lies in a throwaway XDG_CONFIG_HOME; on Windows Electron takes the account's own AppData, so
+// there the whole machine is the throwaway (build.yml, native-tcp-windows) and a folder that already exists is left alone.
+// Windows has its own run because it deletes no file another window holds open (24.12.2026: Chromium's "Extension State").
+// The meeting server is off, and only processes started here are ended.
 // Run: npm run test:ui on CI   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,30 +22,45 @@ import { unchanged } from '../unit/db/replacement-refusal.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', 'electron');
-const skip = !(process.platform === 'linux' && process.env.GITHUB_ACTIONS) && 'the real app without a test profile: only on GitHub, Linux';
-/** The processes whose environment names our throwaway folder: only ours. */
+const windows = process.platform === 'win32';
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', windows ? 'electron.exe' : 'electron');
+const skip = !(['linux', 'win32'].includes(process.platform) && process.env.GITHUB_ACTIONS) && 'the real app without a test profile: only on GitHub, Linux and Windows';
+/** The processes started here: on Linux by the throwaway folder in their environment, on Windows by the Electron of this checkout. */
 function ours(base) {
+  if (windows) {
+    const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process electron -ErrorAction SilentlyContinue | Where-Object Path -eq $env:OURS | ForEach-Object Id; exit 0'], { env: { ...process.env, OURS: electronPath }, encoding: 'utf8' });
+    return list.split(/\s+/).filter(Boolean).map(Number);
+  }
   return readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).map(Number).filter((pid) => {
     try { return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`XDG_CONFIG_HOME=${base}/config`); } catch { return false; }
   });
 }
 
+/** The end of each log of the companies in `dir`. */
+function logs(dir) {
+  if (!existsSync(dir)) return 'no second company was made';
+  const files = readdirSync(dir, { recursive: true }).filter((name) => /[\\/]logs[\\/][^\\/]+$/.test(name));
+  return files.map((name) => { try { return `--- ${name}\n${readFileSync(path.join(dir, name), 'utf8').slice(-4000)}`; } catch (error) { return `--- ${name}: ${error.message}`; } }).join('\n') || 'the second company wrote no log';
+}
+
 test('Restore opens the backup as a second company beside the running one', { timeout: 400_000, skip }, async (t) => {
   const base = await mkdtemp(path.join(os.tmpdir(), 'workforce-second-company-'));
   for (const dir of ['config', 'home']) await mkdir(path.join(base, dir));
-  const first = path.join(base, 'config', 'Autark');
+  const first = path.join(windows ? process.env.APPDATA : path.join(base, 'config'), 'Autark');
+  const companies = `${first} Companies`;
+  for (const dir of [first, companies]) assert.ok(!existsSync(dir), `${dir} is there already: this machine is no throwaway`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^WORKFORCE_/.test(k)));
-  Object.assign(env, { XDG_CONFIG_HOME: path.join(base, 'config'), HOME: path.join(base, 'home'), WORKFORCE_FAKE_ENGINE: '1' });
+  Object.assign(env, windows ? {} : { XDG_CONFIG_HOME: path.join(base, 'config'), HOME: path.join(base, 'home') }, { WORKFORCE_FAKE_ENGINE: '1' });
   await mkdir(first);
   await writeFile(path.join(first, 'settings.json'), JSON.stringify({ devices: { relay: '' } })); // no meeting server
-  let app, one, two;
+  let app, one, two, passed = false;
   t.after(async () => {
+    if (!passed) t.diagnostic(logs(companies)); // before they go: why the copy did not open
     one?.close(); two?.close();
     await app?.close().catch(() => undefined);
     for (const pid of ours(base)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
     await new Promise((r) => setTimeout(r, 1000));
-    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
+    for (const dir of windows ? [base, first, companies] : [base]) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
   app = await electron.launch({ executablePath: electronPath, args: [root], cwd: root, timeout: 60_000, env });
   assert.equal(await app.evaluate(({ app: a }) => a.getPath('userData')), first, 'the throwaway folder, no real one');
@@ -55,6 +74,10 @@ test('Restore opens the backup as a second company beside the running one', { ti
   const manager = (await one.call('agents.list')).find((a) => a.template === 'manager');
   const chat = await one.call('chats.create', { title: 'Brought along', agentIds: [manager.id] });
   const backup = await one.call('system.backup', { dir: path.join(base, 'snapshot') });
+  // Backups made up to 0.3.76-beta.7 carry this folder of Chromium's, and the new company's window holds its own open.
+  const state = 'Extension State';
+  t.diagnostic(`${state}: ${existsSync(path.join(first, state)) ? 'in the company folder' : 'not in the company folder'}, ${existsSync(path.join(backup.path, state)) ? 'in the backup' : 'not in the backup'}`);
+  if (existsSync(path.join(first, state))) cpSync(path.join(first, state), path.join(backup.path, state), { recursive: true });
   const untouched = unchanged(backup.path);
   const after = await one.call('chats.create', { title: 'Made after the backup', agentIds: [manager.id] });
 
@@ -68,7 +91,6 @@ test('Restore opens the backup as a second company beside the running one', { ti
   await row.getByRole('button', { name: 'Restore', exact: true }).click();
   await row.getByRole('button', { name: 'Open', exact: true }).click();
 
-  const companies = `${first} Companies`;
   let id;
   for (const end = Date.now() + 60_000; !id && Date.now() < end; await new Promise((r) => setTimeout(r, 300))) {
     id = existsSync(companies) ? readdirSync(companies).find((n) => /^company-\d+$/.test(n)) : undefined;
@@ -90,4 +112,5 @@ test('Restore opens the backup as a second company beside the running one', { ti
   assert.ok(!existsSync(path.join(second, 'restore-from.json')), 'the note is gone');
   untouched();
   if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, 'second-company-original.png') });
+  passed = true;
 });

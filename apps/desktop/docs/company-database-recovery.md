@@ -23,7 +23,10 @@ the original, sync, marker `ready`, rename, result record, marker removed. Befor
 start copies everything again from the backup. After it only the last steps are left. An error
 keeps the marker, and the start notice says that the backup could not be opened. This path runs
 on Windows too: `replacement-durability.ts` opens files and folders there with write access,
-because Windows refuses to flush a handle that is open for reading only.
+because Windows refuses to flush a handle that is open for reading only. The new company's window
+is open before its data goes in, and Windows deletes no open file: entries of Electron's own
+(`src/shared/model/electron-profile.ts`) are never copied, also from an older backup that carries
+one. `test/ui/backup-second-company-window.test.mjs` opens a backup in the real app on both systems.
 
 The rest of this page is about replacing data in place.
 
