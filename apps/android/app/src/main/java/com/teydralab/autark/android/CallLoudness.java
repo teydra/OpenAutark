@@ -7,9 +7,10 @@
 // canceller of the phone, else as media. For the second case the media volume follows the call volume (MediaVoice, MediaFollow), at each
 // volume key, also in another app or with the display off, where Android itself moves the call volume. When the voice shows itself as a
 // call's after all, the media volume goes back at once.
-// Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – at the call's end the output the call is
-// on, a moment later the one the phone returns to, and one that is not in use when it is the current one again in a next call or after
-// the app's process was killed (PREFS). What the person moved since stays. A level Android did not take is read back, never assumed.
+// Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – a headset at the call's end, the phone's own
+// outputs a moment later, when the web view has closed the sound (last), and one that is not in use when it is the current one again in a
+// next call or after the app's process was killed (PREFS). What the person moved since stays. A level set is read back and looked at once
+// more, never assumed.
 // Never: routes (CallAudioRoute), raises the media volume for a voice that was seen as a call's, or touches a volume while a phone call
 // or its ring has the sound: that is the person's own call, on their own level.
 package com.teydralab.autark.android;
