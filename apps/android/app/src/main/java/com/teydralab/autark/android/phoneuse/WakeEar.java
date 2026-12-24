@@ -39,7 +39,8 @@ final class WakeEar implements WakeWord {
 
     /** So many blocks with sound in them (0.2 s) a microphone takes to give the room as it is. */
     static final int START = 3;
-    /** So long a look listens: at 5 s from one to the next it meets two of five calls, and the next call is heard (hotword/README.md). */
+    /** So long a look listens: at 5 s from one to the next it meets two of five calls. One between two looks leaves no trace, so the next
+     *  call is a new draw: of two calls about two of three times one is heard (hotword/README.md, "The nap"). */
     static final int LOOK = SpokenAudio.RATE;
     /** After a sound in it a look goes on for so long: whoever was cut off says it again, and is heard. */
     static final int MORE = SpokenAudio.RATE * 5;

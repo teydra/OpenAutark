@@ -38,6 +38,21 @@ rooms, 13 scenes at both limits: every clip heard without the gate was heard wit
 0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
 used to measure only. Not measured: a phone's battery, and a real voice in a real room.
 
+### The nap: a phone nobody is at
+
+A locked phone on its battery that has lain dark, still and quiet for 5 minutes, at an hour when hardly anybody was there in the weeks
+before (`WakeHabit`), closes the microphone and opens it for one look every 5 s (`WakeRhythm`; Android wakes nobody sooner). At other
+hours that takes 15 minutes, and at hours when somebody calls it never happens. The screen, the power button, a lifted phone, the
+charger, or a sound of about 0.4 s in a look brings full listening back at once.
+
+What it misses: a look listens for 1 s, so it meets about two of five calls of 0.9 s. **A call between two looks leaves no trace**, so
+the next one is a new draw: of two calls three to four seconds apart, about two of three times one is heard. A call that a look meets ends
+the nap, and from then on everything is heard. Played voices on emulators, 10 calls into a nap: 3 heard at the first call, 3 of the other
+7 at the second, 4 not at all; each of the missed ones lay wholly between two looks. Whoever wants to be sure lifts the phone or presses
+the power button first.
+
+What it saves is calculated, not measured: about 12 % of the battery in a night of 8 hours always listening, about 6 % with the nap, if
+the phone really sleeps between the looks. The phone checks that itself and gives the nap up for three days if it does not (`WakeRhythm.TRIAL_MS`).
 ## How well it hears
 
 Both nets heard the same sounds, through the app's own `WordEar`, `WakeCheck` and `WakeWord` (`Ear.java`), each at its own limits.
