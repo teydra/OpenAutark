@@ -60,7 +60,7 @@ function stage(t: { after: (fn: () => void) => void }) {
       call, prepare: () => null, discard: () => undefined, move: async () => false, pause: async () => undefined, miss: () => undefined,
       engine: async () => (way === 'live' ? { engine: 'codex-live' } : null), realtimeOn: () => way === 'realtime',
       live: ((id, onEnd, output, callId, there) => startLive(id, onEnd, output, callId, { call } as unknown as MediaLegDeps, there)) as TalkDeps['live'],
-      realtime: ((id, _onEnd, _output, callId) => call('calls.realtimeOpen', { conversationId: id, ...(callId ? { callId } : {}) })) as unknown as TalkDeps['realtime'],
+      realtime: ((id: string, _onEnd: unknown, _output: unknown, callId?: string) => call('calls.realtimeOpen', { conversationId: id, ...(callId ? { callId } : {}) })) as unknown as TalkDeps['realtime'],
       voice: (async (id, callId) => { try { await talk.start(id, callId); return true; } catch (error) { told.push((error as Error).message); return false; } }) as TalkDeps['voice'],
       error: (error: unknown) => { told.push((error as Error).message); },
     } as unknown as TalkDeps;
