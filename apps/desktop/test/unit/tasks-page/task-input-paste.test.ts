@@ -26,15 +26,13 @@ const hooks = {
   useRef(v: unknown) { return (hooks.useState({ current: v }) as [unknown])[0]; },
   useLayoutEffect() {}, useEffect() {},
 };
-const uploaded: string[] = [];
-let release: (() => void) | null = null;
+const staged: string[] = [];
 const files = {
-  uploadFile: async (file: File) => {
-    uploaded.push(file.name);
-    await new Promise<void>((r) => { release = r; });
-    return { fileId: `id-${file.name}`, name: file.name, mime: file.type, size: file.size };
+  stageFile(file: File) {
+    staged.push(file.name);
+    return { fileId: `picked/${file.name}`, name: file.name, mime: file.type, size: file.size };
   },
-  toAttachment: () => { throw new Error('not here'); },
+  saveLocalFile: () => new Promise(() => {}), // still writing
 };
 const stub: Record<string, unknown> = {
   'preact/hooks': hooks, '../lib/ui.tsx': {}, '../lib/store.ts': { todoClock: { value: Date.now() }, isMobile: { value: false }, agentName: (id: string) => id },
@@ -42,7 +40,7 @@ const stub: Record<string, unknown> = {
   './page-state.ts': page, './page-actions.ts': actions,
   './use-dictation.ts': { useFieldDictation: () => ({ transcribing: false, settle: async () => '' }) },
   '../chat/composer/PlusCancel.tsx': {}, '../lib/field/pick-files.ts': {}, '../lib/platform.ts': { bridge: null },
-  '../lib/files.ts': files, '../lib/toasts.ts': { toastError: (e: unknown) => { throw e; } },
+  '../lib/local-files.ts': files, '../lib/toasts.ts': { toastError: (e: unknown) => { throw e; } },
 };
 function component(file: string): Record<string, unknown> {
   const path = resolve(src, 'ui/tasks', `${file}.tsx`);
@@ -64,22 +62,19 @@ function nodes(n: any): Node[] {
 const form = () => { index = 0; return TaskInput({ scope: 'main' }); };
 const field = () => nodes(form()).find((n) => n.type === 'textarea')!;
 const giveDisabled = () => nodes(form()).find((n) => n.props.label === 'Give')!.props.disabled as boolean;
-const start = () => { state = []; uploaded.length = 0; release = null; page.clearLine(line); };
+const start = () => { state = []; staged.length = 0; page.clearLine(line); };
 const picture = (name: string) => new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' });
 const event = (key: 'clipboardData' | 'dataTransfer', list: File[]) => {
   let prevented = false;
   return { [key]: { files: list, types: list.length ? ['Files'] : ['text/plain'] }, preventDefault() { prevented = true; }, get prevented() { return prevented; } };
 };
 
-test('a picture pasted into the field goes up and stands as the line\'s file; Give waits while it goes up', async () => {
+test('a picture pasted into the field goes up and stands as the line\'s file; Give need not wait for storage or the network', async () => {
   start();
   const paste = event('clipboardData', [picture('image.png')]);
   field().props.onPaste(paste);
   assert.equal(paste.prevented, true, 'the picture does not land in the text');
-  await turn();
-  assert.deepEqual(uploaded, ['image.png']);
-  assert.equal(giveDisabled(), true, 'Give waits for the upload');
-  release!(); await turn(); await turn();
+  assert.deepEqual(staged, ['image.png']);
   assert.deepEqual(line.files.value.map((file) => file.name), ['image.png']);
   assert.equal(giveDisabled(), false, 'the line with only its picture can be given');
 });
@@ -90,7 +85,7 @@ test('pasted text stays text: nothing goes up', async () => {
   field().props.onPaste(paste);
   await turn();
   assert.equal(paste.prevented, false);
-  assert.deepEqual(uploaded, []);
+  assert.deepEqual(staged, []);
   assert.deepEqual(line.files.value, []);
 });
 
@@ -105,7 +100,6 @@ test('files dropped on the field go with the line; dragged text is left to the f
   form().props.onDrop(drop);
   assert.equal(drop.prevented, true);
   assert.doesNotMatch(form().props.class, /drag-over/);
-  await turn(); release!(); await turn(); await turn(); release!(); await turn(); await turn();
   assert.deepEqual(line.files.value.map((file) => file.name), ['a.png', 'notes.txt']);
 
   const text = event('dataTransfer', []);

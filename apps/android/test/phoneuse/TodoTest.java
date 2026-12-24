@@ -643,7 +643,11 @@ public final class TodoTest {
         String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));
         check(!rows.contains("Hide bubble") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && button.contains("TodoPlace.overBin(") && button.contains("new DropBin("));
         // a picture that did not come: its reason is said and kept for the PC's log, never only "failed"
-        String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
+        String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap small("));
+        check(shoot.contains("PickTarget target = new PickTarget();") && shoot.indexOf("new PickTarget()") < shoot.indexOf("sendCapture.execute(")
+                && shoot.contains("BubblePick.pasted(service, name, \"image/jpeg\", jpeg)") && shoot.contains("joinTaken(file, target);")
+                && shoot.contains("target.session == lockSession") && !shoot.contains("post.add("),
+                "manual screenshots enter the same durable scoped draft as files; only the automatic page stays transient");
         check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
         check(!button.contains("No safe screenshot"));
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private ImageView menuItem("));
@@ -653,7 +657,13 @@ public final class TodoTest {
         check(menu.contains("fillShelf(BubbleShelf.PICTURES)") && button.contains("if (BubbleMedia.SHEET.equals(BubbleFiles.access(service))) { showMenu(false); pickFiles(); }"));
         check(button.contains("if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
-        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
+        check(button.contains("kept.commitPick(currentText()") && button.contains("outbox.pick(one.file)")
+                && button.contains("shared.picks(outbox, company(), openRow, locked())")
+                && button.contains("!item.fits(to == null ? \"\" : to.id, to != null && to.task, locked(), lockSession)"));
+        check(button.contains("if (!visiblePick(item)) continue;") && button.contains("busy || !visiblePick(item)")
+                && button.contains("shared.park(item);") && button.contains("target.resume()")
+                && button.contains("enter(row, place);") && button.contains("rowChoice != choice"));
+        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem, target)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service, sound,") && audio.contains("attach(take.parts);"));
@@ -683,7 +693,7 @@ public final class TodoTest {
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
-        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
+        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("BubblePick.Done done = pickResult();") && button.contains("picker.pick(service, dp(THUMB_DP), done)"));
         check(pick.contains("at.width = SIZE;") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
                 && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(rights, ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open

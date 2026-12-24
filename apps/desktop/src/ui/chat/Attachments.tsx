@@ -17,6 +17,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
+import { isLocalFile } from '../lib/local-file-store.ts';
 import { fileBlob, fileUrlReady, notShownWhy, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { playerGuard } from '../lib/media-stream.ts';
@@ -71,6 +72,7 @@ export function opensInPane(attachment: Attachment, desktop = platform === 'desk
 
 /** A click: the side pane for what opensInPane names, else the file itself. */
 export function openAttachment(attachment: Attachment, conversationId?: string): void {
+  if (isLocalFile(attachment.fileId)) return; // still on this device; no PC file to open
   if (conversationId && opensInPane(attachment)) {
     if (attachment.mime.startsWith('video/')) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
     return;
@@ -80,6 +82,7 @@ export function openAttachment(attachment: Attachment, conversationId?: string):
 
 /** B-080: the file in its folder (desktop) – the message menu's "Show <name> in folder". */
 export function showAttachment(attachment: Attachment): void {
+  if (isLocalFile(attachment.fileId)) return;
   rpc.call('files.open', { id: attachment.fileId, reveal: true }).catch((error: unknown) => toastError(error, 'Could not show the file'));
 }
 
@@ -155,7 +158,7 @@ const retranscribe = (messageId: string): Promise<unknown> => rpc.call('voice.re
 export function AttachmentList(props: { attachments: Attachment[]; conversationId?: string; message?: Message; spoken?: string | undefined }) {
   useEffect(() => { learnKinds(props.conversationId); }, [props.conversationId]);
   // the same bytes sent in another chat belong to that chat's library row: ask for this message's own files by id
-  useEffect(() => { learnFiles(props.attachments.filter((attachment) => /^(video|audio)\//i.test(attachment.mime)).map((attachment) => attachment.fileId)); }, [props.attachments]);
+  useEffect(() => { learnFiles(props.attachments.filter((attachment) => !isLocalFile(attachment.fileId) && /^(video|audio)\//i.test(attachment.mime)).map((attachment) => attachment.fileId)); }, [props.attachments]);
   const kinds = mediaKinds.value; // a probe that finishes later turns a file chip into a player
   const images = props.attachments.filter((attachment) => attachment.mime.startsWith('image/'));
   const audio = props.attachments.filter((attachment) => isRecording(attachment, kinds));
@@ -233,18 +236,17 @@ function ComposerThumb(props: { attachment: Attachment; onRemove: () => void }) 
   );
 }
 
-/** Composer chips: picture thumbnails, uploaded files (a recording plays inline and can be heard again) + uploads in progress. */
-export function ComposerAttachments(props: { attachments: Attachment[]; uploading: string[]; conversationId?: string; onRemove: (fileId: string) => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
+/** Composer chips: picture thumbnails, uploaded files (a recording plays inline and can be heard again). */
+export function ComposerAttachments(props: { attachments: Attachment[]; conversationId?: string; onRemove: (fileId: string) => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
   useEffect(() => { learnKinds(props.conversationId); }, [props.conversationId]);
   const kinds = mediaKinds.value;
-  if (!props.attachments.length && !props.uploading.length) return null;
+  if (!props.attachments.length) return null;
   return (
     <div class="composer-attachments">
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
         ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
         : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />
         : <FileChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />))}
-      {props.uploading.map((name) => <FileChip key={`up-${name}`} attachment={{ fileId: '', name, mime: '', size: 0 }} busy />)}
     </div>
   );
 }

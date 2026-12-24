@@ -12,6 +12,8 @@ import type { DayView } from '../lib/day-store.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
+import { isLocalFile } from '../lib/local-files.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { dropTask, putTask } from '../lib/task-map.ts';
@@ -31,13 +33,19 @@ export async function act(call: () => Promise<TaskView>, failed: string): Promis
 
 /** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood. */
 export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks): Promise<AddLineResult | undefined> {
+  return attempt(() => postLine(newId('up'), text, choice, files, marks), 'Could not add it');
+}
+
+/** A retry uses the very same id (also after a restart). The outbox needs the error, not a toast. */
+export async function postLine(clientId: string, text: string, choice: PhraseChoice, files: readonly Attachment[], marks?: TextMarks): Promise<AddLineResult> {
+  if (files.some((file) => isLocalFile(file.fileId))) throw new Error('The task still has files on this device.');
   const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
-  const result = await attempt(() => rpc.call('tasks.addLine', {
-    text, clientId: newId('up'), ...attached, ...(marks && can('voice.best') ? { marks } : {}), // a PC from before 2.1.114 knows neither
+  const scope = pickedScope();
+  const result = await rpc.call('tasks.addLine', {
+    text, clientId, ...attached, ...(marks && can('voice.best') ? { marks } : {}), // a PC from before 2.1.114 knows neither
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
-  }), 'Could not add it');
-  if (!result) return undefined;
-  for (const task of result.tasks) putTask(task);
+  });
+  if (pickedScope() === scope) for (const task of result.tasks) putTask(task);
   return result;
 }
 

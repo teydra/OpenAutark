@@ -60,7 +60,7 @@ public final class WakeWordTest {
         check(follow.contains("hearLater();") && button.contains("main.removeCallbacks(later);"), "each look comes by – the PC's return and the unlock are two – until the service ends");
         check(part(button, "    private void dropDictation() {", "    // ----").contains("boolean waits = dictation != null && (dictation == darkTake || dictation.later());")
                 && part(button, "    private void dropDictation() {", "    // ----").contains("Runnable left = waits ? () -> { recoverTakes(); oneMoreLater(); } : recover;"), "a take that is broken off waits as well, also one a tap on the mic took over");
-        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {", "\n    }");
+        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {", "\n    }");
         check(tapped.contains("dictation.later(null);") && tapped.indexOf("dictation.later(null);") < tapped.indexOf("finishDictation();"), "sent by hand it goes now, as a recording if nobody hears it");
         String dictation = source(at + "phoneuse/Dictation.java");
         check(source(at + "phoneuse/WakeTalk.java").contains("public boolean later() { return take.later(); }") && dictation.contains("later = company != null;"), "the turn knows that a take waits: one said before the words were known is kept (SpokenTurn.waits)");
@@ -357,12 +357,14 @@ public final class WakeWordTest {
                 && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(left);"),
                 "an unchecked take of the locked phone in which nobody spoke is not kept (SpokenTurn.waits)");
         // second review of 23.12.2026: Send tapped in such a take is what it was at the tap, also when the phone is unlocked before the words are there
-        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
+        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
         check(tapped.contains("Outbox.marks(lockChoiceNow(), dark || dictation != null && dictation == darkTake)") && tapped.split("locked\\(\\)", -1).length == 2 && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
-        // third review: a large video still on its way holds that Send up, and the phone is unlocked before it is there
-        check(tapped.contains("boolean dark = wasDark || locked();") && tapped.contains("List<String> marks = Outbox.stricter(before, Outbox.marks(")
-                && tapped.contains("main.postDelayed(() -> submit(omitPage, said, dark, marks), 100);") && tapped.indexOf("List<String> marks =") < tapped.indexOf("if (!joining.isEmpty())")
-                && tapped.contains("to.people || dark ? TodoPost.Page.none()"), "a Send that waits for a file is what it was at the tap, and takes no picture of the unlocked phone");
+        // A local copy can fail or span an unlock: the old tap must not be replayed against the new draft.
+        String copying = part(tapped, "if (!joining.isEmpty() || shooting) {", "\n        }");
+        check(copying.contains("tap Send again") && copying.contains("return;") && !tapped.contains("postDelayed(")
+                && tapped.indexOf("if (!joining.isEmpty()") < tapped.indexOf("captureAtSend()")
+                && tapped.contains("boolean dark = locked();") && tapped.contains("to.people || dark ? TodoPost.Page.none()"),
+                "no delayed Send after a failed or changed pick, nor a picture of the unlocked phone");
         check(heardWords.contains("List<String> marks = sendMarks;") && heardWords.contains("submit(words, picture, to, toPlace, marks, 0);") && submits.contains("Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));"), "they come through the hearing, and only become stricter");
         check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either

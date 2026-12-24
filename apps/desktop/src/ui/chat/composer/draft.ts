@@ -11,9 +11,16 @@
 
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
+import { newId } from '../../../shared/ids.ts';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
-import { Outbox, type Delivered } from '../../lib/outbox.ts';
+import { UploadRefused } from '../../lib/files.ts';
+import { dropSave, emptySave, finishSave, hasPicks, keyOf, ownSave, remember, seenRevision, sentRevisions, valid, writeSave, type DraftSave } from './draft-store.ts';
+import { dropLocalFile, isLocalFile, saveLocalFile, uploadLocalFile } from '../../lib/local-files.ts';
+import { ownFiles, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
+import { session, sessionConfirmed } from '../../lib/session.ts';
+import { toastError } from '../../lib/toasts.ts';
+import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
 import { forgetRecording } from './draft-speech.ts';
@@ -41,6 +48,8 @@ export interface Draft {
   marks?: TextMarks;
   /** 3.1.185: why the last Send was refused, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
   notSent?: string;
+  /** The refused lines whose content already stands in this draft (chat/pending-sends.ts): kept on this device only, never sent. */
+  returnedIds?: string[];
 }
 
 const map = new Map<string, Signal<Draft>>();
@@ -90,6 +99,7 @@ export function seedDrafts(saved: SavedDrafts): void {
     const entry = map.get(id);
     if (entry && !untouched.has(id)) continue;
     const next = { text: texts[id] ?? '', attachments: files[id] ?? [], secrets: secrets[id] ?? [] };
+    if (!ownFiles(next.attachments)) continue;
     if (!entry) {
       if (next.text || next.attachments.length || next.secrets.length) { untouched.add(id); addDraft(id, { ...next, level: 'normal' }); }
       continue;
@@ -108,6 +118,8 @@ export function heldDrafts(): Required<SavedDrafts> {
   for (const [id, entry] of map) {
     if (id.startsWith(LOCAL_PREFIX)) continue; // no chat
     const { text, secrets, attachments } = entry.value;
+    // A snapshot can outlive a Send. The picked draft has one authoritative, scoped record instead.
+    if (attachments.some((file) => isLocalFile(file.fileId))) continue;
     if (text) held.drafts[id] = text;
     if (secrets?.length) held.secretDrafts[id] = secrets;
     if (attachments.length) held.draftFiles[id] = attachments;
@@ -115,25 +127,16 @@ export function heldDrafts(): Required<SavedDrafts> {
   return held;
 }
 
-/** A save of a draft that no PC has answered yet: one outbox entry per chat, the latest. */
-interface DraftSave {
-  conversationId: string;
-  at: number;
-  text: string;
-  attachments: Attachment[];
-  secrets?: string[];
-}
-
-const saves = new Outbox<DraftSave>({
-  prefix: 'draft:', key: (save) => save.conversationId, at: (save) => save.at,
-  valid: (value): value is DraftSave => typeof (value as Partial<DraftSave> | null)?.conversationId === 'string' && typeof (value as DraftSave).text === 'string' && Array.isArray((value as DraftSave).attachments),
-});
+// The shared delivery loop handles retries. Storage reads must be fresh across tabs.
+const saves = new Outbox<DraftSave>({ prefix: 'draft:', key: keyOf, at: (save) => save.at, valid }, null);
 
 /** What of a draft is saved. */
 const savedPart = (draft: Pick<Draft, 'text' | 'attachments' | 'secrets'>) => ({ text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) });
 
 /** The newest save of each chat that no PC has answered (the entry the outbox holds): a try for an older one never removes it. */
 const latest = new Map<string, DraftSave>();
+// Keep the bytes of a refused file without holding up saves in unrelated chats. A new edit tries again.
+const refused = new WeakSet<DraftSave>();
 
 /**
  * One try, at once from persist and again by the outbox's loop: the draft as it is now (a change since the entry was written is
@@ -141,30 +144,118 @@ const latest = new Map<string, DraftSave>();
  * newer one replaced meanwhile (the outbox would drop the newer entry with it).
  */
 async function trySave(save: DraftSave): Promise<Delivered> {
+  if (!ownSave(save) || latest.get(save.conversationId) !== save || timers.has(save.conversationId)) return 'waiting';
   const draft = map.get(save.conversationId)?.peek() ?? save;
   let outcome: Delivered = 'sent';
+  const local = draft.attachments.some((file) => isLocalFile(file.fileId));
+  // Send empties the field before its queue write has a receipt. A reconnect in between
+  // must not turn the previous picked save into an acknowledged clear.
+  if ((local || hasPicks(save)) && draft.attachments !== save.attachments) return 'waiting';
   try {
-    await rpc.call('ui.saveDraft', { conversationId: save.conversationId, ...savedPart(draft) });
+    let attachments = draft.attachments;
+    if (local) {
+      const connection = session.peek();
+      if (rpc.status.peek() !== 'open' || !sessionConfirmed() || !ownFiles(draft.attachments)) return 'waiting';
+      attachments = [];
+      for (const file of draft.attachments) {
+        if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
+        attachments.push(await uploadLocalFile(file, save.conversationId));
+      }
+      // Never restore a file that was removed or that Send took while the upload was running.
+      if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
+      if (session.peek() !== connection || rpc.status.peek() !== 'open' || !sessionConfirmed() || !ownFiles(draft.attachments)) return 'waiting';
+    }
+    await rpc.call('ui.saveDraft', { conversationId: save.conversationId, ...savedPart(draft), attachments });
+    if (local) {
+      if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
+      // A PC draft is a copy, not a Send acknowledgement. Even a PC that saves fewer files
+      // or is unavailable on the next launch must not cost us a chip or its offline preview.
+      save.synced = true;
+      await withPickedLock(() => finishSave(save)).catch(() => undefined);
+      return 'sent';
+    }
   } catch (error) {
+    if (local) {
+      if (error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable')) refused.add(save);
+      return 'waiting'; // only a confirmed save may forget this device's file
+    }
     outcome = error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
   }
   if (latest.get(save.conversationId) !== save) return 'waiting';
-  if (outcome !== 'waiting') latest.delete(save.conversationId);
+  if (outcome !== 'waiting') {
+    latest.delete(save.conversationId);
+    await withPickedLock(() => finishSave(save)).catch(() => undefined);
+  }
   return outcome;
 }
 
 // A call made while offline waits in rpc's queue; one already sent is rejected when the connection drops. A chat with a change pending saves it anyway.
-const sender = saves.delivery(trySave, { list: async () => (await saves.list()).filter((save) => !timers.has(save.conversationId)) });
+const sender = saves.delivery(trySave, {
+  list: async () => [...latest.values()].filter((save) => ownSave(save) && !save.synced && !refused.has(save)
+    && !timers.has(save.conversationId) && latest.get(save.conversationId) === save),
+  retain: () => true, // finishSave compares the on-disk revision before retiring an entry
+});
 sender.start();
 
-function persist(conversationId: string): void {
+const saveOf = (conversationId: string, draft: Draft, scope: string): DraftSave => ({
+  conversationId, scope, revision: newId('up'), at: Date.now(), ...savedPart(draft), ...(draft.returnedIds?.length ? { returnedIds: draft.returnedIds } : {}),
+});
+
+/** What a Send takes over: the chat's newest save and the one storage holds. After a reload they are that line, no draft (restoreSaves). */
+export const savedRevisions = (conversationId: string): string[] =>
+  [...new Set([latest.get(conversationId)?.revision, seenRevision(conversationId)])].filter((revision) => revision !== undefined);
+
+function persist(conversationId: string): Promise<boolean> {
   timers.delete(conversationId);
   const draft = draftFor(conversationId).value;
-  if (conversationId.startsWith(LOCAL_PREFIX)) return; // no chat: the drafts table would refuse it
-  const save: DraftSave = { conversationId, at: Date.now(), ...savedPart(draft) };
+  if (conversationId.startsWith(LOCAL_PREFIX)) return Promise.resolve(false);
+  const save = saveOf(conversationId, draft, pickedScope());
   latest.set(conversationId, save);
-  void saves.put(save).catch(() => undefined); // kept before anything goes out: a reload or a lost link must not lose it
-  void trySave(save).then((outcome) => (outcome === 'waiting' ? undefined : saves.remove(conversationId))).catch(() => undefined);
+  if (hasPicks(save)) {
+    // Don't publish a dangling chip or overwrite a newer draft if copying a large file took time.
+    const kept = withPickedLock(async () => {
+      for (const file of save.attachments) await saveLocalFile(file.fileId);
+      if (latest.get(conversationId) !== save || !ownSave(save)) return false;
+      return writeSave(save);
+    }).catch(() => false);
+    void kept.then((ok) => {
+      if (latest.get(conversationId) !== save || !ownSave(save)) return;
+      if (!ok) {
+        toastError(new Error('Keep this page open until you send the file.'), 'The draft could not be saved on this device');
+      }
+      if (rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
+    });
+    return kept;
+  }
+  const kept = withPickedLock(() => writeSave(save)).catch(() => false);
+  void trySave(save).catch(() => undefined);
+  return kept;
+}
+
+/** Returning a refused line is a handoff: the outbox needs a storage receipt before letting go. */
+export function persistRestoredDraft(conversationId: string): Promise<boolean> {
+  clearTimeout(timers.get(conversationId));
+  return persist(conversationId);
+}
+
+/** Release only the last reference, including other tabs' queued messages and newer drafts. */
+export async function releaseChatFiles(files: readonly Attachment[], exceptLineId?: string): Promise<void> {
+  const local = files.filter(({ fileId }) => isLocalFile(fileId));
+  if (!local.length) return;
+  await withPickedLock(async () => {
+    const used = new Set<string>();
+    for (const value of await pageStorage?.values('chat:') ?? []) {
+      const line = value as { id?: string; attachments?: Attachment[] } | null;
+      if (exceptLineId && line?.id === exceptLineId) continue;
+      if (Array.isArray(line?.attachments)) for (const file of line.attachments) if (file?.fileId) used.add(file.fileId);
+    }
+    for (const value of await pageStorage?.values('draft:') ?? []) {
+      const kept = (value as Partial<DraftSave> | null)?.attachments;
+      if (Array.isArray(kept)) for (const file of kept) used.add(file.fileId);
+    }
+    for (const entry of map.values()) for (const file of entry.peek().attachments) used.add(file.fileId);
+    for (const file of local) if (!used.has(file.fileId)) await dropLocalFile(file.fileId);
+  });
 }
 
 let savesStarted = false;
@@ -176,31 +267,74 @@ let savesStarted = false;
 export function startDraftSaves(): void {
   if (savesStarted) return;
   savesStarted = true;
-  void saves.list().then((kept) => {
-    for (const save of kept) {
-      const id = save.conversationId;
-      if (map.has(id) && !untouched.has(id)) continue; // changed here since start (a save of it may be answered already): it wins
-      latest.set(id, save);
-      void saves.put(save).catch(() => undefined); // into memory too: the outbox's loop hands this very entry back
-      const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [] };
-      const entry = map.get(id);
-      untouched.delete(id);
-      if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
-      else addDraft(id, draft);
+  let last: string | undefined;
+  session.subscribe((who) => {
+    const current = pickedScope();
+    if (last === current) return;
+    const before = last; // whose drafts these are; undefined until a PC said who this is
+    last = who ? current : undefined;
+    for (const [id, entry] of map) {
+      const save = latest.get(id);
+      if (before === undefined) {
+        if ((!save || ownSave(save)) && ownFiles(entry.peek().attachments)) continue;
+      } else if (timers.has(id) && !id.startsWith(LOCAL_PREFIX)) { // the last words before the change are kept for their own person
+        const own = saveOf(id, entry.peek(), before);
+        void withPickedLock(() => writeSave(own)).catch(() => undefined);
+      }
+      clearTimeout(timers.get(id));
+      timers.delete(id);
+      latest.delete(id);
+      untouched.add(id);
+      entry.value = { text: '', attachments: [], level: 'normal' };
     }
-    if (kept.length && rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
+    void withPickedLock(restoreSaves).catch(() => undefined);
   });
+}
+
+async function restoreSaves(): Promise<void> {
+  const kept = (await pageStorage?.values('draft:') ?? []).filter(valid);
+  // A page that ended between a Send and the clearing of its draft left both. Sharing a file or the words proves nothing:
+  // another page can hold an independent draft with the same file. So a line names the saves it took over.
+  const sent = kept.length ? await sentRevisions() : new Set<string>();
+  const wasSent = (save: DraftSave) => save.revision !== undefined && sent.has(save.revision);
+  kept.sort((a, b) => Number(wasSent(a)) - Number(wasSent(b)) || Number(hasPicks(b)) - Number(hasPicks(a)) || b.at - a.at);
+  for (const row of kept) {
+    if (!ownSave(row)) continue;
+    const id = row.conversationId;
+    const changed = () => map.has(id) && !untouched.has(id); // here since start (a save of it may be answered already): it wins
+    if (wasSent(row) ? changed() : !row.scope && !hasPicks(row) && (latest.get(id)?.scope || changed())) {
+      await dropSave(row);
+      continue;
+    }
+    if (changed()) continue;
+    const save = wasSent(row) ? await emptySave(row) : row;
+    for (const file of save.attachments) await pinPicked(file.fileId);
+    if (!ownSave(save) || changed()) continue;
+    latest.set(id, save);
+    remember(save);
+    const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}) };
+    const entry = map.get(id);
+    untouched.delete(id);
+    if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
+    else addDraft(id, draft);
+  }
+  if (kept.length && rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
 }
 
 export function updateDraft(conversationId: string, patch: Partial<Draft>): void {
   const entry = draftFor(conversationId);
   untouched.delete(conversationId);
   const current = entry.value;
+  const removed = patch.attachments ? current.attachments.filter((file) =>
+    isLocalFile(file.fileId) && !patch.attachments!.some((next) => next.fileId === file.fileId)) : [];
   const moved = patch.text !== undefined && !('marks' in patch) && current.marks ? { marks: shiftMarks(current.text, patch.text, current.marks) } : {};
   if (patch.text !== undefined && patch.text !== current.text) forgetRecording(conversationId);
   entry.value = { ...current, ...patch, ...moved };
   clearTimeout(timers.get(conversationId));
   timers.set(conversationId, setTimeout(() => persist(conversationId), SAVE_DELAY));
+  if (removed.length) {
+    void persistRestoredDraft(conversationId).then((saved) => saved ? releaseChatFiles(removed) : undefined).catch(() => undefined);
+  }
 }
 
 /** C6: the next message of this chat answers `messageId` (null: no reply). Nothing to save – it is not persisted. */

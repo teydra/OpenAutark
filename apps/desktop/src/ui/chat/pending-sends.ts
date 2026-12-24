@@ -8,75 +8,32 @@
 // - A held dictation piece (lib/take-store.ts) is uploaded before each try.
 // The entry IS the sent Draft (composer/draft.ts) with id, time and what goes out added, so a refusal gives the very fields back.
 // A line still being transcribed shows from memory only (meta.pending 'transcribing') until it is sent.
+// Another open page has the same outbox: once storage holds a line, storage says whether it is still to be sent.
 // Owns: the chat outbox entries, their delivery and the unsent lines' place in the lists. Never: renders (MessageItem.tsx),
-// or reads the composer's field except to give a refused line back.
+// or reads the composer's field except to give a refused line back (refused-line.ts).
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment, Message, MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
-import { UploadRefused, uploadFile } from '../lib/files.ts';
+import { UploadRefused, toAttachment, uploadRef, type UploadRpc } from '../lib/files.ts';
+import { isLocalFile, saveLocalFile, uploadLocalFile } from '../lib/local-files.ts';
+import { ownFiles, pickedScope, withPickedLock } from '../lib/local-file-store.ts';
+import { pushToast } from '../lib/toasts.ts';
+import { session, sessionConfirmed } from '../lib/session.ts';
 import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
-import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
-import { draftFor, flushDraft, isBlank, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
-import { joinMarks } from './composer/draft-marks.ts';
-import { markDictated } from './composer/draft-speech.ts';
-import { keepTake, renameTakes } from './composer/draft-takes.ts';
+import { heldKey, takeStore } from '../lib/take-store.ts';
+import { draftFor, persistRestoredDraft, releaseChatFiles, startDraftSaves } from './composer/draft.ts';
+import { renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
+import { giveBack, returnPieces } from './refused-line.ts';
 
-/** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
-export interface OutboxLine extends Draft {
-  /** The message's id, made by this page (messages.send `clientId`). */
-  id: string;
-  conversationId: string;
-  /** When it was sent (the outbox's order). */
-  at: number;
-  /** The text that goes out: the draft's, or a level command's, trimmed. */
-  body: string;
-  mentions: string[];
-  /** The level it goes out at (the draft's own `level` is what a refusal gives back). */
-  as: MessageLevel;
-  /** Set when it was dictated. */
-  speech?: SpeechMeta;
-  /** The hidden marks that fit `body` (the draft's `marks` fit its `text`). */
-  sentMarks?: TextMarks;
-  /** The held chips' audio by chip fileId, and that of the draft's takes (composer/draft-takes.ts). */
-  held?: Record<string, Blob>;
-}
+import { upgrade, valid, type EarlierLine, type OutboxLine } from './outbox-line.ts';
+export { upgrade, type OutboxLine } from './outbox-line.ts';
 
-/** The entry a page before this round kept (params for the PC and a copy of the draft) – read once, then written as OutboxLine. */
-interface EarlierLine {
-  id: string;
-  conversationId: string;
-  at: number;
-  params: ParamsOf<'messages.send'>;
-  draft: Pick<Draft, 'text' | 'secrets' | 'level' | 'replyTo' | 'marks'>;
-  dictated?: true;
-  held?: Record<string, Blob>;
-}
-
-const valid = (value: unknown): value is OutboxLine | EarlierLine => {
-  const line = value as Partial<OutboxLine & EarlierLine> | null;
-  if (!line || typeof line.id !== 'string' || typeof line.conversationId !== 'string' || typeof line.at !== 'number') return false;
-  return (!!line.params && !!line.draft) || (typeof line.body === 'string' && typeof line.text === 'string');
-};
-
-export function upgrade(value: OutboxLine | EarlierLine): OutboxLine {
-  if (!('params' in value)) return value;
-  const { params, draft } = value;
-  return {
-    id: value.id, conversationId: value.conversationId, at: value.at,
-    text: draft.text, attachments: [...(params.attachments ?? [])], secrets: draft.secrets, level: draft.level ?? 'normal',
-    ...(draft.replyTo ? { replyTo: draft.replyTo } : {}), ...(draft.marks ? { marks: draft.marks } : {}),
-    body: params.body, mentions: params.mentions ?? [], as: params.silent ? 'silent' : params.priority === 'important' ? 'important' : 'normal',
-    ...(params.speech ? { speech: params.speech } : {}), ...(params.marks ? { sentMarks: params.marks } : {}),
-    ...(value.held ? { held: value.held } : {}),
-  };
-}
-
-const box = new Outbox<OutboxLine | EarlierLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
-/** The ids of the lines the outbox holds and no stored message has replaced yet (their event and their answer both come: one settles). */
-const waiting = new Set<string>();
+const box = new Outbox<OutboxLine | EarlierLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid, gone: (line) => leave(line) });
+/** The lines this page shows and no stored message has replaced yet, by id (their event and their answer both come: one settles). */
+const waiting = new Map<string, OutboxLine>();
 
 // ------------------------------------------------------------------ the line in its chat's list
 
@@ -131,6 +88,12 @@ export function removePending(conversationId: string, id: string): void {
   if (message && isSending(message)) dropMessage(conversationId, id);
 }
 
+/** It is no line on its way any more, here or because another page saw to it. */
+function leave(line: Pick<OutboxLine, 'id' | 'conversationId'>): void {
+  waiting.delete(line.id);
+  removePending(line.conversationId, line.id);
+}
+
 /** A line still being transcribed shows from memory only, until its words are there and it is sent (composer/Composer.tsx). */
 export interface PendingSend {
   id: string;
@@ -165,7 +128,8 @@ function settle(line: OutboxLine, message: Message): void {
   const first = waiting.delete(line.id); // its event and its answer both come here: one notice
   heard.delete(line.id);
   putMessage(message, true);
-  void box.remove(line.id);
+  void box.remove(line.id).then(() => releaseChatFiles(line.attachments)).catch(() => undefined);
+  for (const id of line.returnedIds ?? []) { returned.delete(id); void box.remove(id); } // refused before, sent within this line
   if (first) noteSavedKeys(line.body, message.body);
 }
 
@@ -198,15 +162,23 @@ export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = 
 }
 
 /** The params as they go now: each held chip uploaded first (again on every try – it may reach another PC). */
-async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
-  if (!line.attachments.some((file) => heldKey(file.fileId))) return paramsOf(line);
+async function withFiles(line: OutboxLine, ready: () => boolean): Promise<ParamsOf<'messages.send'>> {
+  if (!line.attachments.some((file) => heldKey(file.fileId) || isLocalFile(file.fileId))) return paramsOf(line);
   const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
   if (lost.length) throw new UploadRefused(`${lost.map((file) => file.name).join(', ')} could not be recovered`); // never the words alone
   const attachments: Attachment[] = [];
+  // A Blob read yields. The next chunk must never join a new session's RPC queue, even
+  // if that session has already been confirmed by the time the read finishes.
+  const check = () => {
+    if (!ready()) throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
+  };
+  const via: UploadRpc = { call(method, params) { check(); return rpc.call(method, params); } };
   const names = new Map<string, string>();
   let { speech } = line;
   for (const file of line.attachments) {
-    const sent = heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId }) : file;
+    check();
+    const sent = isLocalFile(file.fileId) ? await uploadLocalFile(file, line.conversationId)
+      : heldKey(file.fileId) ? toAttachment(await uploadRef(line.held![file.fileId]!, file.name, via, undefined, { conversationId: line.conversationId })) : file;
     attachments.push(sent);
     names.set(file.fileId, sent.fileId);
     if (speech?.recording === file.fileId) speech = { ...speech, recording: sent.fileId }; // a voice message names its recording as uploaded
@@ -214,64 +186,136 @@ async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
   return paramsOf({ ...line, speech, sentMarks: renameTakes(line.sentMarks, names) }, attachments);
 }
 
-/** A refused line back into the field, beside what the person wrote meanwhile; its held pieces are held chips again. */
-async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
-  const files: Attachment[] = [];
-  let recording: string | undefined;
-  for (const file of line.attachments) {
-    const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
-    if (line.marks?.dictated?.some((span) => span.file === file.fileId)) { keepTake(line.conversationId, file, blob); continue; } // its words name it again
-    const back = !heldKey(file.fileId) ? file : blob && heldAttachment(await takeStore.hold(blob, file.name, line.conversationId));
-    if (back) files.push(back);
-    if (back && file.fileId === line.speech?.recording) recording = back.fileId;
-  }
-  const now = draftFor(line.conversationId).peek();
-  const empty = isBlank(now);
-  const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
-  const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
-  const level = line.body === line.text.trim() && line.as !== 'silent' ? line.as : line.level; // the level it went out at – unless the text itself (a /command) carries it
-  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
-  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], marks: joinMarks(now.marks, line.marks, now.text ? now.text.length + 2 : 0), notSent });
-  if (line.speech) markDictated(line.conversationId, empty ? recording : undefined); // beside other words it is dictated text with its recording
-  flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
-  waiting.delete(line.id);
-  removePending(line.conversationId, line.id);
-  await box.remove(line.id); // last: a page that ends before here still holds the line
+function warnUnsaved(line: OutboxLine): void {
+  if (here(line)) pushToast({ tone: 'error', title: 'This message could not be saved on this device', body: 'Keep this page open until the message is sent.', conversationId: line.conversationId }, 0);
 }
+
+// A refusal is final even if the storage handoff fails. Keep the line as a recovery copy;
+// on the next round retry only what storage lacks, not the Send or the insertion into the field.
+const returned = new Set<string>();
+const handbacks = box.delivery(async (stored) => {
+  const line = upgrade(stored);
+  if (!line.refused || !here(line)) return 'refused';
+  leave(line); // another page may have heard the refusal: here it still showed as on its way
+  if (!returned.has(line.id) && !draftFor(line.conversationId).peek().returnedIds?.includes(line.id)) giveBack(line);
+  returned.add(line.id);
+  const pieces = await returnPieces(line);
+  if (!here(line)) return 'refused';
+  if (await persistRestoredDraft(line.conversationId) && pieces) {
+    await box.remove(line.id);
+    returned.delete(line.id);
+    void releaseChatFiles(line.attachments).catch(() => undefined);
+  } else warnUnsaved(line);
+  return 'refused';
+}, {
+  // Wait for this session's saved fields to be read before merging, never hold the lock while saving.
+  async list() {
+    const lines = (await withPickedLock(() => box.list())).map(upgrade);
+    const queue = lines.filter((line) => !line.refused);
+    const back: OutboxLine[] = [];
+    for (const line of lines) {
+      if (!line.refused || !here(line)) continue;
+      const next = queue.find((item) => item.returnedIds?.includes(line.id)); // sent again already: that line owns its content
+      if (!next) back.push(line);
+      else if (!releases.has(next.id)) {
+        await box.remove(line.id);
+        returned.delete(line.id);
+      }
+    }
+    return back;
+  },
+  retain: () => true,
+});
 
 /** What became of the lines a queueLine call still waits to hear about. */
 const outcomes = new Map<string, Delivered>();
 /** For a line whose storage write failed: what lets go of its saved recording and draft, once storage holds it or a PC has it. */
 const releases = new Map<string, () => void>();
 
+const here = (stored: OutboxLine | EarlierLine): boolean => ownFiles(upgrade(stored).attachments);
+
+async function hold(line: OutboxLine): Promise<boolean> {
+  try {
+    if (!line.attachments.some((file) => isLocalFile(file.fileId))) return box.put(line);
+    return await withPickedLock(async () => {
+      for (const file of line.attachments) if (isLocalFile(file.fileId)) await saveLocalFile(file.fileId);
+      return box.put(line);
+    });
+  } catch {
+    // Stay sendable here. Never release the draft or recordings on the strength of a dangling chip.
+    box.keepHere(line);
+    return false;
+  }
+}
+
+/** The line as storage has it now; none when another page delivered it or has its refusal. */
+async function still({ id, conversationId }: OutboxLine): Promise<OutboxLine | undefined> {
+  const stored = await box.get(id);
+  const line = stored && upgrade(stored);
+  if (line && !line.refused) return line;
+  leave({ id, conversationId });
+  return undefined;
+}
+
 /** One try of one line (the outbox's loop calls it, so never two of the same line at once). */
 async function tryLine(stored: OutboxLine | EarlierLine): Promise<Delivered> {
-  const line = upgrade(stored);
+  const line = await still(upgrade(stored)); // the lines before it in this round took their time
+  if (!line) return 'refused';
   const outcome = await attempt(line);
   if (outcomes.has(line.id)) outcomes.set(line.id, outcome);
   const release = releases.get(line.id);
-  if (release && (outcome !== 'waiting' || await box.put(stored))) { releases.delete(line.id); release(); } // a line whose write failed tries it again
+  if (outcome === 'refused') releases.delete(line.id); // its recordings are the field's again
+  else if (release && (outcome === 'sent' || await hold(line))) { releases.delete(line.id); release(); } // a line whose write failed tries it again
   return outcome;
 }
 
 async function attempt(line: OutboxLine): Promise<Delivered> {
+  const staged = line.attachments.some((file) => isLocalFile(file.fileId));
+  const connection = session.peek();
+  const ready = () => !staged || (session.peek() === connection && sessionConfirmed() && here(line) && rpc.status.peek() === 'open');
+  if (staged && !here(line)) return 'waiting';
   const known = inList(line.conversationId, line.id);
   if (known && !isSending(known)) { settle(line, known); return 'sent'; }
   mark(line, undefined);
   try {
-    settle(line, await rpc.call('messages.send', await withFiles(line)));
+    if (!ready()) {
+      mark(line, 'waiting');
+      return 'waiting';
+    }
+    const params = await withFiles(line, ready);
+    if (!ready()) return 'waiting';
+    const sent = await rpc.call('messages.send', params);
+    if (!ready()) return 'waiting';
+    settle(line, sent);
     return 'sent';
   } catch (error) {
+    if (!ready()) return 'waiting';
     const sent = inList(line.conversationId, line.id);
     if (sent && !isSending(sent)) { settle(line, sent); return 'sent'; }
-    if (refusal(error)) { await giveBack(line, error); return 'refused'; }
+    if (refusal(error)) {
+      if (!(await still(line))) return 'refused';
+      leave(line);
+      const back = { ...line, refused: notSentText(error) };
+      // An existing durable line needs only the new state (even when its bytes are
+      // unavailable). A line delivered from memory must secure the bytes first.
+      if (!(await (releases.has(line.id) ? hold(back) : box.put(back)))) warnUnsaved(line);
+      await handbacks.run();
+      return 'refused';
+    }
     mark(line, 'waiting'); // a lost answer is no failure: it only keeps its clock (owner 29.11.2026)
     return 'waiting';
   }
 }
 
 /** The lines go to the PC through the outbox's one loop: oldest first, a line without an answer ends the round (the chat keeps their order). */
-const delivery = box.delivery(tryLine);
+const delivery = box.delivery(tryLine, {
+  async list() {
+    const lines = (await box.list()).map(upgrade).filter(here);
+    if (lines.some((line) => line.refused)) await handbacks.run();
+    return lines.filter((line) => !line.refused);
+  },
+  retain: () => true, // settle and handbacks remove entries only after the handoff
+});
 const flush = (): Promise<void> => delivery.run();
 
 /** The last line of each chat still being kept (queueLine). */
@@ -293,21 +337,30 @@ async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob
  * (false: it waits for one, or was refused and is back in the field).
  */
 export async function queueLine(line: OutboxLine, kept?: () => void): Promise<boolean> {
-  waiting.add(line.id);
+  waiting.set(line.id, line);
   show(line);
   outcomes.set(line.id, 'waiting');
   // a chat's lines are kept one after another: a line that reads its recordings from storage is not overtaken by the next Send
   const turn = preparing.get(line.conversationId);
-  const prepared = (async () => { await turn; const chips = await heldOf(line.attachments.filter((file) => !line.held?.[file.fileId])); return box.put(chips ? { ...line, held: { ...line.held, ...chips } } : line); })();
+  const prepared = (async () => {
+    await turn;
+    const chips = await heldOf(line.attachments.filter((file) => !line.held?.[file.fileId]));
+    return hold(chips ? { ...line, held: { ...line.held, ...chips } } : line);
+  })();
   const tail = prepared.then(() => undefined, () => undefined);
   preparing.set(line.conversationId, tail);
   void tail.then(() => { if (preparing.get(line.conversationId) === tail) preparing.delete(line.conversationId); });
   // the saved recording and the saved draft go once storage holds the line – or, when its write failed, once a PC has it (tryLine)
   const release = () => {
-    for (const file of line.attachments) { const key = heldKey(file.fileId); if (key) void takeStore.drop(key); }
-    kept?.();
+    const field = draftFor(line.conversationId).peek().attachments; // a refusal may have been quicker: a chip that is back keeps its recording
+    for (const { fileId } of line.attachments) { const key = heldKey(fileId); if (key && !field.some((file) => file.fileId === fileId)) void takeStore.drop(key); }
+    if (here(line)) kept?.();
   };
-  if (await prepared) release(); else releases.set(line.id, release);
+  if (await prepared) release();
+  else {
+    releases.set(line.id, release);
+    warnUnsaved(line);
+  }
   await flush();
   const outcome = outcomes.get(line.id);
   outcomes.delete(line.id);
@@ -323,14 +376,33 @@ export function startChatOutbox(): void {
   delivery.start();
   startDraftSaves();
   rpc.on('message.created', (message) => {
-    if (waiting.has(message.id)) void box.get(message.id).then((stored) => { if (stored) settle(upgrade(stored), message); else waiting.delete(message.id); });
+    const line = waiting.get(message.id);
+    if (line && here(line)) settle(line, message);
+    else waiting.delete(message.id);
   });
-  void box.list().then((lines) => {
-    for (const stored of lines) {
-      const line = upgrade(stored);
-      waiting.add(line.id);
-      if (!outcomes.has(line.id)) show({ ...line, attachments: line.attachments });
+  // The offline copy may arrive after startup. Reconcile again when the device or person changes.
+  let previous: string | undefined;
+  session.subscribe(() => {
+    const current = pickedScope();
+    if (previous === current) return;
+    previous = current;
+    returned.clear();
+    void restoreLines();
+  });
+}
+
+async function restoreLines(): Promise<void> {
+  const lines = await box.list();
+  for (const stored of lines) {
+    const line = upgrade(stored);
+    if (!here(line)) {
+      leave(line);
+      continue;
     }
-    if (lines.length && rpc.status.peek() === 'open') void flush();
-  });
+    if (line.refused) continue;
+    waiting.set(line.id, line);
+    if (!outcomes.has(line.id)) show({ ...line, attachments: line.attachments });
+  }
+  if (lines.length && rpc.status.peek() === 'open') void flush();
+  else if (lines.some((line) => upgrade(line).refused)) await handbacks.run();
 }

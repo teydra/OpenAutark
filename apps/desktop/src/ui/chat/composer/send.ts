@@ -16,7 +16,7 @@
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
-import { clearSent, draftFor, emptyDraft, type SendLevel } from './draft.ts';
+import { clearSent, draftFor, emptyDraft, savedRevisions, type SendLevel } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
 import { renameTakes, takesToSend } from './draft-takes.ts';
@@ -45,10 +45,11 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const { files, held, names } = takesToSend(conversationId, fitting);
   const sentMarks = renameTakes(fitting, names);
   const marks = renameTakes(saved.marks, names); // a refused line comes back with its takes
+  const draftRevisions = savedRevisions(conversationId);
   const empty = emptyDraft(conversationId);
   return queueLine({
     ...saved, ...(marks ? { marks } : {}), attachments: [...saved.attachments, ...files],
-    id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
+    id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level, draftRevisions,
     ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
     ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
   }, () => clearSent(conversationId, empty));

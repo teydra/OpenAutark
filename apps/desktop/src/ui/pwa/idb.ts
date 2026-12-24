@@ -61,6 +61,16 @@ export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
 }
 
+/** All of them or none; a change without a value deletes its key. */
+export function idbBatch(changes: readonly { key: string; value?: unknown }[]): Promise<void> {
+  return write((store) => {
+    for (const { key, value } of changes) {
+      if (value === undefined) store.delete(key);
+      else store.put(value, key);
+    }
+  });
+}
+
 /**
  * Every entry under `prefix` as [key, value]. getAll/getAllKeys read the whole range in one step: a cursor pass needs one
  * round trip per row, which on a phone with thousands of stored chat lines is what keeps the chat empty at start (16.12.2026).
