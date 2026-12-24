@@ -110,14 +110,15 @@ const heard = new WeakMap<object, string>();
 /**
  * A person's open app shows the company's name and logo and their own name and picture from their settings view. When
  * that view is another one than this connection last heard, it gets the new one – so the owner's other settings tell a
- * member nothing, not even that something moved. The first look (as the connection opens) only remembers; one that does
- * not listen to 'system' yet hears it as soon as it does.
+ * member nothing, not even that something moved: also their time zone, which is in the view, is no news of its own. The
+ * first look (as the connection opens) only remembers; one that does not listen to 'system' yet hears it as soon as it does.
  */
 export function ownSettingsNews(s: Services, client: { scope: ClientScope; topics: ReadonlySet<Topic> }): Replacement | undefined {
   const person = client.scope.kind === 'person' ? personOf(s, client.scope.personId) : undefined;
   if (!person || !s.settings) return undefined;
   const data = personSettings(s.settings.get(), person);
-  const now = JSON.stringify(data.profile);
+  const { timezone: _zone, ...shown } = data.profile;
+  const now = JSON.stringify(shown);
   const before = heard.get(client);
   if (before === now || (before !== undefined && !client.topics.has('system'))) return undefined;
   heard.set(client, now);

@@ -152,10 +152,11 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
 /**
  * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
  * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
- * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
- * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced. `zone`: my
- * person's time zone, from their PC that accepted this one (join-zone.ts). My name comes first: with it the values my person
- * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
+ * that is set stays here (it is the person's or the company's own; on a PC that is only their seat the company's follows,
+ * company-card.ts); an empty name, or the folder name an older sender put there, changes nothing. An older "company-3" left
+ * in profile.company counts as no name and is replaced. `zone`: my person's time zone, from their PC that accepted this one
+ * (join-zone.ts). My name comes first: with it the values my person has in another company of this PC hold
+ * (settings/shared-values.ts), and a zone picked there stays.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
   s.settings.latest?.(); // a name or zone set a moment ago counts

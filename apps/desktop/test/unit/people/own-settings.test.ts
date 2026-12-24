@@ -43,8 +43,10 @@ test("the owner's other settings tell a person nothing, not even that something 
   await listen(ben.client, 'system');
   await r.owner.call('settings.update', { profile: { name: 'Olga Owner', notes: 'short lines' } });
   await r.owner.call('settings.update', { profile: { avatarFileId: PICTURE } });
+  await r.owner.call('settings.update', { profile: { timezone: 'Pacific/Auckland' } });
   await settle();
-  assert.deepEqual(news(ben.client), []);
+  assert.equal(r.services.settings!.get().profile.timezone, 'Pacific/Auckland', 'the zone did move');
+  assert.deepEqual(news(ben.client), [], 'their zone is no news either');
 });
 
 test("a person's new name and picture reach every open app of theirs, and nobody else's settings", async (t) => {
