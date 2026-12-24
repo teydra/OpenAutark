@@ -332,7 +332,7 @@ train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...
     echo "::warning title=Half a training::$(cat out/half)"
     [ $SECONDS -ge "$END" ]; exit # only the time limit is no fault
   fi ;;
-still) # still <train|choose> [coughvid]: still sounds without the words (still.py). train: rows for a training; choose: rows of other people's, and the same as raw/ to count wrong hits an hour. coughvid: 2.3 GB more from Zenodo, which can take very long
+still) # still <train|choose> [coughvid|<times>]: still sounds without the words (still.py). train: rows for a training; choose: rows of other people's, and the same as raw/ to count wrong hits an hour: 8 hours, or so many times that, each sound beginning with the same hours. coughvid: 2.3 GB more from Zenodo, which can take very long
   space; PART=$2; venv plain numpy scipy soundfile; go plain still.py try > try.txt || { cat try.txt; exit 1; }; lap tried
   sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null
   mkdir -p down/fsd down/wav down/cv pools; fetch base sound; rm -f sound/{talk,music}-*; lap base there
@@ -351,7 +351,8 @@ still) # still <train|choose> [coughvid]: still sounds without the words (still.
     for k in breath:4 handling:2 hiss:3 cough:2 room:2 event:2; do for ((i = 1; i <= ${k#*:}; i++)); do echo "${k%:*} $i"; done; done |
       xargs -P 4 -L 1 bash -c 'set -e; go plain still.py train "$W/pools" "$W/sound" "$1" "$2" 3400 "$W/out/train"' _
   else
-    printf '%s\n' 'breath 2' 'hiss 1.5' 'handling 1.5' 'room 1' 'cough 1' 'event 1' | xargs -P 4 -L 1 bash -c 'set -e; go plain still.py choose "$W/pools" "$W/sound" "$1" "$2" "$W/out"' _
+    # more than the 8 hours: one kind after the other, because still.py holds all of a kind in memory
+    awk -v t="${3:-1}" '{ print $1, $2 * t }' <<< $'breath 2\nhiss 1.5\nhandling 1.5\nroom 1\ncough 1\nevent 1' | xargs -P "$([ -n "${3:-}" ] && echo 1 || echo 4)" -L 1 bash -c 'set -e; go plain still.py choose "$W/pools" "$W/sound" "$1" "$2" "$W/out"' _
   fi; lap made; du -sh out/*; ls -la out/* ;;
 quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...] [tops:<artifacts of limits or measure, + between>]: wrong hits an hour on still sounds, of the net in the app on main and of others, by the app's own Java on main. With tops: each of the others also as INT8, <name>.8, at the sizes that choice found for it (the names have to be the same)
   space; venv plain numpy scipy; shift; fetch "$1" given; shift; mkdir -p nets scores main
