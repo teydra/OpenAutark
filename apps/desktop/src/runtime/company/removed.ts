@@ -43,19 +43,21 @@ export class Removed {
   private kept(): Removal[] {
     const { s: { numbers }, company, mergedAway } = this.deps;
     const pcs = new Set(numbers?.devices({ withRemoved: true }).filter((entry) => entry.kind === 'pc').map((entry) => entry.key));
-    return company.state.removals().filter((entry) => pcs.has(entry.key) && !mergedAway?.(entry.key));
+    return company.state.said().filter((entry) => pcs.has(entry.key) && !mergedAway?.(entry.key));
   }
+
+  private keptOf(key: string): Removal | undefined { return this.kept().find((entry) => entry.key === key); }
 
   /** What the PC with this key hears about its removal. */
   private about(key: string): PassedOn | undefined {
-    const removal = this.kept().find((entry) => entry.key === key);
+    const removal = this.keptOf(key);
     return removal && this.deps.company.passedOn(removal);
   }
 
-  /** What goes to a PC over its link right before that ends here. */
+  /** What goes to a PC over its link right before that ends here, with whose word it is (state.ts RemovalWord): it may know that one to be out. */
   lastWord(key: string): { method: string; params: unknown } | undefined {
-    const said = this.about(key);
-    return said && { method: STATE_METHOD, params: { removed: [said.removed], ...(said.vouched ? { vouched: [said.vouched] } : {}) } };
+    const [removal, said] = [this.keptOf(key), this.about(key)];
+    return removal && said && { method: STATE_METHOD, params: { removed: [said.removed], ...(said.vouched ? { vouched: [said.vouched] } : {}), words: [this.deps.company.state.wordFor(removal)] } };
   }
 
   /** What a refused dial of the device that claims `key` is told; undefined: nothing (`app`: the version its hello names). */
