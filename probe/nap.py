@@ -178,7 +178,11 @@ def next_look():
 # ---------------------------------------------------------------- the room: steady noise, one voice, and an ear that says when it really sounded
 def endless(level):
     path = '/tmp/noise.raw'
-    room = fixture('hiss')
+    # The whole 1.51 s fixture is a surge, not room tone: on every loop it keeps
+    # SoundGate.stirs() true again (six starting phases, 36 s). At the same level
+    # this steady middle has no stir after 1.1 s. Use the same bed for every job.
+    room = fixture('hiss')[9600:16000]
+    assert len(room) == 6400
     part = (room * (level / np.sqrt(np.mean(room ** 2)))).astype('<i2').tobytes()
     with open(path, 'wb') as out:
         for _ in range(1 + RATE * 3600 // len(room)):

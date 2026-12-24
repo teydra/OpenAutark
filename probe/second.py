@@ -46,18 +46,20 @@ def clip_of(take):
     return CLIPS[take]
 
 
-def call(take, at=None):
+def call(take, at=None, drift=0):
     path, long = clip_of(take)
-    began, ended = play(path, at)
-    return dict(take=take, began=began, ended=ended, loud=sounded(began, ended))
+    # play() and the room monitor use the initial offset. Convert only at their boundary.
+    began, ended = play(path, None if at is None else at - drift)
+    return dict(take=take, began=began + drift, ended=ended + drift, loud=sounded(began, ended), drift=drift)
 
 
 def judge(*calls):
     """Leaves the phone alone until nothing can change any more, then: heard or not, and does it count?"""
-    while now() < calls[-1]['ended'] + rules.AROUND + 0.6:
+    drift = calls[-1]['drift']
+    while now() + drift < calls[-1]['ended'] + rules.AROUND + 0.6:
         pause(0.1)
     poll()
-    mic, blocks = rules.opened(lines_of('bridge.txt')), rules.handed(lines_of('handed.txt'), clock())
+    mic, blocks = rules.opened(lines_of('bridge.txt')), rules.handed(lines_of('handed.txt'), clock() + drift)
     for i, c in enumerate(calls):
         until = calls[i + 1]['began'] if i + 1 < len(calls) else 1e12
         hits = logged('the words were heard', c['began'], min(c['ended'] + ANSWER, until + 0.2))
@@ -529,7 +531,7 @@ def repeats():
     control_calls([0, 1, 2, 3, 4])
     # The first call has to end before the next look. Choose once from the proven clips;
     # six gaps and three voices in lockstep used to give every gap the same voice three times.
-    # Prefer the same speakers as run 51640201493 (all three expected hits there were voice 4).
+    # The indices match run 51640201493; the recordings are different. Each is its own control.
     takes = [t for t in (0, 3, 4, 1, 2) if t in SURE and clip_of(t)[1] <= 1.25][:3]
     keep(repeat_voices=takes)
     if not takes:
@@ -589,54 +591,86 @@ def repeats():
         'WRONG' if wrong else 'right' if all(b == 3 for _, b in count.values()) else 'void')
 
 
+def key_wake(way, cursor):
+    """Only a new Android wake of the requested kind. Its clock can be behind even a fresh host estimate."""
+    key, reason = (224, 'WAKE_REASON_WAKE_KEY') if way == 'screen key' else (26, 'WAKE_REASON_POWER_BUTTON')
+    press(key)
+    end = now() + 5
+    while now() < end:
+        for at, tag, text in LOG[cursor:]:
+            cursor += 1
+            if tag == 'PowerManagerService' and text.startswith('Waking up ') and re.search(rf'\breason={reason}\b', text):
+                return at, text
+        pause(0.004)
+    return None
+
+
 def after_waking():
     control_calls([0, 1, 2, 3, 4])
-    todo = [(way, shift, n, 1) for n in range(3) for shift in (0.3, 1.0) for way in ('screen key', 'power button', 'tilt')]
-    count, turn, tilts = {}, 0, 0
+    cells = [(way, shift) for shift in (0.3, 1.0) for way in ('screen key', 'power button', 'tilt')]
+    todo = [(way, shift, i // len(cells), SURE[i % len(SURE)], 1)
+            for i, (way, shift) in enumerate(cells * 3)]
+    count = {f'{way} {shift} s': [0, 0] for way, shift in cells}
+    timing = {k: [0, 0] for k in ('early', 'within 50 ms', 'late')}
+    tilts = 0
     since = soon()
     fresh_one = True
     while todo:
-        way, shift, n, tries = todo.pop(0)
-        point, planned = f'2 {way}, {shift} s, no. {n + 1}', f'words begin {shift} s after the {way}, between two looks: heard'
+        way, shift, n, take, tries = todo.pop(0)
+        point = f'2 {way}, {shift} s, no. {n + 1}, voice {take}, try {tries}'
+        planned = f'words begin {shift} s after the {way}, between two looks: heard'
         if not fits(130):
             row(point, planned, 'no time left for it', '', 'void'); continue
         if not fresh_one:
             since = renewed()
         fresh_one = False
         in_nap(f'nap before {way}', since)
-        calm(); look, _ = next_look(); take = SURE[turn % len(SURE)]; turn += 1; clip_of(take)
-        # `input` needs some tenths of a second itself: sent early enough, it still falls between two looks
-        while now() < look + 1.9:
+        calm(); clip_of(take)
+        trip, off = offset()
+        drift = off - clock()
+        look, _ = next_look()
+        # 'input' needs some tenths of a second itself: sent early enough, it still falls between two looks
+        while now() + drift < look + 1.9:
             pause(0.02)
-        sent = now()
+        sent, cursor = now() + drift, len(LOG)
         if way == 'tilt':
             emu('sensor', 'set', 'acceleration', ('3:9:2', '-3:8:-4')[tilts % 2]); tilts += 1
-            woke = (now(), 'the sensor was set')
+            woke = (now() + drift, 'acceleration command returned')
         else:
-            press(224 if way == 'screen key' else 26)
-            woke = quickly('Waking up', sent, 5)
+            woke = key_wake(way, cursor)
+        stamp = f'{point}: sent estimate {sent:.3f}, drift {drift:+.3f} s, trip {trip:.3f} s'
         if not woke:
-            row(point, planned, 'Android did not wake', '', 'void')
+            note(f'{stamp}, no matching wake: {[text for _, tag, text in LOG[cursor:] if tag == "PowerManagerService"]}')
+            row(point, planned, 'no matching Android wake logged within 5 s; not played', stamp, 'void')
             if tries < 3:
-                todo.append((way, shift, n, tries + 1))
+                todo.append((way, shift, n, take, tries + 1))
             continue
-        c = call(take, woke[0] + shift); judge(c)
-        over = logged('nap over', sent); opened = next((r[0] for r in recordings(sent) if r[0] >= sent), None)
-        real = c['began'] - woke[0]
-        asleep = not any(a <= woke[0] <= (b or 1e12) for a, b in recordings(sent - 7))
+        at = woke[0]
+        c = call(take, at + shift, drift); judge(c)
+        over = next(((t, text) for t, tag, text in LOG[cursor:] if tag == 'autark' and t >= at and 'nap over' in text), None)
+        recs = recordings(at)
+        opened = next((a for a, _ in recs if a >= at), None)
+        note(f'{stamp}, trigger {show(woke)}, nap over {show(over)}, recording {opened}')
+        real = c['began'] - at
+        band = 'early' if real < shift - 0.05 else 'late' if real > shift + 0.05 else 'within 50 ms'
+        asleep = not any(a <= at <= (b or 1e12) for a, b in recs)
         void = c['void'] or (f'the words began {real:.2f} s after it, not {shift}' if abs(real - shift) > 0.25 else None) or (None if asleep else 'a look was running just then')
-        happened = f'said {real:.2f} s after it, the microphone open {opened - woke[0]:+.2f} s after it: ' if opened else f'said {real:.2f} s after it, no recording began: '
+        happened = f'said {real:.3f} s after it ({band}), ' + (f'the microphone open {opened - at:+.3f} s after it: ' if opened else 'no recording began: ')
         happened += outcome(c) if c['void'] or not void else f'{outcome(c)}; does not count: {void}'
         result = 'void' if void else 'right' if c['line'] else 'WRONG'
         if result == 'WRONG':
-            calm(); proof = call(take); judge(proof); happened += f'. The same voice a little later: {outcome(proof)}'
-        row(point, planned, happened, show(c['line']) or show(over[0] if over else None), result)
+            calm(); proof = call(take, drift=drift); judge(proof); happened += f'. The same voice a little later: {outcome(proof)}'
+        row(point, planned, happened, show(c['line']) or show(over) or show(woke), result)
         if result != 'void':
-            one = count.setdefault(f'{way} {shift} s', [0, 0]); one[0] += bool(c['line']); one[1] += 1; keep(after_waking=count)
+            for one in (count[f'{way} {shift} s'], timing[band]):
+                one[0] += bool(c['line']); one[1] += 1
+            keep(after_waking=count, wake_timing=timing)
         elif tries < 3:
-            todo.append((way, shift, n, tries + 1))
-    row('2 in all', 'every call right after waking is heard', 'heard after ' + ', '.join(f'{k}: {a} of {b}' for k, (a, b) in count.items()), 'the rows above',
-        'void' if len(count) < 6 else 'right' if all(a == b for a, b in count.values()) else 'WRONG')
+            todo.append((way, shift, n, take, tries + 1))
+    summary = 'heard after ' + ', '.join(f'{k}: {a} of {b}' for k, (a, b) in count.items())
+    summary += '; by actual timing: ' + ', '.join(f'{k}: {a} of {b}' for k, (a, b) in timing.items())
+    row('2 in all', 'three calls per action and delay, every call heard', summary, 'the rows above',
+        'WRONG' if any(a < b for a, b in count.values()) else 'right' if all(b == 3 for _, b in count.values()) else 'void')
 
 
 # ---------------------------------------------------------------- E6, point 8: a sound or a small movement keeps it fully awake for 10 minutes, not 30

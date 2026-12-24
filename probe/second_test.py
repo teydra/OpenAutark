@@ -162,14 +162,21 @@ def run(job, result=None, played=None, **ill):
         return None
 
     def next_look():
+        if ill.get('stale_wake'):
+            # Already in the buffer, even with a stamp later than the next trigger.
+            p.log.append((p.t + 12, 'PowerManagerService', 'Waking up from Asleep (reason=WAKE_REASON_WAKE_KEY)'))
         at = [r[0] for r in recordings(p.t - 45) if (r[1] or p.t) - r[0] < 8][-1]
         while at < p.t + 3:
             at += 5
         return at, 5
 
+    def skew():
+        return ill.get('skew', 0) if p.soon else 0
+
     def play(path, at=None):
         if at is not None:
-            pause(max(0, at - 0.1 - p.t))
+            delay = ill.get('delays', {}).get(len(played) + 1, 0) if played is not None else 0
+            pause(max(0, at - skew() + delay - 0.1 - p.t))
         pause(0.1); began = p.t; p.sounds.append([began, began + 1.0, 'new']); pause(1.3)
         if job == 'E2' and played is not None and 'stopped' in p.ill:
             played.append((path, began - p.ill['stopped']))
@@ -177,13 +184,13 @@ def run(job, result=None, played=None, **ill):
             played.append((path, began))
             if len(played) == p.ill.get('spoil'):
                 p.faults.append((began, 'error'))
-        return began, began + 1.0
+        return began + skew(), began + 1.0 + skew()
 
     def lines_of(name):
         if name == 'bridge.txt':
             return [f'x phone {t:.3f} {word}' for a, b in p.recs for t, word in ((a, 'OPEN'), (b, 'SHUT')) if t]
         if name == 'handed.txt':
-            return [] if p.ill.get('starved') else [f'blocks 1 {a + i * 0.02 + 0.01:.3f}' for a, b, _ in p.sounds for i in range(-5, 60)]
+            return [] if p.ill.get('starved') else [f'blocks 1 {a + skew() + i * 0.02 + 0.01:.3f}' for a, b, _ in p.sounds for i in range(-5, 60)]
         if p.ill.get('no_samples'):
             return []
         out, t = [], p.lock
@@ -210,10 +217,28 @@ def run(job, result=None, played=None, **ill):
         return ''
 
     def woken(way):
-        if way != 'tilt':
-            p.say('Waking up from Asleep')
         if not p.ill.get('sleeps_on'):
-            p.wakes = True; p.then(0.1 if way != 'tilt' else 0.3, lambda: p.over('the phone is not alone'))
+            p.wakes = True; p.then(ill.get('opens_after', 0.1) if way != 'tilt' else 0.3, lambda: p.over('the phone is not alone'))
+
+    screen = 0
+
+    def press(key):
+        nonlocal screen
+        screen += key == 224
+        reason = 'WAKE_REASON_WAKE_KEY' if key == 224 else 'WAKE_REASON_POWER_BUTTON'
+        line = f'Waking up from Asleep (uid=1000, reason={reason}, details=android.policy:KEY)...'
+        if key == 224 and screen in ill.get('missing', ()):
+            p.say(line)  # right words, wrong tag
+            p.log.append((p.t, 'PowerManagerService', line.replace(reason, 'WAKE_REASON_POWER_BUTTON')))
+            return
+
+        def wake():
+            p.log.append((p.t, 'PowerManagerService', line))
+            woken('key')
+        if ill.get('fast_key'):
+            wake()
+        else:
+            p.then(0.5, wake)
 
     def emu(*args):
         pause(0.1)
@@ -267,11 +292,11 @@ def run(job, result=None, played=None, **ill):
             p.say('TestStep key: begins'); p.then(1, lambda: p.say('TestStep key: done {}')); p.then(p.ill.get('agent_after', 2), lambda: p.over('the phone is not alone'))
 
     said = []
-    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=(result if result is not None else {}).update, sh=sh, emu=emu, poll=poll, LOG=p.log,
+    tools = dict(now=lambda: p.t + skew(), pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=(result if result is not None else {}).update, sh=sh, emu=emu, poll=poll, LOG=p.log,
                  recordings=recordings, logged=logged, wait=wait, ours=lambda *a: [], monitor=lambda: ['com.android.shell records'], rested=rested, renewed=renewed,
                  words=lambda take: (take, ill.get('lengths', {}).get(take, 1.0)), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
                  sounded=lambda a, b: True, lines_of=lines_of, lines_at=lines_of, clock=lambda: 0.0, sampler=lambda name: lambda: None, recorder=recorder, step=step,
-                 hum=hum, press=lambda key: p.then(0.5, lambda: woken('key')), quickly=lambda a, b, c: wait(a, b, c, TICK))
+                 hum=hum, press=press, offset=lambda: (0.008, -skew() + ill.get('residual', 0)))
     s.load(tools); s.END[0] = 1000 + s.LIMIT
     pause(4); renewed(); pause(6); s.run(job)
     rows = s.rules.ROWS
@@ -351,6 +376,27 @@ rows, n, m, said = run('E2', no_appops=True)
 check(f'E2, Android does not take the refusal: {n}', of(rows, '6', 'void') and not n['WRONG'], rows, said)
 rows, n, m, said = run('E4', sleeps_on=True)
 check(f'E4, the nap goes on although somebody woke the phone: {n}, {m:.1f} min', n['WRONG'] > 6, rows, said)
+result, played = {}, []
+rows, n, m, said = run('E4', result=result, played=played, stale_wake=True, fast_key=True, skew=0.132, residual=0.032, opens_after=0.02)
+check('E4, fresh key precedes even corrected send time; nap over and recording also precede it',
+      len(played) == 18 and n['right'] == 19 and result['wake_timing']['within 50 ms'] == [18, 18]
+      and sum('trigger ' in x and 'Waking up' in x and 'Hey Autark: nap over' in x for x in said) == 12
+      and sum('the microphone open +0.020 s' in r[2] for r in rows) == 12, rows, said)
+result, played = {}, []
+rows, n, m, said = run('E4', result=result, played=played, stale_wake=True, missing=(1, 7, 8))
+check('E4, stale, wrong-tag and wrong-reason wakes never prompt a play; six partial cells do not pass',
+      len(played) == 17 and result['after_waking']['screen key 0.3 s'] == [2, 2]
+      and of(rows, '2 in all', 'void'), rows, said)
+played = []
+rows, n, m, said = run('E4', played=played, missing=range(1, 20), deaf=lambda p: p.soon)
+check('E4, an entire missing action cannot hide a valid miss',
+      len(played) == 12 and of(rows, '2 power button', 'WRONG') and of(rows, '2 in all', 'WRONG'), rows, said)
+result, played = {}, []
+rows, n, m, said = run('E4', result=result, played=played, delays={1: -0.14, 2: 0.14}, spoil=3, deaf=lambda p: p.soon and len(p.sounds) == 6)
+check('E4, early miss stays wrong, late hit distinct, HAL veto retried with same voice',
+      result['wake_timing'] == {'early': [0, 1], 'within 50 ms': [16, 16], 'late': [1, 1]}
+      and of(rows, '2 in all', 'WRONG') and len(played) == 19 and played[2][0] == played[-1][0]
+      and n['void'] == 1, rows, said)
 # E3: the same three short control clips as run 51640201493. Inspect actual plays, not just row labels.
 result, played = {}, []
 rows, n, m, said = run('E3', result=result, played=played, lengths={1: 1.4, 2: 1.5})
