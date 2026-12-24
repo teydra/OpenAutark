@@ -71,11 +71,11 @@ export function documentFile(encrypted = false): Bytes {
   put(2, 200, join(num(first.length + rest.length - 2), num(first.length + rest.length), word(1)));
   put(3, 220, join(num(0), num(note.length - 1), num(note.length)));
   for (const [index, page] of [[12, 6], [13, 7]]) {
-    put(index, page * 8, join(num(2048), num(2048 + first.length), num(page)));
+    put(index, page * 12, join(num(2048), num(2048 + first.length), num(page)));
     const at = page * 512;
     main.set(join(num(2048), num(2048 + first.length), Uint8Array.of(100)), at);
     main[at + 511] = 1;
-    main.set(page === 6 ? Uint8Array.of(7, 0x35, 8, 1, 0x43, 0x4a, 36, 0) : Uint8Array.of(1, 1, 0), at + 200);
+    main.set(page === 6 ? Uint8Array.of(7, 0x35, 8, 1, 0x43, 0x4a, 36, 0) : Uint8Array.of(0, 1, 1, 0), at + 200);
   }
   return packed(folder({ WordDocument: main, '1Table': table }));
 }

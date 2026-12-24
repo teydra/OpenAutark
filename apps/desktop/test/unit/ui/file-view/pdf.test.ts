@@ -110,7 +110,10 @@ async function read<T>(name: string, use: (pdf: PDFDocumentProxy) => Promise<T>)
 }
 const words = async (pdf: PDFDocumentProxy, number: number) => (await (await pdf.getPage(number)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
 
-test('a 300 dpi scan draws; a 600 dpi scan fails the page rather than showing blank paper, also on a redraw', async () => {
+// Outside a browser pdf.js draws with its optional native canvas; a PC whose policy blocks that file cannot draw here.
+const noCanvas = await import('@napi-rs/canvas').then(() => false as const, () => 'pdf.js has no canvas on this machine');
+
+test('a 300 dpi scan draws; a 600 dpi scan fails the page rather than showing blank paper, also on a redraw', { skip: noCanvas }, async () => {
   await read('scans.pdf', async (pdf) => {
     const draw = async (number: number) => {
       const page = await pdf.getPage(number);

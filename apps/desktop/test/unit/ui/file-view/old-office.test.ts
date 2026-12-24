@@ -122,3 +122,14 @@ test('a second DIFAT page, and cycles or impossible sizes in each kind of chain'
     data.setUint32(at, saved, true);
   }
 });
+
+test('empty styled mail falls back to the plain message', async () => {
+  const page = await parse(packed(folder({
+    '__properties_version1.0': blank(32),
+    '__substg1.0_10130102': new TextEncoder().encode('<style>body{color:red}</style><p>&nbsp;</p>'),
+    '__substg1.0_1000001E': new TextEncoder().encode('The earlier train'),
+  })));
+  assert(page.kind === 'mail');
+  assert.equal(page.mail.html, null);
+  assert.equal(page.mail.text, 'The earlier train');
+});
