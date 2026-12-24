@@ -14,8 +14,7 @@ import { DRAIN_MS, GRACE_MS, HELD_MS, QUIET_MS, SPACE_MS, type DirectLink, type 
 import { waysTo } from '../../../src/runtime/devices/reach.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { LINK_DROPPED, type RpcPeer } from '../../../src/runtime/devices/rpc-peer.ts';
-import { socketPair } from './socket-pair.ts';
-import { idOf, linkedBoth, linkedPair, nodes, settle, statusOf, until, waiting, type Node } from './mesh-nodes.ts';
+import { idOf, linkedBoth, linkedPair, nodes, settle, statusOf, tunnelTo, until, waiting, type Node } from './mesh-nodes.ts';
 
 /** What the mesh keeps to itself and these tests look at, replace or play. */
 interface Inner {
@@ -45,12 +44,7 @@ function recordingLog(): { log: Logger; lines: Line[]; of(text: string, about: N
 /** Every way between the two but `home`'s own address is the tunnel; returns the tunnels opened so far (their dialer's ends). */
 function tunnelBetween(home: Node, away: Node): SocketLike[] {
   const opened: SocketLike[] = [];
-  const to = (other: Node) => async () => {
-    const [mine, theirs] = socketPair();
-    opened.push(mine);
-    void other.mesh.accept(theirs, undefined, 'tunnel').catch(() => undefined);
-    return mine;
-  };
+  const to = (other: Node) => async () => { const mine = tunnelTo(other); opened.push(mine); return mine; };
   home.mesh.setMeeting({ addresses: () => [], tunnel: to(away) });
   away.mesh.setMeeting({ addresses: () => [], tunnel: to(home) });
   return opened;
@@ -102,11 +96,8 @@ function older(node: Node): void {
 
 /** A tunnel from `from` arrives although a link is up (it was dialed before, or that PC lost its end). */
 async function tunnelArrives(from: Node, to: Node): Promise<void> {
-  const [mine, theirs] = socketPair();
-  const accepted = to.mesh.accept(theirs, undefined, 'tunnel').catch(() => undefined);
-  const channel = await connectSecure(mine, inner(from).signer(), to.identity.fingerprint);
+  const channel = await connectSecure(tunnelTo(to), inner(from).signer(), to.identity.fingerprint);
   inner(from).attach(idOf(to), inner(from).peerOf(idOf(to), channel), idOf(from), 'tunnel');
-  await accepted;
   await settle();
 }
 
@@ -191,7 +182,7 @@ test('16.1.4: new addresses from the other PC start the tries over, and one of t
   home.down = false;
   nodes.set('http://10.0.0.9:47811', home);
   home.mesh.updateSelf({ addresses: ['http://10.0.0.9:47811'] });
-  await settle();
+  await until(() => fresh.length > 0, 'the new addresses');
   assert.ok(away.timers.delays.at(-1)! <= 2_000, `the next try comes at once, not after the ${away.timers.delays.at(-2)} ms of the last pause`);
   assert.deepEqual(fresh, [idOf(home)], 'its WebRTC way may be tried again too');
   await moves(home, away);

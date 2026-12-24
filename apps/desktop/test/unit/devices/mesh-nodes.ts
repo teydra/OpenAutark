@@ -55,6 +55,14 @@ function asSentBy(node: () => Node | undefined, socket: SocketLike): SocketLike 
   };
 }
 
+/** A way to `other` that is no dial (the meeting server's tunnel), its end here: `settle` waits for its frames and its handshake too. */
+export function tunnelTo(other: Node): SocketLike {
+  const [mine, theirs] = socketPair().map((socket) => asSentBy(() => undefined, socket)) as [SocketLike, SocketLike];
+  traffic.handshakes++;
+  void other.mesh.accept(theirs, undefined, 'tunnel').catch(() => undefined).finally(() => { traffic.handshakes--; });
+  return mine;
+}
+
 /** Every PC of the current test by the addresses that reach it. */
 export const nodes = new Map<string, Node>();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
