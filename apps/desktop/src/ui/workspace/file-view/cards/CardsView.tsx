@@ -19,7 +19,8 @@ function Card({ entry, calendar }: { entry: Entry; calendar: ReturnType<typeof d
       <header class="cards-head">
         {photo && !broken && <BlobImage blob={photo} class="cards-photo" onError={() => setBroken(true)} />}
         <div>
-          <div class="cards-kind">{kind}{status && <strong> · {status}</strong>}</div>
+          {/* without a name of its own the entry is called by its kind, and that is said once */}
+          <div class="cards-kind">{title !== kind && kind}{status && <strong>{title !== kind && ' · '}{status}</strong>}</div>
           <h2>{title}</h2>
           {subtitle && <div>{subtitle}</div>}
           {broken && <div>The photo could not be read.</div>}

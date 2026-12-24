@@ -33,5 +33,12 @@ export function files() {
     sample('Directory.vcf', Array.from({ length: 3000 }, (_, i) =>
       'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Desk ' + (i + 1) + '\r\nEMAIL:desk' + (i + 1) + '@example.invalid\r\nEND:VCARD')),
     sample('Incomplete.vcf', ['BEGIN:VCARD', 'FN:No end']),
+    // a clock that differs from Vienna's, one nobody knows, and a night
+    sample('London call.ics', [
+      'BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'SUMMARY:Call with the London office', 'DTSTART;TZID=GMT Standard Time:20261202T100000',
+      'DTEND;TZID=GMT Standard Time:20261202T110000', 'END:VEVENT',
+      'BEGIN:VEVENT', 'SUMMARY:Landing', 'DTSTART;TZID=Moon:20261202T120000', 'END:VEVENT',
+      'BEGIN:VFREEBUSY', 'FREEBUSY:20261202T223000Z/20261203T003000Z,20261204T080000Z/PT2H', 'END:VFREEBUSY', 'END:VCALENDAR',
+    ]),
   ];
 }

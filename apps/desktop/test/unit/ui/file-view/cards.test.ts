@@ -19,7 +19,7 @@ test('a folded invitation shows both clocks, people, place, notes and the weekly
   const [event] = cards(examples[0].bytes);
   assert.equal(event.title, 'Choir rehearsal');
   const row = (label: string) => event.rows.find((r) => r.label === label)!;
-  assert.match(row('Starts').text, /16:00 · UTC\n.*18:00 · W. Europe Standard Time/);
+  assert.match(row('Starts').text, /^Tuesday.*16:00 · UTC\n.*18:00 · W. Europe Standard Time$/);
   assert.match(row('Ends').text, /17:30 · UTC\n.*19:30 · Europe\/Berlin/);
   assert.equal(row('Location').text, 'Room 7, East wing');
   assert.equal(row('Repeats').text, 'Every week on Tuesday · 8 occurrences');
@@ -51,7 +51,7 @@ test('the last whole day is before the end date, and an alarm does not become a 
   assert.match(event.rows[0].text, /31 July 2026 – .*1 August 2026/);
   assert.equal(task.kind, 'Task');
   assert.match(task.rows[0].text, /2 August 2026.*14:30$/);
-  assert.match(cards(examples[3].bytes)[0].rows[0].text, /09:00 · UTC – .*10:00 · UTC/);
+  assert.equal(cards(examples[3].bytes)[0].rows[0].text, 'Wednesday, 2 December 2026, 09:00–10:00');
   assert.equal(read('BEGIN:VCALENDAR\nMETHOD:CANCEL\nBEGIN:VEVENT\nSUMMARY:Cancelled\nEND:VEVENT\nEND:VCALENDAR')[0].status, 'Cancelled');
 });
 
@@ -59,9 +59,31 @@ test('unknown and skipped times stay as written, the first repeated hour wins, a
   assert.match(calendar.when('20260401T120000', 'Moon'), /12:00 · Moon$/);
   assert.match(calendar.when('20260329T023000', 'Europe/Berlin'), /^[^\n]+02:30 · Europe\/Berlin$/);
   assert.match(calendar.when('20261025T023000', 'Europe/Berlin'), /00:30 · UTC\n/);
-  assert.match(dates('en-GB', 'Asia/Tokyo').when('20260401T230000Z'), /2 April 2026.*08:00.*\n.*1 April 2026.*23:00/);
+  assert.match(dates('en-GB', 'Asia/Tokyo').when('20260401T230000Z'), /^[^\n]*2 April 2026.*08:00$/);
   const rule = 'FREQ=MONTHLY;BYDAY=-1WE';
   assert.equal(repeats(rule, calendar.when), rule);
+});
+
+test('a second clock stands there only where it differs from the reader\'s', () => {
+  const vienna = dates('en-US', 'Europe/Vienna');
+  assert.match(vienna.when('20260609T180000', 'W. Europe Standard Time'), /^Tuesday, June 9, 2026 at 6:00.PM$/);
+  assert.match(vienna.when('20260609T180000', 'Europe/London'), /7:00.PM · Europe\/Vienna\n.*6:00.PM · Europe\/London$/);
+  assert.match(vienna.when('20260609T180000', 'Moon'), /6:00.PM · Moon$/);
+  // Lagos keeps Vienna's winter time all year: one evening in January is the same, a weekly one is not
+  assert.match(vienna.when('20260113T180000', 'Africa/Lagos'), /6:00.PM$/);
+  assert.match(vienna.when('20260113T180000', 'Africa/Lagos', true), /Vienna\n.*Lagos$/);
+});
+
+test('a span names its day once, both days over midnight, and hides no zone it cannot read', () => {
+  const vienna = dates('en-GB', 'Europe/Vienna');
+  const plain = (text: string) => text.replaceAll('\u2009', '');
+  assert.equal(plain(vienna.range('20261202T090000Z', '20261202T100000Z')), 'Wednesday, 2 December 2026, 10:00–11:00');
+  assert.match(plain(vienna.range('20261202T223000Z', '20261202T233000Z')), /2 December 2026.*23:30\s?–\s?Thursday, 3 December 2026.*00:30$/);
+  assert.match(plain(vienna.range('20261202T100000', '20261202T110000', 'Europe/London')), /11:00–12:00 · Europe\/Vienna\n.*10:00–11:00 · Europe\/London$/);
+  assert.match(plain(vienna.range('20261202T100000', '20261202T110000', 'Moon')), /10:00–11:00 · Moon$/);
+  // the hour that comes twice: 02:30 to 02:30 is an hour, not a moment
+  assert.match(vienna.range('20261025T003000Z', '20261025T013000Z'), /02:30 – .*02:30$/);
+  assert.equal(vienna.range('soon', 'later'), 'soon – later');
 });
 
 test('ordinary phone and mail links cannot be extended to send other content', () => {
@@ -84,7 +106,7 @@ test('an event that gives its length instead of an end says it in words', () => 
   const length = (value: string) => read('BEGIN:VEVENT\nSUMMARY:Test\nDTSTART:20260609T160000Z\nDURATION:' + value + '\nEND:VEVENT')[0].rows[1].text;
   assert.deepEqual(['PT1H30M', 'P1D', 'P2W', 'PT0S', '-PT5M'].map(length), ['1 hour 30 minutes', '1 day', '2 weeks', 'PT0S', '-PT5M']);
   const [busy] = read('BEGIN:VFREEBUSY\nFREEBUSY:20261202T090000Z/PT2H\nEND:VFREEBUSY');
-  assert.match(busy.rows[0].text, /09:00 · UTC · 2 hours$/);
+  assert.match(busy.rows[0].text, /09:00 · 2 hours$/);
 });
 
 test('a large list is searchable before formatting any dates or pictures', () => {

@@ -101,14 +101,15 @@ function appointment(entry: Entry, get: (name: string) => string, calendar: Retu
   const zone = (f: Field) => f.params.get('TZID');
   const start = first('DTSTART');
   const end = first('DTEND');
+  const series = !!first('RRULE');
   const allDay = start && calendar.allDay(start.value, end?.value);
   if (allDay) rows.push({ label: 'All day', text: allDay });
   else {
-    if (start) rows.push({ label: 'Starts', text: calendar.when(start.value, zone(start)) });
-    if (end) rows.push({ label: 'Ends', text: calendar.when(end.value, zone(end)) });
+    if (start) rows.push({ label: 'Starts', text: calendar.when(start.value, zone(start), series) });
+    if (end) rows.push({ label: 'Ends', text: calendar.when(end.value, zone(end), series) });
   }
   const due = first('DUE');
-  if (due) rows.push({ label: 'Due', text: calendar.when(due.value, zone(due)) });
+  if (due) rows.push({ label: 'Due', text: calendar.when(due.value, zone(due), series) });
   if (get('DURATION')) rows.push({ label: 'Duration', text: lengthOf(get('DURATION')) });
   if (get('LOCATION')) rows.push({ label: 'Location', text: get('LOCATION') });
   for (const f of entry.fields) {
@@ -126,7 +127,8 @@ function appointment(entry: Entry, get: (name: string) => string, calendar: Retu
         const times = text.split(',');
         const shown = times.length <= 64 ? times.map((period) => {
           const [a, b] = period.split('/');
-          return b ? calendar.when(a) + (/^\+?P/i.test(b) ? ' · ' + lengthOf(b) : ' – ' + calendar.when(b)) : period;
+          if (!b) return period;
+          return /^\+?P/i.test(b) ? calendar.when(a, zone(f)) + ' · ' + lengthOf(b) : calendar.range(a, b, zone(f));
         }).join('\n') : text;
         rows.push({ label: f.params.get('FBTYPE') ?? 'Busy', text: shown });
         break;

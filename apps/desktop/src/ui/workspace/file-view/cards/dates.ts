@@ -1,5 +1,6 @@
 // An invitation's wall clock is not necessarily the reader's clock. A whole day, in particular, never moves.
-// Owns: calendar dates in the page language and the two clocks. Never: guesses a zone if the file names an unknown one.
+// Owns: calendar dates in the page language, and a second clock where it differs from the reader's. Never: guesses a zone if the file
+// names an unknown one; that time stays as written, with the zone's name.
 
 // Frequent Windows names in invitations. Others stay beside the unchanged time.
 const windows = new Map(Object.entries({
@@ -70,7 +71,7 @@ export function lengthOf(value: string): string {
 
 export function dates(language?: string, local = new Intl.DateTimeFormat().resolvedOptions().timeZone) {
   const cache = new Map<string, Intl.DateTimeFormat>();
-  function show(ms: number, kind: 'day' | 'birthday' | 'minute' | 'second', zone = 'UTC') {
+  function formatter(kind: 'day' | 'birthday' | 'minute' | 'second', zone = 'UTC') {
     const key = zone + kind;
     let format = cache.get(key);
     if (!format) {
@@ -80,9 +81,11 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
       });
       cache.set(key, format);
     }
-    return format.format(ms);
+    return format;
   }
-  function when(value: string, zone = ''): string {
+  const show = (ms: number, ...how: Parameters<typeof formatter>) => formatter(...how).format(ms);
+  /** `series`: the time comes again, so another zone is only the reader's clock if it is so in summer and in winter. */
+  function when(value: string, zone = '', series = false): string {
     const parsed = dateParts(value);
     if (!parsed) return [value, zone].filter(Boolean).join(' ');
     const { wall, timed, utc, seconds } = parsed;
@@ -94,8 +97,34 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     const source = clock(original);
     const ms = source && instant(source, wall);
     const there = written + ' · ' + original;
-    if (ms == null || source?.resolvedOptions().timeZone === local) return there;
-    return show(ms, style, local) + ' · ' + local + '\n' + there;
+    if (!source || ms == null) return there;
+    const here = show(ms, style, local);
+    // UTC is how programs write a moment down, nobody's clock there; the reader's own time says it all.
+    if (utc || sameClock(source, ms) && (!series || sameClock(source, ms + 182 * day))) return here;
+    return here + ' · ' + local + '\n' + there;
+  }
+  function sameClock(source: Intl.DateTimeFormat, ms: number): boolean {
+    const reader = clock(local);
+    return !!reader && wallTime(reader, ms) === wallTime(source, ms);
+  }
+  /** From one time to another, the day named once where both lie on it. */
+  function range(start: string, end: string, zone = ''): string {
+    const [a, b] = [dateParts(start), dateParts(end)];
+    const both = when(start, zone) + ' – ' + when(end, zone);
+    if (!a?.timed || !b?.timed || a.utc !== b.utc) return both;
+    const original = a.utc ? 'UTC' : zone;
+    const style = a.seconds || b.seconds ? 'second' : 'minute';
+    const span = (from: number, to: number, at?: string) => formatter(style, at).formatRange(from, to);
+    if (b.wall <= a.wall) return both; // an end that is not after its start
+    if (!original) return span(a.wall, b.wall);
+    const source = clock(original);
+    const [from, to] = [source && instant(source, a.wall), source && instant(source, b.wall)];
+    const there = span(a.wall, b.wall) + ' · ' + original;
+    if (!source || from == null || to == null) return there;
+    const reader = clock(local);
+    if (!reader || wallTime(reader, to) <= wallTime(reader, from)) return both; // the clock goes back in between: a span would show one time
+    const here = span(from, to, local);
+    return a.utc || sameClock(source, from) && sameClock(source, to) ? here : here + ' · ' + local + '\n' + there;
   }
   function birthday(value: string): string {
     if (!value.startsWith('--')) return when(value);
@@ -111,5 +140,5 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     const span = last != null && last !== first.wall ? ' – ' + show(last, 'day') : '';
     return show(first.wall, 'day') + span;
   }
-  return { when, birthday, allDay };
+  return { when, range, birthday, allDay };
 }
