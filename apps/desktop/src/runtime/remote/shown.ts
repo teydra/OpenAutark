@@ -16,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { Bus } from '../bus.ts';
+import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { bad, input, onlyKeys, optBool, optText, text } from '../rpc/params.ts';
 import { DELIVERY_GRACE_MS, MAX_OPEN, REQUEST_TTL_MS, type Naming, type Timers } from './requests.ts';
@@ -26,7 +27,6 @@ export const DECIDE_METHOD = 'remote.decide';
 export const DECIDE_MS = 15_000;
 const SEND_MS = 10_000;
 const MAX_ROWS = MAX_OPEN;
-const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
 /** RemoteIncoming.as: a user number and a name. */
 const AS_CHARS = 200;
 const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
@@ -51,7 +51,7 @@ export function readDecide(params: unknown): Decision {
 }
 
 export interface ShownMesh {
-  register(method: string, handler: PeerHandler, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
+  register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void;
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown>;
   list(): Device[];
 }
@@ -113,14 +113,14 @@ export class ShownRequests {
 
   constructor(deps: ShownDeps) {
     this.deps = deps;
-    deps.mesh.register(REQUESTS_METHOD, async (params, from) => this.received(params, from), EVERY);
+    deps.mesh.register(REQUESTS_METHOD, async (params, from) => this.received(params, from), EVERY_LINK);
     deps.mesh.register(DECIDE_METHOD, async (params, from) => {
       try { deps.decide(readDecide(params), from); } catch (error) {
         if (error instanceof WorkforceError && error.code === 'conflict') this.send(from); // it answered an older row: the list as it is now, also when the last one got lost
         throw error;
       }
       return { ok: true };
-    }, EVERY);
+    }, EVERY_LINK);
     this.offs = [deps.bus.on('device.upserted', (device) => this.linkChanged(device))];
   }
 

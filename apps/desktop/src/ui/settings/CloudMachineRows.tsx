@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ASLEEP_AFTER_MS, limitUntil, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
-import { CLOUD_TEXT, machineText } from '../../shared/text/cloud-text.ts';
+import { CLOUD_TEXT, machineHint } from '../../shared/text/cloud-text.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { listTime } from '../lib/format.ts';
 import { openExternal, platform } from '../lib/platform.ts';
@@ -51,9 +51,9 @@ function MachineRow(props: { machine: CloudMachineView }) {
     ? <input ref={field} class="set-input" aria-label="Machine name" maxLength={60} defaultValue={machine.name}
       onBlur={(event) => finish(event.currentTarget.value)}
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = machine.name; event.currentTarget.blur(); } }} />
-    : <><span class={`dot ${DOT[machine.state]}`} aria-hidden="true" /> {machine.name}</>;
+    : <><span class={`dot ${machine.off !== undefined && ['ready', 'asleep', 'limit'].includes(machine.state) ? 'offline' : DOT[machine.state]}`} aria-hidden="true" /> {machine.name}</>;
   return (
-    <Row class="device-row" label={label} hint={machine.state === 'starting' ? CLOUD_TEXT.starting : machineText(machine, listTime)} reserve={2} menu={sections} inline={inline}>
+    <Row class="device-row" label={label} hint={machineHint(machine, listTime)} reserve={2} menu={sections} inline={inline}>
       {machine.state === 'failed' && platform === 'desktop' && can('cloud.start') && (
         <ActionButton label="Try again" variant="ghost" busy={inline.busy} onClick={() => void inline.run(() => rpc.call('cloud.start', { id: machine.id }))} />
       )}

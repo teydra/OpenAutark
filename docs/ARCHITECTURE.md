@@ -2834,7 +2834,15 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`ui/blocks/ui/live-words.ts`: the recorder's own stream – `microphone.ts` option `stream` – feeds a second Dictation
   whose pieces of 1.5–3.5 s go to `voice.transcribe` `live`, about 1–4 s behind). The `record` widget shows the same
   line, and its teleprompter follows the speaker when it carries a script (`prompter.ts` `followScript`, `prompterPace`;
-  the heard word coloured through the CSS Custom Highlight API, so nothing moves).
+  the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, that starts
+  while a call's voice runs in this window hears that call too: it opens its microphone without the echo canceller, on Android
+  without any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
+  Without a call it opens with the processing (`take-microphone.ts` `takePlain`); a preview still open when a call begins or
+  ends opens again (`recorder.ts` `followCall`), a running take keeps its stream.
+  An audio take that starts in the Android app while a call's voice runs there (`shell-state.ts` `callVoiceHere`) records from
+  the app's own microphone, as dictation does (`take-microphone.ts` `openTakeMicrophone`; the live words hear the same blocks
+  through `hearTake`); its stream stays open beside it and is the fallback. The app's microphone has one taker at a time: a
+  newer one ends the older one's take, which keeps what it has (`phone-audio.ts`).
 * **One voice mode** (`shared/voice/conversation.ts` `VoiceSessions`, page side `ui/chat/composer/voice.ts`,
   `pwa-conversation.ts`): utterance → `voice.transcribe` → `messages.send` (marked spoken) → the reply is read aloud →
   listen. Up to three chats at once over one microphone: the chat started or focused last listens; replies are read
@@ -3655,7 +3663,7 @@ All commands run in `code/apps/desktop`.
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
 | Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
-| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e` – 39 files; three real-provider tests skip themselves |
+| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |
 | Electron to the newest stable | `npm run electron:latest` (`scripts/electron-latest.mjs`: exact pin + lock + binary; lists the breaking changes of a crossed major); `-- --check` exits 1 when behind – the release kit's first check step `electron-current`, so every release ships the newest stable Electron and its Chromium |

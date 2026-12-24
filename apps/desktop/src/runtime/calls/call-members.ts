@@ -8,6 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { DROP_GRACE_MS, type CallShare, type CallShareKind } from '../../shared/model/call-share.ts';
 import type { CallDevice } from '../../shared/model/call.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
+import type { HeardNotes } from './heard-notes.ts';
 import { sameStay } from './stay.ts';
 
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). */
@@ -44,8 +45,8 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
     relink: (next) => { if (next.aborted || next === bound) return; if (timer !== undefined) back(next); else spare = next; },
   };
 }
-/** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it. */
-export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[] }
+/** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
+export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes }
 /** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -69,6 +70,29 @@ export class Gone {
   has(callId: string, key: string): boolean { return this.entries.includes(`${callId} ${key}`); }
   add(callId: string, key: string): void { this.drop(callId, key); this.entries = [...this.entries, `${callId} ${key}`].slice(-50); }
   drop(callId: string, key: string): void { this.entries = this.entries.filter((entry) => entry !== `${callId} ${key}`); }
+}
+
+/** The stays that are over, as this PC heard it, and by which stay the device of one went on, when its end said so: that device only moved. */
+export class OverStays extends Gone {
+  private readonly nexts = new Map<string, string>();
+  override add(callId: string, stay: string, next?: string): void {
+    super.add(callId, stay);
+    if (!next) return; // told once more without it: what is known stays
+    this.nexts.delete(`${callId} ${stay}`);
+    this.nexts.set(`${callId} ${stay}`, next);
+    if (this.nexts.size > 50) this.nexts.delete(this.nexts.keys().next().value!);
+  }
+  /** The stay by which the device of `stay`, which is over, is in the call now, as far as this PC knows; undefined: it hung up. */
+  goesOn(callId: string, stay: string): string | undefined {
+    const seen = new Set([stay]);
+    let next = this.nexts.get(`${callId} ${stay}`);
+    while (next !== undefined && this.has(callId, next)) {
+      if (seen.has(next)) return undefined; // notes that name each other
+      seen.add(next);
+      next = this.nexts.get(`${callId} ${next}`);
+    }
+    return next;
+  }
 }
 
 /** Who is told of one kind of event; a listener that throws (`failed`) keeps nobody else from hearing it. */

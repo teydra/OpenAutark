@@ -6,6 +6,8 @@
 // people kinds carry everything else and keep these fields as they are here (numbers.ts, tables.ts).
 // A CEO's row holds a CEO's rights: what they have as a member is noted beside it and is theirs again with that role.
 // A device's state also says who gave it away and what they had left then (`from`, `keep`: ../keep-one.ts reads it).
+// Of a newer word about a device that is not taken here (access.ts notTheirs) only its count is noted: the device was decided
+// anew since, so an older gift is not undone (company/give.ts) and the next decision made here counts above it (pull.ts).
 // Of a phone it names the pairing it is about (`pairing`): paired again under its key, whoever had it before is no word on it (5.1.8).
 // Owns: the kind, its keys and these notes. Never: who may decide (company/rules.ts) or whose decision is taken (access.ts).
 
@@ -25,6 +27,7 @@ export const ASSIGNED = 'assigned';
 const DEVICE = 'device:';
 const PERSON = 'person:';
 const RIGHTS = 'rights:';
+const LEFT_OUT = 'left:';
 
 export const deviceKey = (device: Pick<DeviceEntry, 'key' | 'ref' | 'n'>): string => DEVICE + (device.key || device.ref || device.n);
 export const personKey = (ref: string): string => PERSON + ref;
@@ -41,6 +44,12 @@ export function noteGift(db: Db, key: string, gift: Gift, at: number): void {
   if (gift.from || gift.keep) kv.set(ASSIGNED, key, gift, at); else kv.delete(ASSIGNED, key);
 }
 
+/** The logical time of the newest word about a device that was left out here, 0 without one; a time no count of decisions reaches is none. */
+export const leftOut = (db: Db, key: string): number => new KvRepo(db).get<number>(ASSIGNED, LEFT_OUT + key) ?? 0;
+export function noteLeftOut(db: Db, key: string, l: number, at: number): void {
+  if (l > leftOut(db, key) && l < 2 ** 40) new KvRepo(db).set(ASSIGNED, LEFT_OUT + key, l, at);
+}
+
 /** When a CEO gave the device of this key to whom it belongs now, the same time on every device; undefined for one that never changed hands. */
 export const givenAt = (db: Db, key: string): number | undefined =>
   giftOf(db, key).from === undefined ? undefined : new Feed(db, Date.now).get(ASSIGNED, key)?.at;
@@ -50,7 +59,7 @@ export const leftWith = (numbers: Numbers, user: number, without: ReadonlySet<nu
   numbers.devices().filter((device) => device.user === user && device.kind !== 'web' && !without.has(device.n)).map(deviceKey);
 
 /** The device of a key here (a device without a public key goes by its row id). */
-function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
+export function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
   if (!key.startsWith(DEVICE)) return undefined;
   const id = key.slice(DEVICE.length);
   return numbers.deviceByKey(id) ?? numbers.deviceByRef(id);

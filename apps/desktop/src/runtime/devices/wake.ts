@@ -39,6 +39,12 @@ export function wakeSafeCaps(caps: DeviceCaps): Omit<DeviceCaps, 'wakeKey'> & { 
   return { ...rest, ...(wakeKey ? { wakeable: true as const } : {}) };
 }
 
+/** What this PC tells a linked PC about itself: what wakes it only to `mine`, a PC of its own person. */
+export function capsTold(caps: DeviceCaps, mine: DeviceRecord | undefined): DeviceCaps {
+  const { wakeKey: _key, macs: _macs, ...rest } = caps;
+  return mine ? caps : rest;
+}
+
 /** Read just the private half for output redaction, without creating or changing any key. */
 export function readWakePrivateKey(db: Db): string | undefined {
   const value = new KvRepo(db).get<{ pkcs8?: unknown }>(NS, KEY)?.pkcs8;
@@ -56,7 +62,7 @@ export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string 
   return key;
 }
 
-/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. */
+/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. Another CEO's is left out before (mesh.ts, wake-keeper.ts: sync/home.ts ownRow). */
 export const ownPc = (record: DeviceRecord): boolean =>
   record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing'
   && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
