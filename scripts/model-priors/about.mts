@@ -165,7 +165,10 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
   const tested = new Set(known.flatMap(({ entry }) => entry ?? []));
   for (const [key, entry] of listed) if (APP_KEY.test(key) && !tested.has(entry)) known.push({ ...lineOf(entry.name, entry.released, entry.maker), key, name: entry.name, entry });
 
-  const scoreOf = ({ row, entry }: Known) => orderScore(row, entry?.max ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high', 'xhigh']) ?? 0;
+  const effortsOf = ({ entry }: Known): Effort[] => (entry?.max ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high', 'xhigh']);
+  const scoreOf = (own: Known) => orderScore(own.row, effortsOf(own)) ?? 0;
+  /** Without the points the order adds for efforts not tested: "better" and "lower" are said of measured scores alone. */
+  const measuredOf = (own: Known) => orderScore(own.row, effortsOf(own), 0) ?? 0;
   const costOf = ({ entry }: Known) => (entry ? blended(entry) : undefined);
   const newerOf = (own: Known) => known.filter((other) => later(other, own)).sort(latestFirst);
   /** The newer version that takes this one's place, rated by as many tests as it takes or as this one has: the best that is not weaker than this one, of several about as good the newest. */
@@ -188,7 +191,7 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
     const asGoodOf = (models: readonly Known[]) => models.filter((other) => other.key !== own.key && scoreOf(other) >= score).sort((a, b) => scoreOf(b) - scoreOf(a));
     const asGood = asGoodOf(current);
     const cheaper = asGood.find((other) => costOf(other)! <= cost * MUCH_CHEAPER && taskRatios(other.row!, own.row).every(({ ratio }) => ratio < 1));
-    if (cheaper) return `${cheaper.name} is ${cheaper.row!.overall >= own.row.overall ? 'as good or better' : 'about as good'} overall at ${Math.round(costOf(cheaper)! / cost * 100)}% of its list price`;
+    if (cheaper) return `${cheaper.name} is ${measuredOf(cheaper) >= measuredOf(own) ? 'as good or better' : 'about as good'} overall at ${Math.round(costOf(cheaper)! / cost * 100)}% of its list price`;
     const costs = asGood.map((other) => costOf(other)!);
     if (!costs.length || score < best * BARGAIN_FROM || cost >= Math.min(...costs) || cost > middle(costs) * MUCH_CHEAPER) return '';
     const [dearer] = asGoodOf(measured).flatMap((other) => taskRatios(own.row, other.row!).map((cost) => ({ ...cost, name: other.name }))).filter(({ ratio }) => ratio >= 1).sort((a, b) => b.ratio - a.ratio);
@@ -203,11 +206,11 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
       const [before] = olderRows(own);
       return newest || !before ? undefined : fitted((most) => ['no test of the table has rated it yet', inputOf(own), `${before.name} before it: ${roleOf(before)}`, ...placed(own, most)]);
     }
-    if (next) { // the order adds points for efforts not tested: "better" is said of the measured scores alone
+    if (next) {
       const was = costOf(own), is = costOf(next);
-      return `older version: take ${next.name}, newer and ${next.row!.overall >= row.overall + CLOSE ? 'better' : 'about as good'}${next.row!.sources.length < LEAST_TESTS ? ` (${ONE_TEST})` : ''}${was === undefined || is === undefined ? '' : `, at ${is > was * 1.05 ? 'a higher' : is < was * 0.95 ? 'a lower' : 'the same'} list price`}`;
+      return `older version: take ${next.name}, newer and ${measuredOf(next) >= measuredOf(own) + CLOSE ? 'better' : 'about as good'}${next.row!.sources.length < LEAST_TESTS ? ` (${ONE_TEST})` : ''}${was === undefined || is === undefined ? '' : `, at ${is > was * 1.05 ? 'a higher' : is < was * 0.95 ? 'a lower' : 'the same'} list price`}`;
     }
-    const newerIs = ({ row: other }: Known) => (!other ? 'not tested yet' : other.sources.length < LEAST_TESTS ? ONE_TEST : other.overall <= row.overall - CLOSE ? 'rated lower so far' : 'about as good');
+    const newerIs = (other: Known) => (!other.row ? 'not tested yet' : other.row.sources.length < LEAST_TESTS ? ONE_TEST : measuredOf(other) <= measuredOf(own) - CLOSE ? 'rated lower so far' : 'about as good');
     const newer = newest ? `newer: ${newest.name}, ${newerIs(newest)}` : undefined;
     const facts = [roleOf(own), newer, inputOf(own), valueOf({ ...own, row }), estimate(row, olderRows(own).map((older) => older.row!), rows)];
     return fitted((most) => [...facts, ...placed(own, most, wordsOf(own) === ROLES.at(-1)!.words ? 'but ' : '')]);

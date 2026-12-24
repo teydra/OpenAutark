@@ -106,6 +106,12 @@ test('a newer version that is weaker takes nobody\'s place, and "better" is said
   assert.equal(untested.nova62, 'older version: take Nova 6.3, newer and about as good, at the same list price');
   const close = texts([rated('Nova 6.2', 60, { effort: 'high' }), rated('Nova 6.3', 62, { effort: 'max' })], list);
   assert.match(close.nova62, /; newer: Nova 6\.3, about as good; /);
+  // the older one's best score was measured above its rated effort: that one is compared
+  const own = rated('Nova 6.2', 32.9, { effort: 'xhigh', efforts: [{ effort: 'max', overall: 37.5 }] });
+  const at = (overall: number, effort: 'high' | 'max') => texts([own, rated('Nova 6.3', overall, { effort })], list).nova62;
+  assert.equal(at(34, 'high'), 'older version: take Nova 6.3, newer and about as good, at the same list price');
+  assert.match(at(32, 'max'), /; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(texts([own, rated('Vela 5', 34, { effort: 'high' })], [listedModel('Nova 6.2', 20), listedModel('Vela 5', 10)]).nova62, /; Vela 5 is about as good overall at 50% of its list price$/);
 });
 
 test('no text sends an agent to a dated snapshot: the app would show it as the model without the date', () => {

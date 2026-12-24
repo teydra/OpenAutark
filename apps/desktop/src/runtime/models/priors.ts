@@ -279,15 +279,15 @@ export class Priors {
  * tested at xhigh gets nothing.
  */
 const HIGH_TO_MAX = 4;
-/** The overall the prompt's table is ordered by, and the models' texts go by (scripts/model-priors/about.mts): the best one measured at an effort the route takes, from its rated one up; undefined without one. */
-export function orderScore(scores: Pick<ModelScores, 'overall' | 'effort' | 'efforts'> | undefined, efforts: readonly Effort[]): number | undefined {
+/** The overall the prompt's table is ordered by, and the models' texts go by (scripts/model-priors/about.mts): the best one measured at an effort the route takes, from its rated one up; undefined without one. `untested` 0: the measured score alone. */
+export function orderScore(scores: Pick<ModelScores, 'overall' | 'effort' | 'efforts'> | undefined, efforts: readonly Effort[], untested = HIGH_TO_MAX): number | undefined {
   if (scores?.overall === undefined) return undefined;
   const { effort, overall } = scores;
   if (!effort) return overall;
   const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
   const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
   if (measured.length) return Math.max(overall, ...measured);
-  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? HIGH_TO_MAX : 0);
+  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? untested : 0);
 }
 
 /** A score on the model table's 0–100 scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
