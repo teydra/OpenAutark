@@ -31,6 +31,7 @@ import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf } from './entries.ts';
+import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
@@ -195,10 +196,10 @@ export class AppPhones implements PhoneDriver {
 
   /** The same read-only 'state' step with `place`: it also says whether the front is the home screen and which app an
    *  open would start, and leaves the person's bubble line for my next wait. An app before that ignores the extra words:
-   *  then a package stands for itself and a name only for itself. */
+   *  then a package stands for itself and a name only for itself. An iPhone has no such step: there it is always so. */
   async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
     const named = open?.package ? { package: open.package } : open?.app ? { app: open.app } : {};
-    const seen = await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
+    const seen = isIphone(this.hardwareModel(this.pick(serial))) ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
     const target = str(seen?.target?.pkg, 200);
     if (target) return { pkg: target, label: str(seen?.target?.title, 200) };
     if (open?.package) return { pkg: open.package };
@@ -247,13 +248,15 @@ export class AppPhones implements PhoneDriver {
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
     if (target.shortcut?.kind === 'place') { await this.key(serial, target.shortcut.place, step); return { opened: target.shortcut.place }; }
-    const args = target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    return openedOf(await this.ask(this.pick(serial), 'open', args, step), url ?? target.package ?? target.app ?? '');
+    const args = target.iphone !== undefined ? { shortcut: { id: target.iphone } } : target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
+    return openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? '');
   }
 
   /** What the app can start on its phone: it is asked for every settings page there is, and answers with those it has. */
   async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
-    return entriesOf(await this.ask(this.pick(serial), 'shortcuts', { actions: SETTINGS_PAGES.map((page) => page.action) }, { signal: step?.signal, job: step?.job }).catch(tooOldFor('shortcuts', NEEDS_SHORTCUTS_APP)));
+    const device = this.pick(serial);
+    if (isIphone(this.hardwareModel(device))) return entriesOfIphone(this.ask(device, 'shortcuts', {}, { signal: step?.signal, job: step?.job }));
+    return entriesOf(await this.ask(device, 'shortcuts', { actions: SETTINGS_PAGES.map((page) => page.action) }, { signal: step?.signal, job: step?.job }).catch(tooOldFor('shortcuts', NEEDS_SHORTCUTS_APP)));
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'

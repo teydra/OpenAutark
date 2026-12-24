@@ -10,6 +10,7 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { failure, json, type ToolDef } from '../tools/types.ts';
 import { isCall, words } from './adb-shortcuts.ts';
 import type { PhoneDriver, PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneStepOptions } from './driver.ts';
+import { IPHONE_LIMITS } from './iphone-entries.ts';
 import { NEEDS_SHORTCUTS_APP, SHORTCUTS_SINCE } from './old-app.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { phone, phoneStep } from './step.ts';
@@ -40,6 +41,9 @@ const ofPackage = (pkg: string): string[] => words(pkg).filter((word) => !EVERYW
 
 /** The phone's list as entries; pages about one app are made in the search, one per app that fits. */
 export function itemsOf(entries: PhoneEntries): Item[] {
+  if (entries.iphone) return entries.iphone.map(({ id, kind, title, package: pkg, words: more }): Item => ({
+    id, title, kind, package: pkg, target: { iphone: id }, title_: words(title), more: words(more ?? ''), far: kind === 'app' ? ofPackage(pkg) : [],
+  }));
   const icons = new Map<string, number>();
   for (const app of entries.apps) icons.set(app.package, (icons.get(app.package) ?? 0) + 1);
   const way = (item: { way?: 'adb' }) => (item.way ? { way: item.way } : {});
@@ -163,7 +167,7 @@ export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcut
   const read = async (serial: string | undefined, step: PhoneStepOptions, fresh = false) => {
     const entries = await adb.entries?.(serial, step, fresh);
     if (!entries) throw new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
-    return { items: itemsOf(entries), cached: entries.cached, cut: entries.cut };
+    return { items: itemsOf(entries), cached: entries.cached, cut: entries.cut, iphone: entries.iphone !== undefined };
   };
   /** Looks in the list read a short while ago; what is missing there is looked for on the phone again, once. */
   const look = async <T>(serial: string | undefined, step: PhoneStepOptions, find: (items: Item[]) => T | undefined) => {
@@ -198,11 +202,11 @@ export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcut
       async run(args, ctx) {
         if (args.kind !== undefined && !KINDS.includes(args.kind)) return failure(`kind is one of ${KINDS.join(', ')}.`);
         const find = args.find?.trim();
-        const { items, cut, found } = await look(args.serial, phoneStep(ctx), (all) => {
+        const { items, cut, iphone, found } = await look(args.serial, phoneStep(ctx), (all) => {
           const hits = find ? search(all, find, args.kind) : [];
           return !find || hits.length ? hits : undefined;
         });
-        const cutLine = cut ? { cut: 'The phone took too long: some apps\' own shortcuts are missing.' } : {};
+        const cutLine = { ...(cut ? { cut: 'The phone took too long: some apps\' own shortcuts are missing.' } : {}), ...(iphone && !found?.length ? { iphone: IPHONE_LIMITS } : {}) };
         if (!find) return json({ ...overview(items, args.kind), ...cutLine });
         const hits = found ?? [];
         return json({

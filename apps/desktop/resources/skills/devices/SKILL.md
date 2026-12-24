@@ -16,7 +16,7 @@ minApp: 0.3.77
 
 A company's devices are its PCs and the phones that joined it. Every device knows the others (`devices.list`), and a
 phone belongs to the company, not to one PC. What I can do on a phone depends on how it is reached: through the Autark
-app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications and the microphone, no phone use) or over
+app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications, the microphone, and opening an app or a settings page, no phone use) or over
 ADB (any Android phone with debugging on). `phone.status` shows each phone and its way. Device settings live in
 `settings.json` (knowledge.open autark/settings).
 

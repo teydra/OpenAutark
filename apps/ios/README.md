@@ -63,7 +63,7 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   Zwischen Versuchen die eine Warteregel (`Again`: vorn 0,5 … 2 s, hinten 1 … 30 s); ein Kanal, der binnen 5 s stirbt, wartet (`PcLinks.ended`).
 - **Die eigenen Aufrufe der App** (`UseLink`, Androids `phoneuse/UseLink`): bei jedem Link `events.subscribe ['system']` und `phoneUse.attach {model, screen,
   ready: false}` – genau die Schlüssel, die der Desktop nimmt (`additionalProperties: false`; das frühere `platform`/`steps` hätte er abgewiesen). Die Antwort
-  listet die PCs der Firma: gepinnt und gespeichert. `phoneUse.request` (nur `say`/`done`, `PhoneUseResponder`) wird auf seinem Aufruf beantwortet;
+  listet die PCs der Firma: gepinnt und gespeichert. `phoneUse.request` (nur `say`/`done`/`shortcuts`/`open`, `PhoneUseResponder`) wird auf seinem Aufruf beantwortet;
   `notify`-Live-Rahmen werden lokale Mitteilungen (`Notifier`, wie Androids `AppNotices`); Schnellzugriffe, Share-Ablage, Diktat, `phone.liveToken`,
   `phoneUse.control` und **„Forget this phone“** (die Firma vorn, wie „Delete from this phone“) laufen auf demselben Kanal.
 - **Eine Firma mit einem Tipp hinzufügen** (`Core/CompanyOffers.swift`, `App/AppOffers.swift`): der PC nennt die Firmen der anderen Geräte
@@ -178,7 +178,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 
 **Zustand (Kern, `LiveState`).** Er besteht aus genau den sieben Schlüsseln des Vertrags `{job, by, line, ask, buttons, state, at}` mit den Grenzen von Android: Zeile 120 Zeichen, höchstens 8 Knöpfe zu je 40 Zeichen, Name 60, Lauf 64. Das Lesen ist nachsichtig, weil ein Push Schlüssel weglassen darf. Die ActivityKit-Attribute heißen **`AutarkAgentActivityAttributes`** `{device}`, denselben Namen nennt der Start-Push des PCs (`attributes-type`).
 
-**Antworten (Kern, `PhoneUseResponder`, `UseRules`).** Die Regeln sind Wort für Wort von Android übernommen (`UseState.java`, `SayChoices.java`). Die App beantwortet nur `say` und `done`, alles andere mit `bad_request` „Unknown step …“, weil auf dem iPhone WebDriverAgent vom PC aus tippt (Teil D1).
+**Antworten (Kern, `PhoneUseResponder`, `UseRules`).** Die Regeln sind Wort für Wort von Android übernommen (`UseState.java`, `SayChoices.java`). Die App beantwortet nur `say`, `done`, `shortcuts` und `open` (nächster Abschnitt), alles andere mit `bad_request` „Unknown step …“, weil auf dem iPhone WebDriverAgent vom PC aus tippt (Teil D1).
 - `say` ohne Frage antwortet sofort `{ok:true}`.
 - `say` mit `ask` oder Knöpfen wartet auf ✓ (`yes`), ✕ (`no`) oder ein Label. Nach 60 s ohne Antwort gilt `none`. Bis dahin hält die Frage die folgenden Schritte an.
 - Pause, Weiter und Stopp gehen als **`phoneUse.control {job, action}`** an den PC.
@@ -231,6 +231,23 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 - Diktat mit echtem Mikrofon und `voice.transcribe`.
 - Diktat vom Sperrbildschirm (`AudioRecordingIntent`) ist **nicht gebaut**, siehe `PLAN.md` › Teil S.
 - Ein fertiger iCloud-Link für den Kurzbefehl entsteht erst auf einem Gerät (`KURZBEFEHL-ANLEITUNG.md`).
+
+## Etwas in einem Schritt öffnen: `phone.shortcuts` und `phone.open` (14.1.7, 24.12.2026)
+
+`Core/QuickOpen.swift` ist die Liste und sagt, was eine Anfrage meint; `App/QuickOpener.swift` öffnet es mit Apples öffentlichen Aufrufen.
+Alles hier läuft in der App selbst, ohne Kabel und ohne Runner.
+
+- **Apps:** iOS nennt einer App nicht, was installiert ist. Deshalb steht hier eine feste Liste bekannter Apps. Jede öffnet über ihren
+  Universal Link mit `universalLinksOnly` (die App oder nichts, nie der Browser), sonst über das Schema, das ihr Anbieter dokumentiert. Ein
+  neuer Eintrag braucht einen Link, der in `https://app-site-association.cdn-apple.com/a/v1/<domain>` für genau diese App steht, oder die Doku
+  des Anbieters. `canOpenURL` und `LSApplicationQueriesSchemes` braucht es nicht: ein Versuch sagt, ob etwas aufging.
+- **Einstellungen:** nur Seiten, für die Apple einen öffentlichen Aufruf hat (`UIApplication.open…SettingsURLString`, `ASSettingsHelper`,
+  `AccessibilitySettings.openSettings`), je nach iOS-Version. `App-Prefs:` und `prefs:` sind privat, führen zur Ablehnung (Richtlinie 2.5.1) und
+  gehen unter iOS 26 nicht mehr zuverlässig.
+- **Grenze:** iOS öffnet für eine App nur etwas, solange sie vorn ist. Danach ist Autark im Hintergrund (`away` in der Antwort), und das nächste
+  Öffnen geht erst, wenn die Person zurück ist. Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.
+- **Prüfen ohne PC:** `-AutarkQuickOpen <id>` (nur Debug) schickt denselben Schritt durch denselben Weg; `E2E/QuickOpenUITests.swift` sieht nach,
+  was dann vorn ist (`.github/workflows/ios-quick-open.yml`).
 
 ## iPhone use: der Autark-Runner (Punkt 17, 21.11.2026)
 
