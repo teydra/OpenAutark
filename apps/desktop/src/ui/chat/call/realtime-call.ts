@@ -414,8 +414,11 @@ function clear(): void {
 /** The person hangs up: this device's live or realtime voice ends, and a start still on its way no longer counts. With `conversationId` only that chat's. */
 export function stopRealtime(conversationId?: string): void {
   // Tell Android before voice.live goes off. Without this, the bubble retries a quiet start on an intentional End.
-  const ending = conversationId ?? startingChat.peek() ?? realtimeChat.peek() ?? voiceSessions.peek().find((chat) => chat.phase === 'starting')?.conversationId;
-  if (ending && (startsNow(ending) || talking(ending))) sendNative({ t: 'call.hungUp', chat: ending });
+  // The notification stops every voice: another start may already have replaced the bubble's in startingChat.
+  const ending = new Set([startingChat.peek(), realtimeChat.peek(), ...voiceSessions.peek().map((chat) => chat.conversationId)]);
+  for (const chat of ending) {
+    if (chat && (conversationId === undefined || conversationId === chat)) sendNative({ t: 'call.hungUp', chat });
+  }
   cancelStart(conversationId); // the chat shown may be the last call's, while another chat's start is on its way
   if (conversationId !== undefined && realtimeChat.peek() !== conversationId) return;
   const call = current;
