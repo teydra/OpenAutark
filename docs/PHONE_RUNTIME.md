@@ -187,6 +187,10 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
 - **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
   phone's own launcher has for second screens (SECONDARY_HOME), from Android 15 on: Android 14 brings it up in front of the person, so there
   it is refused. Anything else that cannot be there opens in front of the person, and `why` says why.
+- **On an iPhone** the list is the app's own (`apps/ios` `Core/QuickOpen.swift`, checked in `iphone-entries.ts`), because iOS gives an app no
+  list of what is installed: known apps by the links their owners publish, and the settings pages for which Apple has a public call.
+  `App-Prefs:` links are private and cost apps their review, so no other page is offered. A universal link opens the app or nothing, never
+  the browser. iOS opens something for an app only while that app is in front; Autark is behind afterwards, which the answer says as `away`.
 
 ## A company that lives only on the phone
 

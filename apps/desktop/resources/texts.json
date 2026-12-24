@@ -468,8 +468,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 8,
-   "sha256": "00a6dc029fc4861d40831031b425435c0cdde1705950358b01d13523d5b4bdcb",
+   "v": 9,
+   "sha256": "ed22a9080dc184ffbd5fa673d69bbcfa636fd72e15adcb51121856699227f285",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -546,14 +546,16 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 5,
-   "sha256": "4ede50f0154ffc83b611800ca16c97b4fa4b7d3d59b1198392770cdff625336d",
+   "v": 6,
+   "sha256": "2b0a90d6c02214276e5b8453dad8080160fb5f512c10301daa3f4e2bd4d599fb",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.remove",
     "devices.requests",
     "knowledge.open",
+    "phone.open",
+    "phone.shortcuts",
     "phone.status"
    ]
   },

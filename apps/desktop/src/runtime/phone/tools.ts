@@ -44,6 +44,7 @@ import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { phoneShortcuts } from './shortcuts.ts';
+import { AWAY, AWAY_PAGE, AWAY_UNSURE } from './iphone-entries.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
 import { describeEntry, enterOnPhone } from './input-tools.ts';
@@ -275,7 +276,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const named = link !== undefined && link.text !== args.url;
       const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
       if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
-      const note = result.already ? 'Already in front – not reopened.' : result.biometric
+      const note = result.away ? result.unsure ? AWAY_UNSURE : (entry?.kind === 'settings' ? AWAY_PAGE : AWAY) : result.already ? 'Already in front – not reopened.' : result.biometric
         ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : result.front ? `${ELSEWHERE} ${VERIFY}` : VERIFY;
       return json({ ...result, opened: named ? args.url : entry?.title ?? result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
