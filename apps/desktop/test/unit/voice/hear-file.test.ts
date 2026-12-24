@@ -87,6 +87,20 @@ test('5.1.32: closing the recorder during the first attempt stops the chain, inc
   assert.deepEqual(normal.asked, ['plan', 'listener']);
 });
 
+test('5.1.32: closing during the upload read sends nothing to the chosen service', async () => {
+  const stop = new AbortController();
+  let reads = 0;
+  const t = rig('compatible:whisper-1', { service: 'Endpoint.' }, (at) => {
+    // First the WAV check in recognitionFile, then the service prepares the upload.
+    if (at === 'read' && ++reads === 2) stop.abort();
+  });
+  await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: stop.signal }),
+    (error: unknown) => stop.signal.aborted && error === stop.signal.reason);
+  assert.equal(reads, 2);
+  assert.deepEqual(t.asked, []);
+  assert.equal(t.stored.size, 0);
+});
+
 test('the order of the ways follows the choice: the plan, a listening model, the service, another PC, the local model – "local" means local only', () => {
   assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'linked', 'local']);
   assert.deepEqual(hearingOrder('codex'), ['plan', 'listener', 'service', 'login', 'linked', 'local'], 'the plan picked: the same chain');
