@@ -55,9 +55,12 @@ const RUNG = /^(an(ge|zu)?rufen|anruf(e|t|st)?|ara(d[iı]|d[iı]m|mak|r)?|gebeld
 /** What may stand between the two: "ruf bitte mal den Thomas an", "liga para o Thomas", "Thomas gestern angerufen". */
 const LINKS = new Set(['please', 'bitte', 'mal', 'doch', 'nochmal', 'jetzt', 'now', 'heute', 'gestern', 'morgen', 'the', 'den', 'der', 'die', 'our', 'my', 'mein', 'meinen', 'unser', 'unseren', 'ich', 'er', 'sie', 'es', 'to', 'a', 'al', 'o', 'ao', 'do', 'la', 'el', 'le', 'il', 'para', 'pour', 'ı', 'i']);
 /** Asking to pass something on. Only the forms of an order: "I said" and "he says" tell of one. */
-export const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'send', 'let', 'inform', 'remind', 'sag', 'sage', 'sagen', 'schreib', 'schreibe', 'schreiben', 'frag', 'fragen', 'schick', 'schicke', 'schicken', 'sende', 'richte', 'ausrichten', 'bescheid', 'erinnere',
+const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'send', 'let', 'inform', 'remind', 'sag', 'sage', 'sagen', 'schreib', 'schreibe', 'schreiben', 'frag', 'fragen', 'schick', 'schicke', 'schicken', 'sende', 'richte', 'ausrichten', 'bescheid', 'erinnere',
   'dile', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'dille', 'scrivi', 'chiedi', 'avvisa',
   'diga', 'dizer', 'escreve', 'escreva', 'pergunta', 'pergunte', 'avise', 'mande', 'powiedz', 'napisz', 'zapytaj', 'spytaj', 'wyslij', 'wyślij', 'przekaz', 'zeg', 'vraag', 'schrijf', 'stuur', 'soyle', 'yaz', 'sor']);
+
+/** Where the words ask to pass something on, or -1. Italian "di" is mostly "of": only "di a Thomas" asks for it. */
+export const tellsAt = (said: readonly string[]): number => said.findIndex((word, n) => TELLS.has(word) || (word === 'di' && /^(a|ad|al|alla)$/.test(said[n + 1] ?? '')));
 
 /** The name at `from`, `count` words long, stands there as the one who is rung: "Ruf Thomas an" (also heard as "Uf Thomas an"), "it called Thomas", "Thomas angerufen" – not "Thomas, call me". */
 export function rung(said: readonly string[], from: number, count = 1): boolean {

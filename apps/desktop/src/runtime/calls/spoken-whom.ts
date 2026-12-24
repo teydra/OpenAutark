@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { FILLER, lastSentence, pieces, plain, rung, soundOf, TELLS, verb } from './spoken-words.ts';
+import { FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -115,7 +115,7 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
  */
 export function unwritten(target: CallTarget, all: readonly CallTarget[], text: string): { whom?: 'call' | 'tell'; among: CallTarget[]; from: number } | undefined {
   const parts = pieces(text).map(plain);
-  if (parts.flat().some((word) => TELLS.has(word))) return undefined;
+  if (parts.some((part) => tellsAt(part) >= 0)) return undefined;
   /** Where the name stands in a piece; `bent`: with an ending ("do Thomasa"). */
   const places = (part: readonly string[], who: CallTarget, bent = false): { from: number; count: number }[] => {
     const like = soundOf(plain(who.name)[0] ?? '').slice(0, 3);

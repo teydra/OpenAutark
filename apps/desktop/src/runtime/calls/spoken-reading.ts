@@ -10,7 +10,7 @@
 import type { SpokenMeant } from '../../shared/model/call-spoken.ts';
 import { isRealIso, wallOf, wallTime } from '../../shared/text/when.ts';
 import { NAME_SOUND } from './spoken-name.ts';
-import { FILLER, pieces, plain, RINGS, soundOf, TELLS } from './spoken-words.ts';
+import { FILLER, pieces, plain, RINGS, soundOf, tellsAt } from './spoken-words.ts';
 
 /** What the words can want. */
 export const WANTS = ['call', 'join', 'tell', 'add', 'task', 'note', 'stop', 'end', 'talk', 'unfinished'] as const;
@@ -241,7 +241,7 @@ export function withBack(reading: SpokenReading, answer: string | undefined, ask
   const back = all.flatMap((text, n) => (taken.includes(n + 1) ? [{ at: all.length - n, text }] : []));
   if (!back.length) return reading;
   // "Tell Thomas, no wait, Clara, the tiles come on Monday." corrects a message, and Clara was called 4 of 10 times (24.12.2026)
-  const order = plain(back[0].text), tells = order.findIndex((word) => TELLS.has(word));
+  const order = plain(back[0].text), tells = tellsAt(order);
   if (tells >= 0 && !order.slice(0, tells).some((word) => RINGS.has(word))) return reading;
   if (said.back === 'other' || reading.want === 'call' || reading.want === 'join') return { ...reading, back };
   const { place, at: _at, ...rest } = reading;
