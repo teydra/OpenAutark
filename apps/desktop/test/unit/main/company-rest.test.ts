@@ -21,7 +21,7 @@ function closed(patch: Partial<CompanyRestDeps> = {}) {
   const deps: CompanyRestDeps = {
     packaged: true,
     waker: { script: 'sleeper.js', helper: 'WakeHelper.exe', dataDir: 'data' } as CompanyRestDeps['waker'],
-    holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, ownScreen: false, updating: () => false,
+    holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, ownScreen: false, appImage: false, updating: () => false,
     ask: async () => quiet,
     rest: (awake) => { rests.push(awake); return true; },
     log: (line) => { lines.push(line); },
@@ -60,9 +60,9 @@ test('a closed company that stands still ends once after 30 minutes, and looks n
   assert.deepEqual(c.rests, [false]);
 });
 
-test('main sees its own reasons: window, bubble, update, a screen that would end with it', async () => {
+test('main sees its own reasons: window, bubble, update, a screen that would end with it, an AppImage', async () => {
   assert.deepEqual(mainReasons(closed().deps), []);
-  for (const [patch, word] of [[{ window: () => true }, 'window'], [{ bubble: () => true }, 'bubble'], [{ updating: () => true }, 'update'], [{ ownScreen: true }, 'virtual-screen']] as const) {
+  for (const [patch, word] of [[{ window: () => true }, 'window'], [{ bubble: () => true }, 'bubble'], [{ updating: () => true }, 'update'], [{ ownScreen: true }, 'virtual-screen'], [{ appImage: true }, 'app-image']] as const) {
     const c = closed(patch);
     assert.deepEqual(mainReasons(c.deps), [word]);
     await c.looks(LOOKS * 3);
