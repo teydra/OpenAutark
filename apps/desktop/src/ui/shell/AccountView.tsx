@@ -3,7 +3,7 @@
 // own picture carries a pencil and the name is a field – both only with the right to change them, the way Settings ›
 // Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
 // same Remove as Settings › Devices (settings/DevicesGroup.tsx). On this device it takes the open company off it (Stanislaus
-// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to has none yet.
+// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to leaves the company.
 // Once My ID is on, its own devices stand there instead, whatever the company (`devices`: my-id/devices.tsx).
 // Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
@@ -19,7 +19,6 @@ import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, session } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
-import { useConnectState } from '../settings/connect-rows.tsx';
 import { deviceState } from '../settings/connect-text.ts';
 import { Row, TextField, useInline } from '../settings/controls.tsx';
 import type { Ask } from '../settings/controls.tsx';
@@ -62,10 +61,10 @@ export function OwnName(props: { name: string; line?: ComponentChildren }) {
 /** Remove on this very device: it puts its question to the row it is given, or takes its own way (the phone app asks itself). */
 export type RemoveHere = (ask: (question: Ask) => void) => void;
 
-function OwnDevice(props: { node: DeviceNode; ceo: boolean; removeHere?: RemoveHere; under?: boolean }) {
+function OwnDevice(props: { node: DeviceNode; removeHere?: RemoveHere; under?: boolean }) {
   const { device, here } = props.node;
   const inline = useInline();
-  const removing: RemoveHere | undefined = here ? props.removeHere : canRemove(device, props.ceo) ? (ask) => ask(removeQuestion(device)) : undefined;
+  const removing: RemoveHere | undefined = here ? props.removeHere : canRemove(device) ? (ask) => ask(removeQuestion(device)) : undefined;
   const state = deviceState(device, seenTime, { here, open: rpc.status.value === 'open' });
   const remove = useRef<HTMLButtonElement>(null);
   const stepped = useRef(false); // the question went by Escape or Back: the focus returns to its Remove
@@ -87,14 +86,13 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; removeHere?: RemoveH
         hint={<span class="device-state"><span class={`dot ${state.dot}`} aria-hidden="true" /><span>{here ? THIS_DEVICE : [state.text, props.under ? INSIDE_ITS_APP : ''].filter(Boolean).join(' · ')}</span></span>}>
         {removing && <button ref={remove} type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => removing(inline.ask)}>Remove</button>}
       </Row>
-      {props.node.inside.map((node) => <OwnDevice key={node.device.id} node={node} ceo={props.ceo} under />)}
+      {props.node.inside.map((node) => <OwnDevice key={node.device.id} node={node} under />)}
     </>
   );
 }
 
 export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
   const devices = useDevices();
-  const { remote } = useConnectState();
   const own = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value }).find((person) => person.you)?.devices ?? [];
   return (
     <>
@@ -103,7 +101,7 @@ export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere
       {props.devices ?? (own.length > 0 && (
         <div role="group" aria-label="My devices">
           <div class="menu-title">My devices</div>
-          {own.map((node) => <OwnDevice key={node.device.id} node={node} ceo={remote.data?.self.ceo === true} removeHere={props.removeHere} />)}
+          {own.map((node) => <OwnDevice key={node.device.id} node={node} removeHere={props.removeHere} />)}
         </div>
       ))}
       {!props.devices && devices.error && <p class="own-devices-error" role="alert">{devices.error}</p>}

@@ -3,7 +3,8 @@
 // the chat name, a button that toggles the details panel (members, search, notes – never an agent's prompt or model: those
 // live on the agent's page) and covers the whole cell, so the name, the line under it and the empty space beside them all
 // open the panel (chat.css), and the sub line, always reserved: while the connection is
-// away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat), else who
+// away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat) with Start where
+// this phone can start Autark on that PC (connectionStart), else who
 // is working (LiveLine.tsx – a click opens the lines of the live bar above the composer, LiveBar.tsx) or the chat's resting line.
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
 // mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
@@ -42,7 +43,8 @@ import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
-import { connectionAway } from '../shell/connection-line.ts';
+import { CONNECTION_ACTIONS, connectionAway, connectionStart, connectionStartLabel } from '../shell/connection-line.ts';
+import { START, STARTING } from '../settings/device-start.ts';
 import { profilePartner } from '../team/profile-model.ts';
 
 /** The open panel's name in the desktop header and the phone sheet. */
@@ -81,6 +83,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const status = asking ? '' : liveStatus(solo, runs, nameOf);
   const resting = status ? '' : chatSubtitle(chat);
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
+  const start = connectionStart.value;
   const open = chatPanel.value === 'details';
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
   const page = partnerPage(partner);
@@ -97,7 +100,10 @@ function ChatTitle(props: { chat: ConversationSummary }) {
           <Icon name={open ? 'caret-up' : 'caret-down'} size={12} class="chat-title-caret" />
         </button>
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
-          {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">Offline</span></span> : status
+          {away ? <>
+            <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">{start === 'busy' ? STARTING : 'Offline'}</span></span>
+            {start === 'offered' && <button type="button" class="chat-away-start" aria-label={connectionStartLabel.value} onClick={() => void CONNECTION_ACTIONS.start?.()}>{START}</button>}
+          </> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
             : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />
               : resting && <span class="chat-resting">{resting}</span>}

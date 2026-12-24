@@ -1,7 +1,7 @@
 // A PC that was removed from the company hears it (Stanislaus 23.12.2026). Two ways, both carry the signed removal the
 // company keeps anyway (state.ts): over its link right before that ends here (lastWord), and – it was off or this PC was –
 // as the refusal of its next dial, in the welcome's place (shared/link/refusal.ts). It may not know the PC that removed it,
-// so each PC that may remove signs what it passes on itself (company/index.ts confirmed), and each of them keeps the removed
+// so each PC that may remove signs what it passes on itself (company/index.ts passedOn), and each of them keeps the removed
 // one pinned at the meeting server for KEEP_MS: the two find each other there although the company no longer lists it.
 // The refused dial has proved nothing yet and neither has the side that refuses: the text holds the removal alone, and what
 // counts is its signature, by a device my list allows (state.ts takeOwn). An older app would take the text for a broken
@@ -18,7 +18,7 @@ import { versionOrder } from '../system/update-note.ts';
 import type { Removal } from '../../shared/company/index.ts';
 import type { Company } from './index.ts';
 import { liveDevice, mayRemove } from './rules.ts';
-import { STATE_METHOD } from './state.ts';
+import { STATE_METHOD, type PassedOn } from './state.ts';
 
 /** The first app that reads a refusal's text. */
 export const READS_REFUSAL = '0.3.76-beta.8';
@@ -47,23 +47,22 @@ export class Removed {
   }
 
   /** What the PC with this key hears about its removal. */
-  private about(key: string): Removal | undefined {
+  private about(key: string): PassedOn | undefined {
     const removal = this.kept().find((entry) => entry.key === key);
-    return removal && this.deps.company.confirmed(removal);
+    return removal && this.deps.company.passedOn(removal);
   }
 
   /** What goes to a PC over its link right before that ends here. */
   lastWord(key: string): { method: string; params: unknown } | undefined {
-    const removal = this.about(key);
-    return removal && { method: STATE_METHOD, params: { removed: [removal] } };
+    const said = this.about(key);
+    return said && { method: STATE_METHOD, params: { removed: [said.removed], ...(said.vouched ? { vouched: [said.vouched] } : {}) } };
   }
 
   /** What a refused dial of the device that claims `key` is told; undefined: nothing (`app`: the version its hello names). */
   refusal(key: string, app: string | undefined): object | undefined {
     const { s } = this.deps;
     if (!s.numbers || !app || (versionOrder(app, READS_REFUSAL) ?? -1) < 0 || removedHere(s.db) || liveDevice(s.numbers, key)) return undefined;
-    const removed = this.about(key);
-    return removed && { removed };
+    return this.about(key);
   }
 
   /** The PCs removed lately, for the meeting server (rendezvous/service.ts syncPeers), each until its own time. */
@@ -77,10 +76,12 @@ export class Removed {
       .map((entry) => ({ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: entry.at + KEEP_MS }));
   }
 
-  /** A refusal's text, from a side that has proved nothing: the removal's signature decides, nothing else of it counts. True: believed. */
+  /** A refusal's text, from a side that has proved nothing: the removal's signature decides – either one –, nothing else of it counts. True: believed. */
   async hear(said: unknown): Promise<boolean> {
     const { numbers } = this.deps.s;
-    return numbers !== undefined && await this.deps.company.state.takeOwn(numbers, (said as { removed?: unknown } | undefined)?.removed);
+    const { removed, vouched } = (said ?? {}) as { removed?: unknown; vouched?: unknown };
+    const { state } = this.deps.company;
+    return numbers !== undefined && (await state.takeOwn(numbers, removed) || await state.takeOwn(numbers, vouched));
   }
 
   /** This device was removed: its work stops and its links end; its data stays until the person deletes it. */

@@ -2,6 +2,7 @@
 // confirm) gives its to-do's notice the answers as `buttons` (shared/blocks/answer-text.ts noticeButtons, tasks/give.ts
 // tellGiven); any other ask none. A tap comes back as tasks.finish {id, answer: {choice: label}} – the Android app over its
 // link (NoticeAnswer.java), the iPhone app through the page (ui/blocks/ask.ts answerFromNotice) – and lands as the ask's answer.
+// A permission ask is the exception (24.12.2026): no buttons, its notice only opens the app.
 // Owns: these assertions only. Never: a phone, a notification or a real socket.
 
 import { test } from 'node:test';
@@ -10,11 +11,13 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { noticeButtons } from '../../../src/shared/blocks/answer-text.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { openApprovalTodo } from '../../../src/runtime/tasks/approval-todo.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { answerFromNotice } from '../../../src/ui/blocks/ask.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { agent } from '../chat/harness.ts';
 import { PHONE, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
+import { peopleRig } from '../people/rig.ts';
 
 function setup() {
   const h = rpcFixture();
@@ -66,6 +69,37 @@ test('a button\'s answer from the phone (tasks.finish {choice: label}) lands as 
   assert.equal(h.tasks.get(id)!.status, 'done', 'a second tap changes nothing');
 });
 
+test('a permission ask gives its notice no buttons: a tap there works on a locked phone too, so only its card in the app answers', (t) => {
+  const h = setup();
+  t.after(h.cleanup);
+  const request = { agentId: 'ag_ida', agentName: 'Ida', sentence: 'I want to look into the folder “Documents”.', detail: 'dir Documents', capability: 'read' as const, createdAt: 1 };
+  const place = { kind: 'folder' as const, value: '/var/tmp/x/Documents' };
+  for (const [id, more] of [['plain', {}], ['place', { place }], ['paid', { click: 'paid' as const }]] as const) {
+    const todo = openApprovalTodo(h.services as RuntimeServices, { ...request, ...more, id: `req_${id}` } as never)!;
+    const notice = h.noticeOf(todo);
+    assert.ok(notice, `${id}: the notice still goes`);
+    assert.equal(notice.urgent, true, `${id}: at once`);
+    assert.equal(notice.buttons, undefined, `${id}: no button`);
+  }
+});
+
+test('handed on to a colleague, a permission ask still brings no buttons; an agent\'s own ask with the same origin keeps them', async (t) => {
+  const h = peopleRig();
+  t.after(h.cleanup);
+  const anna = (await h.join('Anna Berg')).person.id;
+  const hers: Array<{ personId: string; taskId?: string; buttons?: string[] }> = [];
+  h.bus.on('person.notice', (notice) => { hers.push(notice as never); }); // a colleague's push (tasks/tell.ts)
+  const request = { agentId: 'ag_research', agentName: 'Research', sentence: 'I want to look into the folder “Documents”.', detail: 'dir Documents', capability: 'read' as const, createdAt: 1, id: 'req_on' };
+  const todo = openApprovalTodo(h.services as RuntimeServices, request as never)!;
+  await h.tasks.give(todo, anna, HUMAN_ID);
+  assert.deepEqual(hers.map((notice) => [notice.personId, notice.taskId, notice.buttons]), [[anna, todo, undefined]], 'she hears of it, without a button');
+  // an agent woken by the answer to a permission ask hands that turn's origin on to what it asks next (security/service.ts wakeWith)
+  const own = h.tasks.create({
+    title: 'Which build goes out?', assigneeKind: 'human', createdBy: 'ag_research', origin: { source: 'security', label: 'Security request' },
+    widget: { type: 'choice', question: 'Which build goes out?', options: ['0.3.22', '0.3.23'] },
+  });
+  assert.deepEqual(h.notified.find((notice) => notice.taskId === own.id)?.buttons, ['0.3.22', '0.3.23']);
+});
 test('the iPhone\'s notice.answer {id, answer} goes out as the same tasks.finish; anything else sends nothing', async (t) => {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const { call } = rpc;

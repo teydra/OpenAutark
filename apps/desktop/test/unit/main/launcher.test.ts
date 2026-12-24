@@ -15,9 +15,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import {
-  CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, decideLaunch, launchSource, readNextDue, readRunState,
+  CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, clearFails, decideLaunch, launchSource, readNextDue, readRunState,
   quitBy, writeRunState, type LaunchInput,
 } from '../../../src/main/launcher.ts';
+import { needOf } from '../../../src/shared/model/company-need.ts';
 import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
 import type { RunState } from '../../../src/shared/model/launch.ts';
 
@@ -42,7 +43,7 @@ test('the source: --launcher is the Windows task on Windows, a launchd/systemd u
 
 test('a normal start always starts, counts an unexpected end and lifts the cap', () => {
   const crashed = launch({ state: 'running', at: NOW - 10 * MIN, pid: 7 }, { source: 'person' });
-  assert.deepEqual(crashed, { start: true, reason: 'start', write: { state: 'running', at: NOW, pid: 42, ends: [NOW] } });
+  assert.deepEqual(crashed, { start: true, reason: 'start', write: { state: 'running', at: NOW, pid: 42, ends: [NOW], fails: 1 } });
   const capped = launch(CAPPED, { source: 'person' });
   assert.equal(capped.start, true);
   assert.equal(capped.write?.capped, undefined, 'the person opened it: the cap is gone');
@@ -53,13 +54,13 @@ test('a normal start always starts, counts an unexpected end and lifts the cap',
 test('unit: an unexpected end restarts with one quiet notice; the 3rd within 30 minutes stops it', () => {
   assert.deepEqual(launch(undefined), { start: true, reason: 'start', write: { state: 'running', at: NOW, pid: 42 } }, 'no state yet: start');
   const once = launch({ state: 'running', at: NOW - 20 * MIN, pid: 7 });
-  assert.deepEqual(once, { start: true, reason: 'unexpected', write: { state: 'running', at: NOW, pid: 42, ends: [NOW] }, notice: 'restarted' });
+  assert.deepEqual(once, { start: true, reason: 'unexpected', write: { state: 'running', at: NOW, pid: 42, ends: [NOW], fails: 1 }, notice: 'restarted' });
   assert.equal(NOTICES.restarted.title, 'Restarted after an unexpected close');
-  const twice = launch({ state: 'running', at: NOW - 5 * MIN, pid: 8, ends: [NOW - 20 * MIN] });
+  const twice = launch({ state: 'running', at: NOW - 5 * MIN, pid: 8, ends: [NOW - 20 * MIN], fails: 1 });
   assert.equal(twice.start, true);
   assert.deepEqual(twice.write?.ends, [NOW - 20 * MIN, NOW]);
-  const third = launch({ state: 'running', at: NOW - 2 * MIN, pid: 9, ends: [NOW - 20 * MIN, NOW - 5 * MIN] });
-  assert.deepEqual(third, { start: false, reason: 'capped', write: { state: 'quit', by: 'launcher', at: NOW, ends: [NOW - 20 * MIN, NOW - 5 * MIN, NOW], capped: NOW }, notice: 'capped' });
+  const third = launch({ state: 'running', at: NOW - 2 * MIN, pid: 9, ends: [NOW - 20 * MIN, NOW - 5 * MIN], fails: 2 });
+  assert.deepEqual(third, { start: false, reason: 'capped', write: { state: 'quit', by: 'launcher', at: NOW, ends: [NOW - 20 * MIN, NOW - 5 * MIN, NOW], capped: NOW, fails: 3 }, notice: 'capped' });
   assert.deepEqual(launch(third.write), { start: false, reason: 'capped' }, 'capped: quiet, nothing written, no second notice');
   assert.deepEqual(launch(CAPPED, { now: NOW + 2 * CAP_WINDOW_MS }), { start: false, reason: 'capped' }, 'a unit never lifts it (the sign-in item does)');
   const old = launch({ state: 'running', at: NOW - 2 * MIN, pid: 9, ends: [NOW - CAP_WINDOW_MS - MIN, NOW - 5 * MIN] });
@@ -153,6 +154,42 @@ test('beginLaunch reads the state, decides and writes (not for a handoff); the q
   const lines: string[] = [];
   writeRunState(path.join(dir, 'run-state.json', 'nested'), { state: 'running', at: NOW }, (line) => lines.push(line));
   assert.equal(lines.length, 1, 'a failed write is logged, never thrown');
+});
+
+test('12.1.3: an app that dies a minute after each start is started ever more rarely, and says so once', () => {
+  const open = { v: 1, at: NOW, open: true, next: null } as const;
+  const start = (previous: RunState | undefined, now: number, byHand = false) => decideLaunch({ previous, source: 'person', now, bootAt: BOOT, pid: 1, byHand }); // the wake helper's start, or one by hand
+  let state = start(undefined, NOW).write!;
+  const waits: number[] = [], notices: Array<string | undefined> = [];
+  for (let end = 1; end <= 8; end++) {
+    const next = needOf({ work: open, nextDue: null, run: state, now: state.at + MIN, since: BOOT })!.at;
+    waits.push((next - state.at) / MIN);
+    const decision = start(state, next);
+    notices.push(decision.notice);
+    state = decision.write!;
+  }
+  assert.deepEqual(waits, [1, 1, 30, 60, 120, 240, 480, 480]);
+  assert.deepEqual(notices, [undefined, undefined, 'failing', undefined, undefined, undefined, undefined, undefined]);
+  assert.equal(state.fails, 8);
+  const hand = start(state, state.at + MIN, true);
+  assert.equal(hand.write?.fails, undefined, 'opened by hand: a new row');
+  assert.equal(hand.notice, undefined);
+  assert.equal(start({ ...state, at: BOOT - MIN }, NOW).write?.fails, undefined, 'the PC restarted');
+  assert.equal(start({ state: 'quit', by: 'person', at: NOW, fails: 8 }, NOW + MIN).write?.fails, undefined, 'a quit in between');
+});
+
+test('12.1.3: after 30 minutes of running the row is over, and a quit writes none', () => {
+  const dir = path.join(tmp, 'fails');
+  writeRunState(dir, { state: 'running', at: NOW, pid: 5, ends: [NOW], fails: 3 });
+  clearFails(dir, 6);
+  assert.equal(readRunState(dir)?.fails, 3, "another process's state");
+  clearFails(dir, 5);
+  assert.deepEqual(readRunState(dir), { state: 'running', at: NOW, pid: 5, ends: [NOW] });
+  writeRunState(dir, { state: 'running', at: NOW, pid: 5, fails: 3 });
+  new RunStateMarks(dir, undefined, () => NOW + MIN).quit('person');
+  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'person', at: NOW + MIN });
+  clearFails(dir, 5);
+  assert.equal(readRunState(dir)?.state, 'quit', 'a quit stays a quit');
 });
 
 test('25.4.26: a quit while another company\'s update installs is the update\'s, not the person\'s', () => {

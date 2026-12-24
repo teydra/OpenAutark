@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { appCard } from '../../../src/ui/lib/app-card.ts';
-import { addCompany, keepCompanyCard, parseCompanies, phoneCompanies, takeCompanies, parseStatus, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
+import { addCompany, keepCompanyCard, parseCompanies, phoneCompanies, phoneStatus, takeCompanies, takeStatus, parseStatus, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
 
@@ -61,6 +61,22 @@ test('a card whose pictures did not load carries the ones the app holds: a lost 
 test('the status of the link', () => {
   assert.deepEqual(parseStatus({ t: 'status', connected: true, pc: ' Office PC ' }), { connected: true, pc: 'Office PC' });
   assert.deepEqual(parseStatus({ t: 'status', connected: 'true' }), { connected: false });
+});
+
+test('2.1.199: the app says the company let this phone go: the page takes it for removed (4403), and only then', (t) => {
+  t.after(() => { rpc.refused.value = null; phoneStatus.value = null; });
+  for (const other of ['true', 1, null, undefined, false]) {
+    takeStatus({ t: 'status', connected: false, removed: other });
+    assert.deepEqual(phoneStatus.value, { connected: false }, String(other));
+    assert.equal(rpc.refused.value, null, String(other));
+  }
+  takeStatus({ t: 'status', connected: true, removed: true });
+  assert.equal(rpc.refused.value, null, 'a PC serves this phone: it is in the company');
+  takeStatus({ t: 'status', connected: false, removed: true });
+  assert.deepEqual(phoneStatus.value, { connected: false, removed: true });
+  assert.equal(rpc.refused.value, 4403);
+  takeStatus({ t: 'status', connected: false });
+  assert.equal(rpc.refused.value, 4403, 'a status without it says nothing new: only a PC that answers ends it (lib/rpc.ts)');
 });
 
 test('Konrad #1425: the app\'s daily-limit end comes through as a whole positive ms time, anything else is dropped', () => {
