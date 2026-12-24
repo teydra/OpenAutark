@@ -143,6 +143,7 @@ def run(job, result=None, played=None, **ill):
             p.say(f'TestNap: naps after {p.soon} s')
         if p.pc:
             p.say('TestLink: the PC is there')
+            p.say('TestStep ui_tree: begins'); p.say('TestStep ui_tree: done {}')  # stale pair before the cursor
         pause(4); p.locked(); at = p.t; pause(2.5)
         return at
 
@@ -170,7 +171,9 @@ def run(job, result=None, played=None, **ill):
         if at is not None:
             pause(max(0, at - 0.1 - p.t))
         pause(0.1); began = p.t; p.sounds.append([began, began + 1.0, 'new']); pause(1.3)
-        if played is not None and at is not None:
+        if job == 'E2' and played is not None and 'stopped' in p.ill:
+            played.append((path, began - p.ill['stopped']))
+        if job != 'E2' and played is not None and at is not None:
             played.append((path, began))
             if len(played) == p.ill.get('spoil'):
                 p.faults.append((began, 'error'))
@@ -181,12 +184,16 @@ def run(job, result=None, played=None, **ill):
             return [f'x phone {t:.3f} {word}' for a, b in p.recs for t, word in ((a, 'OPEN'), (b, 'SHUT')) if t]
         if name == 'handed.txt':
             return [] if p.ill.get('starved') else [f'blocks 1 {a + i * 0.02 + 0.01:.3f}' for a, b, _ in p.sounds for i in range(-5, 60)]
+        if p.ill.get('no_samples'):
+            return []
         out, t = [], p.lock
         while t < p.t:
             out += [f'S {t:.3f}'] + (["PARTIAL_WAKE_LOCK 'autark:phone-use'"] if p.held(t) else []) + [f'M {t:.3f}', f'E {t:.3f}']; t += 0.6
         return out
 
     def sh(command):
+        if command.startswith('id -u;'):
+            return p.ill.get('identity', '0\n1\n')
         if '> files/soon' in command:
             p.soon = int(re.search(r"printf '%(\d+)s'", command)[1])
         if 'files/holds' in command:
@@ -220,21 +227,47 @@ def run(job, result=None, played=None, **ill):
         p.sounds.append([p.t + 0.1, p.t + 7.1, 'judged']); pause(7.3)
         return p.t - 7.2, p.t - 0.2
 
+    def poll():
+        pause(0.1)
+        if p.ill.get('bad_after') and 'stopped' in p.ill:
+            return ''
+        rows = ['RecordActivityMonitor dump time: 6:22:15 AM']
+        if p.other or p.ill.get('stale') or p.ill.get('lingers') and 'stopped' in p.ill:
+            swapped = p.ill.get('switch') and p.t > p.ill['started'] + 10
+            session = 961 if swapped or (p.ill.get('new_id') and 'stopped' in p.ill) else 457
+            uid, package = ('2000', 'com.android.shell') if p.ill.get('shell') else ('0', '')
+            rows.extend([f'riid 887; active? {p.ill.get("active", "true")}',
+                         f'  session:{session} -- source client={p.ill.get("source", "VOICE_COMMUNICATION")}, dev=2ch 48000Hz ENCODING_PCM_16BIT'
+                         f' -- uid:{uid} -- patch:256 -- pack:{package} -- format client=2ch 48000Hz ENCODING_PCM_16BIT, dev=2ch 48000Hz ENCODING_PCM_16BIT'
+                         f' -- silenced:{p.ill.get("silenced", "false")} -- effects client=, dev='])
+        if p.recs and p.recs[-1][1] is None:
+            rows.extend(['riid 895; active? true', '  session:985 -- source client=VOICE_RECOGNITION, dev=1ch -- uid:10216 -- pack:app -- silenced:false --'])
+        return '\n'.join(rows + ['', '', 'Events log: recording activity received by AudioService'])
+
     def recorder():
-        p.other = True
+        p.other = True; p.ill['started'] = p.t
 
         def stop():
-            p.other = False; p.ill['stopped'] = p.t; p.event()
-        return stop, lambda: True
+            def released():
+                p.other = False; p.ill['stopped'] = p.t; p.event()
+            p.then(p.ill.get('stop_delay', 0), released)
+        return stop, lambda: p.other and not p.ill.get('exited')
 
     def step(what):
         if what['op'] == 'ui_tree':
-            p.hold() if not p.ill.get('no_renewal') else None; p.ill.get('silent') or p.event(); p.then(1, lambda: p.say('TestStep ui_tree: done {}'))
+            p.hold() if not p.ill.get('no_renewal') else None
+            p.ill.get('silent') or p.event()
+            when = p.t - 0.025  # both lines can precede the host's estimate of send time
+            if p.ill.get('renewal') != 'orphan':
+                p.log.append((when, 'autark', 'TestStep ui_tree: begins'))
+            if p.ill.get('renewal') != 'missing':
+                status = 'refused' if p.ill.get('renewal') == 'refused' else 'done'
+                p.log.append((when + 0.012, 'autark', f'TestStep ui_tree: {status} {{}}'))
         if what['op'] == 'key':
             p.say('TestStep key: begins'); p.then(1, lambda: p.say('TestStep key: done {}')); p.then(p.ill.get('agent_after', 2), lambda: p.over('the phone is not alone'))
 
     said = []
-    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=(result if result is not None else {}).update, sh=sh, emu=emu, poll=lambda: pause(0.1),
+    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=(result if result is not None else {}).update, sh=sh, emu=emu, poll=poll, LOG=p.log,
                  recordings=recordings, logged=logged, wait=wait, ours=lambda *a: [], monitor=lambda: ['com.android.shell records'], rested=rested, renewed=renewed,
                  words=lambda take: (take, ill.get('lengths', {}).get(take, 1.0)), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
                  sounded=lambda a, b: True, lines_of=lines_of, lines_at=lines_of, clock=lambda: 0.0, sampler=lambda name: lambda: None, recorder=recorder, step=step,
@@ -281,6 +314,25 @@ rows, n, m, said = run('E1', first=2400)
 check(f'E1, it naps only after 40 minutes: {n}', of(rows, '1 ', 'WRONG'), rows, said)
 rows, n, m, said = run('E1', old_trial=True)
 check(f'E1, a trial that runs from the lock on: {n}', of(rows, '1', 'WRONG'), rows, said)
+played = []
+rows, n, m, said = run('E2', played=played, stop_delay=2)
+check('E2, rooted emulator: voice 8 s from actual release and same control, three fast renewals despite drift',
+      len(played) >= 2 and 8 <= played[0][1] <= 8.5 and played[0][0] == played[1][0]
+      and of(rows, '3 another app has the microphone, control', 'right') and of(rows, '7a', 'right'), rows, said)
+rows, n, m, said = run('E2', shell=True, identity='2000 1')
+check('E2, Android shell recorder', of(rows, '3 another app has the microphone, control', 'right'), rows, said)
+for ill in [dict(stale=True), dict(silenced='true'), dict(active='false'), dict(identity='0 0'), dict(identity='2000 1'),
+            dict(source='MIC'), dict(exited=True), dict(lingers=True), dict(lingers=True, new_id=True), dict(bad_after=True), dict(switch=True)]:
+    rows, n, m, said = run('E2', **ill)
+    check(f'E2, no proof of recording and release: {ill}', of(rows, '3 ', 'void') and not of(rows, '3 ', 'right'), rows, said)
+rows, n, m, said = run('E2', deaf=lambda p: p.t < p.ill.get('stopped', 0) + 12)
+check('E2, missed recovery cannot be replaced by a later passing control',
+      of(rows, '3 ', 'WRONG') and of(rows, '3 another app has the microphone, control', 'right'), rows, said)
+for ill in [dict(renewal='refused'), dict(renewal='missing'), dict(renewal='orphan'), dict(no_samples=True)]:
+    rows, n, m, said = run('E2', **ill)
+    check(f'E2, stale step or invalid evidence: {ill}', of(rows, '7', 'void') and not of(rows, '7a', 'right'), rows, said)
+rows, n, m, said = run('E2', no_renewal=True)
+check('E2, successful steps but no renewal', of(rows, '7a', 'WRONG'), rows, said)
 rows, n, m, said = run('E2', old_nap=True)
 check(f'E2, the old rule: {n}', of(rows, '7b', 'WRONG'), rows, said)
 rows, n, m, said = run('E2', old_trial=True)

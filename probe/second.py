@@ -1,6 +1,7 @@
 # THROWAWAY: the jobs E1 to E6 of the second nap proof (E5 is E1 on a second phone: its long silence fits into a job only once). nap.py lends its tools (load); rig.py says which calls count and keeps the table.
 # A file of its own with the clock lent as well (now, pause), so that second_test.py can run every job on a PC without an emulator.
 import json
+import re
 import rig as rules
 
 LIMIT = 55 * 60    # seconds after the start of nap.py from which on nothing new begins
@@ -141,8 +142,8 @@ def course():
     return FIRST + STARTS + TRIAL + 90
 
 
-def last_hold(path, since, what='autark:phone-use'):
-    """The last sample that shows it held and the first one after it (phone time), from SAMPLER's file."""
+def hold_samples(path, since, what='autark:phone-use'):
+    """Complete power samples (phone time), from SAMPLER's file."""
     rows, current = [], None
     for text in lines_at(path):
         text = text.strip()
@@ -152,7 +153,11 @@ def last_hold(path, since, what='autark:phone-use'):
             rows.append(current); current = None
         elif current and what + "'" in text:
             current[1] = True
-    rows = [r for r in rows if r[0] >= since]
+    return [r for r in rows if r[0] >= since]
+
+
+def last_hold(path, since, what='autark:phone-use'):
+    rows = hold_samples(path, since, what)
     held_at = [t for t, has in rows if has]
     if not held_at:
         return None, None
@@ -230,6 +235,27 @@ STEPS_AT = (180, 360, 540)  # after the lock; each begins the hold anew
 STAYS = 120                 # so long the nap after it is watched
 
 
+def renewal():
+    """Only this request's begins/done pair. The host clock estimate can be later than both."""
+    cursor = len(LOG)
+    step(dict(op='ui_tree', args={}, job='probe'))
+    end = now() + 15
+    start = None
+    while now() < end:
+        for at, tag, text in LOG[cursor:]:
+            cursor += 1
+            if tag != 'autark' or not text.startswith('TestStep ui_tree: '):
+                continue
+            if text == 'TestStep ui_tree: begins' and start is None:
+                start = at
+            elif start is not None and at >= start and text.split()[2:3] == ['done']:
+                return start, (at, text)
+            else:
+                return None, (at, text)
+        pause(0.05)
+    return None, None
+
+
 def renewed_hold():
     point = '7 a hold renewed'
     whole = STEPS_AT[-1] + HOLD + AFTER_HOLD + STAYS
@@ -243,16 +269,25 @@ def renewed_hold():
     for due in STEPS_AT:
         while now() < still + due:
             pause(0.5)
-        at = now(); step(dict(op='ui_tree', args={}, job='probe'))
-        told.append((at, wait('TestStep ui_tree: (done|refused|no link)', at, 15)))
+        at, line = renewal()
         step(dict(op='done', job='probe', args=dict(over=True)))
+        told.append((at, line))
+        if at is None:
+            stop()
+            row(point, f'three successful steps, {STEPS_AT} s after the lock', 'missing begins/done pair',
+                '; '.join(show(l, 60) or 'nothing' for _, l in told), 'void'); return False
     begin = rested('nap after the renewed hold', still, whole - (now() - still) + 60)
     if begin:
         while now() < max(begin + STAYS, told[-1][0] + HOLD + 30):  # a nap that came too early: the end of the hold is still to be seen
             pause(1)
     stop(); poll(); note('\n'.join(ours(still)))
-    if any(line is None or 'no link' in line[1] for _, line in told):
-        row(point, f'three steps, {STEPS_AT} s after the lock', 'the app did not take each of them', '; '.join(show(line, 60) or 'nothing' for _, line in told), 'void'); return False
+    samples = hold_samples('samples7.txt', still)
+    # A late last sample alone cannot prove the lock stayed held.
+    if (not samples or samples[0][0] > still + 15 or samples[-1][0] < told[-1][0] + HOLD + 15
+            or any(not 0 < b[0] - a[0] <= 3 for a, b in zip(samples, samples[1:]))):
+        row(point, 'continuous sampling through the expected release', 'missing power samples', 'samples7.txt', 'void'); return False
+    if any(not held and t < told[-1][0] + HOLD - 30 for t, held in samples):
+        row('7a the hold goes on', 'held without a break', 'released early', 'samples7.txt', 'WRONG'); return True
     free = hold_row('7a the hold goes on', f'steps {", ".join(at_(a, still) for a, _ in told)} from the lock: held until {HOLD} s after the last one', 'samples7.txt', still, told[-1][0] - still + HOLD)
     if not begin:
         reason = rules.fault(list(HAL), still, now())
@@ -267,28 +302,87 @@ def renewed_hold():
 
 
 # ---------------------------------------------------------------- E2, points 3, 6 and 5: they ask what a nap does, so it begins soon (pace)
+def active_recorders(stage):
+    """Android pairs riid/active with a separate session line. monitor() cuts off silenced.
+    A broken dump is not evidence that the recorder is gone."""
+    text = poll()
+    body = re.search(r'RecordActivityMonitor[^\n]*\n(.*?)\n\s*Events log: recording activity', text, re.S)
+    if not body:
+        return None
+    note(f'{stage} {now():.3f} RecordActivityMonitor: {body[1].strip() or "empty"}')
+    active, pending = {}, None
+    for line in body[1].splitlines():
+        if not line.strip():
+            continue
+        header = re.fullmatch(r'\s*riid (\d+); active\? (true|false)\s*', line)
+        if header:
+            if pending and pending[2] == 'true':
+                return None
+            pending = header
+            continue
+        session = re.match(r'\s*session:(\d+) ', line)
+        if not pending or not session:
+            return None
+        if pending[2] == 'true':
+            active[(pending[1], session[1])] = line
+        pending = None
+    return None if pending and pending[2] == 'true' else active
+
+
+def scrcpy_ids(active, root):
+    return {key for key, line in active.items()
+            if 'source client=VOICE_COMMUNICATION,' in line and ' -- silenced:false --' in line
+            and (' -- uid:2000 --' in line and ' -- pack:com.android.shell --' in line
+                 or root and ' -- uid:0 --' in line and re.search(r' -- pack:(?:com.android.shell)? --', line))}
+
+
 def other_app():
     point = '3 another app has the microphone'
+    identity = sh('id -u; getprop ro.boot.qemu; getprop ro.kernel.qemu').split()
+    root = identity[:1] == ['0'] and '1' in identity[1:]
+    note(f'rooted emulator: {root}')
     begin = rested('nap before the other app', renewed())
     if not begin or not ready(begin):
         return missing(point, begin)
+    before = active_recorders('before')
+    if before is None or logged('nap over', begin):
+        row(point, 'recorders known before start, still napping', 'baseline missing or nap ended', '', 'void'); return False
     at = now()
     stop, runs = recorder()
-    pause(25)
-    who = [line for line in monitor() if 'com.android.shell' in line]
-    alive = runs()
-    over = logged('nap over', at)
-    stop(); gone = now()
-    if not who or not alive:
-        row(point, 'a recorder runs for 25 s from 17 s into the nap', f'Android lists no recording of it (still running: {alive})', '; '.join(monitor()[:3]), 'void'); return False
-    row(point, 'a recorder runs for 25 s from 17 s into the nap', f'it recorded; the nap ended {at_(over[0][0], at)} from its start' if over else 'it recorded; the nap went on', show(over[0]) if over else who[0][:150], 'right')
-    while now() < gone + 8:
-        pause(0.1)
-    c = checked(point, 'called 8 s after it stopped, the screen untouched: heard')
-    if not c['void']:
-        checked(point + ', control call', 'said once more: heard')
+    try:
+        pause(5)
+        first = active_recorders('during')
+        pause(max(0, at + 25 - now()))
+        last = active_recorders('before stop')
+        alive = runs()
+    finally:
+        stop()
+    goal = 'new unsilenced scrcpy session at 5 and 25 s, then released'
+    matches = scrcpy_ids(first or {}, root) - before.keys()
+    if not alive or len(matches) != 1 or matches != scrcpy_ids(last or {}, root) - before.keys():
+        row(point, goal, f'no unique live session (running: {alive})', 'drive.txt', 'void'); return False
+    key, = matches
+    deadline = now() + 8
+    while now() < deadline:
+        after = active_recorders('after stop')
+        if after is not None and key not in after and not (scrcpy_ids(after, root) - before.keys()) and not runs():
+            break
+        pause(0.25)
+    else:
+        row(point, goal, f'no confirmed release of {key}', 'drive.txt', 'void'); return False
+    gone = now()
+    over = logged('nap over', begin)
+    row(point, goal, f'riid/session {key}, gone {at_(gone, at)} from start; ' +
+        ('nap ended ' + at_(over[0][0], at) if over else 'nap went on'), show(over[0]) if over else 'drive.txt', 'right')
+    # A later retry is not evidence about the first eight seconds. Repeat the whole setup on a void call.
+    c = judge(call(SURE[0], gone + 8))
+    if abs(c['began'] - gone - 8) > 0.5:
+        c['void'] = 'missed the 8 s window'
+    row(point, 'called 8 s after confirmed release: heard', f'{at_(c["began"], gone)}: {outcome(c)}', show(c['line']), verdict(c))
+    again(c)
+    control = checked(point + ', control call', 'same clip said once more: heard', tries=1)
     note('\n'.join(ours(at)[-40:])); deaf_or_not('after the other app', gone)
-    return not c['void']
+    return not c['void'] and not control['void']
 
 
 def missing(point, begin):
