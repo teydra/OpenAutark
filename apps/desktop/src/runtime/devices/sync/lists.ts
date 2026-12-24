@@ -81,9 +81,9 @@ async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): 
   const sender = core.peer(id);
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const at = core.s.clock.now();
-  const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry)).map((entry) => addedInTime(core.s.db, core.numbers, entry, at));
+  const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
   const fresh = devices.filter((entry) => entry.key && !liveDevice(core.numbers, entry.key));
-  renumber(core, core.numbers.take({ users: lists.users, devices }));
+  renumber(core, core.numbers.take({ users: lists.users, devices }, (entry) => addedInTime(core.s.db, core.numbers, entry, at)));
   for (const { key } of fresh) if (liveDevice(core.numbers, key)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number

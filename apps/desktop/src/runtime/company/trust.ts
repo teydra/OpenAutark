@@ -31,10 +31,10 @@ export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger; 
     const signer = liveDevice(numbers, row.by);
     if (!signer) continue;
     const role = row.user && isCeo(numbers.user(signer.user)) ? row.user.role : 'member';
-    const theirs = { users: row.user ? [{ ...userEntryOf(row.user), role }] : [], devices: [addedInTime(deps.db, numbers, deviceEntryOf(row.device), deps.clock?.now())] };
+    const theirs = { users: row.user ? [{ ...userEntryOf(row.user), role }] : [], devices: [deviceEntryOf(row.device)] };
     if (!placeable(numbers, signer.user, theirs).length || takenOut(deps.db, numbers, theirs.devices[0]!)) continue;
     try {
-      numbers.take(theirs);
+      numbers.take(theirs, (entry) => addedInTime(deps.db, numbers, entry, deps.clock?.now()));
     } catch (error) {
       deps.log.warn('a device row from a hello was not taken', { error: String((error as Error)?.message ?? error) });
       return false;

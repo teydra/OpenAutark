@@ -275,6 +275,57 @@ test('where a device taken out strikes back first, the word of a third PC still 
   assert.equal(toldOn(c, keyOf(a)), false, 'and Gamma does not tell on what Beta said');
 });
 
+for (const [when, early] of [['now', false], ['before it came', true]] as const) for (const passed of [false, true]) {
+  const how = `${passed ? 'the word of the one taken out' : 'its own word'} dated ${when}`;
+  test(`where a device it brought in strikes back for it, by ${how}, the word of a third PC still takes both out`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const word = saysOut(a, keyOf(b));
+    for (const on of [a, d]) await hears(on, word);
+    later(HOUR, ...devs);
+    const evil = new Fresh('dev_evil0000004');
+    await meets(c, evil.row(b, b));
+    later(HOUR, ...devs);
+    const at = early ? word.at - HOUR / 2 : c.clock.now();
+    const through = passed ? [saysOut(b, keyOf(a), at)] : undefined;
+    await says(evil.key, c, { removed: [evil.saysOut(keyOf(a), at)], words: [{ key: keyOf(a), at, heard: 1, ...(through ? { through } : {}) }], listed: { [evil.key]: 0 } });
+    assert.equal(live(c, keyOf(a)), false, 'Gamma believes it still');
+    later(HOUR, ...devs);
+    await tells(c, e);
+    assert.equal(live(e, keyOf(a)), false, 'and so does Epsilon, who has it from Gamma');
+    later(HOUR, ...devs);
+    await tells(d, c);
+    assert.deepEqual([keyOf(b), evil.key].map((key) => live(c, key)), [false, false]);
+    assert.equal(toldOn(c, keyOf(a)), false, 'and Gamma does not tell on what it said');
+    later(HOUR, ...devs);
+    await tells(d, e);
+    assert.equal(live(e, keyOf(b)), false, 'Epsilon takes it from Delta too');
+    for (let round = 0; round < 2; round++) for (const one of [c, d, e]) for (const other of [c, d, e]) if (one !== other) await tells(one, other);
+    assert.deepEqual([c, d, e].map((on) => live(on, keyOf(b))), [false, false, false]);
+    assert.deepEqual([live(d, keyOf(a)), toldOn(c, keyOf(a)), toldOn(e, keyOf(a))], [true, false, false], 'Alpha stays where the real word was known');
+  });
+}
+
+test('honest: what a PC that is out says after that does not stand, though it gives a time from before the one that took it out came', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta');
+  const [a, b, c, d] = devs;
+  const good = new Fresh('dev_good0000005');
+  const long = a.clock.now();
+  later(HOUR, ...devs);
+  for (const on of [b, c, d]) await meets(on, good.row(b, b));
+  later(HOUR, ...devs);
+  const real = good.saysOut(keyOf(a), b.clock.now());
+  later(HOUR, ...devs);
+  await says(good.key, c, { removed: [real], words: [{ key: keyOf(a), at: real.at, heard: real.at }], listed: { [good.key]: 0 } });
+  later(HOUR, ...devs);
+  await hears(d, saysOut(a, keyOf(b), long)); // Delta has not heard yet that Alpha is out
+  later(HOUR, ...devs);
+  await tells(d, c);
+  assert.deepEqual([keyOf(b), good.key, keyOf(a)].map((key) => live(c, key)), [true, true, false]);
+  await tells(c, d);
+  assert.equal(live(d, keyOf(a)), false, 'and Delta hears that it came first');
+});
+
 test('honest: without notes, kept by an app from before, the removal by a PC that is out itself by now still counts', async () => {
   const [a, b, c, x] = await companyOf('Beta', 'Gamma', 'Xi');
   await hears(a, saysOut(b, keyOf(x)));
