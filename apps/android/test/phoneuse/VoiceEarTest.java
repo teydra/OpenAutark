@@ -121,6 +121,20 @@ public final class VoiceEarTest {
         ear.clear();
         check(last(ear, again) > again.length / 16_000.0 - 1, "after a pause the person is heard again");
 
+        // the same voice again after a pause, 20 dB softer: not the person speaking, but it may be him beginning – for a moment
+        short[] person = sound("vctk-3.wav"), both = Arrays.copyOf(over(person, 2, null, 0), 2 * person.length + 32_000);
+        for (int i = 0; i < person.length; i++) both[person.length + 32_000 + i] = (short) (person[i] / 10);
+        ear.clear();
+        int from = person.length + 32_000, waits = 0;
+        check(last(ear, Arrays.copyOf(both, from)) > 0 && ear.soft() == 0, "2 s of quiet: nothing to wait for");
+        boolean loud = false;
+        for (int at = from; at + BLOCK <= both.length; at += BLOCK) {
+            loud |= ear.heard(Arrays.copyOfRange(both, at, at + BLOCK), BLOCK);
+            if (ear.soft() > 0) waits++;
+        }
+        check(!loud && waits >= 10, "a soft voice begins: waited for, and not taken for the person: " + waits * 20 + " ms");
+        check(waits <= 60, "it goes on: somebody else, a television: " + waits * 20 + " ms");
+
         byte[] other = net.clone();
         other[0] = 'X';
         try { new VoiceEar(other); check(false, "another file is refused"); } catch (IllegalArgumentException refused) { check(true, ""); }
