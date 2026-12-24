@@ -26,7 +26,7 @@ PRoot: Copyright (C) 2015 STMicroelectronics and contributors, GNU GPL 2.0 or an
 
 The JavaScript engine that runs an agent's code inside the Android app from the website ("Code from agents", apps/android, `app/src/site/java/com/teydralab/autark/android/code`); version 1.9.3, unmodified, as the library `org.mozilla:rhino` from Maven Central. The Play version does not contain it. Its source: https://github.com/mozilla/rhino/tree/Rhino1_9_3_Release
 Copyright (c) the Rhino contributors (Mozilla). Mozilla Public License 2.0, https://www.mozilla.org/en-US/MPL/2.0/
-Parts of it carry their own terms, which its source tree and its NOTICE.txt give in full: number conversion, Copyright 2010 the V8 project authors, BSD 3-Clause; double-to-text conversion, Copyright 2018-2020 Raffaello Giulietti, MIT License.
+Parts of it carry their own terms: number conversion, Copyright 2010-2015 the V8 project authors, BSD 3-Clause; double-to-text conversion, Copyright 2018-2020 Raffaello Giulietti, MIT License. The full texts are in the app, on its page of licences (`app/src/site/assets/phonepc/licenses/RHINO.txt`).
 
 ## Geist, Geist Mono and Instrument Serif
 
