@@ -125,7 +125,7 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: async \(\) => \{ await rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
   assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
-  assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
+  assert.match(group, /menu=\{sections\}\s+inline=\{start\.error && !inline\.asking && !inline\.error \? \{ \.\.\.inline, error: start\.error \} : inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
   assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);
 });

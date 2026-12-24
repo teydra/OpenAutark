@@ -65,13 +65,13 @@ test('7.1.6: a live voice that ends by itself goes on in the voice conversation 
   const after = async (reason: string | undefined) => {
     const said: string[] = [];
     let end: (reason?: string) => void = () => undefined;
-    const { done, all } = deps({ live: async (_conversationId, onEnd) => { end = onEnd; }, error: (error, title) => { said.push(`${title}: ${(error as Error).message}`); } }, { voice: CODEX_LIVE });
+    const { done, all } = deps({ live: async (_conversationId, onEnd) => { end = onEnd; }, error: (error, title, stays) => { said.push(`${title}: ${(error as Error).message}${stays ? ' (stays)' : ''}`); } }, { voice: CODEX_LIVE });
     await joinCall('ch_a', 'call_x', all);
     end(reason);
     return [...said, ...done.slice(2)];
   };
   assert.deepEqual(await after('The voice is gone.'), ['Live voice ended: The voice is gone.', 'voice']);
-  assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST}`]);
+  assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST} (stays)`]);
   assert.deepEqual(await after(TAKEN_OVER), []);
   assert.deepEqual(await after(undefined), []);
   assert.deepEqual(await after(VOICE_LEFT), ['voice'], '2.1.211: the voice left a meeting by itself – nothing is shown, and this device stays in it');

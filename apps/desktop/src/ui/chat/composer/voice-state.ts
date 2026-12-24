@@ -11,7 +11,7 @@ import { toastError } from '../../lib/toasts.ts';
 export function showVoiceState(mic: VoiceSessionView | null, error: string | undefined, sessions: readonly VoiceSessionEntry[]): void {
   const before = voiceSessions.peek();
   voiceSessions.value = voiceChats(mic, sessions);
-  if (error) toastError(new Error(error), endedTitle(before, voiceSessions.peek()));
+  if (error) toastError(new Error(error), endedTitle(before, voiceSessions.peek()), true); // not the person's own end: it stays
 }
 
 /** "Conversation in Research ended" when one of several ended, else "Conversation ended". */

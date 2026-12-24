@@ -12,6 +12,7 @@ import type { CallLog } from '../call-log.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
 import type { Arrival } from './arrival.ts';
 import type { Goodbye, Speaking } from './hang-up.ts';
+import type { Level } from './mic-level.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
@@ -114,6 +115,10 @@ export interface Held {
   /** It said that it hangs up, and the answer it is in (hang-up.ts). */
   goodbye?: Goodbye;
   speaking?: Speaking;
+  /** How loud the person's own sound was in the last seconds (mic-level.ts). */
+  levels?: Level[];
+  /** When its device last said that somebody speaks into the microphone (MIC_LOUD). */
+  loudAt?: number;
   /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
   lastTurn?: { handed: number; at?: number; none?: true };
 }
