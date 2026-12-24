@@ -43,7 +43,7 @@ import { closes, type AskClosing, type Closing } from './spoken-closing.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -282,6 +282,12 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const going = (command: SpokenCommand): SpokenCommand => (command.kind === 'send' && !input.closingOnly ? { ...command, kind: 'note', done: true } : command);
     const text = words.endsWith(end.words) ? words.slice(0, -end.words.length).trimEnd() : '';
     if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && words.trim() === end.words && (end.order === 'send' || end.order === 'task'))) return undefined;
+    // The model can cut after "she said" or "don't". Keep that context even when checking only
+    // the last words, and never let the shortcut for a bare name turn a reported call into a call.
+    const lead = pieces(text).at(-1) ?? '';
+    if (saysSo(lead) || pieces(end.words).some((part) => saysSo(part) || saidFirst(plain(part)))) return undefined;
+    if (/(?:^| )(?:do not|don t|dont|never|not|nicht|niemals)(?: please| bitte)?$/u.test(plain(lead).join(' ')) ||
+        /(?:^| )(?:not|don t|dont|never|nicht|niemals)(?: |$)/u.test(plain(end.words).join(' '))) return undefined;
     if (end.order === 'send' || end.order === 'task') {
       // Older wake clients would ignore tasks:true and write the text into the selected chat instead.
       if (end.order === 'task' && !input.closingOnly && !input.tasksDestination) return undefined;
@@ -293,6 +299,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!place || (!input.places && want === 'tell')) return undefined;
     // A key the model picked is not evidence that the order actually named that chat.
     if (!heardNames(plain(end.words), all).some((hit) => hit.target.id === place.id)) return undefined;
+    const target = all.find((one) => one.id === place.id);
+    if (!target || (want === 'call' && uncalled(target, all, end.words))) return undefined;
     const named = await commandOf(s, { words: end.words, final: true, places: input.places }, chats, running, async () => ({ want, place, sure }));
     if (named.kind === 'ask' && input.places) return { ...named, text };
     if (want === 'call' && (named.kind === 'call' || named.kind === 'join') && named.conversationId === place.id) return { ...named, text };

@@ -103,6 +103,25 @@ test('"send it to Thomas" goes to his chat, "call Thomas" rings him and the text
   }
 });
 
+test('a confident closing answer cannot separate an order from a quote, refusal or time', async () => {
+  for (const [lead, order, end] of [
+    ['She said,', 'call', 'Call Thomas.'],
+    ['He told me', 'call', 'please call Thomas.'],
+    ['She wrote:', 'task', 'Send it to tasks.'],
+    ["Don't", 'send', 'send it.'],
+    ['', 'send', "Don't send it."],
+    ['Jetzt', 'call', 'ruf Thomas nicht an.'],
+    ['', 'call', 'Call Thomas, at 9:30.'],
+  ] as const) {
+    for (const closingOnly of [false, true]) {
+      const words = [TEXT, lead, end].filter(Boolean).join(' ');
+      const got = await said({ words, final: true, closingOnly }, hears(order, end, order === 'call' ? 'c-thomas' : undefined));
+      assert.equal(asked.length, 1, words);
+      assert.deepEqual(got, { kind: 'request', text: words }, words);
+    }
+  }
+});
+
 test('a chat key without its name in the order cannot start a call or take the text', async () => {
   for (const [order, words] of [['call', 'Please call Thomas about this.'], ['tell', 'Send it to Thomas.']] as const) {
     const input = { words: `${TEXT} ${words}`, final: true };
