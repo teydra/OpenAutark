@@ -84,7 +84,7 @@ const windowsTask = flags.launcher && process.platform === 'win32' && app.isPack
 const session = windowsTask ? sessionStart(bootAt) : bootAt; // the task: a quit before the last sign-in is no quit of this session
 /** The wake helper of a company on this PC; nothing happens without its wake.json. */
 const startHelper = (dataDir: string, args: readonly string[]) =>
-  startSleeper({ exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
+  startSleeper({ testMode: !!testData, exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
 let notice: Notification | null = null; // kept until the next one: a collected Notification loses its click handler
 
 /** One quiet system notice of the launcher (no sound; a click opens the window when there is one). */
