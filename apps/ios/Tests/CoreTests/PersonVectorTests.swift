@@ -7,8 +7,11 @@ import XCTest
 @testable import AutarkCore
 
 final class PersonVectorTests: XCTestCase {
-    private lazy var v: JSONObject = (try? Json.object(PersonVectors.json)) ?? [:]
-    private lazy var entries: [PersonEntry?] = ((v["entries"] as? [JSONObject]) ?? []).map { PersonEntry($0["entry"]) }
+    /// Read and checked once: XCTest makes a new instance of this class for every test.
+    private static let file: JSONObject = (try? Json.object(PersonVectors.json)) ?? [:]
+    private static let checked: [PersonEntry?] = ((file["entries"] as? [JSONObject]) ?? []).map { PersonEntry($0["entry"]) }
+    private var v: JSONObject { PersonVectorTests.file }
+    private var entries: [PersonEntry?] { PersonVectorTests.checked }
 
     private func rows(_ section: String, _ count: Int) throws -> [JSONObject] {
         let found = try XCTUnwrap(v[section] as? [JSONObject], section)
