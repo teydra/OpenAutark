@@ -12,11 +12,11 @@ import { idOf, type Entry } from '../../../src/shared/person/index.ts';
 import { add, key, listOf, open, remove, said, type Key } from './people.ts';
 
 type Kept = ReturnType<Notes['read']>;
-const kept = (more: Partial<Kept> = {}): Kept => ({ cards: {}, agents: {}, heard: {}, told: {}, knows: {}, ...more });
+const kept = (more: Partial<Kept> = {}): Kept => ({ v: 1, cards: {}, agents: {}, heard: {}, told: {}, knows: {}, ...more });
 const R = key('R');
 const pub = (name: string): string => key(name).pub;
 const look = (entries: readonly Entry[], me: string, seen: (entry: Entry) => number = () => 1): Look =>
-  ({ is: 'in', me, root: R.pub, list: listOf(entries), days: new Map(entries.map((entry) => [idOf(entry), { seen: seen(entry) }])) as Look['days'] });
+  ({ is: 'in', me, root: R.pub, list: listOf(entries), days: new Map(entries.map((entry) => [idOf(entry), { seen: seen(entry), before: false }])) });
 const names = (pins: { pub: string }[], of: string): string => [...of].filter((name) => pins.some((pin) => pin.pub === pub(name))).join('');
 
 test('room for all: those that are in, then those that are out and have not heard it', () => {
