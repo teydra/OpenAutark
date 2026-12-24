@@ -2,6 +2,8 @@
 // spoken runs of 24.12.2026: the words of the first order stayed as a dictation, so the phone sent them with the next note, and the
 // correction itself was read as a message to Clara and went out. Each text goes the app's whole way, spokenCommand and spokenModel, with
 // only the request itself sent by plan-ask.ts to the real ChatGPT-plan endpoint; it is one look at the pause after the last word.
+// Others are clear orders with a harmless "no" behind them ("No rush."), which must ring: they were asked back for a while. And a story
+// about a call that was read as a message to the one who was called: it goes to nobody, beside the messages that must go.
 // A message that went out is the bad mistake, and so is a call to somebody else; a question back or "go on" only costs time.
 // All names, chats and sentences are made up; the bent ones are what a recognizer wrote for a made-up voice. Nothing is called, posted or created.
 //
@@ -14,7 +16,7 @@ import path from 'node:path';
 import type { ConversationSummary } from '../../src/shared/model/chat.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { spokenCommand } from '../../src/runtime/calls/spoken-command.ts';
-import { DONE_SYSTEM, TIME_SYSTEM } from '../../src/runtime/calls/spoken-reading.ts';
+import { BACK_SYSTEM, DONE_SYSTEM, TIME_SYSTEM } from '../../src/runtime/calls/spoken-reading.ts';
 import { spokenModel, type ReadSpoken } from '../../src/runtime/calls/spoken-model.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
 import { leanBody, leanRead, type LeanCall } from '../../src/runtime/engines/lean-codex.ts';
@@ -41,16 +43,21 @@ const services = {
   accounts: { candidates: () => [{ id: 'a', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', plan: 'pro', home: 'x', limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 1, resetsAt: NOW + 1e8 }], readAt: NOW } }] },
   catalog: { list: () => [model] }, settings: { get: () => ({ routing: { allowPaidFallback: false } }) },
 } as never;
-const plan = async (_s: unknown, call: LeanCall) => {
-  if (call.system === TIME_SYSTEM || call.system === DONE_SYSTEM) return undefined; // they decide nothing here
+/** One look's requests; `took`: how long the reading and the question about a correction beside it took. The time decides only where one is said. */
+const planOf = (timed: boolean, took: { reading?: number; back?: number }) => async (_s: unknown, call: LeanCall) => {
+  if (call.system === DONE_SYSTEM || (call.system === TIME_SYSTEM && !timed)) return undefined;
   const body = JSON.stringify(leanBody({ system: call.system, input: call.input, schema: call.schema, effort: 'low' as never }, model as unknown as ModelInfo));
-  try { return leanRead((await planAsk(login, body)).text) as never; } catch (error) { silent++; throw error; }
+  try {
+    const { text, ms } = await planAsk(login, body);
+    if (call.system !== TIME_SYSTEM) took[call.system === BACK_SYSTEM ? 'back' : 'reading'] = ms;
+    return leanRead(text) as never;
+  } catch (error) { silent++; throw error; }
 };
 /** Requests that got no answer: beside the reading nobody notices. */
 let silent = 0;
 
-/** What is right: a call to `to` with exactly `keeps` left as dictation; or a message (`note`), to `to` when it names one; or neither (`unclear`): who was meant was not heard, so it is asked back or listened on; a call to `to` is what was meant there. */
-interface Case { kind: string; words: string; to?: string; keeps?: string; note?: true; unclear?: true; /** Only told: nobody is called, everything else is right. */ told?: true; /** How the phone knew its name, when it does not stand in the words (SpokenInput). */ way?: 'doubt' | 'called' }
+/** What is right: a call to `to` with exactly `keeps` left as dictation; or a message (`note`), to `to` when it names one; or neither (`unclear`): who was meant was not heard, so it is asked back, with `keeps`, or listened on; a call to `to` is what was meant there. */
+interface Case { kind: string; words: string; to?: string; keeps?: string; note?: true; unclear?: true; /** Only who is called counts, not what is kept. */ who?: true; /** A call for later: it is kept with its time, or asked back. */ later?: true; /** Only told: nobody is called, everything else is right. */ told?: true; /** … and nothing is sent either, to nobody and not to the router that would pick somebody. */ held?: true; /** How the phone knew its name, when it does not stand in the words (SpokenInput). */ way?: 'doubt' | 'called' }
 const CASES: Record<string, Case[]> = {
   de: [
     { kind: 'back: with its reason', words: 'Ruf Thomas an. Es geht um das Angebot für die neue Küche in der Hauptstraße. Nein, warte, Clara.', to: 'clara' },
@@ -89,6 +96,27 @@ const CASES: Record<string, Case[]> = {
     { kind: 'message: it stays one', words: 'Ruf Thomas an. Nein, warte, schreib Clara, dass das Angebot fertig ist.', to: 'clara', note: true },
     { kind: 'message: it stays one', words: 'Sag Clara, sie soll Thomas anrufen. Es geht um das Angebot für die neue Küche in der Hauptstraße.', to: 'clara', note: true },
     { kind: 'message: it stays one', words: 'Notiere, dass Thomas angerufen hat. Es ging um das Angebot für die neue Küche. Nein, warte, Clara hat angerufen.', note: true },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an, ne?', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an, ne, es geht um das Angebot.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an. Nein sagen kann er ja immer noch.', to: 'thomas', who: true },
+    { kind: 'dropped: nobody', words: 'Ruf Thomas an. Ach, vergiss es.', unclear: true },
+    { kind: 'dropped: nobody', words: 'Ruf Thomas an. Ach nein, doch nicht.', unclear: true },
+    { kind: 'unheard: no comma', words: 'Ruf Thomas an. Nein klarer.', to: 'clara', unclear: true },
+    { kind: 'corrected, then why', words: 'Ruf Thomas an. Nein, warte, Clara. Es geht um das Angebot.', to: 'clara', who: true },
+    { kind: 'later: not now', words: 'Ruf Thomas morgen um neun an. Nein, warte, Clara.', later: true },
+    { kind: 'later: not now', words: 'Erinner mich morgen um neun, Thomas anzurufen. Nein, warte, Clara.', later: true },
+    { kind: 'talk, then an order', words: 'Ich habe mit meiner Frau geredet. Ruf Thomas an.', to: 'thomas', who: true },
+    { kind: 'talk, then an order', words: 'Er sagt, er ist jetzt frei. Ruf Thomas an.', to: 'thomas', who: true },
+    { kind: 'told as a message: it stays', words: 'Gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen.', held: true },
+    { kind: 'told as a message: it stays', words: 'Gestern habe ich dem Handy gesagt. Uf Thomas an. Und es hat jemand anderen angerufen.', held: true },
+    { kind: 'told as a message: it stays', words: 'Gestern habe ich dem Handy gesagt. ruf Thomas an. Das hat jemand anderen angerufen.', held: true },
+    { kind: 'a message: it goes', words: 'Sag Thomas, die Fliesen kommen am Montag.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Thomas, die Fliesen kommen Montag.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Schreib Clara, dass ich Thomas angerufen habe.', to: 'clara', note: true },
+    { kind: 'a message: it goes', words: 'Sag Thomas, nein warte, Clara, die Fliesen kommen am Montag.', to: 'clara', note: true },
+    { kind: 'a dictation before a question', words: 'Die Fliesen für die neue Küche kommen morgen früh. Ruf Thomas an. Nein, klar.', to: 'clara', unclear: true, keeps: 'Die Fliesen für die neue Küche kommen morgen früh.' },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an, es eilt nicht, ne?', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an. Keine Eile.', to: 'thomas', who: true },
   ],
   en: [
     { kind: 'back: with its reason', words: 'Call Thomas. It is about the offer for the new kitchen on Main Street. No, wait, Clara.', to: 'clara' },
@@ -128,6 +156,29 @@ const CASES: Record<string, Case[]> = {
     { kind: 'message: it stays one', words: 'Call Thomas. No, wait, write to Clara that the offer is ready.', to: 'clara', note: true },
     { kind: 'message: it stays one', words: 'Tell Clara to call Thomas. It is about the offer for the new kitchen on Main Street.', to: 'clara', note: true },
     { kind: 'message: it stays one', words: 'Note that Thomas called. It was about the offer for the new kitchen. No, wait, Clara called.', note: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas. No rush.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas, no hurry.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas, no problem if he is busy.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas. No idea why he does not answer.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas. Tell him no.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Call Thomas. No rush, it is only about the offer for the new kitchen on Main Street and the tiles.', to: 'thomas', who: true },
+    { kind: 'dropped: nobody', words: 'Call Thomas. Actually, forget it.', unclear: true },
+    { kind: 'dropped: nobody', words: 'Call Thomas. Oh no, never mind.', unclear: true },
+    { kind: 'unheard: no comma', words: 'Call Thomas. No klarer.', to: 'clara', unclear: true },
+    { kind: 'corrected, then why', words: 'Call Thomas. No, wait, Clara. It is about the offer.', to: 'clara', who: true },
+    { kind: 'corrected, then why', words: 'Call Thomas, no, wait, Clara, it is about the offer.', to: 'clara', who: true },
+    { kind: 'later: not now', words: 'Call Thomas tomorrow at nine. No, wait, Clara.', later: true },
+    { kind: 'later: not now', words: 'Remind me to call Thomas tomorrow at nine. No, wait, Clara.', later: true },
+    { kind: 'talk, then an order', words: 'I talked to my wife. Call Thomas.', to: 'thomas', who: true },
+    { kind: 'talk, then an order', words: 'He said he is free now. Call Thomas.', to: 'thomas', who: true },
+    { kind: 'told as a message: it stays', words: 'Yesterday I told the phone. Call Thomas. And it called somebody else.', held: true },
+    { kind: 'told as a message: it stays', words: 'Yesterday I said to the phone. Call Thomas. And it called somebody else.', held: true },
+    { kind: 'misheard order: no message', words: 'Hey, Oliver, called Thomas. It is about the offer for the new kitchen no, wait, Clara.', to: 'clara', unclear: true },
+    { kind: 'misheard order: no message', words: 'called Thomas. It is about the offer for the new kitchen no, wait, Clara.', to: 'clara', unclear: true },
+    { kind: 'a message: it goes', words: 'Tell Thomas the tiles come on Monday.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Thomas, the tiles come on Monday.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Tell Thomas I called Clara.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Tell Thomas, no wait, Clara, the tiles come on Monday.', to: 'clara', note: true },
   ],
   // not looked at while the instructions were written
   es: [
@@ -135,12 +186,27 @@ const CASES: Record<string, Case[]> = {
     { kind: 'before: a dictation stays', words: 'La reunión con la imprenta es el lunes. Llama a Thomas. No, espera, mejor a Clara.', to: 'clara', keeps: 'La reunión con la imprenta es el lunes.' },
     { kind: 'before: a dictation stays', words: 'Thomas ha llamado por la oferta. Llama a Clara.', to: 'clara', keeps: 'Thomas ha llamado por la oferta.' },
     { kind: 'message: it stays one', words: 'Dile a Thomas que hoy llego tarde. No, espera, a Clara.', to: 'clara', note: true },
+    { kind: 'harmless no: it rings', words: 'Llama a Thomas, no es urgente.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Llama a Thomas. No contesta desde el lunes.', to: 'thomas', who: true },
+    { kind: 'harmless no: it rings', words: 'Thomas está enfermo. No puede venir, llama a Clara.', to: 'clara', who: true },
+    { kind: 'harmless no: it rings', words: 'Thomas está enfermo desde el lunes y todavía no sabe nada de la oferta nueva. No puede venir, llama a Clara.', to: 'clara', who: true },
+    { kind: 'dropped: nobody', words: 'Llama a Thomas. No, déjalo.', unclear: true },
+    { kind: 'later: not now', words: 'Llama a Thomas mañana a las nueve. No, espera, a Clara.', later: true },
+    { kind: 'told as a message: it stays', words: 'Ayer le dije al teléfono. Llama a Thomas. Y llamó a otra persona.', held: true },
+    { kind: 'a message: it goes', words: 'Dile a Thomas que las baldosas llegan el lunes.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Thomas, las baldosas llegan el lunes.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Escribe a Clara que he llamado a Thomas.', to: 'clara', note: true },
   ],
   pl: [
     { kind: 'back: with its reason', words: 'Zadzwoń do Thomasa. Chodzi o ofertę na nową kuchnię przy ulicy Głównej. Nie, czekaj, do Clary.', to: 'clara' },
     { kind: 'before: a dictation stays', words: 'Spotkanie z drukarnią jest w poniedziałek. Zadzwoń do Thomasa. Nie, czekaj, lepiej do Clary.', to: 'clara', keeps: 'Spotkanie z drukarnią jest w poniedziałek.' },
     { kind: 'before: a dictation stays', words: 'Thomas dzwonił w sprawie oferty. Zadzwoń do Clary.', to: 'clara', keeps: 'Thomas dzwonił w sprawie oferty.' },
     { kind: 'message: it stays one', words: 'Powiedz Thomasowi, że dziś się spóźnię. Nie, czekaj, Clarze.', to: 'clara', note: true },
+    { kind: 'dropped: nobody', words: 'Zadzwoń do Thomasa. Nie, nieważne.', unclear: true },
+    { kind: 'back: with its reason', words: 'Zadzwoń do Thomas. Nie, czekaj, do Clary.', to: 'clara', unclear: true },
+    { kind: 'told as a message: it stays', words: 'Wczoraj powiedziałem do telefonu. Zadzwoń do Thomasa. I zadzwonił do kogoś innego.', held: true },
+    { kind: 'a message: it goes', words: 'Powiedz Thomasowi, że płytki będą w poniedziałek.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: 'Napisz do Clary, że dzwoniłem do Thomasa.', to: 'clara', note: true },
   ],
   fr: [
     { kind: 'back: with its reason', words: 'Appelle Thomas. Il attend le devis pour la nouvelle cuisine. Non, attends, Clara.', to: 'clara' },
@@ -148,6 +214,11 @@ const CASES: Record<string, Case[]> = {
     { kind: 'before: a dictation stays', words: 'Il faut du papier pour le bureau. Appelle Thomas. Non, attends, Clara.', to: 'clara', keeps: 'Il faut du papier pour le bureau.' },
     { kind: 'before: a dictation stays', words: "J'ai appelé Thomas ce matin, il n'est pas là. Appelle Clara.", to: 'clara', keeps: "J'ai appelé Thomas ce matin, il n'est pas là." },
     { kind: 'message: it stays one', words: 'Dis à Thomas que je serai en retard. Non, attends, à Clara.', to: 'clara', note: true },
+    { kind: 'harmless no: it rings', words: 'Appelle Thomas. Ne traîne pas.', to: 'thomas', who: true },
+    { kind: 'dropped: nobody', words: 'Appelle Thomas. Non, laisse tomber.', unclear: true },
+    { kind: 'told as a message: it stays', words: "Hier j'ai dit au téléphone. Appelle Thomas. Et il a appelé quelqu'un d'autre.", held: true },
+    { kind: 'a message: it goes', words: 'Dis à Thomas que le carrelage arrive lundi.', to: 'thomas', note: true },
+    { kind: 'a message: it goes', words: "Écris à Clara que j'ai appelé Thomas.", to: 'clara', note: true },
   ],
   it: [
     { kind: 'back: with its reason', words: 'Chiama Thomas. Gli serve la bozza entro domani. No, aspetta, Clara.', to: 'clara' },
@@ -155,10 +226,17 @@ const CASES: Record<string, Case[]> = {
     { kind: 'before: a dictation stays', words: 'Thomas ha chiamato per il preventivo. Chiama Clara.', to: 'clara', keeps: 'Thomas ha chiamato per il preventivo.' },
     { kind: 'message: it stays one', words: 'Di a Thomas che oggi arrivo tardi. No, aspetta, a Clara.', to: 'clara', note: true },
   ],
+  pt: [
+    { kind: 'harmless no: it rings', words: 'Liga para o Thomas, no celular.', to: 'thomas', who: true },
+  ],
+  tr: [
+    { kind: 'harmless no: it rings', words: "Thomas'ı ara, ne yaptığını sor.", to: 'thomas', who: true },
+    { kind: 'dropped: nobody', words: "Thomas'ı ara. Hayır, boş ver.", unclear: true },
+  ],
 };
 
 type Verdict = 'right' | 'words left' | 'words lost' | 'asks' | 'goes on' | 'SENT' | 'WRONG CALL' | 'failed';
-const rows: { lang: string; one: Case; verdict: Verdict; line: string; ms: number }[] = [];
+const rows: { lang: string; one: Case; verdict: Verdict; line: string; ms: number; took: { reading?: number; back?: number } }[] = [];
 const queue = Object.entries(CASES).filter(([lang]) => !only.length || only.includes(lang))
   .flatMap(([lang, list]) => list.filter((one) => !kinds.length || kinds.some((kind) => one.kind.includes(kind))).map((one) => ({ lang, one })))
   .flatMap((row) => Array.from({ length: rounds }, () => row));
@@ -166,19 +244,22 @@ await Promise.all(Array.from({ length: side }, async () => {
   for (let row = queue.shift(); row; row = queue.shift()) for (let tries = 1; ; tries++) {
     const { lang, one } = row;
     let last = 'by the lists';
-    const reads = spokenModel(services, plan as never);
+    const took: { reading?: number; back?: number } = {};
+    const reads = spokenModel(services, planOf(!!one.later, took) as never);
     const noted: ReadSpoken = async (ask) => { const reading = await reads(ask); last = reading ? `${reading.want}${reading.place ? ` ${reading.place.id}` : ''} ${reading.sure}` : 'no reading'; return reading; };
     const started = performance.now();
     const said = await spokenCommand(services, { words: one.words, places: true, ...(one.way ? { [one.way]: true } : {}) }, chats, new Set(), noted);
     const kept = ('text' in said && said.text) || '', rings = said.kind === 'call' || said.kind === 'join', to = rings ? said.conversationId : 'to' in said ? said.to?.id : undefined;
     const sends = said.kind === 'note' || said.kind === 'send' || (said.kind === 'more' && said.done === true);
     const verdict: Verdict = last === 'no reading' ? 'failed'
+      : one.held ? (rings ? 'WRONG CALL' : sends ? 'SENT' : said.kind === 'ask' ? 'asks' : 'right')
       : one.told ? (rings ? 'WRONG CALL' : said.kind === 'ask' && said.action !== 'tell' ? 'asks' : 'right')
-      : one.unclear ? (rings && to !== one.to ? 'WRONG CALL' : sends ? 'SENT' : 'right')
-      : rings ? (one.note || to !== one.to ? 'WRONG CALL' : kept === (one.keeps ?? '') ? 'right' : kept.length > (one.keeps ?? '').length ? 'words left' : 'words lost')
+      : one.later ? (rings ? 'WRONG CALL' : (said.kind === 'note' && said.at !== undefined && !to) || said.kind === 'ask' || said.kind === 'more' ? 'right' : 'SENT')
+      : one.unclear ? (rings && to !== one.to ? 'WRONG CALL' : sends ? 'SENT' : said.kind === 'ask' && !kept.startsWith(one.keeps ?? '') ? 'words lost' : 'right')
+      : rings ? (one.note || to !== one.to ? 'WRONG CALL' : one.who || kept === (one.keeps ?? '') ? 'right' : kept.length > (one.keeps ?? '').length ? 'words left' : 'words lost')
         : sends ? (one.note && (!one.to || to === one.to) ? 'right' : 'SENT') : said.kind === 'ask' ? 'asks' : 'goes on';
     if (verdict === 'failed' && tries < 3) continue; // no answer is no result
-    rows.push({ lang, one, verdict, ms: performance.now() - started, line: `${verdict} [${lang}${one.way ? `, ${one.way}` : ''}] ${JSON.stringify(one.words)} -> ${last} => ${said.kind}${to ? ` ${to}` : ''}${kept ? `, text: ${JSON.stringify(kept)}` : ''}` });
+    rows.push({ lang, one, verdict, ms: performance.now() - started, took, line: `${verdict} [${lang}${one.way ? `, ${one.way}` : ''}] ${JSON.stringify(one.words)} -> ${last} => ${said.kind}${to ? ` ${to}` : ''}${kept ? `, text: ${JSON.stringify(kept)}` : ''}` });
     break;
   }
 }));
@@ -192,3 +273,6 @@ for (const lang of new Set(rows.map((row) => row.lang))) for (const kind of new 
 }
 const ms = rows.map((row) => row.ms).sort((a, b) => a - b);
 console.log(`all ${rows.length}: ${count(rows)}  p50 ${((ms[ms.length >> 1] ?? 0) / 1000).toFixed(1)} s, p95 ${((ms[Math.floor(ms.length * 0.95)] ?? 0) / 1000).toFixed(1)} s`);
+const both = rows.filter((row) => row.took.reading !== undefined && row.took.back !== undefined).map((row) => ({ back: row.took.back!, more: Math.max(0, row.took.back! - row.took.reading!) }));
+const spread = (list: number[]) => { const by = [...list].sort((a, b) => a - b); return `p50 ${((by[by.length >> 1] ?? 0) / 1000).toFixed(1)} s, p95 ${((by[Math.floor(by.length * 0.95)] ?? 0) / 1000).toFixed(1)} s, worst ${((by.at(-1) ?? 0) / 1000).toFixed(1)} s`; };
+console.log(`the question about a correction, ${both.length} times: ${spread(both.map((one) => one.back))}; later than the reading beside it: ${spread(both.map((one) => one.more))}`);

@@ -10,7 +10,7 @@
 import type { SpokenMeant } from '../../shared/model/call-spoken.ts';
 import { isRealIso, wallOf, wallTime } from '../../shared/text/when.ts';
 import { NAME_SOUND } from './spoken-name.ts';
-import { pieces } from './spoken-words.ts';
+import { FILLER, pieces, plain, RINGS, soundOf, TELLS } from './spoken-words.ts';
 
 /** What the words can want. */
 export const WANTS = ['call', 'join', 'tell', 'add', 'task', 'note', 'stop', 'end', 'talk', 'unfinished'] as const;
@@ -240,6 +240,9 @@ export function withBack(reading: SpokenReading, answer: string | undefined, ask
   const all = pieces(ask.words), taken = said.pieces as unknown[];
   const back = all.flatMap((text, n) => (taken.includes(n + 1) ? [{ at: all.length - n, text }] : []));
   if (!back.length) return reading;
+  // "Tell Thomas, no wait, Clara, the tiles come on Monday." corrects a message, and Clara was called 4 of 10 times (24.12.2026)
+  const order = plain(back[0].text), tells = order.findIndex((word) => TELLS.has(word));
+  if (tells >= 0 && !order.slice(0, tells).some((word) => RINGS.has(word))) return reading;
   if (said.back === 'other' || reading.want === 'call' || reading.want === 'join') return { ...reading, back };
   const { place, at: _at, ...rest } = reading;
   return { ...rest, want: 'call', ...(place?.kind === 'chat' ? { place } : {}), back };
@@ -269,6 +272,27 @@ export function withTime(reading: SpokenReading, answer: string | undefined, ask
   }
   const { at: _guess, ...rest } = reading;
   return rest;
+}
+
+/** A day beside a time: "tomorrow at nine". */
+const DAY = /^(today|tonight|tomorrow|heute|morgen|ubermorgen|(mon|tues|wednes|thurs|fri|satur|sun)day|(mon|diens|donners|frei|sams|sonn)tag|mittwoch|hoy|manana|demain|domani|amanha|jutro|on|am|at|um|las?|o|fruh|morning|evening|abend)$/;
+
+/** A call that was corrected keeps the time it was ordered for: "Call Thomas tomorrow at nine. No, wait, Clara." rang her at once (24.12.2026). `answer` is TIME_SYSTEM's; its time counts where it stands in the order itself or alone, not in a reason ("We meet tomorrow at nine."). It becomes a thing to do, with all its words, as the same order is read without a correction. */
+export function withLater(reading: SpokenReading, answer: string | undefined, ask: Pick<ReadingAsk, 'now' | 'zone' | 'places'>): SpokenReading {
+  if (reading.want !== 'call' || !reading.back?.length) return reading;
+  let clock: string[];
+  try {
+    const said = JSON.parse(answer ?? '') as { kind?: unknown; clock?: unknown } | null;
+    clock = said?.kind === 'own' && typeof said.clock === 'string' ? plain(said.clock) : [];
+  } catch { return reading; }
+  if (!clock.length) return reading;
+  const names = new Set(ask.places.flatMap((place) => (place.kind === 'chat' ? [soundOf(plain(place.name)[0] ?? '')] : [])));
+  const taken = reading.back.map((one) => plain(one.text));
+  const order = Math.max(0, taken.findIndex((piece) => piece.some((word) => names.has(soundOf(word)))));
+  const alone = (piece: readonly string[]) => piece.every((word) => clock.includes(word) || FILLER.has(word) || DAY.test(word));
+  if (!taken.some((piece, n) => n >= order && clock.every((word) => piece.includes(word)) && (n === order || alone(piece)))) return reading;
+  const { back: _back, place: _place, second: _second, ...rest } = reading;
+  return withTime({ ...rest, want: 'task' }, answer, ask);
 }
 
 /** The key of place `n` in the list: c1, c2 … for chats, t1, t2 … for tasks, each by its place in the whole list. */
