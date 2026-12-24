@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { calling, FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -27,6 +27,10 @@ const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
+/** How many words say something of their own: no order, no "no" and nothing small. */
+const own = (words: readonly string[]): number => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
+/** So many words beside a name are still no wish the model could know better than the lists: "Sak Thomas hier.", "Hei allt artel Thomas." */
+const FEW_WORDS = 3;
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
 
@@ -94,6 +98,33 @@ function namedInstead(part: readonly string[], target: CallTarget, all: readonly
 }
 
 /**
+ * Who a short piece behind a "no" may name with a badly heard name: "Nie klarwarte." and "No var det klarer." were "Nein, Clara, warte." and "No, wait,
+ * Clara.", and Thomas was rung, sure 0.83 and 0.86 (24.12.2026). A word that begins as the name does is enough there, because it only leads to a question –
+ * but only the last one, and no shorter than the name: "mein Handy ist leer" is not Hanna, "na klar" not Clara. With a "warte" grown onto it less of the
+ * name will do ("Ni klawate."), and "klappt" is still none.
+ */
+function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly CallTarget[]): CallTarget[] {
+  const at = part.findIndex((word) => nope(word) || word === 'nie' || (word !== 'ne' && LIKE_NO.test(word)));
+  if (at < 0 || part.length - at > NAME_WORDS || !part.slice(0, at).every((word) => small(word) || AH.test(word))) return [];
+  const last = part.slice(at + 1).filter((word) => !small(word) && !AH.test(word)).at(-1) ?? '';
+  const said = soundOf(last), grown = soundOf(/^(.{3,})[wv]ar?te?$/.exec(last)?.[1] ?? '');
+  return all.filter((one) => {
+    const name = soundOf(plain(one.name)[0] ?? '');
+    return one !== target && ((name.length > 3 && said.length >= name.length && said.startsWith(name.slice(0, 4))) || (grown.length > 2 && name.startsWith(grown)));
+  });
+}
+
+/**
+ * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
+ * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
+ */
+export function uncalled(target: CallTarget, text: string): boolean {
+  const said = plain(text), [hit] = heardNames(said, [target]);
+  const left = pieces(text).map(plain).some((part) => heardNames(part, [target]).some((one) => rung(part, one.from, one.count))); // "Uf Thomas an."
+  return !left && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
+}
+
+/**
  * Why a call the model read rings nobody yet. Nobody said that name: "Hejoter kalla." was read as a call to Thomas, sure 0.55, and he was
  * called (24.12.2026). Or a "no" that takes something back (takesBack) stands behind the last place it was heard, and who was named then
  * was not understood: "Call Thomas. … No, way klarer."
@@ -106,7 +137,7 @@ function namedInstead(part: readonly string[], target: CallTarget, all: readonly
  * Undefined: nothing speaks against the call. Else who else it may have been, the likelier ones first.
  */
 export function unheard(target: CallTarget, all: readonly CallTarget[], text: string, { sure, back }: Pick<SpokenReading, 'sure' | 'back'>): CallTarget[] | undefined {
-  const own = pieces(text), parts = own.map(plain);
+  const cut = pieces(text), parts = cut.map(plain);
   const name = (part: readonly string[]) => heardNames(part, [target])[0];
   const at = parts.findLastIndex((part) => name(part));
   if (at < 0) return sure >= VERY_SURE || name(plain(text)) ? undefined : [];
@@ -117,15 +148,17 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
   if (from >= 0) return heardNames(behind.slice(from).flat(), all).map((hit) => hit.target);
   const other = behind.flatMap((part, n) => namedInstead(part, target, all, n > 0));
   if (other.length) return other;
+  const nearly = behind.flatMap((part, n) => nearlyNamed(part.length === 1 ? [...part, ...(behind[n + 1] ?? [])] : part, target, all));
+  if (nearly.length) return nearly;
   let start = at; // of the sentence that names them
-  while (start > 0 && !ENDS.test(own[start - 1])) start--;
+  while (start > 0 && !ENDS.test(cut[start - 1])) start--;
   if (back) {
     const mine = parts.length - at;
     if (!back.some((one) => one.at === mine)) return undefined;
     const others = heardNames(behind.flat(), all).map((hit) => hit.target);
     if (others.length) return others;
     // they are who was named instead when the order stands before them, and for somebody else: "Call Thomas. No, wait, Clara. It is about the offer."
-    const order = fromOrder(own, back, all).map((one) => parts.length - one.at).filter((n) => n < at);
+    const order = fromOrder(cut, back, all).map((one) => parts.length - one.at).filter((n) => n < at);
     const instead = order.some((n) => n < start || heardNames(parts[n], all).length > 0) && !order.some((n) => name(parts[n]));
     return !instead && back.some((one) => one.at < mine) ? [] : undefined;
   }
@@ -181,7 +214,6 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
  * it is gone with the "no" to it (24.12.2026). Where no name was heard, and behind a "no", two words may be a bent one ("Hejoter kalla.", "No, way klarer.").
  */
 export function saysMore(said: readonly string[], among: readonly CallTarget[]): boolean {
-  const own = (words: readonly string[]) => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
   const no = said.findIndex((word, n) => NO.test(word) && heardNames(said.slice(0, n), among).length > 0);
   const order = no < 0 ? said : said.slice(0, no), [hit] = heardNames(order, among);
   if (no >= 0 && own(said.slice(no)) > 2) return true;

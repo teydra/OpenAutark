@@ -6,7 +6,7 @@
 // there the whole machine is the throwaway (build.yml, native-tcp-windows) and a folder that already exists is left alone.
 // Windows has its own run because it deletes no file another window holds open. That case itself is in
 // test/unit/portability/new-company.test.ts: here the backup opened without that guard too (24.12.2026).
-// The meeting server is off, and only processes started here are ended.
+// The meeting server is off, and at the end every Electron of this checkout is ended: both companies are its processes.
 // Run: npm run test:ui on CI   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { test } from 'node:test';
@@ -27,15 +27,16 @@ const windows = process.platform === 'win32';
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', windows ? 'electron.exe' : 'electron');
 const throwaway = windows ? process.env.RUNNER_ENVIRONMENT === 'github-hosted' : process.platform === 'linux'; // a runner of one's own keeps its AppData
 const skip = !(process.env.GITHUB_ACTIONS && throwaway) && 'the real app without a test profile: only on GitHub, Linux and its own Windows machines';
-/** The processes started here: on Linux by the throwaway folder in their environment, on Windows the Electron of this checkout and the adb server it starts. */
+/** The processes started here: the Electron of this checkout, and what it starts (on Linux by the throwaway folder in their environment, on Windows the adb server).
+ *  The environment alone misses the second company on Linux; left running, it kept this file from ending, 45 minutes long (24.12.2026). */
 function ours(base) {
   if (windows) {
     const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process electron -ErrorAction SilentlyContinue | Where-Object Path -eq $env:OURS | ForEach-Object Id; Get-Process adb -ErrorAction SilentlyContinue | ForEach-Object Id; exit 0'], { env: { ...process.env, OURS: electronPath }, encoding: 'utf8', timeout: 30_000 });
     return list.split(/\s+/).filter(Boolean).map(Number);
   }
-  return readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).map(Number).filter((pid) => {
-    try { return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`XDG_CONFIG_HOME=${base}/config`); } catch { return false; }
-  });
+  const read = (pid, name) => { try { return readFileSync(`/proc/${pid}/${name}`, 'utf8'); } catch { return ''; } }; // gone, or not ours to read
+  return readdirSync('/proc').filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid).map(Number)
+    .filter((pid) => read(pid, 'cmdline').startsWith(electronPath) || read(pid, 'environ').split('\0').includes(`XDG_CONFIG_HOME=${base}/config`));
 }
 
 /** The end of each log of the companies in `dir`. */
@@ -62,10 +63,11 @@ test('Restore opens the backup as a second company beside the running one', { ti
     if (!passed) t.diagnostic(logs(companies)); // before they go: why the copy did not open
     step(passed ? 'done, the apps close' : 'not passed, the apps close');
     one?.close(); two?.close();
-    await Promise.race([app?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
+    // Not app.close(): the tray keeps the app running after its window.
     try { for (const pid of ours(base)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } catch (error) { step(`processes not listed: ${error.message}`); }
     await new Promise((r) => setTimeout(r, 1000));
     for (const dir of windows ? [base, first, companies] : [base]) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
+    step('the apps are gone');
   });
   step('the app starts');
   app = await electron.launch({ executablePath: electronPath, args: [root], cwd: root, timeout: 60_000, env });
