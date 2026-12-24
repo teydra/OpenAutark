@@ -24,6 +24,8 @@ export const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is',
 const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch', 'mejor', 'plutot']);
 /** What a recognizer makes of a "no": "mein", "kein", "now", "know". "Not" and "nur" are words of their own: "Thomas, not Clara". */
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
+/** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
+const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
@@ -134,7 +136,7 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
 }
 
 /**
- * Why a message the model read does not go to `target` by itself: no word asks to pass something on, and the name stands there only as the one
+ * Why a message the model read does not go to `target` by itself: no word asks to pass something on, and the name stands there alone or as the one
  * who is rung. "I said to the phone. Call Thomas. And it called somebody else." was written to Thomas, "Called Thomas. … no, wait, Clara." to
  * Clara (24.12.2026). `whom`: what to ask back instead, about `among`; none for what is only told. `from`: the piece the order stands in.
  * Undefined: the words write to them ("Thomas, the tiles come on Monday").
@@ -150,6 +152,9 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
     for (let at = 0, hit = heardNames(part, [who])[0]; hit; hit = heardNames(part.slice(at), [who])[0]) { hits.push({ from: at + hit.from, count: hit.count }); at += hit.from + hit.count; }
     return hits;
   };
+  // "Hey, haut er grov Thomas an." – without the bent name "Thomas an." was left, and that was sent to him as a message (24.12.2026)
+  const words = parts.flat(), named = places(words, target);
+  if (named.length && words.every((word, n) => (FILLER.has(word) && !SAID.test(word)) || named.some((one) => n >= one.from && n < one.from + one.count))) return { whom: 'call', among: [target], from: 0 };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
   const first = parts.findIndex((part) => places(part, target).length > 0);
   // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung

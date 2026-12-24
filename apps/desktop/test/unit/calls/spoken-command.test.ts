@@ -516,6 +516,19 @@ test('a message the words write to somebody goes without a question', async () =
   }
 });
 
+test('a name with only small words around it is no message: it is asked back, and nothing is sent', async () => {
+  const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, asks = { kind: 'ask', action: 'call', among: [thomas] };
+  // heard for "Hey Autark, ruf Thomas an.", and "Thomas an." was sent to him
+  const bent: Model = async (ask) => ({ ...(await says('tell', 'Thomas', { sure: 0.86 })(ask))!, called: 'Hey, haut er grov', done: false });
+  for (const final of [false, true]) assert.deepEqual(await read({ words: 'Hey, haut er grov Thomas an.', called: true, places: true, final }, bent), asks);
+  for (const words of ['Thomas an.', 'Den Thomas bitte an.', 'Thomas, bitte. Mission complete']) assert.deepEqual(await read({ words, places: true, final: true }, says('tell', 'Thomas')), asks, words);
+  assert.deepEqual(await read({ words: 'Thomas an', places: true, amid: true }, says('tell', 'Thomas')), { kind: 'more' }, 'while somebody still speaks it is no question');
+  for (const words of ['Thomas, okay.', 'Thomas, kannst du?', 'Thomas, ja.', 'Tell Thomas yes.', 'Sag Thomas bitte.', 'Thomas, morgen.']) {
+    const found = await read({ words, places: true, final: true }, says('tell', 'Thomas'));
+    assert.deepEqual([found.kind, 'to' in found && found.to?.name], ['note', 'Thomas'], words);
+  }
+});
+
 test('an order that says "him": the sentence with the name is dictation, and none of it is lost', async () => {
   const call = { kind: 'call' as const, conversationId: 'c-thomas', name: 'Thomas' };
   const why = 'Thomas has not answered my mail since Monday and the customer is waiting.', wann = 'Thomas wartet seit Montag auf das Angebot und der Kunde wird langsam ungeduldig.';
