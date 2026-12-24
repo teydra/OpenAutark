@@ -36,6 +36,8 @@ final class WakeRhythm {
 
     /** From one look to the next. Android wakes nobody sooner than 5 s, and below 4 s a nap costs more than it saves. */
     static final long EVERY_MS = 5_000;
+    /** A look that heard something goes on over the next alarm (WakeEar.MORE); one longer than this never ends by itself. */
+    static final long LONGEST_MS = 9_000;
     /** After so long it is clear whether the processor sleeps, and what share of the time it has to. */
     static final long TRIAL_MS = 10 * 60_000;
     static final float SLEPT = 0.3f;
@@ -47,7 +49,7 @@ final class WakeRhythm {
     /** Whose microphone rests; null: no nap. */
     private WakeWord ear;
     private boolean looking, poor;
-    private long heard, began, ran, due, late;
+    private long heard, began, ran, due, late, looked;
     private int looks;
 
     WakeRhythm(Phone phone) {
@@ -101,7 +103,11 @@ final class WakeRhythm {
         long now = phone.now();
         phone.awake(true);
         late += Math.max(0, now - due);
-        if (looking) { // the last one is not over: this microphone is too slow for it
+        if (looking && now - looked < LONGEST_MS) {
+            next(now);
+            return;
+        }
+        if (looking) { // this microphone is too slow for it
             nap.sound(now);
             leave("a look took too long");
             return;
@@ -117,6 +123,7 @@ final class WakeRhythm {
         }
         int look = ++looks;
         looking = true;
+        looked = now;
         next(now);
         if (ear.look(() -> phone.main(() -> still(look)), () -> phone.main(() -> stirred(look)))) return;
         nap.sound(now);

@@ -28,6 +28,7 @@ final class WakeEar implements WakeWord {
     private static final class Look {
         final Runnable still, stirred;
         int start = START, silent, left;
+        boolean longer;
 
         Look(int left, Runnable still, Runnable stirred) {
             this.left = left;
@@ -40,6 +41,11 @@ final class WakeEar implements WakeWord {
     static final int START = 3;
     /** So long a look listens: at 5 s from one to the next it meets two of five calls, and the next call is heard (hotword/README.md). */
     static final int LOOK = SpokenAudio.RATE;
+    /** After a sound in it a look goes on for so long: whoever was cut off says it again, and is heard. */
+    static final int MORE = SpokenAudio.RATE * 5;
+    /** So much of the last moments has to stand out before the room counts as no longer still. SoundGate stays open 0.8 s after a sound,
+     *  so this is one of 0.4 s, or two short ones: steady noise alone opens it now and then, for an instant (WakeRestTest). */
+    static final int LASTS = SpokenAudio.RATE * 6 / 5;
     /** No sound at all for so long: no look, something is wrong with the microphone. */
     static final int SILENT = SpokenAudio.RATE * 3;
 
@@ -74,8 +80,11 @@ final class WakeEar implements WakeWord {
     private Runnable goes;
     private boolean resting;
     private Look look;
-    /** So many samples nothing stood out. The microphone's thread alone writes it. */
+    /** So many samples no sound lasted, and whether one stands out just now. The microphone's thread alone writes them. */
     private volatile long quiet;
+    private volatile boolean stirs;
+    /** So many samples stood out since it was last calm for MORE, and so many are calm since. That thread's alone. */
+    private int loud, calm;
 
     /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). */
     WakeEar(MicSource mic, Spotter spotter, int back) {
@@ -112,7 +121,7 @@ final class WakeEar implements WakeWord {
 
     @Override public boolean rest() {
         synchronized (this) {
-            if (phase != Phase.LISTENING || gone || !resting && quiet == 0) return false;
+            if (phase != Phase.LISTENING || gone || !resting && (quiet == 0 || stirs)) return false;
             resting = true;
             look = null;
             kept = 0;
@@ -179,15 +188,15 @@ final class WakeEar implements WakeWord {
         }
         if (turns) turned.run(); // this thread is awake for the sound anyway: nobody else need wake up to ask
         if (starts) {
+            loud = calm = 0; // each look for itself
             if (now.silent >= SILENT) over(now, true);
             return;
         }
         synchronized (this) { if (phase != Phase.LISTENING) return; }
         long asked = System.nanoTime();
-        boolean words = spotter.heard(block, count), stirs = spotter.stirs();
-        quiet = stirs ? 0 : quiet + count;
+        boolean words = spotter.heard(block, count), lasts = lasts(count);
         if (!words) {
-            if (now != null && (stirs || (now.left -= count) <= 0)) over(now, stirs);
+            if (now != null) look(now, count, lasts);
             return;
         }
         synchronized (this) {
@@ -198,6 +207,28 @@ final class WakeEar implements WakeWord {
         }
         mic.quick(); // what is said now is a take's
         heard.run();
+    }
+
+    /** Something stands out, and not for an instant only. */
+    private boolean lasts(int count) {
+        boolean now = spotter.stirs();
+        if (now) {
+            loud = Math.min(LASTS, loud + count);
+            calm = 0;
+        } else if ((calm += count) >= MORE) loud = calm = 0;
+        boolean lasts = now && loud >= LASTS;
+        quiet = lasts ? 0 : quiet + count;
+        stirs = now;
+        return lasts;
+    }
+
+    private void look(Look now, int count, boolean lasts) {
+        now.left -= count;
+        if (stirs && !now.longer) {
+            now.longer = true;
+            now.left = Math.max(now.left, MORE);
+        }
+        if (lasts || now.left <= 0 && !stirs) over(now, lasts);
     }
 
     private void gone(Runnable listener) {

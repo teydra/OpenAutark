@@ -240,7 +240,16 @@ public final class WakeRhythmTest {
         slow.rhythm.rang();
         slow.passes(slow.rings - slow.now);
         slow.rhythm.rang();
-        check(slow.held && slow.ear.open && !slow.gone, "a look that is not over at the next alarm: the nap ends, its microphone stays");
+        check(!slow.held && slow.awake && slow.ear.opens == 1 && slow.rings == slow.now + WakeRhythm.EVERY_MS, "a look that heard something goes on over the next alarm");
+        slow.passes(1_000);
+        slow.ear.quiet.run();
+        check(!slow.held && !slow.awake && !slow.ear.open, "and rests after it");
+        slow.passes(slow.rings - slow.now);
+        for (int i = 0; i < 3 && !slow.held; i++) {
+            slow.rhythm.rang();
+            if (!slow.held) slow.passes(slow.rings - slow.now);
+        }
+        check(slow.held && slow.ear.open && slow.ear.opens == 2 && !slow.gone, "one that never ends: the nap is over, its microphone stays");
         Phone none = napping();
         none.ear.refuses = true;
         none.passes(none.rings - none.now);
