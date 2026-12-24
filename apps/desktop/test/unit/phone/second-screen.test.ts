@@ -27,7 +27,7 @@ const NODE = (text: string) => `<hierarchy><node text="${text}" class="android.w
 type Told = Record<string, unknown>;
 
 /** The layer over a pretend phone: `person` collects what reached the screen the person holds, `helpers` the pretend helper processes. */
-function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: string, request: Told) => Told | undefined; state?: Partial<PhoneState>; pkg?: string; start?: { package: string } | { refused: string } } = {}) {
+function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: string, request: Told) => Told | undefined; state?: Partial<PhoneState> | (() => Partial<PhoneState>); pkg?: string; start?: { package: string } | { refused: string } } = {}) {
   const person: string[] = [];
   const helpers: FakeChild[] = [];
   const waits: Array<{ fn: () => void; ms: number }> = [];
@@ -41,7 +41,7 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
     open: async (_serial: string | undefined, target: PhoneOpenTarget) => { note(`open ${target.package ?? target.app ?? target.url ?? target.shortcut?.kind}`); return target.package ?? 'com.front'; },
     screenshot: async () => { note('screenshot'); return { serial: PIXEL, data: Buffer.alloc(1), mime: 'image/png', width: 1, height: 1, scale: 1, screen: { width: 1, height: 1 } }; },
     uiTree: async () => { note('tree'); return { serial: PIXEL, text: 'the person\'s screen', count: 1, truncated: false }; },
-    state: async (_serial?: string, _step?: unknown, aside?: boolean) => { if (!aside) note('state'); return { serial: PIXEL, interactive: true, locked: false, biometric: false, ...options.state }; },
+    state: async (_serial?: string, _step?: unknown, aside?: boolean) => { if (!aside) note('state'); return { serial: PIXEL, interactive: true, locked: false, biometric: false, ...(typeof options.state === 'function' ? options.state() : options.state) }; },
     appFor: async (_serial: string | undefined, target?: { app?: string; package?: string }) => target?.package ? { pkg: target.package, name: 'Maps' }
       : { pkg: target?.app ? options.pkg ?? `name:${target.app}` : 'com.front' },
     tap: async () => note('tap'), swipe: async () => note('swipe'), type: async () => note('type'),
@@ -353,6 +353,22 @@ test('a settings page on the second screen that comes up and closes itself is no
   assert.deepEqual(await open(BLUETOOTH, maps, page), { answer: { opened: page, screen: 'second' }, looks: 6 });
   assert.deepEqual(await open(BLUETOOTH, ...Array<string>(20).fill(maps), page), { answer: { opened: page, screen: 'second' }, looks: 25 }, 'one that comes up at the last look gets its time too');
   assert.deepEqual(await open({ kind: 'app', package: page, activity: 'a.B' }, maps, page), { answer: { opened: page, screen: 'second' }, looks: 2 }, 'an app does not close itself');
+});
+
+test('while the person\'s screen names no app yet, it is asked again before their app is started beside it', async () => {
+  const open = async (...states: Array<Partial<PhoneState>>) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, state: () => states[Math.min(look++, states.length - 1)], answer: (op) => op === 'state' ? { package: 'com.android.settings' } : undefined });
+    const said = await h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA).then((answer) => (answer as { screen: string }).screen, (error: Error) => error.message);
+    return { said, looks: look, started: h.entries.length };
+  };
+  const theirs = { front: { pkg: 'com.android.settings' } };
+  const held = await open({}, {}, theirs);
+  assert.match(held.said, /open in front of the person right now, so it stays with them/);
+  assert.deepEqual([held.looks, held.started], [3, 0], 'nothing was started');
+  assert.deepEqual(await open({}, { front: { pkg: 'com.maps' } }, theirs), { said: 'second', looks: 2, started: 1 });
+  assert.deepEqual(await open({}), { said: 'second', looks: 8, started: 1 }, 'a phone that never says it: the entry gets a window of its own');
+  assert.deepEqual(await open({ locked: true }), { said: 'second', looks: 1, started: 1 }, 'behind a lock screen nobody has it open');
 });
 
 test('an entry that cannot be on the second screen opens in front of the person, and the answer says why', async () => {

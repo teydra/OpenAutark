@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { isCall, LIST, listOf, openShortcuts, ownIntent, parseApps, parsePages, parseShortcuts, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
+import { isCall, LIST, listOf, openShortcuts, ownIntent, parseApps, parsePages, parseShortcuts, readIntent, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
 import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
@@ -89,6 +89,9 @@ test('a shortcut\'s intent is taken only inside its own app, without a call and 
     uri('action=x;component=org.example.other/.Main;'), uri('action=x;'), uri(`action=android.intent.action.CALL;${own}`), uri(`action=x;scheme=tel;${own}`, '123'),
     uri(`action=x;component=${CHAT}/.VoiceCall;`), uri(`action=x;${own}S.kind=video%20call;`), uri(`action=x;${own}SEL;action=y;`), `intent:#Intent;action=x;${own}`, `https://example.org#Intent;${own}end`, uri(`${own}S.x=${'a'.repeat(4000)};`),
   ]) assert.equal(ownIntent(bad, CHAT), undefined, bad.slice(0, 90));
+  const other = 'component=org.example.other';
+  assert.deepEqual(readIntent(uri(`action=x;${other}/.New;`)), { uri: uri(`action=x;${other}/.New;`), package: 'org.example.other' });
+  for (const bad of [uri('action=x;'), uri(`action=x;${other}/.VoiceCall;`), uri(`action=x;scheme=tel;${other}/.New;`, '123'), uri('action=x;component=other/.New;'), uri(`action=x;${other};`)]) assert.equal(readIntent(bad), undefined, bad);
 });
 
 test('over ADB the phone is asked for all three and nothing is started; shortcuts that could not be read leave the rest', async () => {
@@ -210,7 +213,14 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   assert.deepEqual(await opened(home, home, home, page, page, home), { answer: instead, waits: 4 });
   assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [home, page]), { answer: SETTINGS, waits: 0 }, 'an app does not close itself');
   assert.deepEqual(await opened({ locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
-  assert.deepEqual(await opened({}), { answer: SETTINGS, waits: 0 }, 'a phone that does not say what is in front');
+  // Between two windows a phone names none for a moment.
+  const none = {};
+  const unknown = { opened: SETTINGS, stateUnknown: true };
+  assert.deepEqual(await opened(home, none, page), { answer: SETTINGS, waits: 3 });
+  assert.deepEqual(await opened(home, page, none, home), { answer: instead, waits: 2 }, 'it closed itself while no app was named');
+  assert.deepEqual(await opened(home, page, none, page), { answer: SETTINGS, waits: 3 });
+  assert.deepEqual(await opened(home, page, none), { answer: unknown, waits: 3 }, 'not proven to stay');
+  assert.deepEqual(await opened(none), { answer: unknown, waits: 2 }, 'a phone that never says what is in front');
 });
 
 const ANSWER = {
@@ -219,17 +229,19 @@ const ANSWER = {
   shortcuts: [
     { package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'long', label: 'Long' },
     { package: CHAT, id: 'mia', label: 'Mia', intent: `intent:tel:1#Intent;action=android.intent.action.CALL;component=${CHAT}/.Out;end` }, { package: CHAT, id: 'a\nb', label: 'Bad id' },
+    { package: CHAT, id: 'person', label: 'New person', intent: 'intent:#Intent;action=x;component=org.example.people/.New;end' }, { package: CHAT, id: 'where', label: 'Anywhere', intent: 'intent:#Intent;action=x;end' },
+    { package: CHAT, id: 'ring', label: 'Mia', intent: 'intent:#Intent;action=x;component=org.example.people/.VoiceCall;end' },
   ],
   cut: true,
 };
 const READ: PhoneEntries = {
   apps: [{ package: CHAT, activity: `${CHAT}.Main`, label: 'Parrot Chat' }],
   settings: [{ action: BLUETOOTH, package: SETTINGS, activity: 'a.B', label: 'Bluetooth' }, { action: NOTIFY, package: SETTINGS, app: 'needs' }],
-  shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'long', label: 'Long' }],
+  shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'long', label: 'Long' }, { package: CHAT, id: 'person', label: 'New person', opens: 'org.example.people' }],
   cut: true,
 };
 
-test('the Autark app\'s answer: only what has the shape and was asked for, and no shortcut whose intent calls', () => {
+test('the Autark app\'s answer: only what has the shape and was asked for; no shortcut whose intent calls, and one into another app without it', () => {
   assert.deepEqual(entriesOf(ANSWER), READ);
   for (const nothing of [undefined, null, 'x', { apps: 'x', settings: 3 }]) assert.deepEqual(entriesOf(nothing), { apps: [], settings: [], shortcuts: [] });
 });
@@ -310,7 +322,7 @@ test('a phone reached both ways: one list, kept; what only ADB lists opens over 
   const reading = merged.entries!(undefined);
   await answer({ result: ANSWER });
   const entries = await reading;
-  assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['long', undefined], ['dynamic', 'adb']]);
+  assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['long', undefined], ['person', undefined], ['dynamic', 'adb']]);
   assert.equal((await merged.entries!(APP)).cached, true, 'the same phone by its name');
   assert.equal(reads(), 1);
   const dynamic: PhoneEntry = { kind: 'shortcut', package: CHAT, id: 'dynamic', way: 'adb' };

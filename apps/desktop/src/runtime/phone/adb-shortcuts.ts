@@ -161,18 +161,22 @@ const LISTS = /\b(calls? (logs?|history|list|settings)|(recent|missed) calls|anr
 /** An action, or a shortcut's name, that may call somebody at once; a list of calls does not, and filling the dialer (DIAL) neither. */
 export const isCall = (name: string): boolean => words(name).join(' ').replace(LISTS, '').split(' ').some((word) => CALLS.has(word));
 
-/** A shortcut's intent as the Autark app read it, checked again: inside its own app, no call, and none of its flags. */
-export function ownIntent(uri: string, pkg: string): string | undefined {
+/** A shortcut's intent as the Autark app read it, checked again: one that calls, or does not say which app it opens, is none. `uri`: without its
+ *  flags; `package`: the app it opens. */
+export function readIntent(uri: string): { uri: string; package: string } | undefined {
   const cut = uri.lastIndexOf('#Intent;');
   if (uri.length > 4000 || !uri.startsWith('intent:') || cut < 0 || cut !== uri.lastIndexOf('#') || !uri.endsWith(';end') || /[\r\n\0]/.test(uri)) return undefined;
   const parts = uri.slice(cut + 8, -4).split(';').filter((part) => part && !/^(launchFlags|sourceBounds)=/.test(part));
   const plain = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
-  const component = plain(parts.find((part) => part.startsWith('component='))?.slice(10) ?? '');
-  if (parts.includes('SEL') || !component.startsWith(`${pkg}/`) || parts.some((part) => /^scheme=(tel|sip|voicemail)$/i.test(part))) return undefined;
+  const [, pkg, activity] = COMPONENT.exec(plain(parts.find((part) => part.startsWith('component='))?.slice(10) ?? '')) ?? [];
+  if (parts.includes('SEL') || !pkg || !PACKAGE.test(pkg) || parts.some((part) => /^scheme=(tel|sip|voicemail)$/i.test(part))) return undefined;
   // Its data and extras are the app's own words; one that speaks of a call may place it.
-  if ([lastOf(component), uri.slice(7, cut), ...parts.filter((part) => !/^(component|package)=/.test(part))].some((part) => isCall(plain(part)))) return undefined;
-  return `${uri.slice(0, cut)}#Intent;${parts.join(';')};end`;
+  if ([lastOf(activity), uri.slice(7, cut), ...parts.filter((part) => !/^(component|package)=/.test(part))].some((part) => isCall(plain(part)))) return undefined;
+  return { uri: `${uri.slice(0, cut)}#Intent;${parts.join(';')};end`, package: pkg };
 }
+
+/** The same for a start over ADB: only inside its own app. */
+export const ownIntent = (uri: string, pkg: string): string | undefined => { const read = readIntent(uri); return read?.package === pkg ? read.uri : undefined; };
 
 /** What starts, and the app that shows it then. */
 export interface EntryStart { command: string; package: string }

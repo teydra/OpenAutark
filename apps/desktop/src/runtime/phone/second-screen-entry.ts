@@ -12,6 +12,8 @@ const LOOK_MS = 250;
 const LOOKS = 20;
 /** A settings page may close itself after it came up (developer options that are off): it has to be there at so many looks in a row. */
 const STAYS = 5;
+/** While an app comes up in front of the person, their screen names none: so many looks for its name. */
+const FRONT_LOOKS = 8;
 
 /** `refused`: Android has it not on a second screen; `elsewhere`: it came up in front of the person; `front`: the app it led on to. */
 export interface EntryOpened { opened?: string; front?: string; elsewhere?: string; nothing?: string; refused?: string }
@@ -32,7 +34,14 @@ const appOf = (entry: PhoneEntry): string | undefined => (entry.kind === 'place'
 
 export async function openEntry(entry: PhoneEntry, { display, start, adb, state, timers, step }: EntryDeps): Promise<EntryOpened> {
   if (display.id === undefined) return { refused: 'The second screen did not say its number.' };
-  const held = async (): Promise<string | undefined> => (await state().catch(() => undefined))?.front?.pkg;
+  const pause = () => new Promise<void>((done) => { timers.set(done, LOOK_MS); });
+  const held = async (): Promise<string | undefined> => {
+    for (let look = 1; ; look++) {
+      const now = await state().catch(() => undefined);
+      if (!now || now.front || now.locked || !now.interactive || look === FRONT_LOOKS) return now?.front?.pkg;
+      await pause();
+    }
+  };
   const top = async (): Promise<string | undefined> => (await display.call<{ package?: string }>('state', {}, { signal: step?.signal })).package;
   const app = appOf(entry);
   // Android may move an app's one window to where it is started: what the person has open stays with them.
@@ -43,7 +52,7 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
   let shows: string | undefined;
   const enough = entry.kind === 'settings' ? STAYS : 1;
   for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
-    await new Promise<void>((done) => { timers.set(done, LOOK_MS); });
+    await pause();
     shows = await top();
     seen = shows === started.package ? seen + 1 : 0;
     if (seen === enough) return { opened: started.package };

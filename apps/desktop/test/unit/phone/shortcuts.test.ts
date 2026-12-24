@@ -157,6 +157,17 @@ test('phone.open takes an id of the list and opens that; the page about one app 
   ]);
 });
 
+test('a shortcut into another app counts as that app, and is found by the app that offers it', BOUNDED, async () => {
+  const people = 'org.example.people';
+  const h = rig({ entries: { ...PHONE, apps: [...PHONE.apps, { package: people, activity: `${people}.Main`, label: 'People' }], shortcuts: [{ package: CHAT, id: 'person', label: 'New person', opens: people }] } });
+  const id = `shortcut:${CHAT}/person`;
+  assert.deepEqual((await h.find({ find: 'new person parrot' }))[0], { id, title: 'New person (Parrot Chat)', kind: 'shortcut', package: people });
+  assert.equal((await h.call('phone.shortcuts', { kind: 'shortcut' })).told.shortcutsIn, 'Parrot Chat');
+  assert.deepEqual(await h.scope({ shortcut: id }), { id: people, name: people }, 'the yes is asked for the app that opens');
+  assert.ok((await h.call('phone.open', { shortcut: id })).told.opened);
+  assert.deepEqual(h.opened, [{ shortcut: { kind: 'shortcut', package: CHAT, id: 'person' } }]);
+});
+
 test('a page that did not stay says which app shows instead, and why that can be', BOUNDED, async () => {
   const { told } = await rig({ front: 'org.example.home' }).call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' });
   assert.equal(told.front, 'org.example.home');

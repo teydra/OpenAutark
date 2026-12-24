@@ -104,18 +104,20 @@ export class AdbOpen {
   }
 
   /** After an entry: Android also takes the start of a page that then closes itself (developer options that are off), so it has to be there
-   *  at `enough` looks in a row; else the app that is in front instead is named. */
+   *  at `enough` looks in a row; else the app that is in front instead is named. Between two windows a phone names none for a moment: such
+   *  a look decides nothing, and when the last one was so, the answer says that the screen is not known. */
   private async stayed(device: string, opened: string, enough: number, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
     let front: string | undefined;
     for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
       if (look) await this.deps.wait(LOOK_MS);
       const now = await this.deps.state(device, step).catch(() => undefined);
-      if (!now || now.locked || now.biometric || !now.front) return this.after(device, opened, before, step);
-      front = now.front.pkg;
-      seen = front === opened ? seen + 1 : 0;
+      if (!now) return { opened, stateUnknown: true };
+      if (now.locked || now.biometric) return this.after(device, opened, before, step);
+      front = now.front?.pkg;
+      if (front !== undefined) seen = front === opened ? seen + 1 : 0;
       if (seen === enough) return this.after(device, opened, before, step);
     }
-    return { opened, front };
+    return front === undefined ? { opened, stateUnknown: true } : { opened, front };
   }
 
   private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {

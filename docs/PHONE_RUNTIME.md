@@ -162,11 +162,12 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
   a shortcut leads to as well, because Android refuses ADB the rest. The few pages that ask for a permission and only show something carry
   `shell` in the catalogue; they open only over ADB.
 - **It says what came of it.** Some settings pages come up and close again (developer options that are off), so one has to stay for a
-  second. The answer else names the app that is in front instead, and a start Android refused comes with Android's reason.
+  second. The answer else names the app that is in front instead, or says that the screen is not known, and a start Android refused comes
+  with Android's reason.
 - **Nobody is called.** A shortcut that calls somebody at once is left out, by its action and its words, as a `tel:` link only fills the
   dialer. One that does something else at once, such as a recording, says `acts`.
 - **The person's yes is the app's.** An entry asks for the app it opens, as `phone.open` with a package does; a settings page asks for the
-  settings.
+  settings, and a shortcut that leads into another app (only the Autark app opens such a one) for that other app.
 - **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
   phone's own launcher has for second screens (SECONDARY_HOME), from Android 15 on: Android 14 brings it up in front of the person, so there
   it is refused. Anything else that cannot be there opens in front of the person, and `why` says why.

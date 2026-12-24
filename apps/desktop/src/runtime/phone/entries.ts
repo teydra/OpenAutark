@@ -3,7 +3,7 @@
 // Owns: that check, the join and the short memory. Never: asks a phone (app-driver.ts, adb.ts), or searches (shortcuts.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { ownIntent, PACKAGE } from './adb-shortcuts.ts';
+import { PACKAGE, readIntent } from './adb-shortcuts.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpened } from './driver.ts';
 import { NEEDS_SHORTCUTS_APP } from './old-app.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
@@ -28,9 +28,9 @@ export function entriesOf(answer: unknown): PhoneEntries {
       ? [{ action: row.action, package: row.package, ...(isActivity(row.activity) ? { activity: row.activity } : {}), ...labelled(row.label), ...(row.app === 'needs' || row.app === 'takes' ? { app: row.app } : {}) }] : [])),
     shortcuts: rows(told.shortcuts, 5000).flatMap((row) => {
       if (!named(row.package) || !isId(row.id)) return [];
-      const intent = typeof row.intent === 'string' ? ownIntent(row.intent, row.package) : undefined;
-      // An intent that is there but calls or leaves its app: the shortcut as a whole is none to offer.
-      return typeof row.intent === 'string' && row.intent && !intent ? [] : [{ package: row.package, id: row.id, label: label(row.label) ?? row.id, ...(intent ? { intent } : {}) }];
+      const read = typeof row.intent === 'string' && row.intent ? readIntent(row.intent) : undefined;
+      // An intent that is there but calls: the shortcut as a whole is none to offer. One into another app only the Autark app opens.
+      return row.intent && !read ? [] : [{ package: row.package, id: row.id, label: label(row.label) ?? row.id, ...(!read ? {} : read.package === row.package ? { intent: read.uri } : { opens: read.package }) }];
     }),
     ...(told.cut === true ? { cut: true as const } : {}),
   };

@@ -21,7 +21,8 @@ const SHOWN = 40;
 const NAMED = 300;
 
 export interface Shortcut { id: string; title: string; kind: Kind; package?: string; needs?: 'package'; acts?: true }
-interface Item extends Shortcut { target: PhoneOpenTarget; title_: string[]; more: string[]; far: string[]; page?: PhoneEntries['settings'][number] }
+/** `from`: the app that offers a shortcut; its `package` is the one it opens. */
+interface Item extends Shortcut { target: PhoneOpenTarget; from?: string; title_: string[]; more: string[]; far: string[]; page?: PhoneEntries['settings'][number] }
 
 const PLACES: Array<{ place: Extract<PhoneEntry, { kind: 'place' }>['place']; title: string; more: string[] }> = [
   { place: 'home', title: 'Home screen', more: ['launcher', 'startbildschirm', 'startseite'] },
@@ -65,7 +66,7 @@ export function itemsOf(entries: PhoneEntries): Item[] {
       if (isCall(item.id) || isCall(item.label)) return [];
       const app = names.get(item.package);
       return [{
-        id: `shortcut:${item.package}/${item.id}`, title: `${item.label} (${app ?? item.package})`, kind: 'shortcut', package: item.package,
+        id: `shortcut:${item.package}/${item.id}`, title: `${item.label} (${app ?? item.package})`, kind: 'shortcut', package: item.opens ?? item.package, from: item.package,
         ...([...words(item.id), ...words(item.label)].some((word) => ACTS.has(word)) ? { acts: true as const } : {}),
         target: { shortcut: { kind: 'shortcut', package: item.package, id: item.id, ...(item.intent ? { intent: item.intent } : {}), ...way(item) } },
         title_: words(item.label), more: app ? words(app) : ofPackage(item.package), far: words(item.id),
@@ -145,7 +146,7 @@ function overview(items: Item[], kind?: Kind): Record<string, unknown> {
   const show: Kind = kind ?? 'app';
   const names = show === 'shortcut'
     // Their own titles may name chats and people: which apps have some is enough here.
-    ? { shortcutsIn: list(of('shortcut').map((item) => items.find((app) => app.kind === 'app' && app.package === item.package)?.title ?? item.package!)) }
+    ? { shortcutsIn: list(of('shortcut').map((item) => items.find((app) => app.kind === 'app' && app.package === item.from)?.title ?? item.from!)) }
     : { [show === 'app' ? 'apps' : show === 'settings' ? 'pages' : 'places']: list(of(show).map((item) => item.title)) };
   return { counts: Object.fromEntries(KINDS.map((one) => [one, of(one).length])), ...names, note: 'find gives the ids, e.g. "bluetooth" or "battery whatsapp".' };
 }
