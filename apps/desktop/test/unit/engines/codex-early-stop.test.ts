@@ -203,15 +203,15 @@ async function released(turn: Promise<any>) {
 /** The next message on the thread: nothing of it is sent, and after STOP_WAIT_MS, not before, it gets a new session. */
 async function renewed(fake: ReturnType<typeof appServer>, engine: CodexEngine, session: unknown) {
   const from = fake.sent.length;
-  let result: any;
-  void engine.run(turnInput({ runId: 'run_n', session }).input).then((r) => { result = r; });
+  const results: any[] = [];
+  void engine.run(turnInput({ runId: 'run_n', session }).input).then((r) => results.push(r));
   await settle();
   mock.timers.tick(STOP_WAIT_MS - 1);
   await settle();
-  assert.equal(result, undefined, 'it waits');
+  assert.equal(results.length, 0, 'it waits');
   mock.timers.tick(1);
-  await untilSeen(() => result, 'the renewal');
-  assert.deepEqual([result.stop, result.error?.details?.rebase], ['error', true]);
+  await untilSeen(() => results.length === 1, 'the renewal');
+  assert.deepEqual([results[0].stop, results[0].error?.details?.rebase], ['error', true]);
   assert.deepEqual(fake.sent.slice(from).filter((method) => method !== 'turn/interrupt'), [], 'sent on the busy thread');
 }
 
@@ -312,6 +312,126 @@ test('turn/start never answered after a Stop: a new session, the restart, and no
   await settle();
   assert.deepEqual([rpc.isClosed, rpc.listeners.size, rpc.calls.size, stoppedTurn(rpc, 'thr_1')], [true, 1, 0, undefined]);
   await engine.dispose();
+});
+
+const CLEAN = 'thread/backgroundTerminals/clean', LEAVE = 'thread/unsubscribe';
+const leaving = (fake: ReturnType<typeof appServer>) => fake.sent.filter((method) => method === CLEAN || method === LEAVE);
+
+/** A turn whose turn/start Codex has not answered yet; `stop` stops it. */
+async function pendingStart() {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = appServer({ holdStart: true });
+  const engine = engineOf(fake);
+  const stop = new AbortController();
+  const { input } = turnInput({ signal: stop.signal });
+  const turn = engine.run(input);
+  await untilSeen(() => fake.starts.length === 1, 'turn/start');
+  return { fake, engine, turn, account: input.account, stop: () => stop.abort() };
+}
+
+test('stopped before turn/start answered and unloaded in the same moment: the thread leaves only once the late turn is over', async () => {
+  const { fake, engine, turn, account, stop } = await pendingStart();
+  stop();
+  const unloaded = engine.unload(account, 'thr_1');
+  await turn;
+  await settle();
+  assert.deepEqual(leaving(fake), [CLEAN], 'its commands end at once; unsubscribed now, Codex would tell no end');
+  fake.answerStart(1);
+  await untilSeen(() => fake.asked.length === 1, 'the first ask');
+  fake.activate('turn_1');
+  await unloaded;
+  assert.deepEqual([fake.running.size, leaving(fake)], [0, [CLEAN, CLEAN, LEAVE]], 'cleaned again: the turn could start a command until its end');
+  await engine.dispose();
+});
+
+test('stopped before turn/start answered and the engine disposed in the same moment: no rejection is left over', async () => {
+  const lost: unknown[] = [];
+  const note = (error: unknown) => { lost.push(error); };
+  const others = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', note);
+  try {
+    const { engine, turn, stop } = await pendingStart();
+    stop();
+    await engine.dispose();
+    assert.equal((await turn).stop, 'interrupted');
+    await settle();
+    assert.deepEqual(lost, []);
+  } finally {
+    process.off('unhandledRejection', note);
+    for (const other of others) process.on('unhandledRejection', other);
+  }
+});
+
+test('"Stop all work" reaches a thread that waits to leave: its commands end now, and again once its stopped turn is over', async () => {
+  const { fake, engine, turn } = await stoppedEarly({ neverEnds: true });
+  const session = await released(turn);
+  const unloaded = engine.unload(turnInput().input.account, session.ref);
+  await settle();
+  assert.deepEqual(leaving(fake), [CLEAN], 'at the unload');
+  await engine.stopBackground();
+  await settle();
+  assert.deepEqual(leaving(fake), [CLEAN, CLEAN], 'at the emergency stop');
+  fake.complete('turn_1', 'interrupted');
+  await unloaded;
+  await settle();
+  assert.deepEqual([leaving(fake).slice(2, 4), leaving(fake).filter((method) => method === LEAVE).length], [[CLEAN, LEAVE], 1]);
+  await engine.dispose();
+});
+
+test('"Stop all work" also ends what a stopped turn starts until it is over; its thread stays loaded', async () => {
+  const { fake, engine, turn } = await stoppedEarly({ neverEnds: true });
+  const session = await released(turn);
+  await engine.stopBackground();
+  assert.deepEqual(leaving(fake), [CLEAN]);
+  fake.complete('turn_1', 'interrupted');
+  await settle();
+  assert.deepEqual(leaving(fake), [CLEAN, CLEAN]);
+  await goesOn(fake, engine, session);
+  assert.equal(leaving(fake).length, 2, 'nothing of the next turn is ended');
+});
+
+test('a message on a thread that is just leaving waits until it has left, then resumes it', async () => {
+  const { fake, engine, turn } = await stoppedEarly({ neverEnds: true });
+  const session = await released(turn);
+  const unloaded = engine.unload(turnInput().input.account, session.ref);
+  const next = engine.run(turnInput({ runId: 'run_3', session }).input);
+  await settle();
+  fake.complete('turn_1', 'interrupted');
+  await unloaded;
+  await untilSeen(() => fake.starts.length === 2, 'the next turn/start');
+  assert.deepEqual(fake.sent.slice(-3), [LEAVE, 'thread/resume', 'turn/start'], 'unsubscribed after its resume, the turn would tell nothing');
+  await settle();
+  fake.complete('turn_2', 'completed');
+  assert.equal((await next).stop, 'done');
+  await engine.dispose();
+});
+
+test('turn/started after the last ask: asked once more, and Codex ends the turn', async () => {
+  const options: Parameters<typeof appServer>[0] = { refusal: 'no active turn to interrupt' };
+  const { fake, engine, turn } = await stoppedEarly(options);
+  await released(turn);
+  for (let i = 0; i < ASKS_MAX + 20; i++) { mock.timers.tick(PACE.stop.max); await settle(); }
+  assert.equal(fake.asked.length, ASKS_MAX);
+  delete options.refusal;
+  fake.activate('turn_1');
+  await settle();
+  assert.deepEqual([fake.asked.length, fake.running.size], [ASKS_MAX + 1, 0]);
+  await engine.dispose();
+});
+
+test('turn/started while an ask is under way: that ask refused, the next goes out at once', async () => {
+  const child = new FakeChild();
+  const rpc = new RpcClient(child as any);
+  const started = () => child.send({ method: 'turn/started', params: { threadId: 'thr_1', turn: { id: 'turn_1' } } });
+  followTurn({ recycle: () => assert.fail('restarted') }, rpc, 'thr_1').stop('turn_1');
+  started();
+  await settle();
+  assert.equal(child.lines.length, 1);
+  child.send({ id: (child.lines[0] as any).id, error: { code: -32600, message: 'no active turn to interrupt' } });
+  await settle();
+  assert.equal(child.lines.length, 2);
+  rpc.close();
 });
 
 test('no ask once the connection has closed', async () => {
