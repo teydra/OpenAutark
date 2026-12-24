@@ -2,8 +2,8 @@
 // a plan kept on one PC is not on the others, so a notebook that worked the route out itself showed a weak stand-in for an
 // agent that ran on Opus on the server all day.
 // - An agent of this PC: the router's own answer, like its next turn (agents/turn-prepare.ts) – nothing starts, nothing is spent.
-// - One that works on another linked PC: that PC answers (peer method agents.route; my own PCs, and an employee's PC the
-//   company asks). Without an answer – it is off, older, or the link does not open the method – there is none: a guess from
+// - One that works on another linked PC: that PC answers (peer method agents.route; the company's CEOs' PCs, and an
+//   employee's PC the company asks). Without an answer – it is off, older, or the link does not open the method – there is none: a guess from
 //   here would be about the wrong connections.
 // Owns: that question and its answer. Never: routes a turn (the dispatcher starts one only on the agent's own PC) or dials a PC that is not online.
 
@@ -11,6 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { CEO_LINKS, type LinkKind } from '../devices/mesh-methods.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { SessionStore } from './sessions.ts';
@@ -63,7 +64,7 @@ export async function serveRoute(s: RuntimeServices, params: unknown): Promise<{
   };
 }
 
-/** Answers the other PCs' questions on `mesh` (my own PCs, and the company an employee's PC belongs to). */
-export function startRouteAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler): void }): void {
-  mesh.register(ROUTE_METHOD, (params) => serveRoute(s, params));
+/** Answers the other PCs' questions on `mesh` (the PCs of the company's CEOs, and the company an employee's PC belongs to). */
+export function startRouteAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler, kinds: readonly LinkKind[]): void }): void {
+  mesh.register(ROUTE_METHOD, (params) => serveRoute(s, params), CEO_LINKS);
 }

@@ -5,6 +5,10 @@
 // Calls rebuilt P2 (07.12.2026): a person of the organisation sees a live call's state and stops or resumes it there (calls.*,
 // each also checks that the caller reads the call's chat).
 // 2.1.118: a person reads and accepts the terms on their own phone, for themselves only (rpc/handlers/terms.ts).
+// 23.12.2026: a person of the organisation sees the company's devices and removes any of them, a CEO's too (Stanislaus: "every user can
+// it, they trust each other") – over a secure transport alone; until then the list was a CEO's and removing was the PC's own user's.
+// 23.12.2026 (2.1.199): a member's phone may end itself: its "Delete from this phone" and "Remove me" reached no PC of a CEO, so
+// it stayed in the company's list. Both name only the caller's own row and person (rpc/handlers/phone-use.ts ownPhoneOf).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -26,17 +30,16 @@ const MEMBER = [
    'tasks.give', 'tasks.list', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
    'voice.transcribe',
 ];
-/** A member on a secure transport alone (24.12.2026): their phone, on its tunnel, asks a runtime on a phone for a way of its own.
- * Whoever else asks gets an empty list (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. */
-const MEMBER_SECURE = ['direct.open'];
 /** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */
 const CEO = [
    'agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
    'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
-/** A CEO on a secure transport alone: the company's devices (22.12.2026, companies with several CEOs). */
-const CEO_SECURE = ['devices.list'];
+/** Everyone of the company, on a secure transport alone: its devices, removing one (devices/remove.ts), the end of their own phone, and
+ *  (24.12.2026) a way of its own for a phone on its tunnel, asked of a runtime on a phone. Whoever else asks gets an empty list
+ *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. */
+const SECURE = ['devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
@@ -44,16 +47,16 @@ const reach = (scope: ClientScope): string[] => {
   return table.methods().filter((method) => scopeDenial(table.get(method)!.rule, scope) === undefined);
 };
 
-test('a person of the organisation reaches exactly the member methods on any transport, a way of their phone only on a secure one', () => {
+test('a person of the organisation reaches exactly the member methods on any transport, the company\'s devices, a way of their phone and its end only on a secure one', () => {
   assert.deepEqual(reach(person('member', false)), MEMBER);
-  assert.deepEqual(reach(person('member', true)), [...MEMBER, ...MEMBER_SECURE].sort());
+  assert.deepEqual(reach(person('member', true)), [...MEMBER, ...SECURE].sort());
 });
 
 // identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
 // the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
-test('a CEO reaches the member methods and the CEO ones on any transport, the devices list and a way of their phone only on a secure one', () => {
+test('a CEO reaches the member methods and the CEO ones on any transport, the company\'s devices only on a secure one', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
-  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...MEMBER_SECURE, ...CEO, ...CEO_SECURE].sort());
+  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...SECURE].sort());
 });
 
 test('one handler serves every kind of caller where the registration says so; a second handler for the same callers is refused', async () => {

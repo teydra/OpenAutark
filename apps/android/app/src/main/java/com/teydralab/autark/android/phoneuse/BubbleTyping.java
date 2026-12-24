@@ -106,6 +106,9 @@ public final class BubbleTyping extends Activity {
     }
 
     static void aiGesture(long ms) { aiUntil = SystemClock.uptimeMillis() + ms; }
+
+    /** An agent's touch goes on, or ended less than this long ago. */
+    static boolean aiTouched(long ms) { return SystemClock.uptimeMillis() < aiUntil + ms; }
     static boolean aiTouch() { return SystemClock.uptimeMillis() <= aiUntil; }
 
     static void begin(Context context, Panel panel) {

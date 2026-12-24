@@ -42,7 +42,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes, phone audio and "Hey Autark" of one screen: a PC\'s window, a phone or a browser',
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone',
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
@@ -67,7 +67,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders, the person\'s companies on their other devices; the Claude cloud machine',
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
-      'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
+      'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
       'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders

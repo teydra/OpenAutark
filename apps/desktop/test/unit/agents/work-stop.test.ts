@@ -10,7 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { FakeExecutor, flush, openWakes, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { WorkStop, bindWorkStop, endWork, workStopOf } from '../../../src/runtime/agents/work-stop.ts';
+import { WorkStop, afterFirstStart, bindWorkStop, endWork, workStopOf } from '../../../src/runtime/agents/work-stop.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -84,6 +84,46 @@ test('a stored stop survives a restart: the new runtime starts held until the pe
   assert.equal(executor.calls.length, 1, 'Resume lets it run');
   assert.equal(new WorkStop({ services: () => h.services }).current().stopped, false, 'the latch is gone from the store');
   executor.last().finish();
+  await flush();
+  await dispatcher.stop();
+});
+
+test('a company opened from a backup: no turn, timed task or watch before the person presses Start; any other company starts them at once', async () => {
+  const { h, chat, stop } = stage();
+  let begun = 0;
+  afterFirstStart(h.services, () => { begun++; });
+  assert.equal(begun, 1, 'a company as usual');
+  stop.stop();
+  afterFirstStart(h.services, () => { begun++; });
+  assert.equal(begun, 2, 'the person’s own Stop holds turns, not the clock');
+  stop.resume();
+  await h.dispatcher.stop();
+
+  // What portability/new-company.ts leaves in the copy's database.
+  h.db.run("INSERT OR REPLACE INTO kv (ns, key, value, updated_at) VALUES ('work', 'stop', ?, 1)", [JSON.stringify({ stopped: true, at: 1, stoppedRuns: 0, why: 'restored' })]);
+  const executor = new FakeExecutor();
+  const dispatcher = new DispatcherImpl({ services: () => h.services, executor });
+  h.services.dispatcher = dispatcher;
+  const copy = new WorkStop({ services: () => h.services });
+  bindWorkStop(h.services, copy);
+  copy.restore();
+  assert.equal(copy.current().why, 'restored');
+  dispatcher.start();
+  begun = 0;
+  afterFirstStart(h.services, () => { begun++; });
+  const off = afterFirstStart(h.services, () => assert.fail('the runtime stopped meanwhile'));
+  off();
+  h.chats.send({ conversationId: chat.id, body: 'pay the supplier', authorId: 'human' });
+  await flush();
+  assert.deepEqual([begun, executor.calls.length], [0, 0], 'nothing acts twice beside the original');
+  copy.resume();
+  await flush();
+  assert.deepEqual([begun, executor.calls.length], [1, 1], 'Start lets it all run');
+  copy.stop();
+  copy.resume();
+  assert.equal(begun, 1, 'begun once');
+  assert.equal(copy.current().why, undefined, 'from then on a company as usual');
+  executor.last()?.finish();
   await flush();
   await dispatcher.stop();
 });

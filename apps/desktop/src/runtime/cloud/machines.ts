@@ -4,6 +4,8 @@
 // What went wrong keeps one of a few reasons, each with its sentence (shared/text/cloud-text.ts) and its next step.
 // The first machine is the person's start; a further one comes on an agent's word (cloud/further.ts). Their windows open one
 // after another: they all start from the same folder, which is written anew each time.
+// A plan switched off in Settings stands beside the state of its machines (off) and changes nothing else about them: a job that
+// runs there is looked after to its end, a new one waits (cloud/line.ts, cloud/jobs.ts).
 // Owns: the machines' records on this PC (kv cloud.machines) and every change of their state. Never: writes a devices row or
 // a number, hands a record to the sync, shows the key, or judges a job (cloud/jobs.ts).
 
@@ -29,6 +31,8 @@ export interface MachineDeps {
   bundle(key: string): Promise<string>;
   /** The signed-in Claude Code plan a new machine runs on. */
   account(): string | undefined;
+  /** Whether this plan is switched off now. */
+  off(account: string): boolean;
   /** A record changed: windows read again, jobs that wait for it go on. */
   changed(id: string): void;
   clock: CloudClock;
@@ -69,9 +73,10 @@ export class CloudMachines {
   views(jobs: readonly CloudJob[]): CloudMachineView[] {
     return this.list().map((machine) => {
       const open = jobs.filter((job) => job.machine === machine.id && OPEN_JOB.has(job.state)).sort((a, b) => a.at - b.at);
+      const works = machine.off === undefined ? open : open.filter(({ state }) => state === 'running'); // on a switched-off plan the others only wait
       return {
-        id: machine.id, name: machine.name, account: machine.account, state: shown(machine, open.length, this.deps.clock.now()), since: machine.since,
-        ...(machine.why ? { why: machine.why } : {}), ...(machine.detail ? { detail: machine.detail } : {}), ...(machine.freeAt ? { freeAt: machine.freeAt } : {}),
+        id: machine.id, name: machine.name, account: machine.account, state: shown(machine, works.length, this.deps.clock.now()), since: machine.since,
+        ...(machine.why ? { why: machine.why } : {}), ...(machine.detail ? { detail: machine.detail } : {}), ...(machine.freeAt ? { freeAt: machine.freeAt } : {}), ...(machine.off === undefined ? {} : { off: machine.off }),
         ...(machine.session ? { url: `${SESSION_URL}${machine.session}` } : {}),
         jobs: open.map(({ id, name, state, at, sentAt, agentId }) => ({ id, name, state, at, ...(sentAt === undefined ? {} : { sentAt }), agentId })),
       };
@@ -153,8 +158,9 @@ export class CloudMachines {
     else this.turn(machine, { state: 'failed', why: fault.why ?? fault.fault, ...(fault.message ? { detail: fault.message } : {}) });
   }
 
-  /** A plan's row changed: machines that waited for its sign-in are looked at once. */
+  /** A plan's row changed: its machines keep whether it is switched off, and those that waited for its sign-in are looked at once. */
   accountChanged(account: Pick<Account, 'id' | 'state'>): void {
+    this.switched(account.id);
     const was = this.signedIn.get(account.id);
     const now = account.state === 'ok';
     this.signedIn.set(account.id, now);
@@ -162,8 +168,14 @@ export class CloudMachines {
     for (const machine of this.list()) if (machine.account === account.id && machine.state === 'signed_out') void this.check(machine.id);
   }
 
+  /** Keeps with the machines, of one plan or of all, whether their plan is switched off now. */
+  private switched(account?: string): void {
+    for (const machine of this.list()) if ((account ?? machine.account) === machine.account && (machine.off !== undefined) !== this.deps.off(machine.account)) this.save(machine);
+  }
+
   /** After a start of Autark: a machine whose window we no longer watch is looked at, or failed when it never got a session. */
   recover(): void {
+    this.switched();
     for (const machine of this.list()) {
       if (machine.state === 'starting' && !machine.session) this.fault(machine, new CloudError('other', '', { why: 'window_closed' }));
       else if (machine.state === 'starting' || machine.state === 'signed_out') void this.check(machine.id);
@@ -219,8 +231,10 @@ export class CloudMachines {
     this.save({ ...current, ...next, since: current.state === next.state && next.state !== 'limit' ? current.since : this.deps.clock.now() });
   }
 
-  private save(machine: CloudMachine): void {
-    this.deps.kv.set(NS, machine.id, machine, this.deps.clock.now());
+  /** Every record is written here, so each one says whether its plan is switched off. */
+  private save({ off, ...machine }: CloudMachine): void {
+    const now = this.deps.clock.now();
+    this.deps.kv.set(NS, machine.id, this.deps.off(machine.account) ? { ...machine, off: off ?? now } : machine, now);
     this.deps.changed(machine.id);
   }
 }

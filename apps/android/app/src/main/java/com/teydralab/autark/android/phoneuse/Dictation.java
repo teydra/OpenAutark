@@ -14,11 +14,15 @@
 // 19.12.2026 (owner: long dictations without a limit, and none is lost): every piece is on the phone's disk before anybody
 // hears it (HeldAudio.take), so a take may run for hours; at its end what still waits becomes recordings of the draft
 // (BubbleSound.pack). leave() – the window, the link or the app's call took the take away – keeps all of it for the owner's
-// next look (HeldAudio.left); only a Forget cancels.
+// next look (HeldAudio.left); only a Forget cancels. A take of the locked phone (later, task 8.1.28) that ends with no PC there is not
+// the draft's yet: it waits on the disk for its words (waits, LaterTake).
 // 28.11.2026 (task_ce8270pp): a take may record from MixedMic instead – the microphone with the phone's sound – the rest
 // is the same.
 // 19.12.2026 (review of PR 837): a take that "Hey Autark" started (called) has its first seconds heard once more on their
 // own – no words in them, and its owner cancels it as a wrong reaction – and it ends by itself on quiet (WakeCheck).
+// 23.12.2026 (the owner: it must not stop while somebody speaks): where a turn hears every pause (patient), no words in them only
+// put the take in doubt (doubted). In doubt the whole take is heard once more in one piece (whole): a hearing understands a sentence
+// better than its parts. The turn ends the doubt (meant), or the take.
 // 22.12.2026 (task 2.1.99): in such a take a pause is when nobody near speaks (VoiceEar), not when it is quiet – beside a fan or
 // a television it never was. Any other take keeps the loudness: the person ends it with a tap.
 // Never: loses what was said, sends a piece twice, or answers twice.
@@ -61,24 +65,30 @@ final class Dictation {
         return thread;
     });
     private final TakeSound take = new TakeSound(this::keep, SpokenAudio.samples(TAKE_MAX_MS));
-    private volatile long spokeAt;
+    private volatile long spokeAt, softTo;
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
     private boolean called;
     /** A take from the words: its first seconds are heard once more on their own, and it ends on quiet (WakeCheck). */
     private final WakeCheck check = new WakeCheck();
     private Runnable sure, wrong;
-    /** Its first seconds held the words. */
+    /** Its first seconds held the words, or the PC judged that it is for Autark (meant). */
     private volatile boolean confirmed;
-    private volatile boolean patient, deaf;
+    /** They did not, and nobody judged the take yet. */
+    private volatile boolean doubted;
+    private boolean hidden;
+    /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
+    private String wholeSaid, wholeOf;
+    private volatile boolean patient, deaf, later;
     /** Whether the person speaks (a take from the words; the Mic's thread once it runs). */
     private VoiceEar ear;
     private volatile long began;
-    private final HeldAudio.Hearer checker;
+    private final HeldAudio.Hearer checker, checkerWhole;
     /** What the check heard in the first seconds: where the words end when the whole take's text lost them (WakeWord.after). */
     private volatile String firstSaid;
     private final HeldAudio held;
     private final BubbleSound sound;
+    private final UseLink link;
     private final HeldAudio.Hearer hearer;
     /** A hearing is queued and not begun: it takes every piece there is, so a dead link never queues one wait per piece. */
     private final AtomicBoolean queued = new AtomicBoolean();
@@ -87,6 +97,7 @@ final class Dictation {
     private volatile boolean cancelled;
     private volatile List<BubbleSound.Kept> kept = new ArrayList<>();
     private volatile BubbleSound.Kept spoken;
+    private volatile boolean waits;
     /** A piece of this take was written by the PC's small model for want of a better way: said once, with the words. */
     private volatile boolean smallModel;
     private final Context context;
@@ -103,13 +114,22 @@ final class Dictation {
         this.context = context;
         this.held = HeldAudio.take(takes, System.currentTimeMillis());
         this.sound = sound;
+        this.link = link;
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
         HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
+        this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
-        check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
+        check.near(this::named);
+    }
+
+    /** A worker thread: whether the PC takes a text near the name for it (WakeCheck.Near); null when no PC is in reach, or it went meanwhile. */
+    private Boolean named(String text) throws Exception {
+        if (link == null || !link.reachable()) return null;
+        try { return WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)); }
+        catch (UseLink.Refused refused) { if (!link.reachable()) return null; throw refused; }
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -118,18 +138,34 @@ final class Dictation {
     /** The sound of the words, when all of them were heard: it goes along where they go (2.1.114; read in done), else null. */
     BubbleSound.Kept spoken() { return spoken; }
 
+    /** Said to the locked phone of `company`: when nobody can hear all of it, or its PC is not there, the take waits for that PC with
+     *  its words (waits). null: it goes the usual way after all – somebody tapped Send, and the recording goes along. */
+    void later(String company) {
+        later = company != null;
+        held.later(company);
+    }
+
+    /** Whether it is such a take. */
+    boolean later() { return later; }
+
+    /** Nothing came back because the take waits on the disk for its PC (read in done). */
+    boolean waits() { return waits; }
+
     /** The owner has the words (a worker thread, once they are on the disk): the take's own copy goes. */
     void taken() { held.taken(); }
 
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
+    /** Until when a softer voice may still be the person's (VoiceEar.soft; the same clock). */
+    long softTo() { return softTo; }
+
     /** How loud it is now, 0 to 1 (the recording's waves). */
     float level() { return level; }
 
     /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
      *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
-     *  cancels the take. Nobody could hear them: neither, and the take goes on. */
+     *  cancels the take; a patient one is in doubt instead (doubted). Nobody could hear them: neither, and the take goes on. */
     void called(Runnable sure, Runnable wrong) { called(sure, wrong, false); }
 
     /** `always` (b1 G2, no words): the first seconds keep the take only when they were spoken to me (Addressed), and nobody to
@@ -139,7 +175,7 @@ final class Dictation {
         if (always) check.always();
         else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
             int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
-            ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));
+            ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));
         }
         called = true;
         check.words(mic.words());
@@ -152,20 +188,65 @@ final class Dictation {
 
     /** 22.12.2026 (SpokenTurn): the person pauses – what was said until now is heard, only the new piece of it, and the take
      *  goes on. For a take from the words this is a check as good as WakeCheck's, and mostly sooner: without them in the text
-     *  it was a wrong reaction, and `said` never hears. */
-    void soFar(SoFar said) {
-        take.cut();
+     *  the take is in doubt (doubted), and `said` hears the whole text then. `amid`: the person still speaks, and the last word
+     *  or two are left for the next time (TakeSound.cut). */
+    void soFar(boolean amid, SoFar said) {
+        take.cut(amid);
         run(() -> {
             take.written();
             held.hear(hearer, held.words());
-            String all = held.words();
+            String all = text();
             boolean whole = held.isEmpty();
             if (called && !confirmed && whole) {
                 checked(check.holds(all)); // the turn does not end while the PC is asked: it waits for this look
-                if (!confirmed) return;
+                if (!confirmed) {
+                    if (!patient) return;
+                    all = whole(all);
+                    if (WakeWord.heard(all)) checked(true); // in one piece the name came out right
+                }
             }
-            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? check.after(all, firstSaid) : all : null); });
+            String text = all;
+            main.post(() -> {
+                if (cancelled || take.closed()) return;
+                String rest = called ? check.after(text, firstSaid) : text;
+                hidden = whole && called && confirmed && check.hidden(text, rest);
+                said.words(whole ? rest : null);
+            });
         });
+    }
+
+    /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
+    boolean hidden() { return hidden; }
+
+    /** In doubt, the worker: everything said so far heard in one piece, when it was heard in several; else, or when nobody can now,
+     *  the text as it is. In memory only: a doubt may end with nothing kept. */
+    private String whole(String all) throws InterruptedException {
+        if (held.words().equals(wholeOf)) return wholeSaid;
+        List<HeldAudio.Piece> pieces = held.heard();
+        if (pieces.size() < 2) return all;
+        try {
+            String said = checkerWhole.hear(HeldAudio.joined(pieces), "");
+            if (said.trim().isEmpty()) return all;
+            wholeOf = held.words();
+            return wholeSaid = said;
+        } catch (HeldAudio.Unheard | IOException nobody) { return all; }
+    }
+
+    /** What was said so far (the worker) – what was heard in one piece as that, and what came after it. */
+    private String text() {
+        String all = held.words();
+        return wholeOf == null || !all.startsWith(wholeOf) ? all : SpokenAudio.join(wholeSaid, all.substring(wholeOf.length()).trim());
+    }
+
+    /** Whether nobody could hear "Hey Autark" in this take, and it is not judged yet: nothing it says may act. */
+    boolean doubted() { return doubted && !confirmed; }
+
+    /** The PC judged the doubt: somebody meant this take (main thread). */
+    void meant() {
+        if (confirmed || cancelled) return;
+        check.meant(held.words());
+        confirmed = true;
+        sure.run();
     }
 
     /** The take does not end on quiet by itself: its owner knows when the person is finished (SpokenTurn). Before start(). */
@@ -226,6 +307,13 @@ final class Dictation {
         run(() -> {
             take.rest();
             held.hear(hearer, held.words());
+            if ((!held.isEmpty() || link != null && !link.reachable()) && held.waits()) {
+                waits = true;
+                main.post(() -> { if (!cancelled) done.heard("", null); });
+                work.shutdown();
+                return;
+            }
+            held.later(null);
             String line = null;
             if (!held.isEmpty()) {
                 try { kept = sound.pack(held, System.currentTimeMillis()); }
@@ -233,7 +321,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? check.after(held.words(), firstSaid) : held.words();
+            String heard = called ? check.after(text(), firstSaid) : held.words();
             if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
             String why = line;
             main.post(() -> {
@@ -286,6 +374,7 @@ final class Dictation {
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
         if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
+        if (ear != null) softTo = now + ear.soft();
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
@@ -303,9 +392,10 @@ final class Dictation {
 
     /** The worker: what the take's first seconds held (WakeCheck.answer). */
     private void checked(Boolean words) {
-        if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
+        if (words == null || cancelled) return; // nobody could hear them now, or say whether it is the name: on, unchecked
         if (confirmed) return; // the one hearing or the other found them (soFar): the take is somebody's
         if (words) confirmed = true;
+        else if (patient) { doubted = true; return; } // the turn hears of it (doubted)
         Runnable say = words ? sure : wrong;
         main.post(() -> { if (!cancelled) say.run(); });
     }

@@ -5,9 +5,10 @@
 // All names, chats and tasks are made up. Nothing is called, posted or created: only the reading is measured.
 //
 //   node apps/desktop/test/live/spoken-reading-eval.ts [--model gpt-6-luna] [--effort low] [--home ~/.codex] [--gap 300]
-//        [--set <file.json>] [--only de,en] [--times 1]
+//        [--set <file.json>] [--only de,en] [--times 1] [--locked yes] [--doubt yes]
 //
 // --set: other sentences of the same shape (a set the instructions were not tuned on), as a JSON array of Case.
+// --locked, --doubt: with the form such a phone gets (what it says besides is measured by spoken-judged-eval.ts).
 // --times: each sentence so often. Once is not enough for a rule: "Remind me tomorrow at nine" lost its time in 4 of 28 readings, the
 // same in Italian in 26 of 28, and no single run had shown it (23.12.2026).
 // Never prints a token or an account id.
@@ -17,7 +18,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
-import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
+import { readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
 import { wallOf, wallTime } from '../../src/shared/text/when.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { planAsk } from './plan-ask.ts';
@@ -34,6 +35,7 @@ const modelName = arg('model', 'gpt-6-luna');
 const effort = arg('effort', 'low');
 const home = arg('home', path.join(homedir(), '.codex'));
 const gap = Number(arg('gap', '300'));
+const judged = { locked: arg('locked', '') === 'yes', doubt: arg('doubt', '') === 'yes' };
 const only = arg('only', '').split(',').filter(Boolean);
 const times = Math.max(1, Number(arg('times', '1')) || 1);
 const SURE = 0.55; // decision/service.ts SURE_CONFIDENCE: below it the phone asks back
@@ -122,8 +124,8 @@ const rows: Array<{ lang: string; verdict: Verdict; ms: number }> = [];
 const misses: string[] = [];
 
 for (const one of cases) {
-  const ask = { words: one.words, final: one.final ?? false, places: PLACES, now: NOW, zone: ZONE };
-  const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: effort as never }, model));
+  const ask = { words: one.words, final: one.final ?? false, places: PLACES, now: NOW, zone: ZONE, ...judged };
+  const body = JSON.stringify(leanBody({ system: readingSystem(ask), input: readingInput(ask), schema: readingSchema(ask), effort: effort as never }, model));
   const started = performance.now();
   let took: number | undefined;
   let verdict: Verdict = 'failed';

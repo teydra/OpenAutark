@@ -88,8 +88,8 @@ test('while a start stays open the jobs go on on the first machine, and the new 
 
 test('Claude says no to a start: its job stays in the line, the next agent reads why, and later the same place is used again', async () => {
   for (const [error, why, over] of [
-    [new CloudError('limit', 'x', { freeAt: T0 + 10 * MIN }), new RegExp(`Plan limit reached.*${T0 + 10 * MIN}.*; that holds for all cloud machines`), () => {}],
-    [new CloudError('signed_out', 'x'), /signed out.*; that holds for all cloud machines/, (w: ReturnType<typeof world>) => w.machines.accountChanged({ id: 'acc_one', state: 'ok' })],
+    [new CloudError('limit', 'x', { freeAt: T0 + 10 * MIN }), new RegExp(`Plan limit reached.*${T0 + 10 * MIN}.*; further cloud machines start only on the plan of Cloud machine`), () => {}],
+    [new CloudError('signed_out', 'x'), /signed out.*; further cloud machines start only on the plan of Cloud machine/, (w: ReturnType<typeof world>) => w.machines.accountChanged({ id: 'acc_one', state: 'ok' })],
   ] as const) {
     const w = world();
     w.add('cj_a');

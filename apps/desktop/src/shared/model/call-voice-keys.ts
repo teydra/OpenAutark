@@ -31,10 +31,15 @@ export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: num
  * asked. calls.voiceControl to it: an answer ended, say it. calls.voiceEvents with `ms`: the last sound was that long ago.
  */
 export const ARRIVAL = 'autark.voice_arrival';
+/**
+ * calls.voiceEvents from the media leg of the shared voice: somebody speaks into its microphone right now, and again about every
+ * second while they go on (ui/chat/call/mic-voice.ts). No word of it is known yet; a line about to close waits for one.
+ */
+export const MIC_LOUD = 'autark.mic_loud';
 /** calls.voiceEvents event: how the phone's own sound stands during the call (its app's 'call.sound'), for the PC's log alone. */
 export const PHONE_SOUND = 'autark.phone_sound';
 /** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
-export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing', 'owner', 'routes', 'echo', 'view'] as const;
+export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing', 'owner', 'routes', 'echo', 'view', 'mends'] as const;
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.

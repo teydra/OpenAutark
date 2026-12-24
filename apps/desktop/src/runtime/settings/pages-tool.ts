@@ -40,12 +40,12 @@ const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const OTHER_TOOL: Readonly<Record<string, string>> = {
   'secrets.save': 'secrets.save', 'secrets.saveGroup': 'secrets.save', 'secrets.capture': 'secrets.save', 'secrets.import': 'secrets.import', 'secrets.export': 'secrets.export',
   'calendar.addCaldav': 'calendar.connect', 'calendar.addIcs': 'calendar.connect', 'accounts.loginCode': 'accounts.sign_in', 'accounts.loginReturn': 'accounts.sign_in',
-  'devices.list': 'devices.list',
+  'devices.list': 'devices.list', 'devices.revoke': 'devices.remove',
   // 2.1.82: joins go through the tools that hold the code check, the account-phone scope and the Trust gate
   'remote.decide': 'devices.decide', 'remote.connect': 'devices.connect', 'remote.state': 'devices.requests',
 };
 
-const SCREEN_PROPERTY = { type: 'integer', minimum: 1, description: 'A phone\'s or browser\'s number (devices.list), for its own text sizes, phone audio and "Hey Autark". Default the PC\'s window.' } as const;
+const SCREEN_PROPERTY = { type: 'integer', minimum: 1, description: 'A phone\'s or browser\'s number (devices.list), for its own text sizes and phone audio ("Hey Autark" is set in the bubble on the phone). Default the PC\'s window.' } as const;
 
 export function settingsTools(rpc: SettingsCalls): ToolDef[] {
   /** The calling agent's session; an agent that is not this company's own in its own turn is a guest. */

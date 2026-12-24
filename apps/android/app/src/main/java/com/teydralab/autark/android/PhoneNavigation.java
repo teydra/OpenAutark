@@ -19,6 +19,7 @@ final class PhoneNavigation extends WebViewClient {
         void confirmForget();
         void sharedFiles();
         void fullAccess();
+        void agentCode();
         boolean sameOrigin(String url);
         void openExternal(Uri uri);
         /** A main-frame page of the app's origin finished; newDocument is false for an in-page route change. */
@@ -41,6 +42,7 @@ final class PhoneNavigation extends WebViewClient {
         if (FORGET.equals(url)) { host.confirmForget(); return true; }
         if ("autark-app:shared-files".equals(url)) { host.sharedFiles(); return true; }
         if ("autark-app:full-access".equals(url)) { host.fullAccess(); return true; }
+        if ("autark-app:agent-code".equals(url)) { host.agentCode(); return true; }
         if (host.sameOrigin(url)) return false;
         host.openExternal(request.getUrl());
         return true;
