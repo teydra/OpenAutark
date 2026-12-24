@@ -332,9 +332,9 @@ public final class WakeWordTest {
                 "a finger on it, or closing it, makes it his again");
         check(part(button, "    private boolean hangsUp(", "    private LinearLayout makePanel() {").contains("if (callIcon == null || !DotCall.PHONE.active()) return false;"),
                 "but hanging up there is no writing in it: the icon counts only while a call runs");
-        String began = part(button, "    private void startCall(", "    private void callByVoice("), app = part(button, "    private void callInApp() {", "    private String callRoute"), opens = part(button, "    private void callOpens() {", "\n    }");
+        String began = part(button, "    private void startCall(", "    private void callByVoice("), app = part(button, "    private void callInApp() {", "    private String callRoute"), opener = part(button, "    private void callOpens() {", "\n    }");
         check(began.contains("callWake = wakePanel;") && app.indexOf("if (look == Look.PANEL) callWake = wakePanel;") > 0 && app.indexOf("callWake = wakePanel;") < app.indexOf("collapse();")
-                && opens.contains("if (opening) wakePanel = callWake;") && opens.indexOf("show(Look.PANEL);") < opens.indexOf("wakePanel = callWake;")
+                && opener.contains("if (opening) wakePanel = callWake;") && opener.indexOf("show(Look.PANEL);") < opener.indexOf("wakePanel = callWake;")
                 && !app.contains("show(Look.PANEL)") && !part(button, "    private void checkCall() {", "\n    }").contains("show(Look.PANEL)"),
                 "a call that fails opens the panel as it was: the words' own, or his");
         check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(request.text, problem[0]);"),
