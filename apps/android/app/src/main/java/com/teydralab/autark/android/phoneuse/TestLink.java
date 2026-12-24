@@ -117,6 +117,7 @@ public final class TestLink {
         Map<String, Object> said = (Map<String, Object>) read;
         Object cmd = said.get("cmd");
         if ("locked".equals(cmd)) { main.post(() -> { String choice = said.get("choice") instanceof String ? (String) said.get("choice") : Boolean.TRUE.equals(said.get("on")) ? BubbleLock.SEND : BubbleLock.OFF; app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putString(BubbleLock.KEY, choice).apply(); log("locked choice " + choice); }); return; }
+        if ("cable".equals(cmd)) { CableMic.on = Boolean.TRUE.equals(said.get("on")); log("cable " + CableMic.on); return; }
         if ("waiting".equals(cmd)) { main.post(UseService::testWaiting); return; }
         if ("tap".equals(cmd)) { main.post(() -> UseService.testTap(String.valueOf(said.get("what")))); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }

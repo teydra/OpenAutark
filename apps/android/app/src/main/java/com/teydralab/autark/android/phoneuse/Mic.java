@@ -88,6 +88,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
 
     /** One recorder, recording; null when the microphone cannot be had. */
     private LiveMic.Recorder open() {
+        if (CableMic.on) { name = "the test cable"; return new CableMic(); } // THROWAWAY
         // The check stands here (not only in allowed()) so lint sees it before AudioRecord is built.
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
         int min = AudioRecord.getMinBufferSize(SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -108,7 +109,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
         return new LiveMic.Recorder() {
             /** Never waits: a read that hangs would hide a dead microphone from LiveMic. */
             @Override public int read(short[] into, int from, int count) {
-                return mine.read(into, from, count, AudioRecord.READ_NON_BLOCKING);
+                return CableMic.on ? -1 : mine.read(into, from, count, AudioRecord.READ_NON_BLOCKING); // THROWAWAY: the cable
             }
             @Override public void close() {
                 try { mine.stop(); } catch (RuntimeException ignored) { /* already stopped */ }

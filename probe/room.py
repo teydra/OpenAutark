@@ -15,6 +15,7 @@ class Room:
         self.inject, self.packet, self.samples, self.note, self.patience, self.slack = inject, packet, samples, note, patience, slack
         self.live, self.host = None, False
         self.fault, self.ended, self.due = '', None, 0.0
+        self.cable, self.wired = None, False  # cable.py: the lit phone's sound, past the emulator's own microphone
 
     def close(self):
         """The clip before is over, also where the emulator never took it in."""
@@ -27,6 +28,10 @@ class Room:
         """Plays now, returns when its last sound was over. fault says what the rig did wrong so far, trouble() what came of it."""
         self.close()
         self.fault, self.ended = '', None
+        if self.wired:
+            self.due, self.fault = self.cable.play(sound)
+            self.ended = self.due
+            return self.due
         whole = self.samples(sound, QUIET, 2 * QUIET)
         if self.host:  # the null sink 'room', whose monitor is the emulator's microphone
             try:

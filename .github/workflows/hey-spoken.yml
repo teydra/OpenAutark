@@ -78,6 +78,7 @@ jobs:
             nl) get nl nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium ;;
             *) echo "no voice is known for $lang"; exit 1 ;;
           esac; done; ls -l ~/voice
+          ~/v/bin/python probe/cable_check.py
           ~/v/bin/python probe/try_voice.py probe/unclear.py || [ "$(jq -r .driver probe/run.json)" = miclit ] # the made-up humming, before the emulator takes its minutes
       - name: Emulator
         run: |

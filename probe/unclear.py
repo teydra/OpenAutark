@@ -6,6 +6,7 @@ import base, score, spoken
 from base import *
 from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready, speaks
 from spoken import spoken as voiced
+from cable import Cable
 
 KEEP = re.compile(r'^(PHONE (?!page: (?!call))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
 CASES[:] = [case for case in CASES if case.get('job') in (None, int(os.environ.get('JOB', 0)))]  # one language may be spread over several phones
@@ -71,6 +72,7 @@ def waiting():
 
 def prepare(case):
     choice = case.get('choice', 'send')
+    wire(case)
     tell(cmd='deaf', what='')
     tell(cmd='garble', **{'as': 'Hey,', 'first': case.get('first', '')})
     tell(cmd='scraps', list=[])
@@ -83,7 +85,7 @@ def prepare(case):
             unlock()
         adb('input keyevent 3')
         time.sleep(2)
-        lit_hears()
+        listening(time.time() - 1, 40)
         now = state()
     else:
         now = ready()
@@ -98,28 +100,23 @@ def prepare(case):
     return now
 
 
-LITER = ['as it is', 'no animations', '540x1200 210', '270x600 105']  # what the lit phone draws, less and less: its microphone may fail because the emulator is busy with the screen
+def wire(case):
+    """Whether this case's sound comes over the cable: wherever the phone is unlocked, for there the emulator's own microphone breaks (pcm_readi: I/O error, run 4)."""
+    on = bool(case.get('cable') or case.get('phone') == 'unlocked' or any(what == 'unlock' for _, what in case.get('act', [])))
+    if on and not base.room.cable:
+        base.room.cable = Cable()
+    if on != base.room.wired:
+        since = time.time()
+        base.room.close()
+        tell(cmd='cable', on=on)
+        base.room.wired = on
+        wait('PHONE cable ', since, 5)
+        time.sleep(1.5)  # the listener's recorder is opened anew
 
 
-def lit_hears():
-    """The first of these with which the lit phone's microphone works; it stays so for the cases after it."""
-    while LITER:
-        listening(time.time() - 1, 40)
-        time.sleep(2)
-        began = spoken.clock()
-        time.sleep(6)
-        fails = broken(began)
-        note(f'lit, {LITER[0]}: the microphone failed {fails} times in 6 s')
-        if not fails:
-            return True
-        LITER.pop(0)
-        if LITER and LITER[0] == 'no animations':
-            for one in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
-                adb(f'settings put global {one} 0')
-        elif LITER:
-            size, density = LITER[0].split()
-            adb(f'wm size {size}'); adb(f'wm density {density}'); time.sleep(3)
-    return False
+def cut_off():
+    """Why no sound reaches the phone over the cable, '' when it does or none is needed."""
+    return 'nobody listens on the cable' if base.room.wired and not base.room.cable.there(20) else ''
 
 
 def unlock_fast():
@@ -167,7 +164,7 @@ def acting(case, began, did):
 
 # ---------------------------------------------------------------- a hiss, a breath: nothing begins, and the call right after it is heard
 LET_GO = 'a hit let go, there was no voice in it'  # Hotword writes it when VoiceGate holds a hit back
-PLAYS, SHOWN = 12, 2  # a sound is played until the phone let two hits go, at most this often
+PLAYS, SHOWN = 12, 2  # a sound is played until the phone let two hits go, at most this often (or the case's own plays)
 
 
 def recording(name):
@@ -210,7 +207,7 @@ def noise_row(case):
     row = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], sound=case['sound'], wrong=[], takes=0, events=[])
     plays, call = [], None
     before = prepare(case)
-    while len(plays) < PLAYS and sum(one['line'] > 0 for one in plays) < SHOWN and not any(one['began'] for one in plays):
+    while len(plays) < case.get('plays', PLAYS) and sum(one['line'] > 0 for one in plays) < SHOWN and not any(one['began'] for one in plays):
         if sum(bool(one['trouble']) for one in plays) == 5:
             break
         if plays and plays[-1]['trouble']:
@@ -277,7 +274,7 @@ def sigh_row(case):
     """A sound that is known to get through the voice check: it may start the phone. Then nothing is sent, nothing waits, and it closes by itself. Without a start it was no trial."""
     row, plays = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], sound=case['sound'], takes=0, events=[]), []
     prepare(case)
-    while len(plays) < PLAYS and sum(one['started'] for one in plays) < SHOWN and sum(bool(one['trouble']) for one in plays) < 5 and not any(one['wrong'] for one in plays):
+    while len(plays) < case.get('plays', PLAYS) and sum(one['started'] for one in plays) < SHOWN and sum(bool(one['trouble']) for one in plays) < 5 and not any(one['wrong'] for one in plays):
         if plays and (plays[-1]['trouble'] or plays[-1]['started']):
             prepare(case)
         plays.append(play_sigh(case, len(plays)))
@@ -291,10 +288,10 @@ def sigh_row(case):
     keep(row)
 
 def attempt(case, take, fresh=None):
-    if case.get('phone') == 'unlocked' and not LITER:
-        return dict(take=take + 1, events=[], outcome=RIG + "the lit phone's microphone fails whatever it draws")
     sound = sound_of(case, take)  # before the phone is ready: a voice speaks for seconds
     before, had = fresh or prepare(case), waiting()  # fresh: the phone was made ready already, and a sound came before this call
+    if cut_off():
+        return dict(take=take + 1, before=before, events=[], outcome=RIG + cut_off())
     there, began, did = spoken.clock(), time.time(), []
     if case.get('act'):
         finger = threading.Thread(target=acting, args=(case, began, did), daemon=True)
@@ -362,6 +359,21 @@ def spoken_lines(events):
     return [line[6:] for _, line in events if re.match('PHONE (says|shown|tells|aloud)', line)]
 
 
+def tapped(events):
+    """Why the tap shows nothing: the button has to be there, and the call still open and in doubt. '' when it was so.
+    Not "unmeant": since 2ad49e4dfe the app says false there as soon as somebody spoke."""
+    doubt = False
+    for _, line in events:
+        if line.startswith('PHONE looks in doubt'):
+            doubt = True
+        elif re.match('PHONE (kept by |sure: the doubt)', line):
+            doubt = False
+        elif re.match('PHONE tap (mic|send): ', line):
+            return ('no button was there to tap' if ': shown' not in line else 'the turn was over before the tap' if 'take true' not in line else
+                    '' if doubt else 'it was in no doubt at the tap')
+    return 'no tap'
+
+
 def judge(case, got):
     """[what is not as it should be]; empty: right. 'RIG ...' in front: the take does not show the case."""
     events, wrong, expect = got['events'], [], case['expect']
@@ -374,8 +386,8 @@ def judge(case, got):
         return ['RIG the name was heard after all']
     if case.get('first') and not taps(case) and expect != 'gone' and not has('^PHONE looks in doubt'):
         return ['RIG it was in no doubt']
-    if taps(case) and (not has('^PHONE tap (mic|send): shown') or has('^PHONE tap (mic|send): .*unmeant false')):
-        return ['RIG no button was there to tap, or the doubt was over by then']
+    if taps(case) and tapped(events):
+        return ['RIG ' + tapped(events)]
     if case.get('final') and not taps(case) and not has('^STANDIN .*"final": ?true'):
         return ['RIG the last answer was never asked for']
     if new is None:
@@ -501,6 +513,7 @@ def looks_took():
 
 def keep(row):
     try:
+        row['cable'] = base.room.wired
         row['looks'] = looks_took()
     except Exception as error:
         note(f'the looks were not read: {error}')
@@ -508,7 +521,7 @@ def keep(row):
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks', 'cable')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:
