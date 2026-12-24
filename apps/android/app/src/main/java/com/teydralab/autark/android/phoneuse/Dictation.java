@@ -161,9 +161,10 @@ final class Dictation {
 
     /** 22.12.2026 (SpokenTurn): the person pauses – what was said until now is heard, only the new piece of it, and the take
      *  goes on. For a take from the words this is a check as good as WakeCheck's, and mostly sooner: without them in the text
-     *  the take is in doubt (doubted), and `said` hears the whole text then. */
-    void soFar(SoFar said) {
-        take.cut();
+     *  the take is in doubt (doubted), and `said` hears the whole text then. `amid`: the person still speaks, and the last word
+     *  or two are left for the next time (TakeSound.cut). */
+    void soFar(boolean amid, SoFar said) {
+        take.cut(amid);
         run(() -> {
             take.written();
             held.hear(hearer, held.words());
