@@ -4,6 +4,7 @@ on:
     branches: ['ci/nap-proof-*']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
@@ -17,7 +18,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: which
         run: echo "jobs=$(cat probe/jobs.json)" >> "$GITHUB_OUTPUT"
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # probe/apk-run.txt names a run that already built this very app; without it the app is built here
+          if [ -s probe/apk-run.txt ] && gh run download "$(cat probe/apk-run.txt)" -R "$GITHUB_REPOSITORY" -n apk; then ls -l app.apk; exit 0; fi
           export JAVA_HOME="$JAVA_HOME_17_X64"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
           cd apps/android && { for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && break; sleep 60; done; }
@@ -63,8 +68,8 @@ jobs:
           timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 20; adb shell getprop ro.build.fingerprint
-      - name: Nap
-        timeout-minutes: 60
+      - name: Nap begins
+        timeout-minutes: 20
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
           adb logcat -G 8M
@@ -73,12 +78,21 @@ jobs:
           adb shell dumpsys deviceidle whitelist +$pkg
           adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
           adb shell locksettings set-pin 1234; adb shell settings put secure lock_screen_lock_after_timeout 0
-          ~/v/bin/python probe/nap.py "${{ matrix.job }}" ~/voice out
+          nohup ~/v/bin/python probe/nap.py "${{ matrix.job }}" ~/voice out > nap.log 2>&1 &
+          echo $! > nap.pid
+          for i in $(seq 1 54); do sleep 10; kill -0 "$(cat nap.pid)" 2>/dev/null || break; done; cp nap.log out/early.log; cat nap.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'early-${{ matrix.job }}', path: out, retention-days: 3 }
+      - name: Nap to its end
+        timeout-minutes: 50
+        run: |
+          while kill -0 "$(cat nap.pid)" 2>/dev/null; do sleep 5; done
+          cat nap.log; grep -q '^.*RESULT ' nap.log
       - if: always()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 60 adb logcat -d -v epoch > out/logcat.txt || true
-          cp emulator.log out/ || true
+          cp emulator.log nap.log out/ || true
           grep -E 'autark|AndroidRuntime' out/logcat.txt | tail -60 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
