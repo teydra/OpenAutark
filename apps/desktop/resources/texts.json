@@ -250,8 +250,8 @@
    ]
   },
   "skills/autark/building-on-autark.md": {
-   "v": 1,
-   "sha256": "fc6d7f3062e9531cef67843653d457680061783c8a4c4658d55190e54d14d54e",
+   "v": 2,
+   "sha256": "e16521692b37a2cbd58c8b71b60bf323a9bd3ff0b7112e35904cceba4b249b37",
    "minApp": "0.3.75",
    "uses": [
     "agents.create",
