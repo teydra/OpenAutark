@@ -1,4 +1,5 @@
-// identity-sync P5: trust is the devices list – a device a CEO's device removes is refused everywhere: by the devices
+// identity-sync P5: trust is the devices list – a device that another one of the company removes (23.12.2026: a member's
+// too, before a CEO's only) is refused everywhere: by the devices
 // online then (the signed removal goes to every link), by a device that was off (the removal comes with the next
 // link-up), by the meeting server (its fingerprint in the removed list), and its own copy of the company key buys it
 // nothing (its rows and removals are not taken).
@@ -31,9 +32,6 @@ test('a removed device is refused everywhere – also by a device that was off �
   assert.ok(a.mesh.online(c.identity.deviceId) && b.mesh.online(c.identity.deviceId), 'Charlie is linked with Alpha and Beta');
   const cKey = c.company.selfKey;
 
-  // Charlie, a member's device, may not remove anyone
-  assert.throws(() => c.company.remove(b.company.selfKey), /Only a device of a CEO/);
-
   // Delta goes off; Alpha (a CEO's device) removes Charlie
   d.off = true;
   for (const id of linkedIds(d)) d.mesh.revoke(id); // Delta's links end with it
@@ -64,6 +62,32 @@ test('a removed device is refused everywhere – also by a device that was off �
   assert.ok(!d.mesh.online(c.identity.deviceId));
 });
 
+test('a member\'s device removes a CEO\'s one: it is out everywhere, and the CEO\'s other PC signs it again for an app from before', async () => {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
+  await join(world, a, d, a.company.ids().myId!); // the CEO's second PC
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await join(world, a, b, a.company.ids().companyId!, 'Bea');
+  await settle(20);
+  assert.throws(() => b.company.remove(b.company.selfKey), /cannot remove itself/);
+  const dKey = d.company.selfKey;
+  b.company.remove(dKey);
+  await settle(20);
+  for (const dev of [a, b]) {
+    assert.ok(dev.repo.list({ includeRevoked: true }).find((row) => row.publicKey === dKey)?.revokedAt, `removed on ${dev.name}`);
+    assert.ok(!dev.mesh.online(d.identity.deviceId), `its link with ${dev.name} ended`);
+  }
+  const kept = a.company.state.removals()[0]!;
+  assert.deepEqual([kept.key, kept.by], [dKey, b.company.selfKey], 'kept as the member\'s device signed it');
+  const passed = a.company.confirmed(kept);
+  assert.deepEqual([passed.key, passed.by], [dKey, a.company.selfKey], 'an app from before believes a CEO\'s device only');
+  d.mesh.reconnect();
+  await settle(20);
+  assert.ok(!a.mesh.online(d.identity.deviceId) && !b.mesh.online(d.identity.deviceId), 'refused by both');
+});
+
 test('a removed device\'s copy of the company key buys it nothing: its removals and the rows it signs are not taken', async () => {
   const world = new World();
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
@@ -72,13 +96,16 @@ test('a removed device\'s copy of the company key buys it nothing: its removals 
   await world.ask(b, a.company.ids().companyId!, 'Bea');
   await a.remote.decide(a.remote.state().incoming[0].id, true);
   await settle(20);
-  // Beta (a member's device) signs a removal of Alpha: nobody takes it
-  const body = { key: a.company.selfKey, at: Date.now(), by: b.company.selfKey };
-  const forged = { ...body, sig: b64url(b.identity.sign(Buffer.from(removalText(body), 'utf8'))) };
-  assert.equal(await a.company.state.takeRemoval(a.numbers, forged), false);
-  // Alpha removes Beta; Beta still holds the key, makes a device row for an outsider and signs it – nobody takes it
+  const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
+  await join(world, a, d, a.company.ids().myId!);
+  // Alpha removes Beta; a removal of Delta that Beta signs from then on is taken by nobody
   a.company.remove(b.company.selfKey);
   await settle(20);
+  const body = { key: d.company.selfKey, at: Date.now(), by: b.company.selfKey };
+  const late = { ...body, sig: b64url(b.identity.sign(Buffer.from(removalText(body), 'utf8'))) };
+  assert.equal(await a.company.state.takeRemoval(a.numbers, late), false);
+  assert.ok(a.mesh.online(d.identity.deviceId), 'Delta stays');
+  // Beta still holds the key, makes a device row for an outsider and signs it – nobody takes it
   assert.equal(b.company.keys.pub(), a.company.keys.pub(), 'the removed device still holds the key');
   const outsider = await world.add('Mallory', 'http://10.0.0.66:47812', { setUp: false });
   const row = b.company.sign({ device: { n: 9, user: 9, kind: 'pc', name: 'Mallory', key: outsider.company.selfKey, ref: outsider.identity.deviceId, addedAt: Date.now() } });

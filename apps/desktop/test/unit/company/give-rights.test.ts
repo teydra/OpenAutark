@@ -11,7 +11,7 @@ import { ASSIGNED } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import { CEO_SCOPES, type PersonScopes } from '../../../src/shared/model/people.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
 import { company, first, second, SEED, T } from '../numbers/rig.ts';
-import { ANNA, linked, off, on, OWN, rights, role, start, whose, type Pc } from './give-rig.ts';
+import { ANNA, idOf, linked, off, on, OWN, rights, role, start, whose, type Pc } from './give-rig.ts';
 
 const annaPc = SEED.pcs.find((pc) => pc.name === 'Anna PC')!.id;
 const edit = (pc: Pc, scopes: Partial<PersonScopes>) => pc.deps.people.save({ id: ANNA, scopes: { ...rights(pc), ...scopes } }, 'human');
@@ -70,24 +70,25 @@ for (const asked of [false, true]) {
     const { world, pcs } = await linked(t, [first, second]);
     const [tower, notebook] = pcs;
     const { startChats, assignAgents } = rights(notebook);
+    const galaxy = idOf(tower, 'Galaxy');
     off(world, notebook);
     edit(notebook, { startChats: !startChats });
     edit(notebook, { assignAgents: !assignAgents });
     edit(notebook, { startChats });
     const edited = rights(notebook);
     tower.h.clock.set(T + 5_000_000); // the promotion is the later decision
-    give(tower.deps, { devices: [first], to: ANNA, ceo: true });
+    give(tower.deps, { devices: [galaxy], to: ANNA, ceo: true });
     on(world, notebook, asked);
     await quiet(world);
     for (const pc of pcs) {
-      assert.equal(whose(pc).Tower, ANNA, pc.id);
+      assert.equal(whose(pc).Galaxy, ANNA, pc.id);
       assert.equal(role(pc), 'ceo', pc.id);
       assert.deepEqual(rights(pc), CEO_SCOPES, pc.id);
     }
-    giveBack(tower.deps, first);
+    giveBack(tower.deps, galaxy);
     await quiet(world);
     for (const pc of pcs) {
-      assert.equal(whose(pc).Tower, 'human', pc.id);
+      assert.equal(whose(pc).Galaxy, 'human', pc.id);
       assert.equal(role(pc), 'member', pc.id);
       assert.deepEqual(rights(pc), edited, pc.id);
     }

@@ -12,6 +12,7 @@ import type { MediaRelayAnswer, MediaRelayLogin } from '../../../../src/shared/m
 import { CallLog, writeCallRow } from '../../../../src/runtime/calls/call-log.ts';
 import { relayLogin, stopMeetingRelay, wireMeetingRelay } from '../../../../src/runtime/calls/relay/relay-wiring.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
+import { setRemovedHere } from '../../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../../src/runtime/devices/repo.ts';
 import { agent, harness } from '../../chat/harness.ts';
 
@@ -61,7 +62,7 @@ test('a window and a member\'s PC get logins for their own devices; the end of t
   const port = Number(own.servers[0].urls[0].split(':')[2].split('?')[0]);
   assert.equal(await listens(port), true);
 
-  assert.deepEqual(method.kinds, ['ceo', 'employee', 'employer'], 'linked PCs of this company, nobody else');
+  assert.deepEqual(method.kinds, ['ceo', 'coceo', 'employee', 'employer'], 'linked PCs of this company, another CEO\'s too, nobody else');
   const ask = { op: 'login', conversationId: chat.id, callId };
   const ben = await method.serve!({ ...ask, leg: 'dev_ben/device:pc' }, 'dev_ben') as MediaRelayAnswer;
   assert.ok(ben.servers[0].username && ben.servers[0].username !== own.servers[0].username);
@@ -74,6 +75,14 @@ test('a window and a member\'s PC get logins for their own devices; the end of t
   log.end(callId, 'pc');
   for (let i = 0; i < 100 && await listens(port); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(await listens(port), false);
+});
+
+test('5.1.22: a PC that was removed from the company carries no meeting of it', { timeout: 30_000 }, async (t) => {
+  const { s, server, times } = setup(t);
+  new DevicesRepo(s.db).upsert(pcRecord('dev_ava', { self: true, publicKey: 'key-ava' }));
+  setRemovedHere(s.db, { key: 'key-ava', at: 1, by: 'key-other' }, 1);
+  assert.deepEqual(await relayLogin(s, 'pc', undefined, server), SERVER);
+  assert.equal(times(), 1);
 });
 
 test('switched off, or no network for linked PCs: the meeting server\'s login, asked for once', { timeout: 30_000 }, async (t) => {

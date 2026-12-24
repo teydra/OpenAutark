@@ -22,6 +22,20 @@ export const INSTALL_LOCK_STALE_MS = 10 * 60_000;
  */
 export const UPDATE_GRACE_MS = 10 * 60_000;
 
+/**
+ * 23.12.2026 (12.1.3, owner: "ob gerade alle Arbeit fertig ist und wann der nächste Cronjob kommt … pro Company, auf jedem
+ * Gerät"): <data>/work-state.json – the two things that say whether a closed company is needed (company-need.ts reads them).
+ * The runtime writes it at its start and at every change (runtime/wakes/work-state.ts), so a kill, a power cut or a restart
+ * of the PC leaves the last true word behind. next-due.json stays beside it for a helper of an older version.
+ */
+export const WORK_STATE_FILE = 'work-state.json';
+export interface WorkState {
+  v: 1;
+  at: number; // when this was written
+  open: boolean; // agent work on this device runs, is queued for now, or was cut off and goes on at the next start
+  next: number | null; // the next task time or wake (epoch ms); null when nothing is due
+  removed?: true; // this PC was taken out of the company: "Keep agents running" doesn't start it either (main/launcher-companies.ts)
+}
 /** When the earliest schedule or wake is due (epoch ms); null when nothing is. */
 export interface NextDue {
   at: number | null;
@@ -36,6 +50,7 @@ export interface RunState {
   pid?: number; // 'running': the main process
   by?: QuitBy; // 'quit'
   ends?: number[]; // unexpected ends noticed at later starts (last 30 min, at most 3)
+  fails?: number; // unexpected ends in a row since this start of the PC: no quit, no start by hand and no run of 30 minutes in between (company-need.ts)
   capped?: number; // the launcher stopped restarting at this time (until the person starts the app; Windows: a task start 30 minutes later)
 }
 

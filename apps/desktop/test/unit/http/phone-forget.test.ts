@@ -1,7 +1,8 @@
 // phone.forget answers before the revocation closes the phone's connection (main e9807285, carried into identity-sync P8:
 // a phone holds no token – devices/phones attaches one RPC connection per phone with the scope its row gives). The answer
 // goes out at once (rpc/server.ts replyNow), then the RPC server drops every connection of that phone (device.upserted
-// revoked); a call queued behind it on the same connection is not dispatched; another phone stays.
+// revoked); a call queued behind it on the same connection is not dispatched; another phone stays. A member's phone on a CEO's
+// PC (a person scope) goes the same way (23.12.2026: it was refused, and the phone stayed in the company's list).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Bus } from '../../../src/runtime/bus.ts';
@@ -32,7 +33,12 @@ function phoneConnection() {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('phone.forget answers the phone before its connections close; a call queued behind it never runs; another phone stays', async () => {
+type Scope = Parameters<RpcServer['attach']>[1];
+const WHOSE: Array<[string, (deviceId: string) => Scope]> = [
+  ['the PC\'s own user', (deviceId) => ({ kind: 'device', deviceId, secure: true })],
+  ['a member', (deviceId) => ({ kind: 'person', personId: 'per_ana', deviceId, secure: true, role: 'member' })],
+];
+for (const [whose, scope] of WHOSE) test(`phone.forget answers the phone of ${whose} before its connections close; a call queued behind it never runs; another phone stays`, async () => {
   const db = memoryDb();
   const clock = new ManualClock();
   const bus = new Bus((error) => { throw error; });
@@ -46,12 +52,11 @@ test('phone.forget answers the phone before its connections close; a call queued
   const table = new HandlerTable();
   registerPhoneUse(table);
   let probes = 0; // a call dispatched after the revocation would count here
-  table.add('events.subscribe', { agent: 'open', params: { type: 'object', properties: {} } }, () => { probes++; return { ok: true }; });
+  table.add('events.subscribe', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, () => { probes++; return { ok: true }; });
   const rpc = new RpcServer({ services: () => services, extras: () => ({ pwa }) as unknown as RpcExtras, table });
   const pair = (id: string, byte: number) => pwa.pairPhone({ id, name: id, publicKey: Buffer.alloc(32, byte).toString('base64url') });
   const forgot = pair('dev_phone0000001', 1);
   const kept = pair('dev_phone0000002', 2);
-  const scope = (deviceId: string) => ({ kind: 'device' as const, deviceId, secure: true });
   try {
     const phone = phoneConnection();
     const sibling = phoneConnection(); // the same phone on a second way (tunnel and direct)

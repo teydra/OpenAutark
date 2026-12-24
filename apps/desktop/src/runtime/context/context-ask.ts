@@ -1,6 +1,7 @@
 // An agent's last request, whole, for whoever opens the Context view (CEO 23.12.2026): it lies on the PC that sent it, the
 // others know only which one that is (context/model-request.ts) and ask for the text at that moment (peer method agents.context,
-// between the company's own PCs). A phone asks the PC it is linked to, which does the same.
+// between the PCs of one person: it holds what the agent read in their chats, which another CEO need not see). A phone asks
+// the PC it is linked to, which does the same.
 // Owns: that question and its answer. Never: keeps a copy of the answer or dials a PC that is not online.
 
 import type { ContextPart } from '../../shared/api/methods.ts';
@@ -26,7 +27,7 @@ export async function agentContext(s: RuntimeServices, id: string, summary = fal
   return answer.parts;
 }
 
-/** Answers the company's other PCs on `mesh`: only with what was recorded here, so a question never travels on. */
+/** Answers this person's other PCs on `mesh`: only with what was recorded here, so a question never travels on. */
 export function startContextAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler, kinds: readonly ['ceo']): void }): void {
   mesh.register(CONTEXT_METHOD, async (params) => {
     const { id } = (params ?? {}) as { id?: unknown };

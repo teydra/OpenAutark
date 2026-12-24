@@ -6,7 +6,7 @@
 // Covers: media.image → one POST /v1/images/generations (base64 answer; no response_format for a
 // GPT image model), the PNG stored in the media
 // library linked to the chat with tag "generated" and a ```ui media block in the result;
-// media.speak → one POST /v1/audio/speech in the agent's voice (agents.update voice), the mp3
+// media.speak → one POST /v1/audio/speech in the agent's voice (agents.update voice {name}), the mp3
 // stored the same way; both files are listed by media.list for that chat.
 // Run: npm run build && node --test test/e2e/runtime-media-generate.test.mjs
 
@@ -57,8 +57,8 @@ test('agents create an image and speech; both land in the chat\'s media library'
 
   const manager = (await client.call('agents.list')).find((agent) => agent.template === 'manager');
   assert.ok(manager, 'the first run seeds a manager');
-  const updated = await client.call('agents.update', { id: manager.id, patch: { voice: 'nova' } });
-  assert.equal(updated.voice, 'nova');
+  const updated = await client.call('agents.update', { id: manager.id, patch: { voice: { name: 'nova' } } });
+  assert.deepEqual(updated.voice, { name: 'nova' }, 'an agent\'s voice is its name and speed');
   const chat = await client.call('chats.create', { title: 'Launch assets', agentIds: [manager.id] });
   await client.call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
 

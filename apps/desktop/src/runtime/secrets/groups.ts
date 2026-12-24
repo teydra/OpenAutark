@@ -145,10 +145,10 @@ export function storedForm(kind: string, value: string, field?: string): { store
 }
 
 /** What the leak redactor learns from a stored value: never a text field (it shows on pages), a 2FA key in every spelling, never its JSON. */
-export function redactionOf(kind: string, stored: string): { value?: string; pattern?: RegExp } | undefined {
+export function redactionOf(kind: string, stored: string): { value?: string; pattern?: RegExp; seed?: string } | undefined {
   if (kind === 'text') return undefined;
   if (kind !== 'totp') return { value: stored };
-  try { return { pattern: seedPattern(readTotp(stored)) }; } catch { return undefined; }
+  try { const key = readTotp(stored); return { pattern: seedPattern(key), seed: key.base32 }; } catch { return undefined; }
 }
 
 interface FieldPlan { id: string; field: string; kind: string; existing: boolean; stored?: string; hint?: string }

@@ -10,13 +10,12 @@
 // open by name) gets no words of its own – its refusal reaches the AI as it is (Einfach-Runde 2, 30.11.2026).
 // `say` with buttons (owner 19.11.2026) puts the AI's own labels there. When a run that used a phone is over
 // (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
-// "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat"). The phone's refusals reach the AI in its own words.
-// A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
-// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep.
+// "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
+// The phone's refusals reach the AI in its own words. A type step brings back what the field reads afterwards (`text`): extra words show at once.
+// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // A phone found locked (2.1.98) says so in a step's answer (`relock`): it gets life signs (`alive`, relock.ts) until its run is really over.
-// Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
-// shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
+// Owns: the attached phones, the request/answer pairing (its waiting steps: shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
 // Never: reaches a phone that is not attached, or keeps a request beyond its timeout.
 
 import { randomBytes } from 'node:crypto';
@@ -314,6 +313,7 @@ export class AppPhones implements PhoneDriver {
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
     const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
   }
+  async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
 
   // ---------------------------------------------------------------- internals
 

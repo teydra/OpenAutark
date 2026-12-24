@@ -35,6 +35,7 @@ import type { Agent } from '../../../shared/model/org.ts';
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import '../../contracts/agent-core.ts';
 import '../../contracts/team-start.ts';
+import { removingMyself } from '../../agents/removed.ts';
 import { exampleTeam, exampleTeams } from '../../patterns/tools.ts';
 import { resolveDevice } from '../placement.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
@@ -258,7 +259,7 @@ const createAgent = defineTool<CreateArgs>({
 const archiveAgent = defineTool<{ agent?: string; successor?: string; reason: string }>({
   name: 'agents.archive',
   oldFields: { agentId: 'agent', successorId: 'successor' },
-  description: 'Archives an agent or myself. The successor takes over role, reports and open tasks; without one they move up to the manager.',
+  description: 'Archives an agent or myself. The successor takes over role, reports and open tasks; without one they move up to the manager. Its running work ends at once; when I archive myself, my turn ends as soon as this call and any other of mine still running are over, so I say my last words before it.',
   inputSchema: {
     type: 'object',
     properties: { agent: { type: 'string', description: 'Id or name; default me.' }, successor: { type: 'string' }, reason: { type: 'string', minLength: 3, maxLength: 300 } },
@@ -282,7 +283,8 @@ const archiveAgent = defineTool<{ agent?: string; successor?: string; reason: st
     const successor = args.successor ? org.get(args.successor) : undefined;
     if (args.successor && (!successor || successor.archivedAt)) return failure('Successor not found.');
     const reports = active.filter((agent) => agent.managerId === targetId && agent.id !== successor?.id).map((agent) => agent.name);
-    org.archive(targetId, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason, ...(successor ? { successorId: successor.id } : {}) });
+    const archive = () => { org.archive(targetId, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason, ...(successor ? { successorId: successor.id } : {}) }); };
+    if (targetId === ctx.agent.id) removingMyself(ctx.runId, archive); else archive();
     return json({ ok: true, agentId: targetId, ...(successor ? { successor: successor.name, reportsMovedTo: successor.name } : {}), reportsMoved: reports, reason: args.reason });
   },
 });

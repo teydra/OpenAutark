@@ -95,10 +95,9 @@ test('19.12.2026: a phone offers no setting of the PC as its own, and the PC non
     assert.ok(at('away', words).includes('pc') && !at('away', words).includes('general'), `${words}: the PC's page on a phone`);
     assert.ok(at('pc', words).includes('general'), `${words}: General in the PC's window`);
   }
-  for (const words of ['hey autark', 'phone audio']) {
-    assert.deepEqual(at('away', words), ['general'], words);
-    assert.deepEqual(at('pc', words), [], `${words} is no setting of the PC's window`);
-  }
+  assert.deepEqual(at('away', 'phone audio'), ['general']);
+  assert.deepEqual(at('pc', 'phone audio'), [], 'is no setting of the PC\'s window');
+  for (const place of ['pc', 'away'] as const) assert.deepEqual(at(place, 'hey autark'), [], 'its switches are in the bubble alone (23.12.2026)');
   for (const words of ['secrets', 'codex', 'theme']) assert.deepEqual(at('away', words), at('pc', words), `${words} counts for the whole account: the same everywhere`);
   assert.deepEqual(pagesAt('pc').map((section) => section.id), SECTIONS.map((section) => section.id).filter((id) => id !== 'pc'));
   assert.ok(pagesAt('pc').every((section) => section.scope !== 'pc'), 'in its own window the PC is this device');

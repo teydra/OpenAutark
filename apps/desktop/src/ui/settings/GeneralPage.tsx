@@ -2,7 +2,7 @@
 // belongs to the device it is opened on (the theme, Enter sends and the sound are the person's, Settings › Profile). Here:
 // appearance (21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts) and what the Android app
 // keeps itself, not settings.json: "Include phone audio" (28.11.2026, lib/phone-audio.ts), "Hey Autark" (16.12.2026,
-// lib/hotword.ts) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
+// lib/hotword.ts; only an app from before the switches moved into its bubble, 23.12.2026) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
 // PC's own window Settings.tsx puts that PC's rows under it (PcBehavior.tsx, the Audio Port, the speech models); on a phone or in a browser those are the page "PC settings" under "Your PC" (19.12.2026, place.ts).
 // The app is English only (CEO 14.12.2026) and sets no language for the AI (CEO 20.12.2026); the time zone comes from the PC;
 // agents answer in the language the person writes in and keep anything special in profile.notes (skill page autark/settings).
@@ -37,7 +37,7 @@ export function GeneralPage() {
               <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
             </Row>
           )}
-          {wake && ( // 16.12.2026: "Hey Autark" opens the bubble listening, kept by the Android app (lib/hotword.ts)
+          {wake && ( // only an older app still says it, and this is its one switch (23.12.2026). 16.12.2026: "Hey Autark" opens the bubble listening, kept by the Android app (lib/hotword.ts)
             <Row label={wake.title} hint={wake.text} disabled={!wake.available}>
               <Toggle label={wake.title} checked={wake.on && wake.available} disabled={!wake.available} onChange={(on) => { setHotword(on); }} />
             </Row>

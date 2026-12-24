@@ -32,9 +32,9 @@ test('the first Manager turn sees the live setup facts', { timeout: 240_000 }, a
   assert.match(first.body, /- Agents: 1 active \(manager Manager\)/);
   assert.match(first.body, /- Accounts: Demo engine \(compatible/);
   assert.ok(!first.body.includes('127.0.0.1:9'), 'no account base URL in the setup facts');
-  // B-072: decisions and search by meaning by the model that answers, never the stored "auto"
-  assert.match(first.body, /- Decisions: [^\n]+ \(a chat model; no decision model connected\) · Search by meaning: /);
-  assert.doesNotMatch(first.body, /Decision model: auto|Embedding model: auto/);
+  // B-072: decisions by the model that answers, never the stored "auto" (search by meaning went on 14.12.2026)
+  assert.match(first.body, /^- Decisions: [^\n]+ on Demo engine \(a chat model; no decision model connected\) \(settings\.json routing\.decision\)$/m);
+  assert.doesNotMatch(first.body, /Decisions: auto|model: auto/);
 
   await client.call('settings.update', { onboarding: { completed: true, step: 'done' } });
   await client.call('messages.send', { conversationId: chat.id, body: 'Again [[tool:app.status {}]]' });

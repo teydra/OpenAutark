@@ -2,13 +2,17 @@
 // ordinary terminal window (Claude Code refuses a pipe), where Claude Code asks its own questions – may this folder be
 // trusted, may it be uploaded –, and those are the person's to answer: Autark types nothing there. The session's id stands
 // only in that window, so the window keeps its last lines in a file (accounts/terminal-login.ts).
-// Owns: starting a session and finding out its id. Never: answers a question of Claude Code, or judges a job.
+// A machine an agent starts opens its window minimised (Windows); it comes to the front when Claude Code is not done
+// soon, because then it most likely asks something.
+// Owns: starting a session and finding out its id. Never: answers a question of Claude Code, opens a window on a plan the person
+// switched off, or judges a job.
 
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../shared/model/providers.ts';
 import { openTerminal, type TerminalDeps } from '../../accounts/terminal-login.ts';
 import { homeEnv } from '../../accounts/sign-in-flows.ts';
+import { planOffText } from '../../../shared/text/cloud-text.ts';
 import { CloudError, type MachineChannel } from '../channel.ts';
 import { classify, cloudEnv, readText, sendText, type CloudCliDeps } from './cli.ts';
 import { readTranscript } from './transcript.ts';
@@ -23,6 +27,8 @@ export interface ClaudeChannelDeps extends CloudCliDeps {
 
 const START_MS = 15 * 60_000;
 const POLL_MS = 500;
+/** How long a quiet window may stay minimised: a start without a question packs and sends a small folder. Too short only shows a window too many. */
+const QUIET_MS = 20_000;
 /** What the window waits for before it closes by itself. */
 const SESSION = 'session_[A-Za-z0-9]{16,}';
 /** The cheapest model: it only runs one waiting command, never sees a script, a file or an output. */
@@ -32,7 +38,7 @@ export class ClaudeChannel implements MachineChannel {
   private readonly deps: ClaudeChannelDeps;
   constructor(deps: ClaudeChannelDeps) { this.deps = deps; }
 
-  async start(machine: Parameters<MachineChannel['start']>[0], folder: string, first: string): Promise<string> {
+  async start(machine: Parameters<MachineChannel['start']>[0], folder: string, first: string, quiet = false, still?: () => boolean): Promise<string | undefined> {
     const { supervisor, finder, terminal, cwd } = this.deps;
     const account = this.account(machine.account);
     const exe = await finder.find('claude');
@@ -42,10 +48,17 @@ export class ClaudeChannel implements MachineChannel {
     const clear = () => Promise.all([file, `${file}.tmp`].map((left) => rm(left, { force: true })));
     await clear();
     const extra = { ...homeEnv(account), CCR_FORCE_BUNDLE: '1' }; // the folder itself goes up, no GitHub repository is asked for
+    let withdrawn = false;
+    const before = () => { // what was true when this began may be over by the time the window opens
+      withdrawn = still?.() === false;
+      if (withdrawn) throw new Error('The start was withdrawn.');
+      if (!this.account(machine.account).enabled) throw new CloudError('other', `${planOffText()}.`, { why: 'setup' });
+    };
     const lease = await openTerminal({ supervisor, ...terminal }, {
       exe, args: ['--cloud', first, ...MODEL, '-n', machine.name], env: { ...cloudEnv(account, this.deps.env), ...extra }, extra,
-      title: 'Claude Code – cloud machine', cwd: folder, keep: { file, done: SESSION },
-    }, `cloud-start:${machine.id}`);
+      title: `Claude Code – ${machine.name}`, cwd: folder, keep: { file, done: SESSION }, ...(quiet ? { quiet: QUIET_MS } : {}), before,
+    }, `cloud-start:${machine.id}`).catch((error: unknown) => { if (withdrawn) return undefined; throw error; });
+    if (!lease) return undefined;
     try {
       const said = await this.windowText(file, lease.exited);
       const session = new RegExp(SESSION).exec(said)?.[0];

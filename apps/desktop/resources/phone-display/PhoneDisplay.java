@@ -606,7 +606,7 @@ public final class PhoneDisplay {
         return false;
     }
 
-    private static final class Task { int id; int display; boolean visible; String pkg = ""; String activity = ""; }
+    private static final class Task { int id; int display; boolean visible; boolean small; String pkg = ""; String activity = ""; }
 
     /** The tasks in front-to-back order (the shell sees all of them). */
     @SuppressWarnings("deprecation")
@@ -618,6 +618,7 @@ public final class PhoneDisplay {
             task.id = info.taskId;
             task.display = (int) field(info, "displayId");
             task.visible = (boolean) field(info, "isVisible");
+            task.small = small(info);
             ComponentName top = info.topActivity != null ? info.topActivity : info.baseActivity;
             if (top != null) { task.pkg = top.getPackageName(); task.activity = top.getClassName(); }
             all.add(task);
@@ -625,8 +626,17 @@ public final class PhoneDisplay {
         return all;
     }
 
+    /** Picture in picture: a video goes on in a small window above what is opened next. An Android that does not say so counts none. */
+    private static boolean small(ActivityManager.RunningTaskInfo info) {
+        try {
+            return (int) info.getClass().getMethod("getWindowingMode").invoke(info) == 2; // WindowConfiguration.WINDOWING_MODE_PINNED
+        } catch (ReflectiveOperationException unknown) { return false; }
+    }
+
+    /** What fills this screen. A small window above it does not: with YouTube's there, the home screen below was reported as not
+     *  opened (Android 16, 24.12.2026). */
     private static Task top(List<Task> all, int display) {
-        for (Task task : all) if (task.display == display && task.visible) return task;
+        for (Task task : all) if (task.display == display && task.visible && !task.small) return task;
         return null;
     }
 

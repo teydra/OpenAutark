@@ -30,7 +30,7 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   Tailscale, the router's mapped port, IPv6), otherwise through the meeting server – end to end encrypted either way,
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
   server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
-  Settings › Devices does; Remove (on a CEO's device) ends it on every device.
+  Settings › Devices does; Remove there, on any person's device of the company, or `devices.remove` ends it on every device.
 - The link comes back by itself after a restart (once the phone was unlocked the first time), after an app update, and with
   phone use on also when Android ended the app. After Android's **Force stop**, or if the phone stays away, the person opens
   the app once. An offline phone needs no ADB: `phone.status` names it and says since when.

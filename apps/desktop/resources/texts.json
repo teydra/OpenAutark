@@ -250,8 +250,8 @@
    ]
   },
   "skills/autark/building-on-autark.md": {
-   "v": 1,
-   "sha256": "fc6d7f3062e9531cef67843653d457680061783c8a4c4658d55190e54d14d54e",
+   "v": 2,
+   "sha256": "e16521692b37a2cbd58c8b71b60bf323a9bd3ff0b7112e35904cceba4b249b37",
    "minApp": "0.3.75",
    "uses": [
     "agents.create",
@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 6,
-   "sha256": "c11537d1549989a245671660a8e3a0624dbd771dbce7c092c5432a8d0cefb5cd",
+   "v": 7,
+   "sha256": "d9ec03848cdaadb69b2ebb146cad25c19152fca7c8f83de714754c3f77b9899f",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -305,6 +305,7 @@
     "companies.list",
     "devices.connect",
     "devices.decide",
+    "devices.remove",
     "devices.requests",
     "files.read",
     "files.search",
@@ -352,8 +353,8 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 1,
-   "sha256": "a482e8d7be9d2e2c8988eea7b84b7148c5c9882b392982cdcb4a8e50368b451f",
+   "v": 2,
+   "sha256": "36f01bccc28e69de320e0b23dbf207a0f480355d5c67caec285a7c0128fd4e91",
    "minApp": "0.3.75",
    "uses": [
     "app.status",
@@ -467,13 +468,14 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 6,
-   "sha256": "7fbdbe258cd1b2c135a138e6a38efe41a6936608c47298e3fc5b92f9bd15d70a",
+   "v": 9,
+   "sha256": "ed22a9080dc184ffbd5fa673d69bbcfa636fd72e15adcb51121856699227f285",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
     "devices.decide",
     "devices.list",
+    "devices.remove",
     "devices.requests",
     "knowledge.open",
     "phone.code",
@@ -505,8 +507,8 @@
    ]
   },
   "skills/devices/cloud-machine.md": {
-   "v": 6,
-   "sha256": "5024be9198d136248e781dbfe9d81a0f65ebc86b6a5ddc7c7f15ae7bf80835a5",
+   "v": 10,
+   "sha256": "0c99a5d37b2df4418647a03e2bca39b479fe2641e496f4357331b60f0ded19d6",
    "minApp": "0.3.77",
    "uses": [
     "cloud.job",
@@ -544,11 +546,12 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 5,
-   "sha256": "8cb7ea09092a32a93a6bd2ddefbcbfc8873845e6dfba777c3576c2dac7b5c571",
+   "v": 6,
+   "sha256": "2b0a90d6c02214276e5b8453dad8080160fb5f512c10301daa3f4e2bd4d599fb",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
+    "devices.remove",
     "devices.requests",
     "knowledge.open",
     "phone.open",
@@ -566,9 +569,21 @@
     "phone.open"
    ]
   },
+  "skills/devices/phone-script.md": {
+   "v": 3,
+   "sha256": "bde12816f301c8e780ac3fbe6cd0da719ad2ca947aae28c3a000d3b5df649a5f",
+   "minApp": "0.3.77",
+   "uses": [
+    "phone.files",
+    "phone.open",
+    "phone.push_media",
+    "phone.script",
+    "phone.shortcuts"
+   ]
+  },
   "skills/devices/phone-use.md": {
-   "v": 17,
-   "sha256": "613b2fa10a7392fa02f0f89b72c878867f80fc31ae27a730e5f196c49b847f0b",
+   "v": 16,
+   "sha256": "cf8ce6688fc25f1d3ba60b7b8558dcf3f3426451cd278a465324bffd0c52ca36",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -588,7 +603,7 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 8,
+   "v": 7,
    "sha256": "52429aed9a0cba963f7798f026da046120d0bd6a0125075bff117e9adc5d2948",
    "minApp": "0.3.77",
    "uses": [
@@ -599,10 +614,11 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 1,
-   "sha256": "6d5170c45205c947ca7073793ba3f134992c3ec7a89ae6d4f01938b88edb2480",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "5240ea16f7c6615d3613b366ad6ccdf2a3a456f465de606417906f61b22e2870",
+   "minApp": "0.3.77",
    "uses": [
+    "knowledge.open",
     "phone.files"
    ]
   },
@@ -782,10 +798,11 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 8,
-   "sha256": "d1842b9a890e868e79736d9e04cfbbdc12dc4eef89f7b8563831792077048bab",
+   "v": 10,
+   "sha256": "64da1f9e581e21d17ee6d8b4abe42a7de567f4158f3f638faa90accd1e71235f",
    "minApp": "0.3.76",
    "uses": [
+    "browser.open",
     "knowledge.find",
     "knowledge.open",
     "library.publish",
@@ -805,8 +822,8 @@
    ]
   },
   "skills/skills/places.md": {
-   "v": 1,
-   "sha256": "e71fe07d3aa1fb97597c026ac4829fb008a87fe42bfdfdcd0ca2229eb115b8c4",
+   "v": 2,
+   "sha256": "e49121cc34eb5567efe3d909c649ca42295d0fb4e4d7555d9eeba7d88a960df3",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find"

@@ -3,7 +3,8 @@ package com.teydralab.autark.android.shell;
 // Pairs Autark with Android's debugging while the person is on Android's own page for it: the six digits and the port stand in
 // a window that closes when the page is left, so phone use reads them there instead of the person carrying them over.
 // Owns: that one look (five minutes at most, only after the person's switch in ShellSetup), the pairing and the first start
-// of the helper, and bringing ShellSetup back to the front once that is done.
+// of the helper, and bringing ShellSetup back to the front once that is done. Paired already, where only the person may switch
+// wireless debugging on (ShellWhy.HAND), it waits the same way for the switch alone.
 // Never: reads a window of another app than Android's Settings, keeps or logs the digits, or taps anything there.
 
 import android.content.Context;
@@ -38,11 +39,19 @@ final class ShellPairing {
 
     static String failed() { return failed; }
 
-    static synchronized void begin(Context context, String device) {
+    /** Paired already: it waits for the switch, and the page keeps its buttons meanwhile. */
+    static boolean switching() { return looking != null && doing == null; }
+
+    static void begin(Context context, String device) { begin(context, device, WAITING); }
+
+    /** Without a new pairing: connects as soon as the person has switched wireless debugging on. */
+    static void connects(Context context, String device) { begin(context, device, null); }
+
+    private static synchronized void begin(Context context, String device, String now) {
         stop();
-        doing = WAITING;
+        doing = now;
         Context app = context.getApplicationContext();
-        Thread thread = looking = new Thread(() -> look(app, device), "full-access-pairing");
+        Thread thread = looking = new Thread(() -> look(app, device, now == null), "full-access-pairing");
         thread.setDaemon(true);
         thread.start();
     }
@@ -54,28 +63,33 @@ final class ShellPairing {
         if (was != null) was.interrupt();
     }
 
-    private static void look(Context context, String device) {
+    private static void look(Context context, String device, boolean known) {
         String tried = null;
-        boolean paired = false;
+        boolean done = false;
         Runnable rest = AdbPort.awake(context);
         try {
             ShellReturn.pairing(context);
             ResolveInfo page = context.getPackageManager().resolveActivity(ShellSetup.debuggingPage(), 0);
             String settings = page == null ? "com.android.settings" : page.activityInfo.packageName;
             for (long end = SystemClock.elapsedRealtime() + LOOK_MS; SystemClock.elapsedRealtime() < end && ShellState.granted(context, device); Thread.sleep(500)) {
-                ShellPairing seen = read(settings);
-                if (seen.code == null || seen.code.equals(tried)) continue;
-                int port = seen.port != 0 ? seen.port : AdbPort.find(context, AdbPort.PAIR, 3_000);
-                if (port == 0) continue;
-                tried = seen.code;
-                try { AdbPairing.pair(port, seen.code, AdbKey.of()); }
-                catch (AdbFailure again) {
-                    if (again.kind != AdbFailure.Kind.WRONG_CODE && again.kind != AdbFailure.Kind.NOT_THERE) throw again;
-                    continue; // the window was closed, or shows another code by now
+                if (known) {
+                    if (!ShellDoor.here() && AdbPort.find(context, AdbPort.CONNECT, 10_000) == 0) continue; // there already: ShellReturn's own look was quicker
+                } else {
+                    ShellPairing seen = read(settings);
+                    if (seen.code == null || seen.code.equals(tried)) continue;
+                    int port = seen.port != 0 ? seen.port : AdbPort.find(context, AdbPort.PAIR, 3_000);
+                    if (port == 0) continue;
+                    tried = seen.code;
+                    try { AdbPairing.pair(port, seen.code, AdbKey.of()); }
+                    catch (AdbFailure again) {
+                        if (again.kind != AdbFailure.Kind.WRONG_CODE && again.kind != AdbFailure.Kind.NOT_THERE) throw again;
+                        continue; // the window was closed, or shows another code by now
+                    }
+                    ShellReturn.paired(context);
                 }
-                paired = true;
+                if (looking != Thread.currentThread()) return; // the person tapped Connect in between
+                done = true;
                 doing = "Connecting…";
-                ShellReturn.paired(context);
                 ShellReturn.connect(context);
                 return;
             }
@@ -88,7 +102,7 @@ final class ShellPairing {
             rest.run();
             boolean mine = looking == Thread.currentThread();
             if (mine) looking = null;
-            if (mine && (paired || failed != null)) ShellSetup.front(context, device); // not before: leaving the page closes the window with the code
+            if (mine && (done || failed != null)) ShellSetup.front(context, device); // not before: leaving the page closes the window with the code
         }
     }
 

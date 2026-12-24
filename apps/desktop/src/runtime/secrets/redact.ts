@@ -13,6 +13,7 @@
 import { isBoxCode, maskSpread } from '../../shared/secrets/code-boxes.ts';
 import { looseKey, looseReplace, maskInPlaces } from '../../shared/secrets/secret-places.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
+import { known, unfinishedEnd, type Known } from './unfinished.ts';
 
 export const MIN_SECRET_CHARS = 8;
 /** A stored value this long or longer (and under MIN_SECRET_CHARS) is replaced in secret places only. */
@@ -68,7 +69,9 @@ export class Redactor {
   private loose = new Map<string, string>(); // a long value without its grouping → secret id
   private short = new Map<string, string>(); // a short value without its grouping → secret id (secret places only)
   private boxes = new Map<string, string>(); // a value that fits one-character boxes → secret id (outlines only)
+  private seeds = new Map<string, string>(); // secret id → a 2FA key as text, for unfinished() only (redact() has its pattern)
   private marks = new Map<string, string>(); // id → its own mark where it is no catalog handle (runtime-values.ts)
+  private begins: Known | undefined; // all of them as unfinished() compares them; made at its next question after a change
 
   /**
    * 28.11.2026: a value that is no catalog entry – the runtime's owner token, a wake key – learnt under `id`, replaced by
@@ -84,9 +87,10 @@ export class Redactor {
 
   private markOf = (id: string): string => this.marks.get(id) ?? handleFor(id);
 
-  set(id: string, value: string | undefined, pattern?: RegExp): void {
+  set(id: string, value: string | undefined, pattern?: RegExp, seed?: string): void {
     this.remove(id);
     if (pattern?.global) this.patterns.set(id, pattern);
+    if (seed) this.seeds.set(id, seed);
     if (!value) return;
     const key = looseKey(value);
     this.spread(id, key);
@@ -101,11 +105,14 @@ export class Redactor {
 
   /** `code` belongs to `id` and may stand one character per box. A 2FA entry's current code is learnt here only: it is stored nowhere. */
   spread(id: string, code: string): void {
+    this.begins = undefined;
     if (isBoxCode(code) && /\d/.test(code)) this.boxes.set(code, id);
   }
 
   remove(id: string): void {
+    this.begins = undefined;
     this.patterns.delete(id);
+    this.seeds.delete(id);
     this.marks.delete(id);
     for (const map of [this.loose, this.short, this.boxes]) for (const [key, owner] of map) if (owner === id) map.delete(key);
     let changed = false;
@@ -123,6 +130,12 @@ export class Redactor {
     out = looseReplace(out, this.loose, this.markOf);
     out = maskSpread(out, this.boxes.keys(), (code) => this.markOf(this.boxes.get(code)!));
     return maskInPlaces(out, this.short, this.markOf);
+  }
+
+  /** 6.1.14: how many characters at the end of `text`, raw, may be the start of a value redact() knows, its rest still to come; 0: none. */
+  unfinished(text: string): number {
+    this.begins ??= known([...this.ordered, ...this.short.keys(), ...this.boxes.keys(), ...this.seeds.values()]);
+    return unfinishedEnd(text, this.begins);
   }
 
   private reorder(): void {

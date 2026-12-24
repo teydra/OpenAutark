@@ -10,6 +10,8 @@ export interface WorkStopState {
   at: number;
   /** The paired phone or browser that pressed it (absent: this PC). */
   stoppedFrom?: string;
+  /** 'restored': nobody pressed Stop; this company was opened from a backup and waits for its first Start (portability/new-company.ts). */
+  why?: 'restored';
   /** Turns the stop cut off. */
   stoppedRuns?: number;
   /** Agent turns run on this PC now, or calls of linked PCs run here (not stored; main offers the global shortcut only then). */

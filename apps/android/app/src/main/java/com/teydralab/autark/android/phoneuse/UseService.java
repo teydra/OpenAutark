@@ -68,6 +68,7 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import com.teydralab.autark.android.AgentsHere;
@@ -172,6 +173,9 @@ public final class UseService extends AccessibilityService {
     }
 
     static boolean appFront() { return appFront; }
+
+    /** An agent touched the screen less than `ms` ago: a tap that arrives now may be its own, not the person's (ShellSetup). */
+    public static boolean touched(long ms) { return BubbleTyping.aiTouched(ms); }
 
     /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
      *  company at `origin` were written for the company the phone forgets; they go with it (the Forget dialog says so) instead
@@ -519,15 +523,23 @@ public final class UseService extends AccessibilityService {
         return answer;
     }
 
+    /** When an agent last touched this phone, typed or opened something, in ms since the phone started; 0: not since the app did.
+     *  Now, for as long as such a step runs: one played-back recording holds many touches. */
+    public static long acted() { return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted; }
+    private static volatile long acted;
+    private static final AtomicInteger acting = new AtomicInteger();
+
     private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
+        boolean acts = RecordRule.TOUCHING.contains(op) && !("key".equals(op) && forPerson(Json.str(args, "key")));
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
         // wakeup and show are for the person, so there it is theirs.
-        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !forPerson(Json.str(args, "key"))
+        boolean touches = acts && !RecordSession.busy()
                 || "screenshot".equals(op) && !interactive();
         Relock lock = touches ? relock : null;
         if (lock != null) lock.touches(locked());
+        if (acts) acting.incrementAndGet();
         try {
             // The person's own touches go to the phone while a recording is open (21.12.2026): no other link's touch mixes in.
             String recording = RecordRule.whileRecording(RecordSession.busy() && RecordRule.TOUCHING.contains(op), "touching the phone");
@@ -561,6 +573,7 @@ public final class UseService extends AccessibilityService {
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
+            if (acts) { acted = SystemClock.elapsedRealtime(); acting.decrementAndGet(); } // in this order: no moment without it
             if (lock != null) lock.touched();
             synchronized (state) { if (state.presenting(step)) show(); }
         }

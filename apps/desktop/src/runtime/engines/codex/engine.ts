@@ -7,7 +7,7 @@
 // now runs in another folder, is reported as ended (details.rebase / details.folder) so the executor renews the session.
 // fork() copies a parent thread into a split's new thread (fork.ts). An agent turn's open
 // has no timer – it waits until the turn's signal; a connection that closes meanwhile is our own process (details.local).
-// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (dropThread).
+// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (background.ts).
 // warm()/prewarm() keep a helper call from paying the server start; realtime() lends the server to a dictation.
 // Owns: the server pool per account (one setup at a time), thread open/resume/fork, steer and model change, model list, account
 // check and limits (reads.ts), the reset redemption, which threads resume natively (0.3.19 ManagedSessions: an own
@@ -16,14 +16,17 @@
 
 import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts';
 import { codexRollout } from './rollout.ts';
+import { staleThread } from './stale.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink } from '../types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, StaleSession } from '../types.ts';
 import { forkParams, forkThread } from './fork.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
-import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
+import { RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
+import { threadFree } from './interrupt.ts';
+import { cleanThreads, dropThread } from './background.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
@@ -130,7 +133,7 @@ export class CodexEngine implements Engine {
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
         onLimits: (params) => this.limitsPushed(account.id, params),
         onExit: () => { this.loaded.delete(account.id); },
-        log: this.deps.log,
+        log: this.deps.log, tempDir: this.deps.tempDir,
       });
       this.servers.set(account.id, server);
     }
@@ -223,8 +226,9 @@ export class CodexEngine implements Engine {
     try {
       if (ref) {
         threadId = ref;
-        // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over.
-        if (loaded.has(threadId) && (this.modes.get(threadId) ?? mode) !== mode) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
+        if (!(await threadFree(rpc, ref, input.signal))) return { text: '', stop: 'error', error: ERR.rebase('Codex is still ending the stopped turn of this session.') }; // interrupt.ts: nothing is sent on the thread before its stopped turn is over
+        // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over. So does one whose recording is nearly full (recording.ts).
+        if (loaded.has(threadId) && ((this.modes.get(threadId) ?? mode) !== mode || rpc.recording.full(threadId))) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
         if (!loaded.has(threadId)) {
           // After a process restart the thread must be resumed (dynamic tools persist with it: live 23.10., codex 0.163 – e2e/runtime-real-restart).
           try {
@@ -319,23 +323,21 @@ export class CodexEngine implements Engine {
   managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); } // 0.3.19 (managed-session.ts)
 
   /**
-   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete`
-   * (official protocol schema of the installed Codex; not marked experimental). Only an answer about
-   * the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the
-   * method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws, so
-   * the row ends 'failed' and stays named as a remaining copy instead of being reported deleted.
+   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete` (official protocol schema of the installed Codex; not marked experimental). Only an answer about the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws and leaves the mark. The mark goes only with the thread.
+   * The session sweep (agents/session-sweep.ts, `stale`) uses the open connection only, starts no server, and asks at the rollout itself (stale.ts), once more after the clean-up.
    */
-  async deleteSession(account: Account, ref: string): Promise<'deleted' | 'missing'> {
-    this.trust.forget(account, ref);
-    const rpc = await this.server(account).rpc();
+  async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
+    const rpc = stale ? this.servers.get(account.id)?.current : await this.server(account).rpc();
+    const may = async () => !stale || staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref }));
+    if (!rpc || !(await may())) return 'kept';
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
-    if (this.loaded.get(account.id)?.has(ref)) await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).catch(() => undefined);
-    try {
-      await rpc.request('thread/delete', { threadId: ref }, 30_000);
-    } catch (error) {
-      if (error instanceof RpcError && threadGone(error)) return 'missing';
+    if (this.loaded.get(account.id)?.has(ref) && !(await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(may, may))) return 'kept';
+    try { await rpc.request('thread/delete', { threadId: ref }, 30_000); } catch (error) {
+      if (error instanceof RpcError && threadGone(error)) { this.trust.forget(account, ref); return 'missing'; }
+      if (stale && error instanceof RpcError && threadHeld(error)) return 'kept'; // still needed: it goes in a later sweep
       throw error;
     }
+    this.trust.forget(account, ref);
     this.loaded.get(account.id)?.delete(ref);
     return 'deleted';
   }
@@ -367,14 +369,11 @@ export class CodexEngine implements Engine {
   /**
    * Live test C4: the person's "Stop all work" (agents/work-stop.ts) – every background command a loaded thread left running
    * ends (`thread/backgroundTerminals/clean` per thread, also those of finished turns: an emergency brake keeps nothing
-   * running). Only running servers; never starts or restarts one. Resolves to the threads Codex cleaned; refusals are ignored.
+   * running). Only running servers; never starts or restarts one. Resolves to the threads Codex cleaned (background.ts).
    */
   async stopBackground(): Promise<number> {
-    const cleaned = await Promise.all([...this.loaded].flatMap(([accountId, threads]) => {
-      const rpc = this.servers.get(accountId)?.current;
-      return rpc ? [...threads.keys()].map((ref) => rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(() => true, () => false)) : [];
-    }));
-    return cleaned.filter(Boolean).length;
+    const cleaned = await Promise.all([...this.servers].map(([accountId, { current }]) => current ? cleanThreads(current, this.loaded.get(accountId)?.keys() ?? []) : 0));
+    return cleaned.reduce((sum, n) => sum + n, 0);
   }
 
   /** LEAN: this account's app-server is up – a helper thread starts in well under a second instead of after a process start. */
@@ -408,21 +407,6 @@ export class CodexEngine implements Engine {
     this.servers.clear();
     this.loaded.clear();
   }
-}
-
-// A Codex thread nobody resumes leaves the app-server with its background commands (live tests L3 and C4).
-// Codex keeps a command the model sent to the background (exec_command with a yield) running past its turn, an
-// interrupt and an unsubscribe – until the app-server ends. A thread nobody continues (a released split, a thread renewed
-// for B-047 D1, a helper thread) therefore cleans its background terminals first (`thread/backgroundTerminals/clean`,
-// Codex app-server v2, experimental API), then leaves (`thread/unsubscribe`); refusals are ignored.
-// Everything else stays the agents' own: the emergency stop ends all of them (engine.ts stopBackground).
-// Owns: dropping a thread with its background commands. Never: ends a command of a thread that is still in use.
-const RPC_MS = 5_000;
-
-/** A thread nobody resumes leaves the server: its background commands end first, then `thread/unsubscribe`. */
-export async function dropThread(rpc: RpcClient, threadId: string): Promise<void> {
-  await rpc.request('thread/backgroundTerminals/clean', { threadId }, RPC_MS).catch(() => undefined);
-  await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined);
 }
 
 // B-044 Codex banked resets on the app server (split from engine.ts): one call of
