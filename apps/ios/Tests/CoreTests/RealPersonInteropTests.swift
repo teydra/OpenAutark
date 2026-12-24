@@ -222,12 +222,12 @@ final class RealPersonInteropTests: XCTestCase {
         XCTAssertNil(try phone.page()["number"], "no server said yes to it")
 
         // a key that is not in the list, straight at the PC's door: 4003, and not one message
-        let pc = try pcs.key("Study"), seed = Crypto.random(32)
+        let pc = try pcs.key("Study"), door = try found(try pcs.ask("tells", "Study")["door"] as? String), seed = Crypto.random(32)
         var hears: Hears?
         let pipe = try DirectPipe.over { inner in
             let ears = Hears(inner)
             hears = ears
-            return try RawWebSocketConnector().connect(url: "ws://127.0.0.1:\(PersonNear.port)", listener: ears)
+            return try RawWebSocketConnector().connect(url: "ws://\(door)/", listener: ears)
         }
         let opened = Locked<Bool?>(nil)
         PeerChannel.dial(pipe, as: PeerSelf(deviceId: "my-id", pub: Crypto.ed25519Public(seed: seed), sign: { Crypto.sign(seed: seed, message: $0) }), to: pc.bytes) { answer in

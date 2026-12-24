@@ -34,9 +34,15 @@ const at = await meetingServer(t);
 
 const NOWHERE = 'ws://127.0.0.1:9';
 const timers = { set: (run, ms) => setTimeout(run, ms), clear: (timer) => clearTimeout(timer) };
-const own = (hear) => new Near({ clock: { now: Date.now }, timers, may: async () => true, bind: '127.0.0.1', targets: () => ['127.0.0.1'] }, hear);
+/** The own network of each PC, by its name: where it listens is known only once it does. */
+const nets = new Map();
+const own = (name) => (hear) => {
+  const net = new Near({ clock: { now: Date.now }, timers, may: async () => true, bind: '127.0.0.1', targets: () => ['127.0.0.1'] }, hear);
+  nets.set(name, net);
+  return net;
+};
 /** Which ways a PC has: the meeting server, the own network. */
-const ways = ({ server = true, near = false }) => ({ relay: { url: server ? at.url : NOWHERE, random: () => 0 }, near: near ? own : undefined });
+const ways = (name, { server = true, near = false }) => ({ relay: { url: server ? at.url : NOWHERE, random: () => 0 }, near: near ? own(name) : undefined });
 const the = (name) => { const one = homes.get(name); if (!one) throw new Error(`there is no ${name}`); return one; };
 const said = (one, words) => one.lines.some((line) => words.some((word) => word && line.includes(word)));
 
@@ -45,19 +51,19 @@ const does = {
   /** What the server holds: the state of each number, and whether one of `words` stands in its log. */
   holds: ({ words = [] }) => ({ states: [...at.records.values()].map(({ state }) => state), said: at.lines.some((line) => words.some((word) => line.includes(word))) }),
   starts: async ({ name, ...which }) => {
-    const one = await home(t, name, at, ways(which));
+    const one = await home(t, name, at, ways(name, which));
     homes.set(name, one);
     await one.service.start();
     return {};
   },
   /** Autark on this PC ends and starts again, with other ways. */
-  restarts: async ({ name, ...which }) => { await the(name).restart(ways(which)); return {}; },
+  restarts: async ({ name, ...which }) => { await the(name).restart(ways(name, which)); return {}; },
   rests: ({ name }) => { the(name).stop(); return {}; },
-  /** What its page shows, and what only its store knows; `words`: whether one of them stands in its log. */
+  /** What its page shows, what only its store knows, and where it listens in the own network; `words`: whether one of them stands in its log. */
   tells: async ({ name, words = [] }) => {
     const one = the(name);
     const { me, root } = one.pc.store.look();
-    return { page: await one.get(), me, root, said: said(one, words) };
+    return { page: await one.get(), me, root, door: nets.get(name)?.places()[0], said: said(one, words) };
   },
   /** Lets a device in that gave its word, and gives the list it gets for that. Joining's own talk comes later; here the services rest. */
   letsIn: async ({ name, key, join, sig }) => {
