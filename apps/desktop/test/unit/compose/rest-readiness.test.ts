@@ -21,9 +21,12 @@ import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import { selfNumbers } from '../../../src/runtime/numbers/store.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
+import { GRANT_MS } from '../../../src/runtime/security/approvals.ts';
+import { Security } from '../../../src/runtime/security/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -44,6 +47,7 @@ function stillCompany(t: TestContext) {
     apps: { list: () => held.mailboxes },
     notifications: { ...s.notifications, get waiting() { return held.waiting; } },
     host: { ...s.host, app: { packaged: true } },
+    security: new Security({ services: () => s, waitMs: 0 }),
   });
   const device = (id: string, kind: 'pc' | 'phone' | 'browser', extra: Partial<DeviceRecord> = {}): DeviceRecord => {
     const pub = rawPublic(generateEd25519().publicKey);
@@ -93,6 +97,14 @@ function startCall(c: Company): () => void {
   return () => log.end(id);
 }
 
+/** An agent wants to run a command that has to be allowed: the call gives up at once, its request stays. */
+async function askToRun(c: Company): Promise<void> {
+  c.s.settings.update({ security: securityDefaults('secure') } as never);
+  const asked = await c.s.security.gate({ agentId: 'ag_a', capability: 'commands', summary: 'Run: npm install', fingerprint: 'fp_1' });
+  assert.equal(asked.ok, false);
+  assert.equal(c.s.security.requests().length, 1);
+}
+
 /** What makes each word true. */
 const CASES: Record<string, (c: Company) => unknown> = {
   work: (c) => { c.f.dispatcher.active = [{ agentId: 'ag_a' } as never]; },
@@ -112,6 +124,7 @@ const CASES: Record<string, (c: Company) => unknown> = {
     writeFileSync(path.join(c.s.paths.resources, 'feedback', 'receiver.json'), JSON.stringify({ project: 'example-project', apiKey: 'public' }));
     c.held.secrets.push({ id: SERVICE_ACCOUNT_IDS[0] });
   },
+  approval: (c) => askToRun(c),
   delivery: (c) => {
     const chat = c.f.chats.create({ agentIds: ['ag_a'], createdBy: HUMAN_ID });
     const message = c.f.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Hello' });
@@ -153,6 +166,19 @@ test('a call keeps it awake while it runs and no longer', (t) => {
   assert.deepEqual(c.busy(), ['call']);
   end();
   assert.deepEqual(c.busy(), []);
+});
+
+test('a request to allow something keeps it awake until it is answered, a day at most', async (t) => {
+  const c = stillCompany(t);
+  await askToRun(c);
+  c.f.clock.set(c.now() + GRANT_MS);
+  assert.deepEqual(c.busy(), ['approval'], 'still to be answered from another PC');
+  c.f.clock.set(c.now() + 1);
+  assert.deepEqual(c.busy(), [], 'the next start ends it');
+  c.f.clock.set(c.now() - GRANT_MS);
+  assert.deepEqual(c.busy(), ['approval']);
+  c.s.security.answer(c.s.security.requests()[0]!.id, 'decline');
+  assert.ok(!c.busy().includes('approval'), 'answered');
 });
 
 test('open work and the next due time come from the work state; none to be had is no stillness', (t) => {

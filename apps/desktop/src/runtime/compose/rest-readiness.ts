@@ -29,6 +29,7 @@ import { HAS_NS, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
 import { SERVICE_ACCOUNT_IDS } from '../feedback/receive.ts';
 import { readReceiver } from '../feedback/receiver.ts';
+import { GRANT_MS } from '../security/approvals.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { LeaseInfo } from '../system/supervisor.ts';
 import { backgroundAgents } from '../tools/builtin/background.ts';
@@ -96,6 +97,8 @@ export const CHECKS: readonly Check[] = [
   ['mail', ({ s }) => (s.apps?.list() ?? []).some((app) => app.transport === 'mail')],
   ['folder', ({ s }) => { const sync = foldersOf(s); return [...sync.store.folders()].some(([id, members]) => [...members.keys()].some((member) => sync.runs(id, member))); }],
   ['feedback', ({ s }) => s.settings.get().feedback.receive !== false && readReceiver(s) !== undefined && s.secrets.list().some(({ id }) => (SERVICE_ACCOUNT_IDS as readonly string[]).includes(id))],
+  // Only the PC that asked takes the answer (security/answer-relay.ts), for a day: older ones end at the next start (service.ts reconcile)
+  ['approval', ({ s }, now) => s.security.requests().some(({ at }) => now - at <= GRANT_MS)],
   // What still has to leave this PC
   ['delivery', ({ s }) => s.db.get('SELECT 1 AS ok FROM pending_deliveries LIMIT 1') !== undefined],
   ['notice', ({ s }) => s.notifications?.waiting === true],
