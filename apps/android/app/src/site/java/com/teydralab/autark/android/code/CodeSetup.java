@@ -26,6 +26,7 @@ import com.teydralab.autark.android.phoneuse.UseService;
 
 public final class CodeSetup extends Activity {
     private static final int LOCK = 91;
+    private static final String SAID = "said";
     private static final String TITLE = "Code from agents", NO_LOCK = "Set up a screen lock in Android's settings first.";
     private static final String WHAT = "Let this company's AI agents run small programs of their own inside the Autark app on this phone, for example to read the location or to sort photos.\n\n"
         + "Such a program can do what the Autark app may do here: read, change and delete files the app can reach, and use what you have allowed Autark in Android, like the microphone, the camera or the location. "
@@ -47,7 +48,13 @@ public final class CodeSetup extends Activity {
         device = getIntent().getStringExtra("device");
         if (!current()) { finish(); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (saved != null) said = saved.getCharSequence(SAID, "");
         AgentCode.settled(this);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putCharSequence(SAID, said);
     }
 
     private boolean current() {
@@ -62,7 +69,8 @@ public final class CodeSetup extends Activity {
     }
 
     @Override protected void onPause() {
-        said = ""; // an answer to the lock's question comes after this, any other return finds a clean page
+        // An answer to the lock's question comes after this, and a turned phone goes on with the same page; any other return finds a clean one.
+        if (!isChangingConfigurations()) said = "";
         super.onPause();
     }
 

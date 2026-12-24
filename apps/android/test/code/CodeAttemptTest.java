@@ -51,7 +51,15 @@ public final class CodeAttemptTest {
         check(page.contains("private static final CodeAttempt attempt = new CodeAttempt();"), "a page made anew goes on with the same attempt");
         String drawn = between(page, "private void render() {", "private void approve() {");
         check(drawn.contains("toggle.setOnCheckedChangeListener(") && !drawn.contains("toggle.setOnClickListener("), "a pulled switch does what a tapped one does");
-        check(drawn.indexOf("toggle.setChecked(on);") < drawn.indexOf("toggle.setOnCheckedChangeListener("), "and drawing it does nothing");
+        int shown = drawn.indexOf("toggle.setChecked(on);");
+        check(shown >= 0 && shown < drawn.indexOf("toggle.setOnCheckedChangeListener("), "and drawing it shows what holds and does nothing");
+        String changed = between(drawn, "toggle.setOnCheckedChangeListener(", "});");
+        check(changed.contains("if (now) { toggle.setChecked(false); approve(); return; }"), "On goes back until Android has asked the person");
+        check(changed.contains("= CodeSwitch.set(this, device, false);"), "Off is stored");
+        check(changed.contains("AgentCode.end(device);"), "and ends what runs");
+        check(drawn.contains("status.setText(said);"), "the page says what the last try came to");
+        check(between(page, "protected void onPause() {", "private void render() {").contains("if (!isChangingConfigurations()) said = \"\";")
+            && page.contains("state.putCharSequence(SAID, said);") && page.contains("said = saved.getCharSequence(SAID, \"\");"), "also after the phone was turned");
         int on = 0;
         try (Stream<Path> files = Files.walk(code)) {
             for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator)
