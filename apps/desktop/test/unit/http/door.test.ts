@@ -58,7 +58,8 @@ async function dial(address: string, handset: DeviceIdentity, expects: string, w
   return connectSecure(wrap(wrapWs(await openSocket(`${address.replace('http', 'ws')}/peer/phone`))), handset, expects);
 }
 
-/** The channel still carries messages both ways. */
+/** The channel carries messages both ways. Whoever dialled has it a moment before this runtime links it: a test that needs the
+ * link asks here first. */
 async function answers(channel: SecureChannel): Promise<void> {
   const heard = new Promise((resolve) => channel.onMessage(resolve));
   await channel.send({ says: 'hello' });
@@ -152,7 +153,9 @@ test('a link takes the doors before it off the count', async (t) => {
   for (let i = 0; i < DOOR_TRIES + 2; i++) {
     const { addresses } = await b.ask();
     assert.equal(addresses.length, 1, `door ${i + 1}`);
-    (await b.dial(addresses[0]!)).close();
+    const channel = await b.dial(addresses[0]!);
+    await answers(channel);
+    channel.close();
     await until(() => a.held() === 0, 'the door to close');
   }
 });
@@ -266,8 +269,10 @@ test('the runtime stops: port, handshakes, links and a question on its way end',
   const a = await runtime(t), b = await a.phone('B'), c = await a.phone('C');
   const [address] = (await b.ask()).addresses;
   const channel = await b.dial(address!);
+  await answers(channel);
   const closed = new Promise((resolve) => channel.onClose(() => resolve('closed')));
   const open = (await b.ask()).addresses[0]!;
+  assert.notEqual(open, address, 'a door of its own beside the link that stands');
   const pending = c.ask();
   await a.door.stop();
   assert.equal(await soon(closed), 'closed');
