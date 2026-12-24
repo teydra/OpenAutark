@@ -339,8 +339,14 @@ export class Lane {
     if (!want.sealed && item.have) item.have = (await stat(this.partOf(want)).catch(() => undefined))?.size ?? 0;
     if (item.want.sha !== want.sha) return;
     item.mixed = error instanceof MixedBytes;
-    if (item.mixed) item.prefer = peer;
-    else miss(item, peer);
+    if (item.mixed) {
+      // Even a PC that had no copy before has just sent the tail. Give it a clean turn.
+      item.prefer = peer;
+      if (peer) {
+        item.missed = item.missed?.filter((id) => id !== peer);
+        item.failed = undefined;
+      }
+    } else miss(item, peer);
     this.save(item);
     item.next = now + againIn(++item.tries, AGAIN); // pick still lets an untried source through
     this.s.log.info('waiting file not taken', { kind: want.kind, error: errorText(error) });
