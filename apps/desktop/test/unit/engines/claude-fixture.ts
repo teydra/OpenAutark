@@ -25,7 +25,7 @@ export interface ClaudeScript {
   /** Runde "Halb": the CLI version a turn's system/init names (default none) and what `claude --help` prints (default: no --autocompact). */
   version?: string;
   help?: string;
-  /** The first `claude --help` never answers ('hangs') or ends with code 1 after half its text ('breaks'). */
+  /** The next `claude --help` never answers ('hangs') or prints its text and ends with code 1 ('breaks'). */
   firstHelp?: 'hangs' | 'breaks';
 }
 
@@ -35,7 +35,6 @@ export const kindOf = (args: string[]): CallKind => (args.includes('auth') ? 'st
 const valueAfter = (args: string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 
 export function claudeCli(script: ClaudeScript = {}) {
-  let looks = 0;
   const fake = fakeSpawn((call) => {
     const { child } = call;
     const kind = kindOf(call.args);
@@ -57,8 +56,10 @@ export function claudeCli(script: ClaudeScript = {}) {
       };
       return;
     }
-    if (kind === 'help' && ++looks === 1 && script.firstHelp) {
-      if (script.firstHelp === 'breaks') setImmediate(() => { child.stdout.write('Usage: claude'); setImmediate(() => child.exit(1)); });
+    if (kind === 'help' && script.firstHelp) {
+      const how = script.firstHelp;
+      delete script.firstHelp;
+      if (how === 'breaks') setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(1)); });
       return;
     }
     if (kind === 'help') { setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(0)); }); return; }
@@ -92,7 +93,7 @@ export const claudeAccount = (patch: Record<string, unknown> = {}) => {
 };
 
 /** Engine over the scripted CLI with in-memory files; `clock` drives the probe throttle. */
-export function claudeSetup(script: ClaudeScript = {}, options: { installed?: boolean; security?: ConstructorParameters<typeof ClaudeEngine>[0]['security']; lifecycle?: ConstructorParameters<typeof ClaudeEngine>[0]['lifecycle']; onPhone?: boolean; lateLineMs?: number } = {}) {
+export function claudeSetup(script: ClaudeScript = {}, options: { installed?: boolean; security?: ConstructorParameters<typeof ClaudeEngine>[0]['security']; lifecycle?: ConstructorParameters<typeof ClaudeEngine>[0]['lifecycle']; onPhone?: boolean; lateLineMs?: number; managed?: ConstructorParameters<typeof ClaudeEngine>[0]['managed'] } = {}) {
   const cli = claudeCli(script);
   const memory = memoryFiles();
   const clock = { now: 1_800_000_000_000 };
@@ -103,7 +104,7 @@ export function claudeSetup(script: ClaudeScript = {}, options: { installed?: bo
     uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     ...(options.security ? { security: options.security } : {}), // Sicher-Runde 19.11.2026
     ...(options.onPhone ? { onPhone: true } : {}), // 2.1.101
-    lateLineMs: options.lateLineMs,
+    lateLineMs: options.lateLineMs, managed: options.managed,
   });
   return { engine, cli, clock, ...memory };
 }

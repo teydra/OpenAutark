@@ -1,7 +1,7 @@
 // B-049 F2: every Claude Code turn starts one way – our stable prompt replaces Claude Code's (`--system-prompt-file`), built-in
 // tools cut to the execution core for an agent turn and to none for a helper turn (`--tools`), no skills/slash commands, no hooks
 // (`--settings`), no CLAUDE.md/auto memory/git workflow text/"you must" tool line (env), the hub's tools upfront (alwaysLoad). The live context is the
-// first block of every user message, never in the prompt file. A CLI that refuses a flag fails the turn (no second form).
+// first block of every user message, never in the prompt file. A CLI that refuses one of these flags fails the turn (no second form).
 // Owns: nothing in production. Never starts a real binary (scripted CLI from claude-fixture.ts).
 
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { AGENT_ENV, CliFlags, CORE_TOOLS, FIRST_HELP_MS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
-import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
+import { claudeAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
 
 const HUB = { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' };
 const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -75,9 +75,8 @@ test('claude lean (Runde "Halb"): --autocompact from the first turn after an app
   await tick(); await tick();
   assert.equal(h.cli.of('help').length, 1, 'one look for all that start together, and per CLI version');
 
-  const helpers = claudeSetup({ help: COMPACTS });
-  await helpers.engine.run(input({ tools: [] }).input);
-  assert.equal(helpers.cli.of('help').length, 0, 'a helper turn waits for no look');
+  const helpers = claudeSetup({ version: '2.1.329', help: COMPACTS, firstHelp: 'hangs' });
+  assert.equal((await helpers.engine.run(input({ tools: [] }).input)).stop, 'done', 'a helper turn waits for no look');
 
   const old = claudeSetup({ version: '2.1.200' });
   await old.engine.run(input({ mcp: HUB }).input);
@@ -114,8 +113,99 @@ test('claude lean: a helper turn that named the CLI version first takes no limit
   const h = claudeSetup({ version: '2.1.329', help: COMPACTS, firstHelp: 'hangs' });
   await h.engine.run(input({ tools: [] }).input);
   assert.equal(h.cli.of('help').length, 1, 'the look after the helper turn runs and has not answered yet');
-  await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  const agent = h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  await tick(); await tick();
+  assert.equal(h.cli.of('turn').length, 1, 'the agent turn waits for that look');
+  const [look] = h.cli.of('help');
+  look.child.stdout.write(COMPACTS);
+  await tick();
+  look.child.exit(0);
+  assert.equal((await agent).stop, 'done');
   assert.equal(flag(h.cli.of('turn')[1].args, '--autocompact'), LIMIT);
+  assert.equal(h.cli.of('help').length, 1);
+});
+
+/** A Claude Code without the flag takes the place of the one that had it. */
+const OLDER = { version: '2.1.200', help: 'Usage: claude [options]\n', refuse: (args: string[]) => args.includes('--autocompact') };
+
+for (const late of [false, true]) {
+  test(`claude lean: Claude Code replaced after a Stop during the look – the old one's yes${late ? ', also one that comes only then,' : ''} counts for nothing`, async () => {
+    const script: ClaudeScript = { version: '2.1.356', help: COMPACTS, firstHelp: 'hangs' };
+    const h = claudeSetup(script);
+    const stop = new AbortController();
+    const first = h.engine.run(input({ mcp: HUB, signal: stop.signal }).input);
+    await until(() => h.cli.of('help').length > 0);
+    stop.abort();
+    assert.equal((await first).stop, 'interrupted');
+    const [look] = h.cli.of('help');
+    const yes = async () => { look.child.stdout.write(COMPACTS); await tick(); look.child.exit(0); await tick(); await tick(); };
+    if (!late) await yes();
+    Object.assign(script, OLDER);
+    await h.engine.cliChanged();
+    if (late) await yes();
+    for (const [runId, patch] of [['helper', { tools: [] }], ['agent', { mcp: HUB }], ['helper_2', { tools: [] }], ['agent_2', { mcp: HUB }]] as const) {
+      assert.equal((await h.engine.run(input({ runId, ...patch }).input)).stop, 'done', runId);
+    }
+    assert.equal(h.cli.of('turn').some((turn) => turn.args.includes('--autocompact')), false);
+    assert.equal(h.cli.of('turn').length, 4, 'none started twice');
+    assert.equal(h.cli.of('help').length, 2, 'the new one was asked itself, once');
+  });
+}
+
+test('claude lean: Claude Code replaced and nobody noticed – another version is asked itself, and a turn that ends on the refused flag runs once more without it', async () => {
+  const start = async () => {
+    const script: ClaudeScript = { version: '2.1.356', help: COMPACTS };
+    const h = claudeSetup(script);
+    await h.engine.run(input({ mcp: HUB }).input);
+    assert.equal(flag(h.cli.of('turn')[0].args, '--autocompact'), LIMIT);
+    Object.assign(script, OLDER);
+    return h;
+  };
+  const named = await start();
+  await named.engine.run(input({ runId: 'helper', tools: [] }).input);
+  assert.equal((await named.engine.run(input({ runId: 'run_2', mcp: HUB }).input)).stop, 'done');
+  assert.deepEqual(named.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [LIMIT, undefined, undefined]);
+
+  const unnamed = await start();
+  assert.equal((await unnamed.engine.run(input({ runId: 'run_2', mcp: HUB }).input)).stop, 'done');
+  assert.equal((await unnamed.engine.run(input({ runId: 'run_3', mcp: HUB }).input)).stop, 'done');
+  assert.deepEqual(unnamed.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [LIMIT, LIMIT, undefined, undefined], 'refused once, never again');
+});
+
+test('claude lean: a CLI that ends without a line whatever its flags are is started twice at most', async () => {
+  const h = claudeSetup({ version: '2.1.356', help: COMPACTS, refuse: () => true });
+  const failed = await h.engine.run(input({ mcp: HUB }).input);
+  assert.match(failed.error?.message ?? '', /older than Autark needs/);
+  assert.deepEqual(h.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [LIMIT, undefined]);
+});
+
+test('claude lean: a Stop during the look leaves no file and no mark on the session, so a resumed one stays warm', async () => {
+  const marks: string[] = [];
+  const managed = { transcript: () => undefined, pending: (key: { ref: string }) => { marks.push(key.ref); }, seal: () => {}, check: async () => false } as never;
+  const script: ClaudeScript = { version: '2.1.356', help: COMPACTS, firstHelp: 'hangs' };
+  const h = claudeSetup(script, { managed });
+  const stopped = async (runId: string, patch: Record<string, unknown> = {}) => {
+    const looks = h.cli.of('help').length;
+    const files = h.written.size;
+    const stop = new AbortController();
+    const running = h.engine.run(input({ runId, mcp: HUB, signal: stop.signal, ...patch }).input);
+    await until(() => h.cli.of('help').length > looks);
+    marks.length = 0;
+    stop.abort();
+    const result = await running;
+    assert.equal(result.stop, 'interrupted');
+    assert.equal(h.written.size, files, 'nothing written');
+    assert.deepEqual(marks, [], 'no session marked');
+    assert.equal(result.session, undefined);
+  };
+  await stopped('run_1');
+  await h.engine.cliChanged();
+  const ran = await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  await until(() => marks.length > 1);
+  assert.deepEqual([...new Set(marks)], [ran.session!.ref], 'a turn that ran marks its session');
+  await h.engine.cliChanged();
+  script.firstHelp = 'hangs';
+  await stopped('run_3', { session: { ref: ran.session!.ref, generation: 1 } });
 });
 
 test('claude lean: the wait for the first look has an end of its own, also when the help never settles; no later turn waits again, and a late answer still counts', async (t) => {
@@ -211,7 +301,7 @@ test('claude lean: an agent turn with an output schema starts the same way (the 
   assert.ok(flag(call.args, '--json-schema'));
 });
 
-test('claude lean: a CLI that refuses a flag fails the turn clearly – no second start in another form', async () => {
+test('claude lean: a CLI that refuses a flag every turn needs fails the turn clearly – no second start in another form', async () => {
   const h = claudeSetup({ refuse: () => true });
   const failed = await h.engine.run(input({ mcp: HUB }).input);
   assert.equal(failed.stop, 'error');

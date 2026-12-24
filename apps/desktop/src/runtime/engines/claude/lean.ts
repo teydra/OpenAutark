@@ -90,52 +90,60 @@ export function takesThinkingDisplay(version: string | undefined): boolean {
   return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 303)));
 }
 
-/** How long the first agent turns after an app start wait at most for the CLI's `--help` (it takes under a second on a quiet PC). */
+/** How long an agent turn waits at most for the CLI's `--help` (it takes under two seconds on a quiet PC). */
 export const FIRST_HELP_MS = 15_000;
 
 /**
- * The flags that depend on the installed Claude Code, by the version its last turn named (system/init). Whether it takes
- * AGENT_ARGS: its `--help` is read once per version. No turn has named one after an app start, and a first turn without the
- * flag grew to about 470k tokens (23.12.2026), so the first agent turns wait for one look together (first); every later look
- * runs beside the turns, and one that failed is tried again after the next turn. A CLI that does not list the flag never gets it.
+ * The flags that depend on the installed Claude Code; whether it takes AGENT_ARGS its `--help` says, read once per version (a turn's
+ * system/init names it). A first turn without the flag grew to about 470k tokens (23.12.2026), so an agent turn waits for the look
+ * (first); once a look failed or took too long none waits again, and the next named version is looked at beside the turns.
+ * An answer belongs to the CLI it was asked of: another version is asked itself, and the engine takes a new CliFlags when Claude
+ * Code changed, so what the old one still answers counts for nothing. Not known is no flag.
  */
 export class CliFlags {
-  private version: string | undefined;
-  private listed = false; // what the look before the first turn said
-  private look: Promise<void> | undefined;
-  private readonly takes = new Map<string, boolean>();
-  private readonly looking = new Set<string>();
+  private version = ''; // none named yet
+  private readonly takes = new Map<string, boolean>(); // by version
+  private readonly looks = new Map<string, Promise<void>>(); // running or answered
+  private patient = true;
 
   /** The flags an agent turn starts with now; summarized thinking so reasoning can be shown. */
   args(): readonly string[] {
-    return [
-      ...(takesThinkingDisplay(this.version) ? ['--thinking-display', 'summarized'] : []),
-      ...((this.version && this.takes.get(this.version)) ?? this.listed ? AGENT_ARGS : []),
-    ];
+    return [...(takesThinkingDisplay(this.version) ? ['--thinking-display', 'summarized'] : []), ...(this.takes.get(this.version) ? AGENT_ARGS : [])];
   }
 
-  /** Before an agent turn: resolves once args() knows whether the CLI takes AGENT_ARGS, or `stop` aborted. Only the first look is waited for. */
-  async first(help: () => Promise<string>, stop: AbortSignal): Promise<void> {
-    if (stop.aborted || (this.version && this.takes.has(this.version))) return; // a helper turn may have named the version while its look still runs
-    this.look ??= new Promise((resolve) => {
-      const cap = setTimeout(resolve, FIRST_HELP_MS); // its own: ending a CLI that hangs can take longer than its time
-      cap.unref?.();
-      void help().then((text) => { this.listed = text.includes(AGENT_ARGS[0]!); }, () => undefined).finally(() => { clearTimeout(cap); resolve(); });
-    });
+  /** Before an agent turn: resolves once args() knows whether the CLI takes AGENT_ARGS, waiting took too long or `stop` aborted (false). */
+  async first(help: () => Promise<string>, stop: AbortSignal): Promise<boolean> {
     let done = () => {};
     const stopped = new Promise<void>((resolve) => { done = resolve; });
     stop.addEventListener('abort', done, { once: true });
-    try { await Promise.race([this.look, stopped]); } finally { stop.removeEventListener('abort', done); }
+    try {
+      // Again when a helper turn named the version meanwhile: that one's own look counts then.
+      while (!stop.aborted && this.patient && !this.takes.has(this.version)) await Promise.race([this.look(this.version, help), stopped]);
+    } finally { stop.removeEventListener('abort', done); }
+    return !stop.aborted;
   }
 
-  /** A turn named its CLI `version`; `help` reads that CLI's `--help` text. */
-  seen(version: string | undefined, help: () => Promise<string>): void {
+  /** A turn named its CLI `version`; `took`: it ran with AGENT_ARGS, which proves them. `help` reads that CLI's `--help` text. */
+  seen(version: string | undefined, took: boolean, help: () => Promise<string>): void {
     if (!version) return;
-    if (!this.version && this.listed) this.takes.set(version, true); // the look before this first turn was at the same CLI
     this.version = version;
-    if (this.takes.has(version) || this.looking.has(version)) return;
-    this.looking.add(version);
-    void help().then((text) => { this.takes.set(version, text.includes(AGENT_ARGS[0])); }, () => undefined).finally(() => this.looking.delete(version));
+    if (took) this.takes.set(version, true);
+    if (!this.takes.has(version)) void this.look(version, help);
+  }
+
+  /** The one look at `version`; resolves with its answer, its failure or after FIRST_HELP_MS (ending a CLI that hangs can take longer than its own time). */
+  private look(version: string, help: () => Promise<string>): Promise<void> {
+    const running = this.looks.get(version);
+    if (running) return running;
+    const look = new Promise<void>((resolve) => {
+      const giveUp = () => { this.patient = false; resolve(); };
+      const cap = setTimeout(giveUp, FIRST_HELP_MS);
+      cap.unref?.();
+      void help().then((text) => { if (!this.takes.has(version)) this.takes.set(version, text.includes(AGENT_ARGS[0]!)); resolve(); },
+        () => { this.looks.delete(version); giveUp(); }).finally(() => clearTimeout(cap));
+    });
+    this.looks.set(version, look);
+    return look;
   }
 }
 
