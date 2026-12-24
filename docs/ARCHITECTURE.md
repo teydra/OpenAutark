@@ -2175,9 +2175,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
-  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
-  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
-  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way, and so
+  does one its own person took out, or any of theirs in a company nobody else is in (`remote/standing.ts`; whose word a removal
+  was: `company/own-removals.ts`, told to the person's own PCs alone). One that another person or an agent took out sends an
+  ordinary request and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
+  request (`shared/company/about.ts` `back`); there only a device that left by itself needs no Accept. Remove names the
+  person's other companies on this PC that have the device too and can take it out of them as well
+  (`remote/remove-elsewhere.ts`).
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
