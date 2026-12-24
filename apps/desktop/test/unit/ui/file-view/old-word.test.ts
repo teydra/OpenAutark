@@ -9,10 +9,10 @@ import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/pars
 import { isLayout } from '../../../../src/ui/workspace/file-view/word/looks.ts';
 import { paragraphsOf, wordsOf, WORD_LIMITS, type Block, type FlowDocument, type Table } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { blank, num, word } from './old-office-files.ts';
-import { cells, entry, inFont, innerRow, row, ROW_MARK, says, Store, symbol, wordFile, type Line } from './old-word-files.ts';
+import { cells, entry, inFont, innerRow, row, ROW_MARK, says, Store, symbol, wordFile, type Line, type NoteOf } from './old-word-files.ts';
 
-async function open(lines: Line[], store?: { bytes: Bytes }): Promise<FlowDocument> {
-  const bytes = wordFile(lines, store);
+async function open(lines: Line[], store?: { bytes: Bytes }, notes?: NoteOf[]): Promise<FlowDocument> {
+  const bytes = wordFile(lines, store, { notes });
   const page = await parseOld(bytes, { name: 'a.doc', mime: '', blob: new Blob([bytes]) });
   assert(page.kind === 'word');
   return page.doc;
@@ -109,6 +109,16 @@ test('a damaged row costs its table the columns, never a word or another table',
     assert.match(doc.remarks.join(), COLUMNS);
     assert.equal(wordsIn(doc.blocks), 'Date/In/Total/40.00/Between/Date/In/After');
   }
+});
+
+test('a file in which many rows name one long list is refused, and a long table with lines of its own opens', async () => {
+  const store = new Store();
+  const edges = Array.from({ length: 64 }, (_, i) => i * 100);
+  const line = entry(0xd62f, 11, word(63 << 8), 15, ...Array(8).fill(1)); // the lines of all 63 cells
+  const table = (count: number, ...list: Bytes[]) => Array.from({ length: count }, () => row(['x'], ...list)).flat();
+  await assert.rejects(open(table(100, store.list(0x646b, ...ROW_MARK, cells(edges), ...Array(1000).fill(line))), store), /too large/);
+  const doc = await open(table(400, store.list(0x646b, ...ROW_MARK, cells(edges.slice(0, 31)), ...Array(30).fill(entry(0xd62f, 11, word(30 << 8), 15, ...Array(8).fill(1))))), store);
+  assert.equal(tablesIn(doc.blocks)[0].rows.length, 400);
 });
 
 test('a cell that goes on below keeps the amounts beside it in their columns', async () => {
@@ -241,6 +251,64 @@ test('a symbol put in by hand and letters typed in a symbol font read as what th
   ]);
   assert.equal(wordsIn(doc.blocks), 'Paid: ☑ yes, late: ◻ no (or both)/✓ packed, ✗ lost, μm, 20 °C/• a list/Name: Anna, 3 < 4');
   assert.deepEqual(doc.remarks, []);
+});
+
+test('a symbol that is not marked as a sign is one too, and a typed bracket stays a bracket', async () => {
+  const doc = await open([{ runs: ['15 ', symbol(2, 0xf06d, false), 'g/mL (at 20 ', symbol(2, 0xf0b0, false), 'C)\r'] }]);
+  assert.equal(wordsIn(doc.blocks), '15 μg/mL (at 20 °C)');
+});
+
+test('letters of a sign font show their sign or say that it is not known', async () => {
+  const doc = await open([
+    { runs: [inFont(4, 'a'), ' done, ', symbol(4, 0xf061), ' seen, ', symbol(1, 0xf0ff), ' sent, ', inFont(1, '\u00ff'), ' kept\r'] },
+    { runs: [inFont(5, 'm'), 'm and ', symbol(5, 0xf06d), 'g, ', inFont(3, '12345'), '\r'] }, // the bars of an article number are read as its digits
+  ]);
+  assert.equal(wordsIn(doc.blocks), '[?] done, [?] seen, [?] sent, [?] kept/μm and μg, 12345');
+  assert.match(doc.remarks.join(), SIGNS);
+});
+
+test('brackets in a sentence marked as a sign are brackets', async () => {
+  const sign = entry(0x0855, 1);
+  const doc = await open([{ runs: [['Rent (cold) < 900 >', sign], ' and ', ['(see (2))', sign, entry(0x6a09, word(2), word(0xf06d))], '\r'] }]);
+  assert.equal(wordsIn(doc.blocks), 'Rent (cold) < 900 > and (see (2))');
+  assert.deepEqual(doc.remarks, []);
+});
+
+test('hidden words stay hidden, also where only the style says otherwise', async () => {
+  const doc = await open([{ runs: ['a', ['b', entry(0x083c, 1)], ['c', entry(0x083c, 0x81)], ['d', entry(0x083c, 0x80)], ['e', entry(0x083c, 0)], '\r'] }]);
+  assert.equal(wordsIn(doc.blocks), 'ade');
+});
+
+test('a field that never ends hides nothing behind it', async () => {
+  const doc = await open([{ runs: ['Page \x13 PAGE \x142\x15, \x13 REF Annex\r'] }, says('Rent 900.00\r'), { runs: ['Date \x13 DATE \x141 May\r'] }, says('Thanks\r')]);
+  assert.equal(wordsIn(doc.blocks), 'Page 2,  REF Annex/Rent 900.00/Date 1 May/Thanks');
+});
+
+test('a footnote with a mark of its own keeps it, and only the others are counted', async () => {
+  const note = (text: string): Line => ({ runs: [['\x02', entry(0x0855, 1)], ` ${text}\r`] });
+  const doc = await open([{ runs: ['Rent', ['\x02', entry(0x0855, 1)], ' and heating* in', symbol(2, 0xf0a7), ' May', ['\x02', entry(0x0855, 1)], '\r'] }], undefined, [
+    { at: 4, counted: true, line: note('cold') }, { at: 17, counted: false, line: says('* on account\r') },
+    { at: 21, counted: false, line: { runs: [symbol(2, 0xf0a7), ' a month\r'] } }, { at: 26, counted: true, line: note('paid') },
+  ]);
+  assert.deepEqual(doc.notes.map((one) => `${one.mark}|${wordsIn(one.blocks).trim()}`), ['1|cold', '*|on account', '♣|a month', '2|paid']);
+  const [line] = paragraphsOf(doc.blocks);
+  assert.deepEqual(line.inlines.map((one) => (one.kind === 'text' ? one.text : one.kind === 'note' ? one.note : one.kind)), ['Rent', 0, ' and heating', 1, ' in', 2, ' May', 3]);
+});
+
+test('a button to click on shows its words once', async () => {
+  const doc = await open([
+    { runs: ['\x13 MACROBUTTON NoMacro [Document Title]\x15\r'] },
+    { runs: ['Date: \x13MACROBUTTON  InsertDate [Alt+R ', ['for', entry(0x0835, 1)], ' Date]\x14[Alt+R for Date]\x15, see \x13 GOTOBUTTON Annex page \x13 PAGEREF Annex \x144\x15\x15.\r'] },
+    { runs: ['\x13 PRINT MACROBUTTON no words \x15Rest\r'] },
+  ]);
+  assert.equal(wordsIn(doc.blocks), '[Document Title]/Date: [Alt+R for Date], see page 4./Rest');
+  assert.deepEqual(doc.remarks, []);
+});
+
+test('a field Word works out anew each time says that it is missing', async () => {
+  const doc = await open([{ runs: ['Clause \x13 AUTONUMLGL \x15 Rent, \x13 EQ \\f(1;2) \x15 of it, \x13 PAGE \x143\x15, \x13 SYMBOL 254 \x14x\x15\r'] }]);
+  assert.equal(wordsIn(doc.blocks), 'Clause [?] Rent, [?] of it, 3, x');
+  assert.match(doc.remarks.join(), SIGNS);
 });
 
 test('a symbol whose font is not known is no guess', async () => {

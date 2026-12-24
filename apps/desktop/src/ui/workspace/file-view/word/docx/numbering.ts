@@ -1,27 +1,14 @@
-// The lists of a docx. A paragraph only says "list 7, level 2"; its "3.2.1" is counted here, in the order the paragraphs come.
-// Lists that share one pattern go on counting together (a contract's § continues after an annex), unless one of them says that a
-// level starts again.
-// Owns: numbering.xml and the counters. Never: draws a mark, or knows where a paragraph stands.
+// The lists of a docx: which pattern a list follows, and what each of its levels looks like.
+// Owns: numbering.xml. Never: counts (counting.ts), draws a mark, or knows where a paragraph stands.
 
-import { formatNumber, type NumberStyle } from '../numbers.ts';
+import { Counting, hollow, type Level as Counted, type List } from '../counting.ts';
+import type { NumberStyle } from '../numbers.ts';
 import { plainLetters } from '../symbols.ts';
 import { paraProps, runProps, type ParaProps, type RunProps } from './props.ts';
 import type { Theme } from './theme.ts';
 import { at, elems, isOn, kid, val, type Elem } from './xml-tree.ts';
 
-interface Level {
-  start: number;
-  style: NumberStyle | 'bullet';
-  /** "%1.%2" – the counters of levels 1 and 2. */
-  text: string;
-  /** Counts anew after this many levels; 0: never, undefined: after any level above it. */
-  restart?: number;
-  /** All counters as plain digits (legal texts: "2.1" also under "Article II"). */
-  digits: boolean;
-  para: ParaProps;
-  run: RunProps;
-}
-interface List { pattern: string; levels: (Level | undefined)[]; starts: (number | undefined)[]; begun: Set<number> }
+interface Level extends Counted { para: ParaProps; run: RunProps }
 
 export interface Mark { text: string; run: RunProps; para: ParaProps }
 
@@ -42,13 +29,12 @@ export function readNumbering(root: Elem, theme: Theme): Numbering {
   const readLevel = (lvl: Elem): Level => {
     const look = runProps(kid(lvl, 'w:rPr'), theme);
     const style = STYLES[val(lvl, 'w:numFmt') ?? 'decimal'] ?? 'decimal';
-    const bullet = (raw: string): string => { const sign = plainLetters(raw, look.font); return sign.trim() === 'o' ? '○' : sign; }; // the letter o is the usual hollow dot
     const run = style === 'bullet' ? { ...look, font: undefined } : look; // its sign is translated; the symbol font would turn it into another one
     const picture = kid(lvl, 'w:lvlPicBulletId') !== undefined;
     const text = (val(lvl, 'w:lvlText') ?? '').slice(0, 200);
     const restart = Number(val(lvl, 'w:lvlRestart') ?? NaN);
     return {
-      start: whole(val(lvl, 'w:start')) ?? 1, style, text: style === 'bullet' ? (picture ? '•' : bullet(text)) : text,
+      start: whole(val(lvl, 'w:start')) ?? 1, style, text: style !== 'bullet' ? places(text) : picture ? '•' : hollow(plainLetters(text, look.font)),
       restart: restart >= 0 ? restart : undefined, digits: kid(lvl, 'w:isLgl') !== undefined && isOn(val(lvl, 'w:isLgl')), para: paraProps(kid(lvl, 'w:pPr'), theme), run,
     };
   };
@@ -72,14 +58,14 @@ export function readNumbering(root: Elem, theme: Theme): Numbering {
     if (link) byStyle.set(link, id);
   }
 
-  const lists = new Map<string, List>();
+  const lists = new Map<string, List<Level>>();
   for (const num of elems(root, 'w:num')) {
     const id = at(num, 'w:numId');
     let pattern = val(num, 'w:abstractNumId');
     if (id === undefined || pattern === undefined) continue;
     const from = patterns.get(pattern)?.from;
     if (from !== undefined) pattern = byStyle.get(from) ?? pattern;
-    const list: List = { pattern, levels: [...(patterns.get(pattern)?.levels ?? [])], starts: [], begun: new Set() };
+    const list: List<Level> = { pattern, levels: [...(patterns.get(pattern)?.levels ?? [])], starts: [] };
     for (const over of elems(num, 'w:lvlOverride')) {
       const depth = Number(at(over, 'w:ilvl'));
       if (!(depth >= 0 && depth <= 8)) continue;
@@ -90,35 +76,21 @@ export function readNumbering(root: Elem, theme: Theme): Numbering {
     lists.set(id, list);
   }
 
-  const counters = new Map<string, (number | undefined)[]>();
+  const counting = new Counting();
   return {
     next(id, named, styleId) {
       const list = lists.get(id);
       if (!list) return undefined;
       const depth = named ?? (styleId === undefined ? undefined : patterns.get(list.pattern)?.styles.get(styleId)) ?? 0;
       const level = list.levels[depth];
-      if (!level) return undefined;
-      const counts = counters.get(list.pattern) ?? [];
-      counters.set(list.pattern, counts);
-      const again = list.starts[depth];
-      if (again !== undefined && !list.begun.has(depth)) counts[depth] = undefined;
-      list.begun.add(depth);
-      const count = counts[depth];
-      counts[depth] = count === undefined ? again ?? level.start : count + 1;
-      for (let above = 0; above < depth; above++) counts[above] ??= list.levels[above]?.start ?? 1;
-      for (let below = depth + 1; below < 9; below++) {
-        const restart = list.levels[below]?.restart;
-        if (restart === undefined || (restart > 0 && depth < restart)) counts[below] = undefined;
-      }
-      const text = level.style === 'bullet' ? level.text : level.text.replace(/%([1-9])/g, (_all, digit: string) => {
-        const from = list.levels[Number(digit) - 1];
-        const style = from?.style ?? 'decimal';
-        return style === 'bullet' ? '' : formatNumber(counts[Number(digit) - 1] ?? from?.start ?? 1, level.digits && style !== 'none' ? 'decimal' : style);
-      });
-      return { text: text.trim(), run: level.run, para: level.para };
+      const text = counting.next(list, depth);
+      return level && text !== undefined ? { text, run: level.run, para: level.para } : undefined;
     },
   };
 }
+
+/** "%1.%2", the counters of levels 1 and 2, with the letters that stand for them in counting.ts. */
+const places = (text: string): string => text.replace(/%([1-9])/g, (_all, digit: string) => String.fromCharCode(Number(digit) - 1));
 
 function whole(raw: string | undefined): number | undefined {
   const n = Number(raw ?? NaN);

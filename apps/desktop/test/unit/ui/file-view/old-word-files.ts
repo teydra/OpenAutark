@@ -9,7 +9,7 @@ import { blank, folder, join, num, wide, word } from './old-office-files.ts';
 /** Letters without or with properties of their own. */
 export type Run = string | [text: string, ...list: Bytes[]];
 /** A paragraph: its last letter is its mark (\r, or \x07 at the end of a cell or a row). */
-export interface Line { runs: Run[]; list?: Bytes[] }
+export interface Line { runs: Run[]; list?: Bytes[]; /** Place in the style sheet. */ style?: number }
 
 /** One property: its code and its value. */
 export const entry = (code: number, ...value: (number | Bytes)[]): Bytes => join(word(code), ...value.map((one) => (typeof one === 'number' ? Uint8Array.of(one) : one)));
@@ -56,27 +56,36 @@ export class Store {
   }
 }
 
-const FONTS = ['Times New Roman', 'Wingdings', 'Symbol', 'Odd Signs'];
+const FONTS = ['Times New Roman', 'Wingdings', 'Symbol', 'Odd Signs', 'Marlett', 'SymbolMT'];
 const fontList = join(word(FONTS.length), word(0), ...FONTS.map((name, i) => { const body = join(blank(3), Uint8Array.of(i ? 2 : 0), blank(35), wide(`${name}\0`)); return join(Uint8Array.of(body.length), body); }));
-/** A symbol put in by hand: the text only holds a "(". `font`: place in FONTS. */
-export const symbol = (font: number, code: number): Run => ['(', entry(0x6a09, word(font), word(code)), entry(0x0855, 1)];
+/** A symbol put in by hand: the text only holds a "(". `font`: place in FONTS. `marked`: false as from programs that do not say it is a sign. */
+export const symbol = (font: number, code: number, marked = true): Run => ['(', entry(0x6a09, word(font), word(code)), ...(marked ? [entry(0x0855, 1)] : [])];
 /** Letters typed in that font. */
 export const inFont = (font: number, text: string): Run => [text, entry(0x4a4f, word(font)), entry(0x4a51, word(font))];
 
-export function wordFile(lines: Line[], store?: { bytes: Bytes }): Bytes {
+/** A footnote: where its mark stands in the text, whether Word counts it, and its own words. */
+export interface NoteOf { at: number; counted: boolean; line: Line }
+
+/** `tables`: styles and lists, as old-word-list-files.ts writes them; the levels stand behind the patterns, outside their length. */
+export function wordFile(page: Line[], store?: { bytes: Bytes }, tables: { styles?: Bytes; patterns?: Bytes; levels?: Bytes; lists?: Bytes; notes?: NoteOf[] } = {}): Bytes {
+  const { notes = [] } = tables;
+  const lines = notes.length ? [...page, ...notes.map((one) => one.line), says('\r')] : page;
+  const lengthOf = (some: Line[]) => some.flatMap((line) => line.runs).reduce((sum, run) => sum + (typeof run === 'string' ? run : run[0]).length, 0);
+  const own = lengthOf(page);
+  const cuts = [0, ...notes.map((_, i) => lengthOf(lines.slice(page.length, page.length + i + 1))), lengthOf(lines) - own];
   const runs = lines.flatMap((line) => line.runs.map((run) => (typeof run === 'string' ? { text: run, list: blank(0) } : { text: run[0], list: join(...run.slice(1) as Bytes[]) })));
   const text = runs.map((run) => run.text).join('');
   const pages: Bytes[] = [];
   const START = 2048;
   const first = START / 512 + Math.ceil(text.length / 256);
   // each paragraph and each run gets a page of its own
-  const stretches = (all: { length: number; list: Bytes }[], entryAt: (list: Bytes) => Bytes): Bytes => {
+  const stretches = (all: { length: number; list: Bytes; style?: number }[], entryAt: (list: Bytes, style?: number) => Bytes): Bytes => {
     const ends = [START];
     const numbers: number[] = [];
-    for (const { length, list } of all) {
+    for (const { length, list, style } of all) {
       const page = blank(512);
-      page.set(join(num(ends.at(-1)!), num(ends.at(-1)! + 2 * length), Uint8Array.of(list.length ? 20 : 0)));
-      page.set(entryAt(list), 40);
+      page.set(join(num(ends.at(-1)!), num(ends.at(-1)! + 2 * length), Uint8Array.of(list.length || style ? 20 : 0)));
+      page.set(entryAt(list, style), 40);
       page[511] = 1;
       ends.push(ends.at(-1)! + 2 * length);
       numbers.push(first + pages.length);
@@ -85,18 +94,23 @@ export function wordFile(lines: Line[], store?: { bytes: Bytes }): Bytes {
     return join(...ends.map(num), ...numbers.map(num));
   };
   const looks = stretches(runs.map((run) => ({ length: run.text.length, list: run.list })), (list) => join(Uint8Array.of(list.length), list));
-  const paras = stretches(lines.map((line) => ({ length: line.runs.reduce((sum, run) => sum + (typeof run === 'string' ? run : run[0]).length, 0), list: join(...line.list ?? []) })),
-    (list) => join(Uint8Array.of(0, Math.ceil((2 + list.length) / 2), 0, 0), list));
+  const paras = stretches(lines.map((line) => ({ length: lengthOf([line]), list: join(...line.list ?? []), style: line.style })),
+    (list, style = 0) => join(Uint8Array.of(0, Math.ceil((2 + list.length) / 2)), word(style), list));
   const piece = join(num(0), num(text.length), word(0), num(START), word(0));
   const main = blank(first * 512);
   main.set(join(word(0xa5ec), word(0xc1)));
   main.set(word(0x200), 10);
-  main.set(num(text.length), 76);
+  main.set(join(num(own), num(text.length - own)), 76);
   main.set(wide(text), START);
   let table = blank(0);
-  for (const [index, part] of [[33, join(Uint8Array.of(2), num(piece.length), piece)], [12, looks], [13, paras], [15, fontList]] as const) {
+  const none = blank(0);
+  for (const [index, part, behind = none] of [
+    [33, join(Uint8Array.of(2), num(piece.length), piece)], [12, looks], [13, paras], [15, fontList],
+    [2, notes.length ? join(...notes.map((one) => num(one.at)), num(own), ...notes.map((one) => word(one.counted ? 1 : 0))) : none], [3, notes.length ? join(...cuts.map(num)) : none],
+    [1, tables.styles ?? none], [74, tables.lists ?? none], [73, tables.patterns ?? none, tables.levels],
+  ] as const) {
     main.set(join(num(table.length), num(part.length)), 154 + 8 * index);
-    table = join(table, part);
+    table = join(table, part, behind);
   }
   return packed(folder({ WordDocument: join(main, ...pages), '1Table': table, ...(store ? { Data: store.bytes } : {}) }));
 }

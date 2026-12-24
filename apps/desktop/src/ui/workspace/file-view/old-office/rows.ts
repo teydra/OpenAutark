@@ -5,7 +5,7 @@
 
 import { WORD_LIMITS, type Block, type Cell, type Row, type Table } from '../word/model.ts';
 import { i16, u16 } from './binary.ts';
-import type { Entries } from './entries.ts';
+import { spend, type Entries, type Far } from './entries.ts';
 import { aroundOf, draw, edgesOf, ownOf, type Around, type Own } from './lines.ts';
 
 interface Place { width: number; /** It belongs to the cell before it. */ joined: boolean; /** 1: the cell above goes on here. 3: the first of such cells. */ down: number; own: Own }
@@ -17,7 +17,7 @@ const MOST = 63;
 const CLOSE = 20;
 
 /** How the row stands that this mark ends. Null: the file says it, but not in a way that can be read. Undefined: it says nothing. */
-export function shapeOf({ found, torn }: Entries): Shape | null | undefined {
+export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | undefined {
   if (torn) return null;
   let left = 0;
   let gap = 0;
@@ -27,7 +27,11 @@ export function shapeOf({ found, torn }: Entries): Shape | null | undefined {
   let older: Around | undefined;
   let newer: Around | undefined;
   let places: Place[] = [];
-  const range = (value: number) => places.slice(value & 255, value >> 8);
+  const range = (value: number) => {
+    const some = places.slice(value & 255, value >> 8);
+    spend(far, some.length);
+    return some;
+  };
   for (const [code, value] of found) {
     switch (code) {
       case 0x9601: left = i16(value, 0); start = undefined; break;
@@ -40,6 +44,7 @@ export function shapeOf({ found, torn }: Entries): Shape | null | undefined {
         const count = value[2] ?? 0;
         const kinds = 3 + 2 * (count + 1);
         if (count > MOST || kinds > value.length) return null;
+        spend(far, count);
         start = i16(value, 3);
         places = [];
         for (let i = 0; i < count; i++) {
@@ -52,6 +57,7 @@ export function shapeOf({ found, torn }: Entries): Shape | null | undefined {
       case 0x7621: { // new cells, all of one width
         const [first, count] = value;
         if (first > places.length || places.length + count > MOST) return null;
+        spend(far, count);
         places.splice(first, 0, ...Array.from({ length: count }, () => ({ width: u16(value, 2), joined: false, down: 0, own: {} })));
         break;
       }

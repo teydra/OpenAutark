@@ -20,21 +20,28 @@ const WINGDINGS_2 = new Map<number, string>([...run(0x4f, '✗✓☒☑☒☒☒
 const WINGDINGS_3 = new Map<number, string>([...run(0x66, '←→↑↓↖↗↙↘'), ...run(0x70, '▲▼△▽◀▶◁▷◣◢◤◥'), ...run(0x7c, '◀▶▲▼')]);
 const WEBDINGS = new Map<number, string>([...run(0x31, '⏷⏶⏴⏵'), [0x61, '✓'], [0x63, '□'], [0x67, '■'], [0x6e, '●'], [0x72, '✕'], [0x9f, '☎'], [0xc5, '☎'], [0xc8, '📱'], [0xfc, '🌍']]);
 
-/** The character that symbol font draws for `code`; undefined when `font` is an ordinary font. An unknown letter becomes a small dot. */
-export function fromSymbolFont(font: string | undefined, code: number): string | undefined {
+/** The character that symbol font draws for `code`. Null: the font is one of these, but what it draws there is not known here.
+ *  Undefined: an ordinary font, or a letter no symbol font has. */
+export function signIn(font: string | undefined, code: number): string | null | undefined {
   const name = font?.trim().toLowerCase();
   const low = code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code;
   if (low === 0x20) return name && /^(?:symbol|wingdings|webdings)/.test(name) ? ' ' : undefined;
+  if (low > 0xff) return undefined;
   switch (name) {
-    case 'symbol': { const letter = SYMBOL[low - 0x20]; return letter && letter !== ' ' ? letter : low > 0xff ? String.fromCodePoint(code) : '•'; }
-    case 'wingdings': return WINGDINGS.get(low) ?? dot(code, low);
-    case 'wingdings 2': return WINGDINGS_2.get(low) ?? dot(code, low);
-    case 'wingdings 3': return WINGDINGS_3.get(low) ?? dot(code, low);
-    case 'webdings': return WEBDINGS.get(low) ?? dot(code, low);
+    case 'symbol': case 'symbolmt': { const letter = SYMBOL[low - 0x20]; return letter && letter !== ' ' ? letter : null; }
+    case 'wingdings': return WINGDINGS.get(low) ?? null;
+    case 'wingdings 2': return WINGDINGS_2.get(low) ?? null;
+    case 'wingdings 3': return WINGDINGS_3.get(low) ?? null;
+    case 'webdings': return WEBDINGS.get(low) ?? null;
     default: return undefined;
   }
 }
-const dot = (code: number, low: number): string => (low > 0xff ? String.fromCodePoint(code) : '•');
+
+/** The same where an unknown sign may read as a small dot. */
+export function fromSymbolFont(font: string | undefined, code: number): string | undefined {
+  const sign = signIn(font, code);
+  return sign === null ? '•' : sign;
+}
 
 /** Text set in `font`, readable without that font. A private letter (U+F0xx) in an ordinary font reads as in Symbol: that is where bullets come from. */
 export function plainLetters(text: string, font: string | undefined): string {

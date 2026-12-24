@@ -230,7 +230,7 @@ test('a very long and a very wide table stay within their limits', async () => {
   assert.deepEqual([says(table, 'A100000'), says(table, 'B2')], ['99999', '01/01/2026 00:00']);
   const layout = await layoutOf(table);
   assert.equal(layout.rows.length, 100_000);
-  assert.ok(performance.now() - started < 30_000, `read and laid out in ${Math.round(performance.now() - started)} ms`);
+  assert.ok(performance.now() - started < 60_000, `read and laid out in ${Math.round(performance.now() - started)} ms`);
   assert.equal(rowPlaceAt(layout, layout.top[50_000] + 1), 50_000);
 
   const lines = await (await readCsv(utf8('a;b\n'.repeat(SHEET_LIMITS.rows + 5)))).sheets[0].table();

@@ -4,7 +4,7 @@
 // Never: guesses. What cannot be read comes back as undefined, and the page then says so.
 
 import { CannotShow } from '../view-file.ts';
-import { fromSymbolFont, plainLetters } from '../word/symbols.ts';
+import { signIn } from '../word/symbols.ts';
 import { ansi, check, part, u16, u32, wide, type Bytes } from './binary.ts';
 
 /** `signs`: a font of signs, not of letters. */
@@ -27,28 +27,39 @@ export function fontsOf(list: Bytes): Font[] {
 const PRIVATE = /[\uf000-\uf0ff]/;
 /** Of these letters one is known without its font: Word's usual bullet. */
 const unnamed = (text: string): string => text.replace(/\uf0b7/g, '•');
-const known = (font: Font | undefined): boolean => !!font && fromSymbolFont(font.name, 0x20) !== undefined;
+const known = (font: Font | undefined): boolean => !!font && signIn(font.name, 0x20) !== undefined;
+/** Fonts that draw a tick or a corner where the file says "a", and whose signs are not known here. */
+const STRANGE = /^\s*(?:marlett|mt extra|monotype sorts|(?:itc )?zapf ?dingbats|bookshelf symbol)/i;
+const drawsSigns = (font: Font | undefined): font is Font => known(font) || (!!font && STRANGE.test(font.name));
 
 /** The symbol of that font and code. */
 export function symbolOf(value: Bytes, fonts: Font[]): string | undefined {
   const font = fonts[u16(value, 0)];
   const code = u16(value, 2);
-  if (!font || code < 0x20 || (font.signs && !known(font))) return undefined;
-  const sign = fromSymbolFont(font.name, code) ?? unnamed(String.fromCharCode(code));
-  return PRIVATE.test(sign) ? undefined : sign;
+  if (!font || code < 0x20) return undefined;
+  const sign = signIn(font.name, code);
+  if (sign !== undefined) return sign ?? undefined;
+  const letter = unnamed(String.fromCharCode(code));
+  return PRIVATE.test(letter) || ((font.signs || drawsSigns(font)) && !known(font)) ? undefined : letter;
 }
 
 /** Bytes 0x80 to 0x9F became the letters of the western code page; a symbol font means the byte. */
 const BYTES = new Map([...ansi(Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i))].map((letter, i) => [letter, String.fromCharCode(0x80 + i)]));
 
-/** Text as it reads without its fonts. Word names one font for the plain letters and one for all others. A private letter stays where
- *  no symbol font is named: a list's style may name it, and that is not read here. */
+/** Letters of such a font as the signs they show; U+F000 for one that is not known. Spaces and the counters of a list stay. */
+const signsOf = (text: string, font: Font): string => text.replace(/[^\x00-\x20]/g, (letter) => {
+  const code = letter.charCodeAt(0);
+  return code > 0xff && !PRIVATE.test(letter) ? letter : signIn(font.name, code) ?? '\uf000';
+});
+
+/** Text as it reads without its fonts. Word names one font for the plain letters and one for all others. A private letter is left where
+ *  its sign is not known, also where no symbol font is named: whoever asked says what the page shows there. */
 export function typed(text: string, plain: Font | undefined, other: Font | undefined): string {
-  if (!known(plain) && !known(other)) return unnamed(text);
+  if (!drawsSigns(plain) && !drawsSigns(other)) return unnamed(text);
   return text.replace(/[ -~]+|[\uf000-\uf0ff]+|[^ -~\uf000-\uf0ff]+/g, (some) => {
-    if (some[0] <= '~') return plainLetters(some, plain?.name);
-    if (some[0] >= '\uf000' && some[0] <= '\uf0ff') return plainLetters(some, (known(other) ? other : plain)?.name);
-    return known(other) ? plainLetters(some.replace(/[^]/g, (letter) => BYTES.get(letter) ?? letter), other?.name) : some;
+    if (some[0] >= ' ' && some[0] <= '~') return drawsSigns(plain) ? signsOf(some, plain) : some;
+    const font = !drawsSigns(other) && PRIVATE.test(some[0]) ? plain : other;
+    return drawsSigns(font) ? signsOf(some.replace(/[^]/g, (letter) => BYTES.get(letter) ?? letter), font) : some;
   });
 }
 

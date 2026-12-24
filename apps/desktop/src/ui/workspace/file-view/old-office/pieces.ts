@@ -1,11 +1,11 @@
 // Word may save an edit by appending letters out of order. The piece table, not a scan of the file,
 // gives the current text. The formatting pages use byte addresses, so translate them before joining.
-// Owns: CLX, direct character formatting, and what the paragraph pages say: heading level, tables, the shape of a row.
+// Owns: CLX, direct character formatting, and what the paragraph pages say: style, list, tables, the shape of a row.
 // Never: treats an old or deleted piece as part of the text.
 
 import type { Look } from '../word/model.ts';
-import { ansi, check, large, part, u16, u32, wide, type Bytes } from './binary.ts';
-import { entries, type Far } from './entries.ts';
+import { ansi, check, i16, large, part, u16, u32, wide, type Bytes } from './binary.ts';
+import { entries, type Entries, type Far } from './entries.ts';
 import { shapeOf, type Shape } from './rows.ts';
 
 export interface Letters {
@@ -22,8 +22,22 @@ export interface Letters {
   object?: number;
 }
 
+/** What a paragraph, its style or the level of a list says about standing in a list. */
+export interface Listed {
+  /** Place in the table of lists, from 1; 0: in none, although its style may name one. */
+  list?: number;
+  depth?: number;
+  /** Its own indent holds, whatever the list says. */
+  keeps?: boolean;
+  /** In points, as in a `Paragraph`. */
+  indent?: number;
+  first?: number;
+}
+
 export interface Para {
-  level?: number;
+  /** Place in the style sheet; 1 to 9 are the headings. */
+  style: number;
+  listed: Listed;
   /** In how many tables it stands; 0 also when the file does not say. */
   depth: number;
   /** Its mark ends a cell of a table inside a table. */
@@ -37,7 +51,7 @@ export interface Range { end: number; letters: Letters; para: Para }
 interface Stretch<T> { end: number; says: T }
 
 const PLAIN: Letters = { look: {} };
-const LOOSE: Para = { depth: 0 };
+const LOOSE: Para = { style: 0, listed: {}, depth: 0 };
 
 export function field(main: Bytes, table: Bytes, index: number): Bytes {
   const pos = 154 + 8 * index;
@@ -45,12 +59,12 @@ export function field(main: Bytes, table: Bytes, index: number): Bytes {
   return length ? part(table, u32(main, pos), length) : table.subarray(0, 0);
 }
 
-function lettersAt(page: Bytes, at: number, far: Far): Letters {
+export function lettersOf(list: Entries['found']): Letters {
   const look: Look = {};
   const says: Letters = { look };
-  for (const [code, value] of entries(page.subarray(at + 1, Math.min(511, at + 1 + page[at])), far).found) {
+  for (const [code, value] of list) {
     switch (code) {
-      case 0x0800: case 0x083c: if (value[0] === 1) says.hidden = true; break;
+      case 0x0800: case 0x083c: if ((value[0] & 127) === 1) says.hidden = true; break; // 0x81: other than its style, which shows its letters
       case 0x0835: look.bold = !!(value[0] & 1); break;
       case 0x0836: look.italic = !!(value[0] & 1); break;
       case 0x0837: look.strike = !!(value[0] & 1); break;
@@ -66,16 +80,32 @@ function lettersAt(page: Bytes, at: number, far: Far): Letters {
   return says;
 }
 
+export function listedOf(list: Entries['found']): Listed {
+  const says: Listed = {};
+  for (const [code, value] of list) {
+    switch (code) {
+      case 0x260a: says.depth = value[0]; break;
+      case 0x460b: {
+        const at = i16(value, 0);
+        says.list = at === -0x7ff ? 0 : Math.abs(at);
+        says.keeps = at < 0;
+        break;
+      }
+      case 0x840f: case 0x845e: says.indent = i16(value, 0) / 20; break;
+      case 0x8411: case 0x8460: says.first = i16(value, 0) / 20; break;
+    }
+  }
+  return says;
+}
+
 function paraAt(page: Bytes, at: number, far: Far): Para {
   const small = page[at];
   const from = small ? at + 1 : at + 2;
   const size = small ? small * 2 - 1 : page[at + 1] * 2;
   if (size < 2 || from + size > 511) return LOOSE;
-  const says: Para = { depth: 0 };
-  const style = u16(page, from);
-  if (style > 0 && style < 10) says.level = style;
   let inside = false;
   const list = entries(page.subarray(from + 2, from + size), far);
+  const says: Para = { style: u16(page, from), listed: listedOf(list.found), depth: 0 };
   for (const [code, value] of list.found) {
     switch (code) {
       case 0x2416: inside = !!value[0]; break;
@@ -86,7 +116,7 @@ function paraAt(page: Bytes, at: number, far: Far): Para {
     }
   }
   says.depth = Math.max(says.depth, inside || says.row ? 1 : 0);
-  if (says.row || list.torn) says.shape = shapeOf(list);
+  if (says.row || list.torn) says.shape = shapeOf(list, far);
   return says;
 }
 
@@ -140,7 +170,7 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   check(Number.isInteger(count) && count > 0 && u32(list, 0) === 0);
   if (count > 200_000 || length > 8_000_000) large();
   const far: Far = { data, left: 4_000_000 };
-  const chars = pages(main, field(main, table, 12), 1, PLAIN, (page, at) => lettersAt(page, at, far));
+  const chars = pages(main, field(main, table, 12), 1, PLAIN, (page, at) => lettersOf(entries(page.subarray(at + 1, Math.min(511, at + 1 + page[at])), far).found));
   const paras = pages(main, field(main, table, 13), 13, LOOSE, (page, at) => paraAt(page, at, far));
   const parts: string[] = [];
   const ranges: Range[] = [];
@@ -170,5 +200,5 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   }
   const text = parts.join('');
   check(text.length === length);
-  return { text, ranges };
+  return { text, ranges, far };
 }
