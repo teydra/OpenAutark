@@ -125,12 +125,29 @@ test('whether a call was taken back is asked beside the reading: a correction th
   assert.ok(!one.asked.some((call) => call.system === BACK_SYSTEM), 'nothing is taken back in one piece, nor in an answer to a question back');
 });
 
+test('a corrected order keeps the time it was given for: it rings nobody now', async () => {
+  const at = Date.parse('2026-12-24T11:00:00Z');
+  for (const [words, pieces] of [['Call Thomas at noon. No, wait, Mila.', [1, 2, 3, 4]], ['Call Thomas on Thursday at noon. No, Mila.', [1, 2, 3]], ['Call Thomas. No, wait, Mila, on Thursday at noon.', [1, 2, 3, 4, 5]]] as const) {
+    for (const want of ['call', 'tell']) assert.deepEqual(await reader({ reading: { want, to: 'c2' }, time: noon, back: JSON.stringify({ back: 'name', pieces }) }).read({ words }), { want: 'task', sure: 0.9, at }, words);
+  }
+  for (const words of ['Call Thomas. We meet at noon. No, wait, Mila.', 'We meet at noon. Call Thomas. No, wait, Mila.']) {
+    const read = await reader({ reading: { want: 'call', to: 'c2' }, time: noon, back: '{"back":"name","pieces":[1,2,3,4,5]}' }).read({ words });
+    assert.equal(read?.want, 'call', `${words} The time is that of something else.`);
+  }
+  for (const time of [undefined, 'noon', '{"clock":"at noon","kind":"other","at":"2026-12-24T12:00"}', '{"clock":"","kind":"own","at":""}']) {
+    assert.equal((await reader({ reading: { want: 'call', to: 'c2' }, time, back: '{"back":"name","pieces":[1,2,3,4]}' }).read({ words: 'Call Thomas at noon. No, wait, Mila.' }))?.want, 'call', String(time));
+  }
+});
+
 test('an order taken back: the pieces are numbered and quoted, and only an answer in the form changes the reading', () => {
   const words = 'Call Thomas. No, "wait",\nadd it to the basket.';
   assert.equal(backInput({ words }), 'The person said:\n1: "Call Thomas."\n2: "No,"\n3: "\\"wait\\","\n4: "add it to the basket."');
   const task = { want: 'add' as const, place: places[2], sure: 0.9 }, all = [{ at: 4, text: 'Call Thomas. ' }, { at: 3, text: 'No, ' }];
   assert.deepEqual(withBack(task, '{"back":"other","pieces":[1,2,9]}', { words }), { ...task, back: all }, 'something else is wanted: that stays, and no piece is made up');
   assert.deepEqual(withBack(task, '{"back":"name","pieces":[1,2]}', { words }), { want: 'call', sure: 0.9, back: all }, 'a task can not be called: whom is asked');
+  const tell = { want: 'tell' as const, place: places[0], sure: 0.97 };
+  assert.deepEqual(withBack(tell, '{"back":"name","pieces":[1,2,3]}', { words: 'Tell Thomas, no wait, Clara, the tiles come on Monday.' }), tell, 'a corrected message is no call');
+  assert.equal(withBack(tell, '{"back":"name","pieces":[1,2,3]}', { words: 'Call Thomas and tell him yes. No, Clara.' }).want, 'call');
   for (const answer of [undefined, '', 'null', '[]', '{"back":"none","pieces":[1]}', '{"back":"name"}', '{"back":"name","pieces":[]}', '{"back":"yes","pieces":[1]}']) assert.deepEqual(withBack(task, answer, { words }), task, String(answer));
 });
 
