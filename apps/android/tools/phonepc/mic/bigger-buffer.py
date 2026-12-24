@@ -9,7 +9,6 @@ WANTED = {b'ro.hardware.audio.tinyalsa.period_size_multiplier': b'8', b'ro.hardw
 VALUE = 92  # bytes a value takes; the property's full name follows it (bionic: struct prop_info)
 
 areas = subprocess.run([*adb, 'exec-out', 'su 0 tar -cf - -C /dev __properties__ 2>/dev/null'], capture_output=True, check=True).stdout
-done = 0
 with tarfile.open(fileobj=io.BytesIO(areas)) as tar:
     for member in tar:
         if not member.isfile():
@@ -23,5 +22,7 @@ with tarfile.open(fileobj=io.BytesIO(areas)) as tar:
             print(f'{name.decode()} = {old!r} in {member.name} at {at - VALUE}', flush=True)
             assert len(old) == 1 and old.isdigit(), 'not the place that was expected'
             subprocess.run([*adb, 'shell', f"su 0 sh -c 'printf {value.decode()} | dd of=/dev/{member.name} bs=1 seek={at - VALUE} conv=notrunc'"], check=True)
-            done += 1
-assert done == len(WANTED), f'{done} of {len(WANTED)} properties found'
+# Android keeps a second copy for older apps, so each lies in two places; what counts is what a reader gets now
+for name, value in WANTED.items():
+    now = subprocess.run([*adb, 'shell', f'getprop {name.decode()}'], capture_output=True, check=True).stdout.strip()
+    assert now == value, f'{name.decode()} is {now!r}, not {value!r}'
