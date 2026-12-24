@@ -18,6 +18,12 @@ const CLI = fileURLToPath(new URL('../../../src/runtime/cli.ts', import.meta.url
 const OWN = ['--attended', '--own', '--key-in', '--peer', 'self', '--name', 'S23 (Linux)', '--phone', 'dev_s23phoneapp'];
 type Line = Record<string, unknown>;
 
+/** 3.1.82 (24.12.2026): process.exit() can hang for ever in Node 24 (host/process-end.ts), so a start that ends early has to end by itself.
+ *  Here it says 99 instead of the code, but for the ordered stop at the end of stdin: there the app waits only so long. */
+const EARLY = ['--import', `data:text/javascript,${encodeURIComponent('process.exit = () => process.reallyExit(99);')}`];
+/** The same fault under the ordered stop: V8 compiles nothing beside the main thread, so the exit has nothing to wait for. */
+const ALONE = ['--no-concurrent-sparkplug', '--no-concurrent-recompilation'];
+
 function folder(t: TestContext, seeded = true): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-own-cli-'));
   if (seeded) writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ devices: { peerPort: 0 } })); // never the port of the Autark that may run here
@@ -30,7 +36,7 @@ function start(dir: string, flags: string[], lines: unknown[] = [], node: string
   const env = { ...process.env };
   delete env.WORKFORCE_TEST_DATA;
   delete env.AUTARK_JOIN;
-  const child = spawn(process.execPath, [...node, CLI, '--data', dir, '--port', '0', '--relay', 'off', '--fake', '--resources', dir, '--ui', dir, ...flags], { env, windowsHide: true, timeout: 100_000 });
+  const child = spawn(process.execPath, [...ALONE, ...node, CLI, '--data', dir, '--port', '0', '--relay', 'off', '--fake', '--resources', dir, '--ui', dir, ...flags], { env, windowsHide: true, timeout: 100_000 });
   let [out, err] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (text: string) => { out += text; });
   child.stderr.setEncoding('utf8').on('data', (text: string) => { err += text; });
@@ -95,7 +101,7 @@ test('the first start of a phone alone, everything written at once; the next sta
   assert.equal(await second.end(), 0);
 
   const other = randomBytes(32).toString('base64');
-  const third = start(dir, OWN, [{ key: other }, { phone }]);
+  const third = start(dir, OWN, [{ key: other }, { phone }], EARLY);
   assert.equal(await third.exit(), 1);
   assert.equal(third.out(), '', 'no company with a key that does not open it');
   assert.match(third.err(), /runtime failed to start: /);
@@ -201,10 +207,10 @@ test("the phone's networks from its app: they may stand right behind the key, a 
 
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {
   const dir = folder(t, false);
-  const silent = start(dir, OWN);
+  const silent = start(dir, OWN, [], EARLY);
   assert.equal(await silent.end(), 3);
   assert.match(silent.err(), /runtime not started: stdin ended before the key came\./);
-  const wrong = start(dir, OWN, [{ key: 'bm90LWEta2V5LW9mLTMy' }, { phone: {} }]);
+  const wrong = start(dir, OWN, [{ key: 'bm90LWEta2V5LW9mLTMy' }, { phone: {} }], EARLY);
   assert.equal(await wrong.exit(), 3);
   assert.match(wrong.err(), /the first line held no key of 32 bytes/);
   assert.ok(!wrong.err().includes('bm90LWEt'));
@@ -213,7 +219,7 @@ test('no key, no start: nothing is opened, the exit says 3, and what stood there
   const key = randomBytes(32).toString('base64');
   writeFileSync(path.join(dir, 'runtime.key'), randomBytes(32).toString('base64'));
   const kept = readFileSync(path.join(dir, 'runtime.key'), 'utf8');
-  const other = start(dir, OWN, [{ key }]);
+  const other = start(dir, OWN, [{ key }], EARLY);
   assert.equal(await other.exit(), 1);
   assert.match(other.err(), /stored with another key than the one handed in/);
   assert.ok(!other.err().includes(key) && !other.err().includes(kept));
@@ -223,7 +229,7 @@ test('no key, no start: nothing is opened, the exit says 3, and what stood there
 test('--own and --key-in need an app at the other end', { timeout: 60_000 }, async (t) => {
   const dir = folder(t, false);
   for (const flag of ['--own', '--key-in']) {
-    const alone = start(dir, [flag]);
+    const alone = start(dir, [flag], [], EARLY);
     assert.equal(await alone.exit(), 2);
     assert.match(alone.err(), new RegExp(`${flag} needs --attended`));
   }
