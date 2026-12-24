@@ -197,8 +197,12 @@ public final class TodoTest {
         check(button.split("\\.cancel\\(\\)", -1).length > 1 && !part(button, "void close() {", "\n    }\n").contains("take.cancel"));
         // the take goes only after the draft (or the outbox) has its words and its recordings
         String dictated = part(button, "private void dictated(", "\n    }\n");
-        check(dictated.contains("attach(take.kept());") && dictated.indexOf("attach(take.kept());") < dictated.indexOf("afterDraft(take::taken);")
-                && dictated.indexOf("afterDraft(take::taken);") > dictated.lastIndexOf("setText(put.text, put.start);"));
+        String order = part(dictated, "if (order != null) {", "\n        }");
+        check(order.contains("putWords(order.text);") && order.indexOf("putWords(order.text);") < order.indexOf("afterDraft(take::taken);"));
+        String plain = dictated.substring(dictated.indexOf("if (!text.isEmpty()) putWords(text);"));
+        check(plain.indexOf("putWords(text);") < plain.indexOf("attach(take.kept());")
+                && plain.indexOf("attach(take.kept());") < plain.indexOf("afterDraft(take::taken);"));
+        check(part(button, "private void putWords(", "\n    }\n").contains("setText(put.text, put.start);"));
         // a start clears what was half written before anything records, then brings the left takes and recordings into the draft
         String start = part(button, "void start() {", "\n    }\n");
         check(start.contains("sound.clean();") && start.indexOf("sound.clean();") < start.indexOf("recoverTakes();"));
@@ -434,8 +438,8 @@ public final class TodoTest {
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        // A panel that goes takes its typing with it, and is no longer the one the spoken words opened (wakePanel).
-        check(button.contains("if (next != Look.PANEL) {\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
+        // A panel that goes takes its typing with it, holds no spoken draft (micDraft), and is no longer the one the spoken words opened (wakePanel).
+        check(button.contains("if (next != Look.PANEL) {\n            micDraft = null;\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
