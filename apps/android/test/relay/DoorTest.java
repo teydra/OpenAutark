@@ -1,0 +1,366 @@
+// Owns: the way from the tunnel to another phone that holds Autark (24.12.2026, Door) on a host JVM, over real sockets: a pretend
+// meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
+// linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
+// it; what an answer may name; the small tunnel kept from the page until the answer is in; who is never asked; and a device with
+// addresses, for which nothing changed.
+// Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
+package com.teydralab.autark.android.relay;
+
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+public final class DoorTest {
+    /** What must come within this, on a loaded machine too. */
+    private static final long MUST_MS = 15_000;
+    private static final Supplier<List<int[]>> WIFI = () -> net("127.0.0.1", 24), OTHER_WIFI = () -> net("127.0.0.1", 16), NONE = Collections::emptyList;
+    private static int assertions;
+
+    public static void main(String[] args) throws Exception {
+        long[] steps = DirectAgain.steps;
+        long answer = Door.answerMs, calm = Door.calmMs;
+        Supplier<List<int[]>> nets = Door.nets;
+        DirectAgain.steps = new long[] { 150, 150, 150, 150 }; // the real ones are 30 s … 5 min
+        try {
+            whatMayBeDialed();
+            for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
+                    DoorTest::silentRuntime, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks, DoorTest::smallTunnelSilent, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
+                Door.answerMs = answer;
+                Door.calmMs = calm;
+                Door.nets = WIFI;
+                Route.forget();
+                one.run();
+            }
+        } finally { DirectAgain.steps = steps; Door.answerMs = answer; Door.calmMs = calm; Door.nets = nets; }
+        System.out.println(assertions + " door assertions passed.");
+    }
+
+    private interface Case { void run() throws Exception; }
+
+    /** Plain http, an IPv4 address inside a network asked with, a port and nothing more; at most four; the networks each once. */
+    private static void whatMayBeDialed() {
+        List<int[]> asked = net("192.168.1.23", 24);
+        List<Object> all = Arrays.<Object>asList("http://192.168.1.7:41234", "http://192.168.1.7:41234", "http://192.168.2.7:41234", "https://192.168.1.7:41234", "http://192.168.1.7", "http://192.168.1.7:0",
+                "http://192.168.1.7:41234/x", "http://192.168.1.7:41234?to=1", "http://me@192.168.1.7:41234", "http://192.168.001.7:41234", "http://phone:41234", "http://[fe80::1]:41234", "http://127.0.0.1:41234",
+                "ws://192.168.1.7:41234", "http://192.168.1.7:99999", "192.168.1.7:41234", 7, null, "http://192.168.1.8:41234");
+        check(Door.addresses(Json.map("addresses", all), asked).equals(Arrays.asList("http://192.168.1.7:41234", "http://192.168.1.8:41234")), "only what the question asked for: " + Door.addresses(Json.map("addresses", all), asked));
+        List<Object> many = new ArrayList<>();
+        for (int i = 1; i <= 9; i++) many.add("http://192.168.1." + i + ":41234");
+        check(Door.addresses(Json.map("addresses", many), asked).equals(many.subList(0, 4)), "at most four addresses are dialed");
+        check(Door.addresses(Json.map("ok", true), asked).isEmpty() && Door.addresses(null, asked).isEmpty() && Door.addresses(Json.map("addresses", "http://192.168.1.7:1"), asked).isEmpty(), "an answer of another shape names nothing");
+        List<int[]> own = new ArrayList<>(net("192.168.1.23", 24));
+        own.addAll(net("10.0.7.9", 20));
+        own.addAll(net("192.168.1.24", 24));
+        own.addAll(net("10.0.7.9", 0));
+        check(Door.names(own).equals(Arrays.asList("10.0.0.0/20", "192.168.1.0/24")), "the networks as the question names them: " + Door.names(own));
+        check(Door.names(NONE.get()).isEmpty(), "no network, no name");
+        for (String name : new String[] { "wlan0", "wlan1", "swlan0", "ap0", "softap0", "eth0", "ap_br_wlan2" }) check(Door.ownNet(name), name + " is a network of this phone's own");
+        for (String name : new String[] { "rmnet0", "rmnet_data1", "ccmni0", "tun0", "lo", "dummy0", "p2p-wlan0-0", "v4-rmnet_data0", "wlan" }) check(!Door.ownNet(name), name + " is none");
+    }
+
+    /** One question as the tunnel stands; its answer is dialed, the page moves without hearing of it, the tunnel closes; no address stays or is logged. */
+    private static void askedOnceAndLinked() throws Exception {
+        try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(t::direct), "the page moved to the port that was opened: " + t.said);
+            check(until(() -> t.meeting.closed.get() == 1), "the tunnel closed after it");
+            Thread.sleep(600); // four steps: a second question would be here by now
+            check(t.questions() == 1, "asked once: " + t.asked);
+            check(t.asked.get(0).get("params").equals(Json.map("nets", Collections.singletonList("127.0.0.0/24"))), "with this phone's own networks: " + t.asked.get(0));
+            check(((Number) t.asked.get(0).get("id")).longValue() < 0, "as one of the app's own calls: " + t.asked.get(0));
+            check(t.states.equals(Arrays.asList("false", "true")), "the page heard nothing of it, no reload: " + t.states);
+            check(port.dialed.get() == 1 && t.meeting.tunnels.get() == 1, "one link and one tunnel: " + port.dialed + ", " + t.meeting.tunnels);
+            check(!String.join("\n", t.said).contains(":" + port.port()), "the address is in no line of the log: " + t.said);
+            check(!t.connection.paired().pcsJson().toString().contains(String.valueOf(port.port())), "nor with the pairing");
+        }
+    }
+
+    /** A direct link that ends: the tunnel comes back and is asked again – not at once when the link was short. */
+    private static void linkEndsAndComesBack() throws Exception {
+        DirectAgain.steps = new long[] { 2_500, 150, 150, 150 };
+        try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+            Door.calmMs = 60_000;
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(t::direct), "linked");
+            port.drop();
+            check(until(() -> t.meeting.tunnels.get() == 2 && t.connection.used() != null && !t.connection.used().direct()), "the tunnel is back");
+            Thread.sleep(800);
+            check(t.questions() == 1, "a link that ended after a moment is not asked for at once: the page would move back and forth");
+            check(until(() -> t.questions() == 2) && until(t::direct), "on the next step it is asked for, and linked");
+            Door.calmMs = 0; // as after a link that held
+            port.drop();
+            long before = System.currentTimeMillis();
+            check(until(() -> t.meeting.tunnels.get() == 3) && until(() -> t.questions() == 3), "a new tunnel after a link that held is asked at once");
+            check(until(t::direct), "and linked again (" + (System.currentTimeMillis() - before) + " ms)");
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
+
+    /** Empty answers: the page stays on the tunnel, three questions and no more – until the networks change or a new tunnel stands. */
+    private static void emptyAnswerStops() throws Exception {
+        try (Try t = new Try()) {
+            t.answer = call -> Json.map("result", Json.map("addresses", new ArrayList<>(), "forMs", 0));
+            t.start();
+            check(until(() -> t.questions() == 3), "it asks again on the steps");
+            Thread.sleep(1_000);
+            t.connection.check();
+            Thread.sleep(500);
+            check(t.questions() == 3, "three questions in the same networks, then none, a resume included: " + t.questions());
+            check(t.tunnelled() && t.states.equals(Arrays.asList("false", "true")) && t.meeting.tunnels.get() == 1, "the page stays on its tunnel and hears nothing: " + t.states);
+            Door.nets = OTHER_WIFI;
+            check(until(() -> t.questions() == 6), "other networks: asked again");
+            check(t.asked.get(5).get("params").equals(Json.map("nets", Collections.singletonList("127.0.0.0/16"))), "with the new ones: " + t.asked.get(5));
+            Thread.sleep(700);
+            check(t.questions() == 6, "and three times there too: " + t.questions());
+            t.meeting.offline(t.pc);
+            t.meeting.online(t.pc);
+            check(until(() -> t.questions() == 9), "a new tunnel: asked again");
+            Thread.sleep(700);
+            check(t.questions() == 9, "three times on it: " + t.questions());
+        }
+    }
+
+    /** An older runtime does not know the question: it hears it once per tunnel. */
+    private static void olderRuntime() throws Exception {
+        try (Try t = new Try()) {
+            t.answer = call -> Json.map("error", Json.map("code", "not_found", "message", "Unknown method."));
+            t.start();
+            check(until(() -> t.questions() == 1), "asked");
+            Thread.sleep(700);
+            Door.nets = OTHER_WIFI;
+            t.connection.check();
+            Thread.sleep(700);
+            check(t.questions() == 1 && t.tunnelled(), "not again on this tunnel, whatever changes: " + t.questions());
+            t.meeting.offline(t.pc);
+            t.meeting.online(t.pc);
+            check(until(() -> t.questions() == 2), "a new tunnel may lead to a newer one");
+        }
+    }
+
+    /** An address outside the networks asked with is not dialed, although something listens there. */
+    private static void outsideIsNotDialed() throws Exception {
+        AtomicInteger came = new AtomicInteger();
+        try (Try t = new Try(); ServerSocket outside = new ServerSocket(0, 5, InetAddress.getByName("127.0.1.1"))) {
+            Thread listener = new Thread(() -> { try { for (;;) { Socket one = outside.accept(); came.incrementAndGet(); one.close(); } } catch (java.io.IOException over) { /* the test ends */ } }, "outside");
+            listener.setDaemon(true);
+            listener.start();
+            t.answer = call -> Json.map("result", Json.map("addresses", Collections.singletonList("http://127.0.1.1:" + outside.getLocalPort()), "forMs", 20_000));
+            t.start();
+            check(until(() -> t.questions() == 3), "asked");
+            Thread.sleep(500);
+            check(came.get() == 0 && t.tunnelled(), "nothing was dialed there: " + came);
+            Door.nets = OTHER_WIFI;
+            check(until(() -> came.get() > 0), "the same address inside a network asked with is dialed");
+        }
+    }
+
+    /** No answer at all: the page has the tunnel at once, the connection goes on, and a late answer still links. */
+    private static void silentRuntime() throws Exception {
+        DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
+        Door.answerMs = 60_000;
+        FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
+        try (Try t = new Try(second); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.answer = call -> null;
+            t.start();
+            check(until(() -> t.questions() == 1 && t.up()), "the page is up and the question is out");
+            check(t.tunnelled(), "on the tunnel");
+            long before = System.currentTimeMillis();
+            t.meeting.online(second);
+            check(until(() -> second.channels.get() == 1), "another device gets its channel while the answer is out");
+            long took = System.currentTimeMillis() - before;
+            check(took < 5_000, "the connection's thread does not wait for it (" + took + " ms)");
+            Map<String, Object> late = opened(port.port());
+            late.put("id", t.asked.get(0).get("id"));
+            t.pc.say.accept(late);
+            check(until(t::direct), "a late answer still links");
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
+
+    /** The server's small tunnel: question and answer are through before the page gets it. */
+    private static void smallTunnelAsksFirst() throws Exception {
+        try (Try t = new Try()) {
+            t.meeting.small = true;
+            boolean[] upBefore = { false };
+            t.answer = call -> {
+                sleep(700);
+                upBefore[0] |= t.questions() == 1 && t.up();
+                return Json.map("result", Json.map("addresses", new ArrayList<>()));
+            };
+            t.start();
+            check(until(t::up), "with an empty answer the page gets the small tunnel");
+            check(until(() -> t.pageCalls.size() == 1), "and uses it");
+            check(!upBefore[0], "the page waited until the answer was in");
+            check("direct.open".equals(t.order.get(0)), "the question was the first call on it: " + t.order);
+            check(t.meeting.tunnels.get() == 1 && t.states.equals(Arrays.asList("false", "true")), "one tunnel, the page heard one start: " + t.states);
+        }
+    }
+
+    /** The small tunnel with an address in the answer: the page starts on the direct link and never touches the tunnel. */
+    private static void smallTunnelLinks() throws Exception {
+        try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.meeting.small = true;
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(t::direct), "the page starts on the direct link");
+            check(until(() -> t.meeting.closed.get() == 1), "the small tunnel closed");
+            Thread.sleep(500);
+            check(t.order.equals(Collections.singletonList("direct.open")), "it carried the question alone: " + t.order);
+            check(t.states.equals(Arrays.asList("false", "true")) && t.meeting.tunnels.get() == 1, "one start for the page: " + t.states);
+        }
+    }
+
+    /** The small tunnel to a silent runtime: the page gets it when the time for the answer is over; one whose tunnel ends meanwhile gets a new one. */
+    private static void smallTunnelSilent() throws Exception {
+        Door.answerMs = 1_500;
+        try (Try t = new Try()) {
+            t.meeting.small = true;
+            t.answer = call -> null;
+            t.start();
+            check(until(() -> t.questions() == 1), "asked");
+            long asked = System.currentTimeMillis();
+            check(!t.up(), "the page waits");
+            check(until(t::up) && t.tunnelled(), "a silent runtime does not keep the page waiting");
+            long took = System.currentTimeMillis() - asked;
+            check(took > 700 && took < 6_000, "it waited the time of an answer, no longer (" + took + " ms)");
+        }
+        Door.answerMs = 60_000;
+        try (Try t = new Try()) {
+            t.meeting.small = true;
+            t.answer = call -> t.questions() == 1 ? null : Json.map("result", Json.map("addresses", new ArrayList<>()));
+            t.start();
+            check(until(() -> t.questions() == 1), "asked");
+            t.meeting.offline(t.pc);
+            t.meeting.online(t.pc);
+            check(until(() -> t.meeting.tunnels.get() == 2) && until(t::up), "a kept tunnel that ended is opened again, and the page comes up");
+        }
+    }
+
+    /** Never without a network of this phone's own, never the runtime that belongs on this phone, never for a leave (LeaveTeller). */
+    private static void whoIsNeverAsked() throws Exception {
+        Door.nets = NONE;
+        try (Try t = new Try()) {
+            t.answer = call -> Json.map("result", Json.map("addresses", new ArrayList<>()));
+            t.start();
+            check(until(t::up), "up");
+            Thread.sleep(600);
+            check(t.questions() == 0, "on mobile data alone nothing is asked");
+            Door.nets = WIFI;
+            check(until(() -> t.questions() > 0), "with a Wi-Fi it is");
+        }
+        try (Try t = new Try()) {
+            OnThisPhone.stopped(t.pc.fp, "It does not run.");
+            t.start();
+            check(until(t::up), "up");
+            Thread.sleep(600);
+            check(t.questions() == 0, "the runtime that belongs on this phone is not asked: " + t.asked);
+        } finally { OnThisPhone.gone(); }
+        try (Try t = new Try()) {
+            long end = System.currentTimeMillis() + 3_000;
+            LeaveTeller.look(t.paired, MUST_MS, 600, () -> System.currentTimeMillis() < end, answer -> {}, line -> {});
+            check(t.pc.channels.get() == 1 && t.questions() == 0, "a link that only looks for a leave asks nothing: " + t.pc.channels + ", " + t.asked);
+        }
+    }
+
+    /** A device with addresses: tried there on the steps as before, never asked for a port – also while none of them answers. */
+    private static void withAddressesAsBefore() throws Exception {
+        int free;
+        try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { free = probe.getLocalPort(); }
+        try (Try t = new Try("http://127.0.0.1:" + free)) {
+            t.start();
+            check(until(t::up) && t.tunnelled(), "its address does not answer: the page takes the tunnel");
+            Thread.sleep(800);
+            check(t.tunnelled(), "and stays there");
+            try (FakePeer back = new FakePeer(t.pc.seed, free)) {
+                check(until(t::direct), "the address answers again: the page moves on its steps");
+                check(until(() -> t.meeting.closed.get() == 1), "and the tunnel closes");
+                check(back.dialed.get() == 1 && t.states.equals(Arrays.asList("false", "true")), "without a word to the page: " + t.states);
+            }
+            check(t.questions() == 0, "it was never asked for a port: " + t.asked);
+        }
+    }
+
+    // ------------------------------------------------------------------ the pieces
+
+    /** One phone with a page, a meeting server and a device behind it; the page makes one call each time its link comes up. */
+    private static final class Try implements AutoCloseable {
+        final FakeMeeting meeting = new FakeMeeting();
+        final FakeMeeting.Pc pc = new FakeMeeting.Pc(Crypto.newSeed());
+        final List<String> said = Collections.synchronizedList(new ArrayList<>()), states = Collections.synchronizedList(new ArrayList<>()), order = Collections.synchronizedList(new ArrayList<>());
+        final List<Map<String, Object>> asked = Collections.synchronizedList(new ArrayList<>()), pageCalls = Collections.synchronizedList(new ArrayList<>());
+        final PhoneConnection.Paired paired;
+        final PhoneConnection connection;
+        volatile Function<Map<String, Object>, Map<String, Object>> answer = call -> Json.map("result", Json.map("addresses", new ArrayList<>()));
+
+        Try(String... addresses) throws Exception { this(null, addresses); }
+
+        Try(FakeMeeting.Pc second, String... addresses) throws Exception {
+            pc.answers = call -> {
+                String method = String.valueOf(call.get("method"));
+                order.add(method);
+                if ("page.call".equals(method)) pageCalls.add(call);
+                if (!Door.METHOD.equals(method)) return Json.map("result", Json.map("ok", true));
+                asked.add(call);
+                return answer.apply(call);
+            };
+            meeting.online(pc);
+            List<PhoneConnection.Pc> pcs = new ArrayList<>();
+            pcs.add(new PhoneConnection.Pc(pc.fp, pc.pub, "Phone A", "dev_a", Arrays.asList(addresses)));
+            if (second != null) pcs.add(second.pinned());
+            paired = new PhoneConnection.Paired(meeting.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs);
+            connection = new PhoneConnection(paired, new PhoneConnection.Status() {
+                @Override public void changed(String text, boolean connected) { said.add(connected + " " + text); }
+                @Override public void log(String line) { said.add(line); }
+            });
+            PageLink link = connection.pageLink();
+            link.attach(new PageLink.Page() {
+                @Override public void frame(Map<String, Object> frame) {}
+                @Override public void state(boolean up, String name) {
+                    states.add(String.valueOf(up));
+                    if (up) link.fromPage(Json.map("id", 1, "method", "page.call", "params", Json.map()));
+                }
+            });
+        }
+
+        void start() { connection.start(); }
+
+        int questions() { return asked.size(); }
+
+        boolean up() { return states.contains("true"); }
+
+        boolean direct() { PeerChannel used = connection.used(); return used != null && used.direct(); }
+
+        boolean tunnelled() { PeerChannel used = connection.used(); return used != null && !used.direct() && !used.isClosed(); }
+
+        @Override public void close() throws java.io.IOException { connection.stop(); meeting.close(); }
+    }
+
+    private static Map<String, Object> opened(int port) { return Json.map("result", Json.map("addresses", Collections.singletonList("http://127.0.0.1:" + port), "forMs", 20_000)); }
+
+    private static List<int[]> net(String ip, int prefix) { return Collections.singletonList(new int[] { DirectPipe.ipv4("http://" + ip + ":1"), prefix }); }
+
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException over) { Thread.currentThread().interrupt(); } }
+
+    private static boolean until(BooleanSupplier done) throws InterruptedException {
+        long end = System.currentTimeMillis() + MUST_MS;
+        while (!done.getAsBoolean()) {
+            if (System.currentTimeMillis() > end) return false;
+            Thread.sleep(15);
+        }
+        return true;
+    }
+
+    private static void check(boolean condition, String what) {
+        assertions++;
+        if (!condition) throw new AssertionError(what);
+    }
+}

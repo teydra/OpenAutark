@@ -43,6 +43,8 @@ final class FakeMeeting implements AutoCloseable {
         volatile boolean turnsAway;
         /** The phones' calls (`id` and `method`) and their other frames. */
         final LinkedBlockingQueue<Map<String, Object>> calls = new LinkedBlockingQueue<>(), frames = new LinkedBlockingQueue<>();
+        /** Says a frame on the channel that stood last, on its own (a late answer). */
+        volatile java.util.function.Consumer<Map<String, Object>> say = frame -> {};
         /** Channels that stood, and handshakes it ended. */
         final AtomicInteger channels = new AtomicInteger(), turned = new AtomicInteger();
 
@@ -61,6 +63,10 @@ final class FakeMeeting implements AutoCloseable {
     final ServerSocket server;
     /** Registrations so far, and how often one ended another of the same key. */
     final AtomicInteger registered = new AtomicInteger(), replaced = new AtomicInteger();
+    /** Tunnels opened, and those a phone closed. */
+    final AtomicInteger tunnels = new AtomicInteger(), closed = new AtomicInteger();
+    /** The daily total is spent: each tunnel opened from now on is the small one. */
+    volatile boolean small;
     private final List<Pc> pcs = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, Phone> phones = new ConcurrentHashMap<>();
     private final AtomicInteger tids = new AtomicInteger();
@@ -152,7 +158,7 @@ final class FakeMeeting implements AutoCloseable {
                 for (Pc pc : new ArrayList<>(pcs)) online.add(pc.entry());
                 say(Json.map("t", "ready", "online", online));
             } else if ("open".equals(frame.get("t"))) open(frame);
-            else if ("close".equals(frame.get("t"))) { int tid = (int) Json.num(frame, "tid", -1); owners.remove(tid); Tunnel tunnel = tunnels.remove(tid); if (tunnel != null) tunnel.ended(); }
+            else if ("close".equals(frame.get("t"))) { closed.incrementAndGet(); int tid = (int) Json.num(frame, "tid", -1); owners.remove(tid); Tunnel tunnel = tunnels.remove(tid); if (tunnel != null) tunnel.ended(); }
         }
 
         private void open(Map<String, Object> frame) {
@@ -169,7 +175,10 @@ final class FakeMeeting implements AutoCloseable {
             tunnel.listen(new Channel(pc, tunnel));
             tunnels.put(tid, tunnel);
             owners.put(tid, pc);
-            say(Json.map("t", "opened", "ref", frame.get("ref"), "tid", tid));
+            FakeMeeting.this.tunnels.incrementAndGet();
+            Map<String, Object> opened = Json.map("t", "opened", "ref", frame.get("ref"), "tid", tid);
+            if (small) opened.put("held", "quota");
+            say(opened);
         }
     }
 
@@ -205,6 +214,7 @@ final class FakeMeeting implements AutoCloseable {
 
         private void auth(Map<String, Object> auth) {
             if (!Crypto.verify(phone, Crypto.concat(Crypto.utf8("client"), hash), Crypto.fromB64url(Json.str(auth, "sig")))) { tunnel.close(); return; }
+            pc.say = this::say;
             pc.channels.incrementAndGet();
             if (pc.says != null) say(pc.says);
         }

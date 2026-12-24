@@ -117,6 +117,9 @@ public final class PeerChannel implements Pipe.Listener {
     /** True while this channel runs straight to the PC (not through the meeting server). */
     public boolean direct() { return tunnel.direct(); }
 
+    /** True while it runs over the small tunnel (Pipe.small). */
+    boolean small() { return tunnel.small(); }
+
     /** A direct pipe pings now and ends when nothing answers (a tunnel's server link is probed by RelayLink). */
     public void probe() { tunnel.probe(); }
 

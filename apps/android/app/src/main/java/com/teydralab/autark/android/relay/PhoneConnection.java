@@ -184,6 +184,9 @@ public final class PhoneConnection {
     private final DirectAgain directAgain = new DirectAgain();
     /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
     private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
+    /** 24.12.2026: a device without an address (another phone that holds Autark) is asked over the tunnel for a port, and that is dialed. */
+    private final Door door = new Door(pageLink::appCallOn, (fp, addresses) -> openChannel(fp, true, addresses), this::nudge);
+    private volatile boolean errand;
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
     private volatile Runnable linked;
@@ -235,8 +238,13 @@ public final class PhoneConnection {
         OnThisPhone.quiet(here);
         nudge();
         endLink(); // first: it ends the tunnels too and never waits for a stuck send (UI thread)
-        for (PeerChannel open : links.all()) open.close();
+        closeChannels();
         closeEntrance();
+    }
+
+    private void closeChannels() {
+        for (PeerChannel open : links.all()) open.close();
+        for (PeerChannel open : door.kept().values()) open.close();
     }
 
     /** Frees the local entrance's port now (a loopback listener: no network write, fine on Android's main thread). */
@@ -348,6 +356,9 @@ public final class PhoneConnection {
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
 
+    /** This connection only brings a leave or looks for one (LeaveTeller): no page rides it, so no port is asked for. Before start(). */
+    void errand() { errand = true; }
+
     /** PCs of other companies that a connection borrowing this link may reach (before start()); this one never dials them. */
     public void guests(List<Pc> pcs) { guests = pcs; }
 
@@ -414,9 +425,10 @@ public final class PhoneConnection {
                 RelayLink current = link;
                 List<String> order = order();
                 for (PeerChannel gone : links.prune(order)) gone.close();
+                keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
                 String failure = null;
-                for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
+                for (String fp : links.toOpen(order, one -> current.online(one) && !door.keeps(one), System.currentTimeMillis())) {
                     if (stopped) break;
                     if (links.used() == null) say("Connecting to " + nameOf(fp) + "…", false);
                     try { openChannel(fp, false); }
@@ -436,7 +448,7 @@ public final class PhoneConnection {
                 if (asking != null) asking.turn(System.currentTimeMillis());
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
-                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now));
+                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(now), door.waitMs(now)));
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
@@ -445,7 +457,7 @@ public final class PhoneConnection {
                 pause(backoff(attempt++, front));
             }
         }
-        for (PeerChannel open : links.all()) open.close(); // stop() may have come while a link or channel was being made: what I made last ends here
+        closeChannels(); // stop() may have come while a link or channel was being made: what I made last ends here
         endLink();
     }
 
@@ -589,15 +601,44 @@ public final class PhoneConnection {
     }
 
     /** 08.12.2026: while the page rides the tunnel to a PC with addresses, it is tried directly on DirectAgain's steps –
-     *  not only after a resume or a network change. */
+     *  not only after a resume or a network change. One without an address is asked for a port on the same steps (Door). */
     private void upgrade(List<String> order, RelayLink current) {
         PeerChannel used = links.used();
-        if (used == null || used.direct() || addressesOf(links.usedPc()).isEmpty()) { directAgain.reset(); return; }
+        String fp = links.usedPc();
+        boolean asks = used != null && asks(fp);
+        if (used == null || used.direct() || (!asks && addressesOf(fp).isEmpty())) { directAgain.reset(); return; }
         long now = System.currentTimeMillis();
         directAgain.onTunnel(now);
-        if (!directAgain.begin(now)) return;
+        boolean due = directAgain.begin(now);
+        if (asks) {
+            if (due) directAgain.failed(now); // the answer comes later: the next step counts from the question
+            if (!door.link(fp, used, due)) return;
+            settle(order, current, null); // as in tryDirect: the page's frames move first, then the tunnel closes
+            used.close();
+            directAgain.reset();
+            return;
+        }
+        if (!due) return;
         if (tryDirect(order, current)) directAgain.reset();
         else directAgain.failed(System.currentTimeMillis());
+    }
+
+    /** Only a pinned device without any address is asked for a port, and never the one that belongs on this phone. */
+    private boolean asks(String fp) { return !errand && pinned(fp) && !OnThisPhone.belongs(fp) && addressesOf(fp).isEmpty(); }
+
+    /** The small tunnels Door keeps from the page while its question is out: a direct channel takes the place of one, or the page gets it after all. */
+    private void keptBack(List<String> order) {
+        for (Map.Entry<String, PeerChannel> one : door.kept().entrySet()) {
+            String fp = one.getKey();
+            PeerChannel tunnel = one.getValue();
+            if (!order.contains(fp)) { door.release(fp); tunnel.close(); continue; } // let go meanwhile
+            boolean linked = door.link(fp, tunnel, false);
+            if (!linked && !tunnel.isClosed() && door.waiting(tunnel)) continue;
+            door.release(fp);
+            if (linked || links.live(fp)) tunnel.close();
+            else if (tunnel.isClosed()) links.failed(fp, System.currentTimeMillis(), front);
+            else take(fp, tunnel);
+        }
     }
 
     /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place: the
@@ -654,7 +695,9 @@ public final class PhoneConnection {
     }
 
     /** A channel to `fp`: straight to one of its addresses when one answers, else (unless `directOnly`) through the tunnel. */
-    private void openChannel(String fp, boolean directOnly) throws IOException {
+    private void openChannel(String fp, boolean directOnly) throws IOException { openChannel(fp, directOnly, addressesOf(fp)); }
+
+    private void openChannel(String fp, boolean directOnly, List<String> addresses) throws IOException {
         byte[] pcPub = keyOf(fp);
         if (pcPub == null) throw new IOException("That PC is not one of yours.");
         RelayLink relay = link;
@@ -697,7 +740,6 @@ public final class PhoneConnection {
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
         PeerChannel next;
         try {
-            List<String> addresses = addressesOf(fp);
             next = Route.open(DirectPipe.openers(addresses, fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses)),
                     directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
                     (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
@@ -707,6 +749,12 @@ public final class PhoneConnection {
         } finally { known.countDown(); }
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
+        if (next.small() && links.used() == null && asks(fp) && door.keep(fp, next)) return; // the page would use it up: the question goes first (keptBack)
+        take(fp, next);
+    }
+
+    /** The channel serves from now on; what it asks for itself follows. */
+    private void take(String fp, PeerChannel next) {
         adopt(fp, next);
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null || enrolled == null); // nobody to store the answer (LeaveTeller): the company's own link asks
@@ -746,7 +794,7 @@ public final class PhoneConnection {
 
     private void pause(long ms) {
         synchronized (lock) {
-            if (!wake && !stopped) try { lock.wait(ms); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+            if (!wake && !stopped) try { lock.wait(Math.max(1, ms)); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
             wake = false;
         }
     }

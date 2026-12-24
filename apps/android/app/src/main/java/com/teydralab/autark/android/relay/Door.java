@@ -1,0 +1,218 @@
+// 24.12.2026: a person may own only two phones. The one that holds Autark opens no port, so the other had only the way over the
+// meeting server. Now it asks: `direct.open` with this phone's own networks, over the tunnel; the other opens one port there for
+// a moment and names it, and this phone dials it. Whatever goes wrong, the page stays on the tunnel and hears nothing of it.
+// Owns: that question on a tunnel to a device without an address – once when the tunnel stands, then on DirectAgain's steps,
+// at most TRIES times in the same networks (a hotel Wi-Fi that keeps its guests apart would see a port every 5 minutes) –,
+// which of the answered addresses may be dialed, and the small tunnel (Pipe.small) kept from the page until the answer is in.
+// Never: holds the connection's thread for an answer (it comes on the channel's own thread and wakes the loop), decides trust
+// (the pinned handshake does), or keeps, sends on or logs an address: they live in memory, for one dial.
+package com.teydralab.autark.android.relay;
+
+import java.io.IOException;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.WeakHashMap;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+final class Door {
+    /** One of the app's own calls on this channel (PageLink.appCallOn). */
+    interface Calls { void call(PeerChannel on, String method, Map<String, Object> params, PageLink.Answer answer); }
+
+    /** Dials the device at these addresses only; throws when no channel stands afterwards. */
+    interface Dial { void to(String fp, List<String> addresses) throws IOException; }
+
+    static final String METHOD = "direct.open";
+    /** Questions without a link in the same networks, empty answers and silence included; then only other networks or a new tunnel ask again. */
+    static final int TRIES = 3;
+    /** Addresses of one answer that are dialed. */
+    static final int MAX_ADDRESSES = 4;
+    /** The other phone's port is open at most this long, whatever the answer says. */
+    static final long OPEN_MS = 20_000;
+    /** How long an answer is waited for (host tests shorten it): the other phone reads its networks first, which may take a second. */
+    static volatile long answerMs = 5_000;
+    /** A link that ended sooner than this is asked for on the steps, not at once: a Wi-Fi that drops each link must not move the page back and forth. */
+    static volatile long calmMs = 60_000;
+    /** Wi-Fi, a hotspot of this phone (also Android's bridge over two bands) and cable. The mobile radio (rmnet…) can show a private address too; a name not known here opens nothing. */
+    private static final Pattern OWN = Pattern.compile("(ap_br_)?(wlan|swlan|ap|softap|eth)\\d+");
+
+    /** This phone's own networks now ({address, prefix length}); host tests name theirs. */
+    static volatile Supplier<List<int[]>> nets = Door::ownNets;
+
+    /** What was asked on one tunnel channel and what came back. */
+    private static final class Asked {
+        /** The question of a new tunnel is still to be asked. */
+        boolean first;
+        /** This runtime does not know the question (an older Autark). */
+        boolean unknown;
+        List<String> nets = Collections.emptyList();
+        int tries;
+        /** The number of the last question: an answer to an earlier one is passed over. */
+        int question;
+        /** Its answer is waited for until then; 0: it came, or nothing was asked. */
+        long until;
+        List<String> open = Collections.emptyList();
+        long openUntil;
+    }
+
+    private final Calls calls;
+    private final Dial dial;
+    private final Runnable wake;
+
+    private final Map<PeerChannel, Asked> asked = new WeakHashMap<>();
+    /** The small tunnels the page does not have yet, by device. */
+    private final Map<String, PeerChannel> kept = new LinkedHashMap<>();
+    private long linkedAt;
+
+    /** `wake`: the loop looks again (an answer came). */
+    Door(Calls calls, Dial dial, Runnable wake) { this.calls = calls; this.dial = dial; this.wake = wake; }
+
+    private Asked of(PeerChannel on) {
+        Asked state = asked.get(on);
+        if (state == null) {
+            asked.put(on, state = new Asked());
+            state.first = linkedAt == 0 || System.currentTimeMillis() - linkedAt >= calmMs;
+        }
+        return state;
+    }
+
+    /** One look at the tunnel `on` to `fp`: dials what was answered, or asks when it is time (a new tunnel, or `due`: a step of
+     *  DirectAgain). True when a direct channel stands now. */
+    boolean link(String fp, PeerChannel on, boolean due) {
+        List<String> open;
+        boolean ask;
+        synchronized (this) {
+            Asked state = of(on);
+            open = System.currentTimeMillis() < state.openUntil ? state.open : Collections.<String>emptyList();
+            state.open = Collections.emptyList();
+            ask = !state.unknown && (due || state.first);
+        }
+        if (!open.isEmpty()) try {
+            dial.to(fp, open);
+            synchronized (this) { linkedAt = System.currentTimeMillis(); }
+            return true;
+        } catch (IOException | RuntimeException error) { /* it stays on the tunnel */ }
+        if (ask) ask(on);
+        return false;
+    }
+
+    /** Asks for a port in this phone's networks; false when nothing went out. */
+    private boolean ask(PeerChannel on) {
+        List<int[]> own = nets.get();
+        List<String> names = names(own);
+        Asked state;
+        int question;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            state = of(on);
+            state.first = false;
+            boolean moved = !names.equals(state.nets);
+            if (moved) { state.nets = names; state.tries = 0; }
+            if (state.unknown || names.isEmpty() || state.tries >= TRIES || (!moved && now < state.until)) return false;
+            state.tries++;
+            question = ++state.question;
+            state.until = now + answerMs;
+        }
+        Asked about = state;
+        calls.call(on, METHOD, Json.map("nets", names), new PageLink.Answer() {
+            @Override public void result(Object result) { answered(about, question, addresses(result, own), forMs(result), false); }
+            @Override public void error(String message, String code) { answered(about, question, Collections.<String>emptyList(), 0, "not_found".equals(code)); }
+        });
+        return true;
+    }
+
+    private void answered(Asked state, int question, List<String> open, long forMs, boolean unknown) {
+        synchronized (this) {
+            if (state.question != question) return; // asked again in other networks since
+            state.until = 0;
+            state.unknown |= unknown;
+            state.open = open;
+            state.openUntil = System.currentTimeMillis() + forMs;
+        }
+        wake.run();
+    }
+
+    /** True while the answer to the question on this tunnel is still waited for. */
+    synchronized boolean waiting(PeerChannel on) { return System.currentTimeMillis() < of(on).until; }
+
+    // ------------------------------------------------------------------ the small tunnel
+
+    /** The page would use the small tunnel up before the question is through: true when Door asked on it and keeps it from the page until then. */
+    boolean keep(String fp, PeerChannel tunnel) {
+        synchronized (this) { kept.put(fp, tunnel); } // before the question: its answer may come at once
+        if (ask(tunnel)) return true;
+        release(fp);
+        return false;
+    }
+
+    synchronized boolean keeps(String fp) { return kept.containsKey(fp); }
+
+    synchronized Map<String, PeerChannel> kept() { return new LinkedHashMap<>(kept); }
+
+    synchronized void release(String fp) { kept.remove(fp); }
+
+    /** How long until the page gets a kept tunnel although no answer came (Long.MAX_VALUE: none is kept) – the loop's pause is never longer. */
+    synchronized long waitMs(long now) {
+        long next = Long.MAX_VALUE;
+        for (PeerChannel tunnel : kept.values()) next = Math.min(next, Math.max(0, of(tunnel).until - now));
+        return next;
+    }
+
+    // ------------------------------------------------------------------ networks and addresses
+
+    /** `{address, prefix}` as the question names them: 192.168.1.0/24, each once, in one order. */
+    static List<String> names(List<int[]> nets) {
+        TreeSet<String> out = new TreeSet<>();
+        for (int[] net : nets) if (net[1] >= 8 && net[1] <= 32) out.add(text(net[0] & (int) (0xFFFFFFFFL << (32 - net[1]))) + "/" + net[1]);
+        return new ArrayList<>(out);
+    }
+
+    private static String text(int ip) { return (ip >>> 24) + "." + (ip >> 16 & 255) + "." + (ip >> 8 & 255) + "." + (ip & 255); }
+
+    /** What may be dialed of `{addresses, forMs}`: plain http, an IPv4 address inside one of the networks asked with, a port and nothing more. */
+    static List<String> addresses(Object result, List<int[]> asked) {
+        Object list = result instanceof Map ? ((Map<?, ?>) result).get("addresses") : null;
+        List<String> out = new ArrayList<>();
+        if (!(list instanceof List)) return out;
+        for (Object one : (List<?>) list) {
+            String address = one instanceof String && ((String) one).length() <= 64 ? (String) one : "";
+            Integer ip = DirectPipe.ipv4(address);
+            if (ip == null || !DirectPipe.onNet(address, asked)) continue;
+            int port = URI.create(address).getPort();
+            String plain = "http://" + text(ip) + ":" + port;
+            if (port > 0 && port < 65_536 && plain.equals(address) && !out.contains(plain) && out.size() < MAX_ADDRESSES) out.add(plain);
+        }
+        return out;
+    }
+
+    private static long forMs(Object result) {
+        Object said = result instanceof Map ? ((Map<?, ?>) result).get("forMs") : null;
+        return said instanceof Number ? Math.max(0, Math.min(OPEN_MS, ((Number) said).longValue())) : OPEN_MS;
+    }
+
+    /** True for the name of a Wi-Fi, hotspot or cable interface. */
+    static boolean ownNet(String name) { return OWN.matcher(name).matches(); }
+
+    /** This phone's IPv4 networks on Wi-Fi, cable or its own hotspot now; none when they can't be read. */
+    static List<int[]> ownNets() {
+        List<int[]> out = new ArrayList<>();
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ownNet(nif.getName()) || !nif.isUp()) continue;
+                for (InterfaceAddress entry : nif.getInterfaceAddresses()) {
+                    byte[] raw = entry.getAddress() == null ? null : entry.getAddress().getAddress();
+                    if (raw != null && raw.length == 4) out.add(new int[] { java.nio.ByteBuffer.wrap(raw).getInt(), entry.getNetworkPrefixLength() });
+                }
+            }
+        } catch (SocketException | RuntimeException error) { /* none: it does not ask */ }
+        return out;
+    }
+}

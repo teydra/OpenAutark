@@ -78,6 +78,7 @@ public final class LeaveTeller {
             @Override public void log(String line) { log.accept(what + line); }
         });
         link.front(false);
+        link.errand();
         return link;
     }
 
