@@ -21,7 +21,7 @@ const { loadSession } = await import('../../../src/ui/lib/session.ts');
 const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
 rpc.status.value = 'open';
 await connect();
-const { draftFor, flushDraft, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, flushDraft, saveDraftLocally, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
 test('a draft read by desktop boot before ui.state takes its saved secret references once the snapshot arrives; one changed here keeps its own', () => {
   const early = draftFor('cv_boot_secret');
@@ -88,4 +88,14 @@ test('a refused save or an answered failure is not repeated; a pending change sa
   flushDraft('c4');
   await tick();
   assert.deepEqual(saves.slice(2).map((entry) => entry.text), ['first and more']);
+});
+
+test('a page without storage has nothing to wait for: the draft counts as kept and goes to the PC', async () => {
+  rpc.status.value = 'open';
+  answer = async () => ({ ok: true });
+  await connect();
+  updateDraft('c_no_storage', { text: 'Only in memory' });
+  assert.equal(await saveDraftLocally('c_no_storage'), true);
+  await tick();
+  assert.deepEqual(saves.filter((save) => save.conversationId === 'c_no_storage').map((save) => save.text), ['Only in memory']);
 });
