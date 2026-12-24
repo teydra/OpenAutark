@@ -97,7 +97,10 @@ async function page(t: TestContext, { left, rights = false, chat = true }: { lef
   const context: Record<string, any> = {
     document: { ...tinyDocument, createElement: (name: string) => new Node(name), body: new Node('body') },
     location, history: { state: null, replaceState: go, pushState: go }, addEventListener: (type: string, run: () => void) => { heard[type] = run; }, removeEventListener() {},
-    started, console, performance, URLSearchParams, queueMicrotask, Date, setTimeout, clearTimeout,
+    started, console, performance, URLSearchParams, queueMicrotask, Date, clearTimeout,
+    // Preact runs its effects in a setTimeout without a delay: that is the next moment, not a wait. Held by the test's clock, the call
+    // cell would look only after the rights came, and the fault would not show.
+    setTimeout: (run: () => void, ms?: number) => (ms ? setTimeout(run, ms) : setImmediate(run)),
     requestAnimationFrame: (run: () => void) => setImmediate(run), cancelAnimationFrame: clearImmediate,
   };
   context.window = context.self = context;

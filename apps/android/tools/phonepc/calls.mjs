@@ -70,7 +70,8 @@ async function main() {
   /** The app in front with its page drawn, wherever that stands. */
   const opened = async () => { await phone.open(); await shown(); };
   const shown = () => until(() => phone.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'Autark’s page to show something', 90_000);
-  const place = () => phone.page.eval('location.hash');
+  // async: after a kill there is no page, and that too has to reach the catch behind it instead of hiding what failed.
+  const place = async () => phone.page.eval('location.hash');
   const inTheChat = (which = chat) => until(place, (hash) => typeof hash === 'string' && hash.startsWith(`#/chat/${which}`), 'the chat on the phone’s page', 90_000);
   const phones = async () => (await pc.devices()).find((device) => device.self).caps?.appPhones ?? [];
   const usable = () => until(phones, (ids) => ids.length > 0, 'the app’s phone use at the PC', 90_000);
