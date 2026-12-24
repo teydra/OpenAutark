@@ -8,7 +8,7 @@
 // app keeps it running (boot/voice-live.ts tells it); a browser page without the app cannot record
 // in the background, so there every conversation ends when the page is hidden (app switched, screen locked). It ends as well
 // when the PC cannot be reached any more (call/lost-pc.ts), also while nobody says a word; a line said into a short break goes
-// out once the link is back.
+// out once the link is back, and so does what a start asks (7.1.13).
 // B-081: start with a callId takes that call (an agent's ring or a call on another device); agents' names for the
 // reading voice come from the org store. Each call turn's times go out once as calls.turn (ui/chat/call/turn-meter.ts).
 // Owns: the page side (capture, speaking, wake lock, hide, the chat topics it holds). Never: audio processing beyond
@@ -24,7 +24,8 @@ import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
-import { leaveCall, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveCall, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveLost } from '../call/realtime-call.ts';
 import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
@@ -93,7 +94,9 @@ export class PageConversation {
           const send = () => call(method, params, timeoutMs);
           const result = await (method === 'calls.end' ? leaveCall(call as typeof rpc.call, (params as { callId: string }).callId)
             : method === 'voice.transcribe' ? throughBreak(send, this.overSince())
-              : method === 'messages.send' ? throughBreak(send, this.overSince((params as { conversationId: string }).conversationId)) : send());
+              : method === 'messages.send' ? throughBreak(send, this.overSince((params as { conversationId: string }).conversationId))
+                : method === 'chats.get' ? startThroughBreak(send, this.overSince((params as { id: string }).id))
+                  : method === 'calls.start' ? this.opened(call as typeof rpc.call, send, params as { conversationId: string; callId?: string }) : send());
           meter.answered(method, params, result);
           return result;
         }) as ConversationRpc['call'],
@@ -113,6 +116,14 @@ export class PageConversation {
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
   }
 
+  /** The call of a start; one the link stayed away from is left once the link is back, unless the chat talks by then. */
+  private async opened(call: typeof rpc.call, send: () => Promise<unknown>, start: { conversationId: string; callId?: string }): Promise<unknown> {
+    try { return await startThroughBreak(send, this.overSince(start.conversationId)); } catch (error) {
+      if (connectionFailure(error)) void leaveLost(call, start.conversationId, start.callId);
+      throw error;
+    }
+  }
+
   get active(): boolean { return this.capture !== null || this.sessions.active; }
 
   /** The chats talking now, the listening one first. */
@@ -128,7 +139,7 @@ export class PageConversation {
       if (start.over) throw new ConversationCancelled();
       return await this.sessions.start(conversationId, callId);
     } catch (error) {
-      throw start.over ? new ConversationCancelled() : error;
+      throw start.over ? new ConversationCancelled() : startError(error);
     } finally {
       this.starts.delete(start);
       if (this.capture) this.rest();

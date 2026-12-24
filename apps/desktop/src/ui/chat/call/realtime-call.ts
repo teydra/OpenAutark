@@ -23,11 +23,12 @@ import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { connectionFailure } from '../../lib/rpc-error.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { heldElsewhere, leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { heldElsewhere, leaveCall, startThroughBreak, throughBreak, watchLostPc, whyGone } from './lost-pc.ts';
 import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
@@ -278,11 +279,16 @@ export const liveMiss = signal<{ conversationId: string; line: string } | null>(
 /**
  * Whether a call in this chat runs on a WebRTC engine now and this page carries it ({engine}); or the live voice the
  * person expects cannot run here ({miss}: which and why – 3.1.100, never silence); null: none is expected.
- * Which one is expected the runtime says (calls.engines `expected`, engine-choice.ts expectedLive).
+ * Which one is expected the runtime says (calls.engines `expected`, engine-choice.ts expectedLive). Throws when the link went
+ * away under the question and stayed away: that says nothing about the voice.
  */
 export async function liveEngine(conversationId: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {
   let offers: { engines: VoiceEngineOffer[]; auto?: VoiceEngineId; expected?: VoiceEngineId };
-  try { offers = await call('calls.engines', { conversationId }); } catch { return null; } // a runtime without live voice
+  const still = sameTurn();
+  try { offers = await startThroughBreak(() => call('calls.engines', { conversationId }), () => !still()); } catch (error) {
+    if (connectionFailure(error)) throw error;
+    return null; // a runtime without live voice
+  }
   const expected = 'expected' in offers ? offers.expected : offers.auto && WEBRTC.includes(offers.auto) ? offers.auto : undefined; // an older PC: Auto's live pick
   const wanted = expected && offers.engines.find((offer) => offer.id === expected);
   if (!wanted) return null;
@@ -302,6 +308,16 @@ export function reportMiss(conversationId: string, miss: LiveMiss, callId?: stri
 export function leaveUnheld(call: typeof rpc.call, conversationId: string, callId: string): void {
   const talks = (current && realtimeChat.peek() === conversationId) || voiceSessions.peek().some((chat) => chat.conversationId === conversationId);
   if (!talks && !startsNow(conversationId)) void leaveCall(call, callId).catch(() => undefined);
+}
+
+/**
+ * 7.1.13: the link went away under a start that is given up now, so the PC may have opened or taken a call for it. This device
+ * leaves it once the link is back, when it still runs: `callId`, else the chat's (a call it is not in stays as it is).
+ */
+export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string): Promise<void> {
+  const mine = (one: { callId: string; conversationId: string; state: string }) => one.state === 'running' && (callId ? one.callId === callId : one.conversationId === conversationId);
+  const id = await throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.find(mine)?.callId).catch(() => callId);
+  if (id) leaveUnheld(call, conversationId, id);
 }
 
 /** Live starts whose call the PC still opens. */
@@ -333,14 +349,16 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * Starts the chat's call on a WebRTC voice engine (from a tap): opens or takes the call, then this device's media leg.
  * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it; CALL_LOST: its PC is gone). Throws
  * LiveFailed (with the call it opened) when the voice cannot connect. Hung up or overtaken by a newer start while the PC opened
- * the call (start-turn.ts): it opens nothing here and returns quietly.
+ * the call (start-turn.ts): it opens nothing here and returns quietly. A short break of the link under calls.start: it is asked
+ * again (a ring answered `there` is asked again by call-start.ts atTheRingingPc).
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   const before = current;
   const still = sameTurn();
   before?.stop();
   current = null;
-  const open = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  const ask = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  const open = () => (callId && there ? ask() : startThroughBreak(ask, () => !still()));
   let started: Awaited<ReturnType<typeof open>>;
   const failed = (message: string) => new LiveFailed(message, started.callId);
   // the call before is over, and shown until the last start answered: a phone's app pauses a page without a voice.
