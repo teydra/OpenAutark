@@ -26,6 +26,11 @@ export interface PendingOptions<M> {
   timers?: PendingTimers;
   /** A request's deadline in ms unless its call names its own; 0 or none: it waits until answered, stopped or closed. */
   deadline?: number;
+  /**
+   * Asked when the block's own deadline is up (a request that named its deadline ends at it): how many ms more it may wait,
+   * 0 to end it now – its answer may be on its way over a slow line. `waitedMs`: how long it has waited.
+   */
+  more?(meta: M, waitedMs: number): number;
   /** The error a request ends with at its deadline (a channel without deadlines needs none). */
   timeout?(meta: M, deadlineMs: number): Error;
   /** A request ended at its deadline (after it was rejected) – e.g. the screen helper restarts and says which op hung. */
@@ -94,12 +99,18 @@ export function pendingCalls<M>(options: PendingOptions<M>): PendingCalls<M> {
         if (ms > 0 && !options.timers) { reject(new Error('pendingCalls: a deadline needs timers.')); return; }
         const entry: Entry<M> = { meta: call.meta, resolve: resolve as (value: unknown) => void, reject, timer: undefined };
         entries.set(id, entry);
-        if (ms > 0 && options.timers) {
-          entry.timer = options.timers.set(() => {
-            const late = (meta: M) => options.timeout?.(meta, ms) ?? new Error(`No answer within ${Math.round(ms / 1000)} s.`);
-            if (end(id, (ended) => ended.reject(late(ended.meta)))) options.expired?.(id, entry.meta, ms);
-          }, ms);
-          (entry.timer as { unref?: () => void } | undefined)?.unref?.();
+        const { timers } = options;
+        if (ms > 0 && timers) {
+          const wait = (span: number, waited: number): void => {
+            entry.timer = timers.set(() => {
+              const more = call.deadline === undefined ? options.more?.(entry.meta, waited) ?? 0 : 0;
+              if (more > 0) { wait(more, waited + more); return; }
+              const late = (meta: M) => options.timeout?.(meta, waited) ?? new Error(`No answer within ${Math.round(waited / 1000)} s.`);
+              if (end(id, (ended) => ended.reject(late(ended.meta)))) options.expired?.(id, entry.meta, waited);
+            }, span);
+            (entry.timer as { unref?: () => void } | undefined)?.unref?.();
+          };
+          wait(ms, ms);
         }
         if (call.signal) {
           const signal = call.signal;

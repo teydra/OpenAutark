@@ -2223,7 +2223,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   once (on 09.11. 20 dials were turned away for 10 s). A dial leaves out
   this PC's own addresses, and a hello with this PC's own key closes with 4000 (a path back to itself is never a
   refusal). A message too large for one frame (8 MiB) fails on the sending side with "too large for the link between
-  PCs" – a too-large answer goes back as that error – instead of closing the link. A PC that is off stays "offline"
+  PCs" – a too-large answer goes back as that error – instead of closing the link. A call between PCs that names no limit
+  of its own ends after 120 s, but waits on while chunks of a longer message come through the tunnel (`tunnel.ts` `movedAt`,
+  `rpc-peer.ts`, 24.12.2026): until 60 s after the last chunk, an hour at most. That is per link,
+  not per call: a call can wait as long as anything large still arrives on it. Over a slow line a sync page of 1 MB
+  takes longer than 120 s, and nothing that is on its way is thrown away and asked for again. A PC that is off stays "offline"
   while it is redialed (no flip to "connecting" every 30 s). "peer connected" is logged only for a link that is kept;
   a peer socket the main HTTP server cuts for silence is marked 4008 like the others. A socket error hands its cause
   with the 1006 (`channel.ts` `closeWhy`: error code and syscall, whether this PC still has the address the socket ran

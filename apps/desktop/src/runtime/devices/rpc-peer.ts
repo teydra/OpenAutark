@@ -8,6 +8,9 @@
 // stop(), which aborts the handlers running here first (a shell.exec's process tree ends with them).
 // B-087: a message too large for the link (channel.ts) never leaves: a call fails with that error, and an answer too large
 // (a long full-page screenshot) goes back as an error naming it, so the link and every other call on it stay.
+// 24.12.2026: past its daily budget the meeting server lets a device's bytes through slowly. A sync page of 1 MB then took
+// longer than the limit, was thrown away and asked for again without end. So a call waits on while pieces of a longer message
+// arrive (channel.movedAt); only a line on which nothing moves ends it at ANSWER_MS. Nothing is asked for twice that way.
 // Owns: correlation of calls (the waiting ones, their ids and deadlines: the one request/answer block, shared/flow/pending.ts),
 // error mapping to WorkforceError data. Never: transport or handshake (channel.ts) and never retries a call (effects must not
 // run twice).
@@ -33,6 +36,13 @@ const unsent = () => new WorkforceError('unavailable', 'The linked device is off
 /** A sent call whose link closed before its answer came (its effect there is unknown). */
 export const LINK_DROPPED = 'The link dropped while the call ran; on that PC it runs on to its end – its answer did not come back.';
 
+/** A call that names no limit of its own ends after this long without its answer ... */
+const ANSWER_MS = 120_000;
+/** ... unless a piece of a longer message came within this time: over a slow line one answer is on its way for minutes. */
+const MOVING_MS = 60_000;
+/** However busy the line is, a call nobody answers ends after this (a full 8 MiB frame at 4,000 bytes/s takes 35 min). */
+const LONGEST_MS = 60 * 60_000;
+
 /** How long a link that ends waits until the other PC has its last message. */
 const LAST_WORD_MS = 5_000;
 
@@ -41,7 +51,11 @@ export class RpcPeer {
   /** This PC's calls waiting for the other's answer (shared/flow/pending.ts). */
   private readonly calls = pendingCalls<string>({
     timers: realTimers,
-    deadline: 120_000,
+    deadline: ANSWER_MS,
+    more: (_method, waited) => {
+      const moved = this.channel.movedAt();
+      return moved === undefined || waited >= LONGEST_MS ? 0 : moved + MOVING_MS - Date.now();
+    },
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
   });
   private running = new Map<number, AbortController>();

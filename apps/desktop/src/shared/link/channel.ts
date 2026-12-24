@@ -28,6 +28,8 @@ export interface Wire<D extends Uint8Array = Uint8Array> {
   onMessage(listener: (data: D, isText: boolean) => void): void;
   /** `code`: the close code when the wire knows one (REFUSED_CLOSE: the other side refused this one; a network error is 1006). */
   onClose(listener: (code?: number, why?: CloseWhy) => void): void;
+  /** When a piece of a message that is not whole yet last came (Date.now()); a wire that cannot see that has none. */
+  movedAt?(): number | undefined;
 }
 
 /** The close code a device sends when it does not accept the other (unknown device, bad key or signature). */
@@ -155,6 +157,9 @@ export class SecureChannel {
     if (this.closed) void Promise.resolve().then(() => listener(...this.ended));
     else this.closeListeners.push(listener);
   }
+
+  /** When a piece of a longer message last came (Wire.movedAt): it is on its way, however slow the line. */
+  movedAt(): number | undefined { return this.wire.movedAt?.(); }
 
   close(): void {
     if (this.closed) return;
