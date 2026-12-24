@@ -339,6 +339,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
   const wants = short && !(heard?.heard && !alone) && !ringsMe(said) && !hits.some((hit) => theyRing(words, hit.from, hit.count)) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
   const behind = said.slice(Math.max(0, ...hits.map((hit) => hit.from + hit.count))); // "Call Thomas and then I would like" is no order yet
+  if (wants && alone && reportedEnding(words)) return rest;
   if (wants && alone && !(input.amid && behind.some((word) => word !== 'an'))) {
     if (hits.length) return hits.length === 1 && hits[0].full ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));
     if (wants.kind === 'join') { // "join the meeting": the one that runs
