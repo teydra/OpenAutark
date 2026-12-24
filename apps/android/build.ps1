@@ -79,7 +79,7 @@ try {
     if ($list.code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $uiAssets 'ui/ui.json') -PathType Leaf)) { throw 'The interface list (assets/ui/ui.json) was not written.' }
     # Checked before Gradle's minutes, and again in each finished APK below.
     $phonePc = Join-Path $root 'app/build/generated/phonepc'
-    $phonePcFiles = 'lib/arm64-v8a/libproot.so', 'lib/arm64-v8a/libproot-loader.so', 'lib/x86_64/libproot.so', 'lib/x86_64/libproot-loader.so', 'lib/armeabi-v7a/libnone.so', 'lib/x86/libnone.so', 'assets/phonepc/autark-runtime.tgz', 'assets/phonepc/licenses/NOTICE.txt', 'assets/phonepc/licenses/GPL-3.0.txt', 'assets/phonepc/licenses/LGPL-3.0.txt', 'assets/phonepc/licenses/ANDROID-NDK.txt'
+    $phonePcFiles = 'lib/arm64-v8a/libproot.so', 'lib/arm64-v8a/libproot-loader.so', 'lib/x86_64/libproot.so', 'lib/x86_64/libproot-loader.so', 'lib/arm64-v8a/libcodegate.so', 'lib/x86_64/libcodegate.so', 'lib/armeabi-v7a/libnone.so', 'lib/x86/libnone.so', 'assets/phonepc/autark-runtime.tgz', 'assets/phonepc/licenses/NOTICE.txt', 'assets/phonepc/licenses/GPL-3.0.txt', 'assets/phonepc/licenses/LGPL-3.0.txt', 'assets/phonepc/licenses/ANDROID-NDK.txt'
     if ($Release) {
         foreach ($file in $phonePcFiles) {
             if (-not (Test-Path -LiteralPath (Join-Path $phonePc ($file -creplace '^lib/', 'jniLibs/')) -PathType Leaf)) { throw "The phone's Linux part is missing ($phonePc, $file). Linux makes it with apps/android/native/pack.sh; from a run of android-release.yml take the artifact android-phonepc and unpack its phonepc.tar into app/build/generated." }
@@ -208,7 +208,7 @@ try {
                 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "No bundle $($entry[1])." }
                 # Play forbids an app to fetch programs, so its bundles hold neither the phone's Linux part nor a way to it.
                 $zip = [IO.Compression.ZipFile]::OpenRead($source)
-                try { $linux = @($zip.Entries.FullName | Where-Object { $_ -match 'phonepc|libproot|libnone' }) } finally { $zip.Dispose() }
+                try { $linux = @($zip.Entries.FullName | Where-Object { $_ -match 'phonepc|libproot|libnone|libcodegate' }) } finally { $zip.Dispose() }
                 if ($linux) { throw "Bundle $($entry[2]) holds the phone as a PC, which only the website's app may: $($linux -join ', ')." }
                 $verify = Invoke-Native $jarsigner @('-verify', $source)
                 if ($verify.code -ne 0 -or -not ($verify.output -match 'jar verified')) { throw "Bundle $($entry[2]) is not signed or fails jarsigner." }

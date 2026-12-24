@@ -12,6 +12,7 @@ import { MIC_TURN_MAX } from '../../../src/shared/model/mic-turn.ts';
 import type { VoicesAnswer, VoicesAsk } from '../../../src/shared/voice/voices.ts';
 import { takeMicTurn, useVoicesAsk } from '../../../src/runtime/calls/live/mic-turns.ts';
 import { setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
@@ -161,6 +162,25 @@ test('the call\'s end lets go of its turns: no timer and no further question', a
   assert.equal(c.asks.length, asked);
   assert.equal(c.s.timers.count(), 0);
   c.s.live.stop();
+});
+
+test('5.1.22: a call that ends in the middle of a turn asks once more who spoke; one that ends with the removal of its PC asks no model', async () => {
+  for (const removed of [false, true]) {
+    const c = await call(true);
+    for (const turn of TALK.slice(0, 2)) await c.say(turn);
+    takeMicTurn(c.s.hub, 'call_1', { began: 900, ended: 100, whole: true, pcm: Uint8Array.of(1, 3) });
+    const before = c.asks.length;
+    if (removed) {
+      new DevicesRepo(c.s.services.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp', publicKey: 'key_pc', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
+      setRemovedHere(c.s.services.db, { key: 'key_pc', at: 1, by: 'key_other' }, 1);
+    }
+    c.s.log.end(c.s.call, 'call_1');
+    await c.s.flush();
+    c.s.timers.advance(60_000);
+    await c.s.flush();
+    assert.equal(c.asks.length > before, !removed, `removed: ${removed}`);
+    c.s.live.stop();
+  }
 });
 
 test('a voice that labels its lines itself (gpt-realtime\'s socket) needs no turns', () => {

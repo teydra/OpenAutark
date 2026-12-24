@@ -18,7 +18,7 @@ import { CallSheet } from '../../calls/CallSheet.tsx';
 import { callTap, joinRoomPath } from '../../calls/join-room.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
-import { liveCalls } from './call-notices.ts';
+import { offeredCalls } from './call-notices.ts';
 import { stopShare } from './call-view.ts';
 import { stopRealtime, talking } from './realtime-call.ts';
 import { startOnce } from './start-turn.ts';
@@ -104,14 +104,14 @@ function CallLeave(props: { chat: ConversationSummary }) {
 /** The header's call cell: Call → End in the same box (busy while it starts); Answer / Join while this chat's call rings or runs elsewhere. */
 export function useCallCell(chat: ConversationSummary): HeaderCell {
   const [busy, setBusy] = useState(false);
-  const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
+  const live = offeredCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
   const start = () => {
     setBusy(true);
     // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
     void startOnce(chat.id, () => callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) }))
       .catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
-  // The floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
+  // The to-do button's Call, on the PC or in the Android app, opens this chat with its call asked for (lib/router.ts callRequest)
   const asked = callRequest.value === chat.id;
   useEffect(() => {
     if (!asked) return;

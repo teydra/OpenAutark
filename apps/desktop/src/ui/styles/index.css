@@ -5,6 +5,7 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./shell.css";
+@import "./my-id.css"; /* My ID in the profile menu (shell/my-id) */
 @import "./header.css"; /* B-044: one header for every zone (lib/header.tsx) and the notice band */
 @import "./chat.css";
 @import "./call.css"; /* B-085: the floating call card and a call's row in the chat */

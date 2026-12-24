@@ -44,14 +44,15 @@ import type { BrowserService } from '../browser/service.ts';
 import { browserReader } from '../browser/read-page.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
+import { adbServer } from '../phone/adb-server.ts';
 import { adbHere, NO_ADB_HERE } from '../phone/adb-here.ts';
 import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
-import { appShell } from '../phone/app-shell.ts';
+import { appShell, shellDoors } from '../phone/app-shell.ts';
 import { promptOverAdb } from '../phone/prompt-over-adb.ts';
-import { secondScreens } from '../phone/second-screen.ts';
+import { companySign, secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
@@ -60,6 +61,7 @@ import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
+import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneGone, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
@@ -306,9 +308,10 @@ export function createDevices(input: DevicesInput): Devices {
   let planOffers: PlanOffers | undefined;
   if (s.accounts.setOtherPcs) {
     planOffers = new PlanOffers({
-      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(),
+      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(), log: s.log,
       own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
-      use: (key) => s.accounts.useFound?.(key) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+      use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+      removed: () => s.accounts.removedPlans?.() ?? [], takeRemoved: (logins) => s.accounts.takeRemoved?.(logins) ?? Promise.resolve(false),
     });
     s.accounts.setOtherPcs(planOffers);
   }
@@ -318,6 +321,7 @@ export function createDevices(input: DevicesInput): Devices {
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
+  const offPlans = s.bus.on('device.upserted', (device) => planOffers?.came(device));
   const offScopes = s.bus.on('numbers.changed', () => {
     planOffers?.forgetRemoved();
     if (rescoping) return;
@@ -367,7 +371,7 @@ export function createDevices(input: DevicesInput): Devices {
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl,
+    relayUrl, addresses: relayAddressFile(s.paths.data),
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => (selfOnly ? undefined : listener.port()),
@@ -399,11 +403,15 @@ export function createDevices(input: DevicesInput): Devices {
   const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
-  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus, ...(s.host.noScreen ? { missing: NO_ADB_HERE } : {}) });
+  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus, ...(s.host.noScreen ? { missing: NO_ADB_HERE } : {}), server: adbServer(input.adb.supervisor),
+    doors: shellDoors(() => shell) });
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
   const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id), ...(s.host.noScreen ? { here: adbHere({ adb: adbPhone, supervisor: input.adb.supervisor, log: s.log, awake: () => s.host.keepAwake('adb for this phone is fetched') }) } : {}) });
-  const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
+  const screens = secondScreens({
+    phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus,
+    trust: () => modeOf(s.security) === 'trust', sign: () => { const pub = company.keys.pub(); return pub === undefined ? undefined : companySign(pub); },
+  });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
@@ -422,6 +430,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

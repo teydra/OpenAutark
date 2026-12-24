@@ -526,7 +526,7 @@ test('rpc: the person\'s second device joins and gets the sound, the first stays
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, join: true })), { callId, holder: '/device:dev_phone' }, 'an older page\'s join flag changes nothing');
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId })), { callId, holder: '/device:dev_phone' });
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:dev_phone' }, 'the voice conversation\'s own start finds it');
-  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:pc', joined: true }, 'the PC is in, quiet');
+  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:pc', joined: true, own: true }, 'the PC is in, quiet: the sound is on the person\'s phone');
   assert.deepEqual(record(callId).joined?.map((device) => device.participant), ['device:pc']);
   assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId })), { callId, holder: '/device:pc' }, 'its Join takes the sound back');
   assert.deepEqual(record(callId).joined?.map((device) => device.participant), ['device:dev_phone']);

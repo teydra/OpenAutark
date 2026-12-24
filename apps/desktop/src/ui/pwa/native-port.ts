@@ -42,6 +42,8 @@
 // 21.1.69: page → app call.pc {pc} (move the page to the PC that rang – the app pins it there for a minute, also across a link
 // flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
 // (calls/accepted-call.ts).
+// 23.12.2026: page → app call.opened {}, app → page call.opened {chat} – the chat whose call the app's own bubble just opened, once
+// ('' when none); 'status' says callOpened:true (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
 // 18.12.2026: a 'download' of a stored file names it as `file`; 'saved' says it back when the app can open it, and page → app
 // open {file} is answered opened {file, error?, gone?} (pwa/phone-download.ts openSaved).
@@ -64,6 +66,9 @@
 // sign-in began) or signin.back {id, error: 'listen' | 'open'}; page → app signin.done {id} – stop listening and forget the
 // answer. 'status' says signIn:true (settings/away-sign-in.ts, settings/sign-in-back.ts). Without a port ('status': signInPage:true)
 // the page sends no answer: the app only opens it over itself, and signin.done brings the app to the front again.
+// MY ID 23.12.2026: page → app myId {id, call, params?} (call: a myId.* method of shared/model/my-id.ts without 'myId.', or scan
+// {instead?}), app → page myId {id, result} | {id, error}, myId.updated, myId.show (replayed); 'status' says myId:true
+// (shell/my-id/door.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
@@ -79,7 +84,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

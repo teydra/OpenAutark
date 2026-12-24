@@ -1,6 +1,6 @@
 // Runs one adb command as a supervised, short-lived lease and collects its output (bounded).
 // Owns: the exec shape AdbPhone uses (tests inject a fake AdbExec instead), the output cap, waiting for the pipe to drain
-// after the exit event, and whether adb's server runs here.
+// after the exit event, where adb's server listens and whether there is one (whether it is well: adb-server.ts).
 // Never: runs through a shell, or keeps adb's server process as a lease (it forks itself).
 
 import net from 'node:net';
@@ -8,19 +8,27 @@ import type { Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 
 export interface ExecResult { code: number | null; stdout: Uint8Array; stderr: string }
-/** `stdin`: what the command reads; none: it reads nothing. */
-export interface ExecOptions { timeoutMs: number; maxBytes: number; stdin?: string }
+/** `stdin`: what the command reads; none: it reads nothing. `signal` ends it early (adb-repair.ts, when the server hangs). */
+export interface ExecOptions { timeoutMs: number; maxBytes: number; stdin?: string; signal?: AbortSignal }
 export type AdbExec = (command: string, args: string[], options: ExecOptions) => Promise<ExecResult>;
 
 /** adb's word for a socket that is a file. On a phone every app reaches 127.0.0.1, so adb gets files there (adb-here.ts). */
 export const SOCKET_FILE = 'localfilesystem:';
 
-/** Whether adb's server runs here already: its port answers, on a phone its file. The first adb command would start one. */
+export type AdbServerAt = { path: string } | { host: string; port: number };
+
+/** Where adb's own commands look for the server: its port, on a phone its file. */
+export function adbServerAt(env: NodeJS.ProcessEnv = process.env): AdbServerAt {
+  const socket = env.ADB_SERVER_SOCKET;
+  if (socket?.startsWith(SOCKET_FILE)) return { path: socket.slice(SOCKET_FILE.length) };
+  return { host: '127.0.0.1', port: Number(env.ANDROID_ADB_SERVER_PORT) || 5037 };
+}
+
+/** Whether there is a server here already; the first adb command would start one. It may hang all the same: the command that
+ *  meets that repairs it (adb-repair.ts). */
 export function adbServerRuns(port?: number, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  const at = port === undefined && env.ADB_SERVER_SOCKET?.startsWith(SOCKET_FILE) ? { path: env.ADB_SERVER_SOCKET.slice(SOCKET_FILE.length) }
-    : { host: '127.0.0.1', port: port ?? (Number(env.ANDROID_ADB_SERVER_PORT) || 5037) };
   return new Promise((resolve) => {
-    const socket = net.connect(at);
+    const socket = net.connect(port === undefined ? adbServerAt(env) : { host: '127.0.0.1', port });
     const end = (runs: boolean) => { socket.destroy(); resolve(runs); };
     socket.setTimeout(1000, () => end(false));
     socket.once('connect', () => end(true));
@@ -32,7 +40,12 @@ export function adbServerRuns(port?: number, env: NodeJS.ProcessEnv = process.en
 export function spawnAdb(supervisor: Pick<Supervisor, 'spawn'> | undefined, command: string, args: string[], options: ExecOptions): Promise<ExecResult> {
   if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
   return new Promise<ExecResult>((resolve, reject) => {
-    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs, leavesServer: true });
+    // Ended from here: on Windows it leaves with code 1 then, as after a failure of its own.
+    let ended = false;
+    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs, onIdle: () => { ended = true; }, leavesServer: true });
+    const stop = () => { ended = true; void lease.release(); };
+    if (options.signal?.aborted) stop();
+    options.signal?.addEventListener('abort', stop, { once: true });
     lease.child.stdin?.on('error', () => undefined); // adb went before it read everything: its exit code says why
     if (options.stdin !== undefined) lease.child.stdin?.end(options.stdin);
     const chunks: Buffer[] = [];
@@ -52,7 +65,9 @@ export function spawnAdb(supervisor: Pick<Supervisor, 'spawn'> | undefined, comm
     const drained = stdout
       ? new Promise<void>((done) => { stdout.once('end', done); stdout.once('close', done); stdout.once('error', () => done()); })
       : Promise.resolve();
-    void lease.exited.then(async (code) => {
+    void lease.exited.then(async (left) => {
+      options.signal?.removeEventListener('abort', stop);
+      const code = ended ? null : left;
       let grace: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([drained, new Promise<void>((done) => { grace = setTimeout(done, 2000); (grace as { unref?: () => void }).unref?.(); })]);
       clearTimeout(grace);

@@ -11,6 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class ShellWiringTest {
@@ -28,10 +32,17 @@ public final class ShellWiringTest {
         check(keep.contains("if (running) return;"), "start() does nothing while the service runs (a swiped notice stays away)");
         check(keep.contains("VISIBILITY_SECRET") && keep.contains("\"Background connection\"") && keep.contains("CHANNEL = \"background\""), "quiet, off the lock screen, same channel id");
         check(keep.contains("ACTION_CHANNEL_NOTIFICATION_SETTINGS") && keep.contains("EXTRA_CHANNEL_ID, CHANNEL"), "a tap opens the channel's settings so the notice can be hidden (19.11.)");
+        // Two notifications with one number replace each other. 4108 alone stands twice: the Lite app's request and the full app's question.
+        Pattern number = Pattern.compile("\\b(?:ID|NOTICE)(?:_[A-Z]+)? = (4\\d{3})\\b");
+        Map<String, String> numbers = new HashMap<>();
         try (Stream<Path> files = Files.walk(Paths.get(System.getProperty("autark.android"), "app/src"))) {
             for (Path file : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
                 String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
                 check(!text.contains("android.R.drawable"), "no system icon on a notification: " + file.getFileName());
+                for (Matcher found = number.matcher(text); found.find();) {
+                    String other = numbers.put(found.group(1), String.valueOf(file.getFileName()));
+                    check(other == null || "4108".equals(found.group(1)), "notification " + found.group(1) + " belongs to one place: " + other + " and " + file.getFileName());
+                }
                 if (text.contains("new Notification.Builder(")) check(text.contains("AppNotices.branded(") || text.contains("branded(new"), "branded: " + file.getFileName());
             }
         }
@@ -76,9 +87,16 @@ public final class ShellWiringTest {
         String main = source("MainActivity.java");
         check(main.contains("port.crash(crash)") && main.contains("@Override public void refused() { if (link != null) link.refused(); }"), "the activity wires Report and refused");
         // 2.1.145: a task's old pair link is not followed again when Android starts the task anew (after an update)
-        check(main.contains("if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);")
+        check(main.contains("boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0);\n        if (followed) follow(linked);")
                 && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();\n        showPair(code, companies.size() > 0);")
-                && main.contains("sent = intent;\n        setIntent(intent);"), "a pair link is followed once per task, one just opened always");
+                && main.contains("        sent = intent;\n        arrivals.came(intent, SystemClock.elapsedRealtime());"), "a pair link is followed once per task, one just opened always");
+        // 24.12.2026: an agent that takes the app to its screen neither loses the person's pairing screen nor leaves a link of its own on theirs
+        check(main.contains("String code = PairScreens.held(this);\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());")
+                && main.indexOf("PairScreens.held(this)") < main.indexOf("companies.screen(sign);\n        if (pairing != null)"), "the person's pairing screen waits for them before the app moves");
+        check(main.contains("|| ConnectionAddress.fromLink(intent.getDataString()) != null)) {\n            moving = true;") && main.indexOf("moving = true;") < main.indexOf("arrivals.came(intent, ")
+                && main.contains("started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen())")
+                && main.contains("if (linked != null && companies.screen() != null) {"), "whose a pair link is, the screen says once the app is there");
+        check(main.contains("if (code == null || unsure()) return;") && main.contains("if (unsure() && ConnectionAddress.fromLink(waits.getDataString()) != null) return;"), "until then it is kept for no later start, which may be the person's");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
@@ -94,7 +112,7 @@ public final class ShellWiringTest {
         String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });";
         check(!main.contains("version()") && main.indexOf("web.reload()") == main.indexOf(reload) + reload.indexOf("web.reload()") && main.indexOf("web.reload()") == main.lastIndexOf("web.reload()")
                 && main.contains("@Override public void linked() { on(shown -> shown.port.resume()); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
-        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
+        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), in.optBoolean(\"starting\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
         check(source("PhoneUi.java").contains("assets.open(\"ui/\" + path)") && link.contains("connection.start(port, gate, new UiFiles(PhoneUi.store(app)))"), "the entrance answers the interface from the app's store over the APK's assets/ui");
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
         String web = source("PhoneWeb.java");
@@ -179,7 +197,7 @@ public final class ShellWiringTest {
         String setup = shell("ShellSetup.java"), pairing = shell("ShellPairing.java"), back = shell("ShellReturn.java"), door = shell("ShellDoor.java");
         // Run 51400997008, Android 14: the tap on "Open About phone" opened nothing, and no word of the page had changed
         String lines = setup.replace("\r\n", "\n"), watch = lines.substring(lines.indexOf("private void watch() {"), lines.indexOf("private void under() {"));
-        check(watch.contains("String now = words.toString();\n        if (now.equals(shown)) under = stands; else { shown = now; setContentView(page); }")
+        check(watch.contains("String now = words.toString();\n        if (now.equals(shown)) { under = stands; hold = holds; } else { shown = now; setContentView(page); }")
             && lines.indexOf("setContentView(") == lines.lastIndexOf("setContentView("), "the page is put up anew only when a word or a button of it changed, else a tap in that second is lost");
         check(lines.contains("words.append(line).append('\\n');") && lines.contains("words.append(name).append('\\n');") && lines.split("form\\.addView\\(", -1).length == 3, "and every line and every button counts");
         int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
@@ -189,14 +207,19 @@ public final class ShellWiringTest {
         // Where only the person may switch wireless debugging on (the beta after Android 17): the page says so before and after a restart, and Connect waits for them
         int hand = setup.indexOf("} else if (why == ShellWhy.HAND || ShellState.byHand(this)) {"), other = setup.indexOf("} else {", hand);
         check(hand > 0 && setup.substring(hand, other).contains("this::open") && setup.substring(hand, other).contains("this::connect"), "both ways stand there: Android's page, and Connect for when they are back");
+        check(setup.substring(hand, other).contains("if (ShellPairing.switching()) text("), "and while Autark waits for the switch the page says so");
         String open = setup.substring(setup.indexOf("private void open() {"), setup.indexOf("private void go("));
-        check(open.contains("ShellReturn.pairing(app)") && !open.contains("ShellPairing.begin"), "Android's page is opened without a new pairing, which would take Connect away; how wireless debugging was is noted");
-        check(setup.contains(": ShellState.byHand(this) ? \"After a restart this version of Android needs you once"), "nothing promises a return by itself there");
+        check(open.contains("ShellPairing.connects(this, device);") && !open.contains("ShellPairing.begin") && pairing.contains("static boolean switching() { return looking != null && doing == null; }"), "Android's page is opened without a new pairing, which would take Connect away; Autark waits for the switch and connects");
+        String already = back.substring(back.indexOf("private static boolean already()"), back.indexOf("private static AdbClient reach("));
+        check(back.contains("if (!already()) through(true);") && already.contains("if (on && !stays) wireless(false);") && !already.contains("wireless(true)") && already.contains("ShellState.wirelessBefore(context, null);"), "a look that was quicker than the person's way leaves only the end of it: wireless debugging does not come on once more");
+        check(pairing.contains("if (!ShellDoor.here() && AdbPort.find("), "and the person is brought back all the same");
+        check(pairing.contains("if (looking != Thread.currentThread()) return;") && setup.substring(setup.indexOf("private void connect() {"), setup.indexOf("private void approve() {")).contains("ShellPairing.stop();"), "the person's own Connect ends that wait, so it is not done twice");
+        check(setup.contains("text(ShellWords.on(Build.VERSION.SDK_INT, ShellState.byHand(this)));"), "nothing promises a return by itself there (the words: ShellWordsTest)");
         check(back.contains("if (mayWrite(context)) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");
         check(shell("FullAccess.java").contains("case HAND: return"), "the agent hears what the person has to do");
         // Android 12 needs the person after every restart, on any Wi-Fi: away from it the page and the agent said "by itself" there too
         int twelve = back.indexOf("if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; }");
-        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
+        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, here))"), "Android 12 is asked about before the Wi-Fi is");
         check(setup.contains("text(ShellWords.idle(Build.VERSION.SDK_INT, why));"), "the page says so from its first second, before the app has looked (the words: ShellWordsTest)");
         check(setup.contains("text(ShellWords.hand(ShellState.byHand(this)));"), "\"Android lets only you\" only where this version of Android does");
         check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
@@ -206,7 +229,11 @@ public final class ShellWiringTest {
         check(port > 0 && port < back.indexOf("try { return AdbClient.connect(port, key); }", reach), "refused or off is said only when no port shows (which of them: ShellWhyTest)");
         check(back.indexOf("if (!failed.tooSoon(System.currentTimeMillis() - ShellState.paired(context))) throw failed;", port) > port && pairing.indexOf("ShellReturn.paired(context);") > 0 && pairing.indexOf("ShellReturn.paired(context);") < pairing.indexOf("ShellReturn.connect(context);"), "right after a pairing a refused key is tried again, so the pairing is noted before the first try");
         String look = back.substring(back.indexOf("private static void look("), through);
-        check(look.contains("why = why.then(ShellWhy.of(failed, --left));") && look.contains("if (why != ShellWhy.NOTHING || left == 0) return;"), "only the last of the three tries says that debugging does not answer");
+        check(look.contains("why = why.then(ShellWhy.of(failed, --left));") && look.contains("if (why != ShellWhy.NOTHING || left == 0 || started != 0) return;"), "only the last of the three tries says that debugging does not answer, and a helper that was started ends them");
+        String once = back.substring(through, reach); // 14.1.6, run 51454364367: behind the crash window wireless debugging went on six times, 21 s each
+        check(once.indexOf("started = SystemClock.elapsedRealtime();") > once.indexOf("adb.run(ShellHelper.start(") && once.indexOf("started = 0;") > once.indexOf("if (!ShellDoor.await(20_000)) throw") && look.contains("if (cause != Cause.ASKED && started != 0 && now - started < LATER_MS) return;"),
+            "a helper that was started and has not come is not started again by itself: it comes on its own, and only an agent's question or the person tries anew");
+        check(back.substring(back.indexOf("static void here("), back.indexOf("static void gone(")).contains("started = 0;") && back.substring(back.indexOf("static void wanted("), back.indexOf("static ShellWhy why(")).contains("started = 0;"), "until it has come, or full access is switched on anew");
         check(look.contains("seen = false;\n            for (int left = 3; ; ) {") && back.substring(through, reach).contains("boolean was = seen || wireless(") && back.substring(through, reach).contains("seen = was;"),
             "seen on by the first try, wireless debugging is the person's own for the next ones too, also when their search misses it");
         // Switched off: what the app was allowed goes back, now or on the next known Wi-Fi, and a switch-on in the same moment is not lost
@@ -214,12 +241,14 @@ public final class ShellWiringTest {
         int again = clear.indexOf("if (!givenBack(app) || ShellState.any(app)) return;");
         check(again > 0 && again < clear.indexOf("AdbKey.forget()"), "switched on again while it cleared up without the helper: the key stays");
         check(state.contains("if (!key.startsWith(GRANT)) edit.remove(key);") && !state.contains(".clear().commit()"), "clearing up never takes a switch-on that came meanwhile");
+        int seenOff = back.indexOf("why = why.then(ShellWhy.SETUP); return; }"), minute = back.indexOf("if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;"); // 14.1.6, run 51432933843: 44 s after its return the agent heard "starting again", and no notice came
+        check(seenOff > 0 && minute > seenOff && back.indexOf("through(false)", minute) > minute, "what the app can read (no Wi-Fi, debugging off) is told at once, only another try waits a minute");
         check(back.contains("if (!ShellState.any(context)) { if (ShellState.owes(context)) clear(context); return; }") && back.contains("!ShellState.any(of) && !ShellState.owes(of)) return;"), "what could not be given back is tried at each start of the app and each Wi-Fi");
         String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
         check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi), ") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
         // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
         check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS"), "where nobody waits, the search takes its time before it says the person had it off");
-        check(back.contains("boolean was = wirelessOn();") && back.contains("stays != null ? stays : wirelessOn();") && back.contains("ShellDoor.run(\"settings get global \" + WIRELESS)"), "and where the helper is there it is asked: it reads the real value");
+        check(back.contains("stays != null ? stays : wirelessOn();") && back.contains("ShellDoor.run(\"settings get global \" + WIRELESS)"), "and where the helper is there it is asked: it reads the real value");
         // Switched off, and on again within these seconds: the person had to pair twice (3.1.62)
         int revoke = clear.indexOf("ShellDoor.run(\"pm revoke \""), on = clear.indexOf("if (ShellState.any(app)) return;", revoke), held = clear.indexOf("if (mayWrite(app)) { later(Cause.JOINED, AGAIN_MS); return; }", revoke), unpair = clear.indexOf("ShellDoor.unpair(");
         check(revoke > 0 && revoke < on && on < held && held < unpair && unpair < clear.indexOf("ShellDoor.run(\"settings put global \" + USB + \" 0\")"), "the right goes first; the pairing only when nobody switched it on again and the right is really gone; else it tries again in a minute");
@@ -227,7 +256,28 @@ public final class ShellWiringTest {
         check(owed.contains("if (ShellState.any(of) || !mayWrite(of)) return null;") && owed.contains("return ShellDoor.here() ? ShellGiveBack.LATE : giveBack(of);"), "and as long as the app holds the right the page says so, also while the helper is there");
         check(give.indexOf("if (ShellState.any(app)) return false;") > 0 && give.indexOf("if (ShellState.any(app)) return false;") < give.indexOf("adb.run(\"pm revoke \""), "and so over adbd, right before the right goes");
         String care = back.substring(back.indexOf("private static void care("), back.indexOf("private static void renew("));
-        check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("if (wifi == null) return;"), "what was given back in between the helper gives again, on any network");
+        check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("renew();") && care.indexOf("renew();") < care.indexOf("if (wifi != null)"), "what was given back in between the helper gives again, on any network");
+        // 14.1.6: Android forgets the key a week after the pairing; away from the Wi-Fi it was not renewed, and wireless debugging went on for it
+        String renew = back.substring(back.indexOf("private static void renew("), back.indexOf("private static void trustHere("));
+        check(!renew.contains("wireless(") && !renew.contains("AdbPort.") && renew.contains("ShellDoor.pairing(") && renew.contains("finally { ShellDoor.pairingEnds(); }"), "renewed inside the phone: without Wi-Fi, without wireless debugging, and the pairing is closed after it");
+        check(back.contains("WORK.scheduleWithFixedDelay(ShellReturn::keep, KEEP_MS, KEEP_MS, TimeUnit.MILLISECONDS);"), "looked at in every hour the phone is awake, not only at a new Wi-Fi");
+        // 14.1.6: wireless debugging Autark switched on goes off again also when the app ended in between
+        String set = back.substring(back.indexOf("private static void wireless(boolean on)"), back.indexOf("private static void care("));
+        check(set.indexOf("if (on) ShellState.wirelessOurs(context, true);") > 0 && set.indexOf("if (on) ShellState.wirelessOurs(context, true);") < set.indexOf("Settings.Global.putInt("), "noted before the switch");
+        check(state.contains("putBoolean(OURS, now).commit()"), "and on disk by then");
+        check(look.contains("if (ShellState.wirelessOurs(context)) wireless(false);") && look.indexOf("ShellState.wirelessOurs(context)") < look.indexOf("ShellState.any(context)") && back.contains("if (ShellState.wirelessOurs(context)) later(Cause.JOINED, 0);"), "the next start switches it off first, also when full access is off by then");
+        check(back.substring(through, reach).contains("boolean stays = was && !ours && ") && give.contains("!ShellState.wirelessOurs(app) && wireless("), "and nobody takes it for the person's own");
+        String helps = shell("ShellHelper.java"), stay = helps.substring(helps.indexOf("private void stay("), helps.indexOf("private void wirelessOff("));
+        check(back.contains("ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name, !stays)") && helps.contains("helper.stay(context); helper.wirelessOff(); System.exit(0);")
+                && stay.contains("began > LENT_MS) wirelessOff();") && stay.indexOf("lent = false") > stay.indexOf("gone.await()") && helps.contains("if (!lent) return;"), "without the app the helper does it, but never where the person has it on");
+        // 14.1.6: the tap on the notification connects, but only the person's
+        String tapped = setup.substring(setup.indexOf("private void tapped(Intent intent) {"), setup.indexOf("private boolean current() {"));
+        check(tapped.contains("UseService.touched(AGENT_MS)") && tapped.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && tapped.contains("ShellState.granted(this, device)") && setup.contains("if (saved == null) tapped(getIntent());"), "not an agent's touch, not the list of recent apps, not a turned page");
+        check(shell("FullAccess.java").contains("ShellSetup.asked(context, device)") && setup.split("ASKED, true", -1).length == 2, "and only the notification carries it");
+        // Android's bundle of an app's notifications opens the app, not the page: this one has a group with a summary, and both go together
+        String full = shell("FullAccess.java"), gone = full.substring(full.indexOf("static void settled(Context context) {"));
+        check(full.contains(".setContentIntent(open).setGroup(\"full-access\")") && full.contains("PhoneUseAsk.post(context, NOTICE_GROUP, notice.setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)"), "its tap opens the page, whatever else Autark shows");
+        check(gone.contains("notices.cancel(NOTICE);") && gone.contains("notices.cancel(NOTICE_GROUP);") && tapped.indexOf("FullAccess.settled(this);") > 0 && tapped.indexOf("FullAccess.settled(this);") < tapped.indexOf("touched(AGENT_MS)"), "and the tap takes all of it away");
         check(setup.contains("ShellReturn.wanted(this);") && back.contains("if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);"), "and at once, not at the next Wi-Fi");
         // Android 12 and the beta after 17: only the helper can take the right, and one that came after twelve seconds found the door closed (3.1.62)
         int late = clear.indexOf("if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; }");
@@ -245,7 +295,31 @@ public final class ShellWiringTest {
         check(setup.contains("under = text(\"\", 15);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
         String approve = setup.substring(setup.indexOf("private void approve() {"), setup.indexOf("private void approved() {")), refuse = setup.substring(setup.indexOf("private void refused("));
         check(approve.indexOf("refused(null);") > 0 && approve.indexOf("refused(null);") < approve.indexOf("new BiometricPrompt.Builder") && refuse.indexOf("under();") < refuse.indexOf("}") && refuse.indexOf("under();") > 0, "a new tap takes the old line away at once, so Cancel leaves none");
+        // Without a fingerprint: two steps, and the second one is a hand's (14.1.4)
+        check(approve.contains("Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) { lock(); return; }") && approve.indexOf("lock(); return;") < approve.indexOf("new BiometricPrompt.Builder"), "a phone without a usable fingerprint goes the other way at once");
+        String lock = between(setup, "private void lock() {", "private static boolean byHand("), hold = between(setup, "private void held() {", "private void approved() {"), real = between(setup, "private static boolean byHand(", "private boolean touched(");
+        check(lock.contains("Authenticators.DEVICE_CREDENTIAL)") && lock.contains("two.first(") && !lock.contains("approved()") && !lock.contains("ShellState.grant("), "the screen lock alone switches nothing on");
+        check(hold.contains("if (two.done(now)) {") && hold.indexOf("two.done(now)") < hold.indexOf("approved();") && hold.contains("if (!front || !hasWindowFocus()) two.up();") && hold.indexOf("hasWindowFocus()") < hold.indexOf("two.done(now)"), "only a finished hold on the open page does");
+        check(setup.split("approved\\(\\)", -1).length == 4 && setup.split("ShellState\\.grant\\(", -1).length == 2, "the finger and the hold are the only two ways to it");
+        check(real.contains("return from != null && !from.isVirtual() && !from.isExternal();"), "a hand is what the phone's own hardware reports");
+        check(setup.contains("boolean hand = byHand(event) && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);") && setup.contains("boolean hand = byHand(event) && (event.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) != 0;"), "asked for touches and for keys");
+        check(between(setup, "@Override protected void onPause() {", "}").contains("two.end();") && between(setup, "private void opened(", "}").contains("two.end();") && between(setup, "private void watch() {", "TextView stands").contains("if (!current()) two.end();"), "leaving, another company and a lost link end the attempt");
+        String use = source("phoneuse/UseService.java"), step = between(use, "private Object runStep(", "private static boolean forPerson(");
+        check(step.contains("boolean acts = RecordRule.TOUCHING.contains(op) && !(\"key\".equals(op) && forPerson("), "every step that touches counts as an agent's, but for the two keys that are the person's");
+        check(step.contains("if (acts) acting.incrementAndGet();\n        try {") && step.indexOf("if (acts) { acted = SystemClock.elapsedRealtime(); acting.decrementAndGet(); }") > step.indexOf("} finally {")
+                && use.contains("public static long acted() { return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted; }"), "what an agent does on the phone is known from its beginning to its end, also between two touches of one step");
+        check(hold.indexOf("if (two.agent(UseService.acted())) { watch(); return; }") > 0 && hold.indexOf("two.agent(") < hold.indexOf("two.done(now)") && between(setup, "private void watch() {", "TextView stands").contains("two.agent(UseService.acted()) ? ShellWords.AGENT"), "and ends the attempt, also in the last moment of a hold");
+        check(lock.indexOf("if (!two.begin(SystemClock.elapsedRealtime(), UseService.acted())) { refused(ShellWords.AGENT); return; }") > 0 && lock.indexOf("two.begin(") < lock.indexOf("two.ask(") && lock.indexOf("two.begin(") < lock.indexOf("new BiometricPrompt.Builder"), "its own tap does not begin one");
+        check(lock.contains("String asked = device;") && lock.indexOf("if (!asked.equals(device)) return;") > lock.indexOf("onAuthenticationSucceeded(") && lock.indexOf("if (!asked.equals(device)) return;") < lock.lastIndexOf("two.first("), "the lock given for one company does not count for the next one the page opens");
+        check(between(setup, "private void watch() {", "TextView stands").contains("if (ShellWords.READER.equals(refusal) && !reader()) refusal = null;"), "the line about a screen reader goes when it is off");
+        check(setup.contains("addFlags(WindowManager.LayoutParams.FLAG_SECURE)") && setup.contains("view.setFilterTouchesWhenObscured(true);") && setup.contains("setHideOverlayWindows(true)"), "no picture of the page, and no window over it");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
+    }
+
+    private static String between(String all, String from, String to) {
+        int start = all.indexOf(from), end = all.indexOf(to, start + from.length());
+        check(start >= 0 && end > start, "\"" + from + "\" and after it \"" + to + "\"");
+        return all.substring(start, end);
     }
 
     private static String source(String name) throws Exception {

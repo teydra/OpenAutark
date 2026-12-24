@@ -3,6 +3,8 @@
 // settings in the place of everything below (AccountView.tsx) – no pop-up. The line under the bar dips around a small
 // plus: another company. Then the companies and under them, as tiles, those that lie only on my other devices
 // (CompanyTiles.tsx), on the phone the plan badges (QuotaRail – the rail that has them is hidden there), and Settings.
+// Stanislaus 23.12.2026, once My ID is on (shared/model/my-id.ts): its number stands under the name, its QR code before the
+// gear, and its views take the place of the rows as the account view does (my-id/menu.tsx).
 // Only where the companies come from differs. PC window: the ones on this PC (B-072; one picked opens its window beside this
 // one – 07.12.2026: side by side – and every company's agents keep working); the plus offers a new company, the place to enter
 // another company's code, or an import (B-078). Inside the Android app or the native iPhone app (B-084, 02.12.2026): the ones
@@ -51,6 +53,7 @@ import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companie
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { QuotaRail } from './QuotaRail.tsx';
+import { useMyIdMenu } from './my-id/menu.tsx';
 
 /** Under the companies; on the phone, where the rail is hidden, the plan badges stand right above it. */
 const settingsSection = (): MenuSection => ({ // read when shown: isMobile is set after this module loads
@@ -185,14 +188,16 @@ function BarLine(props: { onAdd?: () => void }) {
   );
 }
 
-/** The user bar, the same on the PC and the phone and in both views: picture, name, gear (My ID will stand there too: its number
- *  under the name, its QR code before the gear – shell.css keeps the room). In the account view the picture and the name are there to change. */
-function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void }) {
+/** The user bar, the same on the PC and the phone and in every view: picture, name with the number of My ID (`line`), its QR
+ *  code (`qr`), gear. In the account view the picture and the name are there to change; `title` takes the place of all but the picture. */
+function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren; qr?: ComponentChildren }) {
+  if (props.title) return <div class="profile-head-row"><div class="profile-own">{props.face}<span class="profile-own-text"><span class="profile-name my-id-title" role="heading" aria-level={2}>{props.title}</span></span></div></div>;
   return (
     <div class="profile-head-row">
       {props.account
-        ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} /></span></div>
-        : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span></span></button>}
+        ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} line={props.line} /></span></div>
+        : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span>{props.line}</span></button>}
+      {props.qr}
       <span ref={props.gear} class="profile-gear"><IconButton icon="gear-six" label="Your account" pressed={props.account} onClick={props.onGear} /></span>
     </div>
   );
@@ -203,12 +208,16 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [open, setOpen] = useState(false);
   const [form, showForm] = useState<'new' | 'join'>();
   const [adding, setAdding] = useState(false);
-  const [account, setAccount] = useState(false); // the account view in the place of the companies
   const gear = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
+  const my = useMyIdMenu({ // the account view and My ID's, in the place of the companies
+    open, gear, show: () => { loadCompanies(); setOpen(true); }, close: () => close(), settings: () => go.settings(), openCompany: (id) => openCompany({ id }),
+    nameOf: (id) => { const company = companies.value.find((entry) => entry.id === id); return company && companyMenuName(company.label, company.folder); },
+  });
+  const account = my.top === 'account';
   if (phoneActing || account) usePhonePc(); // the app answers before Delete… or Remove asks
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
@@ -221,11 +230,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   useOffers(offered);
   const added = [...offerSteps.value.values()].filter(({ at }) => at === 'in').length;
   useEffect(() => { if (open && added && platform === 'desktop') loadCompanies(); }, [added]); // it stands in the list above then; the phone app sends its list itself
-  // Leaving the account view takes the focus out of the name field first: a name typed there is saved. Only Escape puts the
-  // old one back, and stays (settings/controls.tsx TextField).
-  const leaveAccount = () => { if (account) (document.activeElement as HTMLElement | null)?.blur?.(); setAccount(false); };
-  const close = () => { leaveAccount(); setOpen(false); };
-  const back = () => { leaveAccount(); gear.current?.querySelector('button')?.focus({ preventScroll: true }); };
+  const close = () => { my.end(); setOpen(false); };
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
@@ -233,24 +238,25 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
     <>
-      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); setOpen(true); }}>
+      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); my.begin(); setOpen(true); }}>
         {face(props.size ?? 36)}
       </button>
       <Menu
         anchor={ref.current}
         open={open}
         onClose={close}
-        onBack={account ? back : undefined}
+        onBack={my.top ? my.back : undefined}
         placement={props.placement ?? 'right-end'}
         width={320}
         class="profile-menu"
-        label={account ? 'Your account' : 'Profile'}
+        label={my.label ?? 'Profile'}
         header={<>
-          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => (account ? back() : setAccount(true))} />
-          <BarLine onAdd={account ? undefined : add} />
+          <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => my.toggle('account')} title={my.title} line={my.line} qr={my.qr} />
+          {my.notice}
+          <BarLine onAdd={my.top ? undefined : add} />
         </>}
-        view={account && <AccountView onBack={back} removeHere={removeHere(phone)} />}
-        sections={[...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), settingsSection()]}
+        view={account ? <AccountView onBack={my.back} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
+        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, settingsSection()]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}

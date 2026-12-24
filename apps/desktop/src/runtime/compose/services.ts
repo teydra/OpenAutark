@@ -43,6 +43,7 @@ import { TaskTimes } from '../tasks/due.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
 import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
+import { WorkStateFile } from '../wakes/work-state.ts'; // 12.1.3: is work open, for the helper beside the closed app
 import { Journal } from '../runs/journal.ts';
 import { KnowledgeStore } from '../knowledge/service.ts';
 import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in the person's zone
@@ -148,6 +149,7 @@ export interface Core {
   catalog: Catalog;
   dispatcher: DispatcherImpl;
   scheduler: RuntimeClock;
+  workState: WorkStateFile;
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
@@ -266,7 +268,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
   s.ownership = new TaskOwnership(s);
-  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log, tell: host.nextDue }) }); // settled at the clock's stop
+  const nextDue = new NextDueFile(paths.data, { log, tell: host.nextDue }); // settled at the clock's stop
+  const workState = new WorkStateFile(s, paths.data); // stopped first of all (compose/lifecycle.ts)
+  const scheduler = new RuntimeClock(s, { nextDue: { report: (at) => { nextDue.report(at); workState.report(at); }, settle: () => nextDue.settle() } });
   s.scheduler = scheduler;
 
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
@@ -323,6 +327,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     warn: (message, data) => log.warn(message, data),
     lifecycle: (message, data) => log.info(message, data),
     managed: new ManagedPathStore({ db, now: () => clock.now(), device: () => selfId(db) }),
+    ...(options.fakeEngine || process.env.WORKFORCE_TEST_DATA ? {} : { claudeTries: { store: new KvRepo(db), onModels: (accountId: string) => catalog.relistAccount(accountId) } }),
     onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
@@ -418,5 +423,5 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.relogin = relogin;
   relogin.watch();
 
-  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
+  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, workState, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
 }

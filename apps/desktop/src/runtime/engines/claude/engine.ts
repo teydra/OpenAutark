@@ -12,7 +12,8 @@
 // Models: the CLI's own list from the status probe (`initialize`, cached 5 min per account, see
 // models.ts) with the context windows `result.modelUsage` reported in this account's turns; the
 // last good list when a probe does not answer (and an error, so the catalog keeps its listing,
-// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A 1M
+// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A newer model Autark knows and the CLI
+// does not name is listed once the account answered on it (tries.ts, 24.12.2026). A 1M
 // variant's catalog id `<id>-1m` runs as `--model <id>[1m]` (cliModel).
 //
 // Agent turns run with `--permission-mode bypassPermissions`: Claude Code never asks before its own tools. B-085: an agent turn's env names its agent (AUTARK_AGENT, wf-shim.ts asAgent).
@@ -46,8 +47,8 @@
 // 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
 // its start and seals its transcript at its end (so does a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (its size and tail hash, for the
-// mark), writes or deletes there; never passes API keys in the env (they would
-// silently override the user's subscription login); keeps session state a restart would lose;
+// mark), writes there, or deletes there anything but a session of ours nothing resumes (stale.ts) and what the person purges
+// (purge.ts); passes API keys in the env (they would silently override the user's subscription login); keeps session state a restart would lose;
 // never lets project-level config in the workspace (.claude/settings*.json, .mcp.json, project
 // skills/agents/commands) add permissions, hooks, plugins or MCP servers to a turn.
 
@@ -55,21 +56,24 @@ import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../manag
 import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput } from '../types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, StaleSession } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText, unheardLine } from '../shared.ts';
+import { ClaudeTries, type TriesHost } from './tries.ts';
+import { ERR, HUB_SERVER, earlierText, sameFolder, declinedError } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
+import { userContent } from './content.ts';
 import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
-import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { deleteStale } from './stale.ts';
+import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -108,6 +112,8 @@ export interface ClaudeEngineDeps {
   managed?: ManagedPathStore;
   /** 2.1.101: this runtime runs in a phone, where Claude Code refuses `bypassPermissions` (permissions.ts openTurn). */
   onPhone?: boolean;
+  /** 24.12.2026: models newer than the CLI names are asked for on the account (tries.ts); without it (test profile, demo) never. */
+  tries?: TriesHost;
 }
 
 /** A result the CLI marked as an error. B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts). */
@@ -121,6 +127,7 @@ export class ClaudeEngine implements Engine {
   private readonly now: () => number;
   private readonly uuid: () => string;
   private readonly status: ClaudeStatus;
+  private readonly tries?: ClaudeTries; // newer models than the CLI names (tries.ts)
   private readonly windows = new Map<string, Map<string, number>>(); // account id → model → window from modelUsage
   private readonly noEffort = new Set<string>(); // models the CLI lists without effort support (no --effort)
   private readonly folders = new Map<string, string>(); // session id → the folder its turns ran in (this process)
@@ -129,7 +136,7 @@ export class ClaudeEngine implements Engine {
   private readonly forks: ClaudeForks; // B-057: pending forks (forks.ts)
   private readonly kept: ClaudeKept; // KI-Runde 17.11.2026: the processes kept for calls' voices (kept.ts)
   private readonly turns: ClaudeTurns; // the running turns' processes (turns.ts)
-  private readonly cli = new CliFlags(); // the flags this Claude Code version takes (lean.ts)
+  private cli?: CliFlags; // the flags the Claude Code last started takes (lean.ts); none after it changed
   private readonly trust: ManagedSessions; // 0.3.19: which sessions resume natively
 
   constructor(deps: ClaudeEngineDeps) {
@@ -139,6 +146,7 @@ export class ClaudeEngine implements Engine {
     this.uuid = deps.uuid ?? (() => crypto.randomUUID());
     this.forks = new ClaudeForks({ files: this.files, uuid: this.uuid });
     this.status = new ClaudeStatus({ supervisor: deps.supervisor, tempDir: deps.tempDir, now: this.now, env: deps.env, graceMs: deps.graceMs });
+    if (deps.tries) this.tries = new ClaudeTries({ ...deps.tries, supervisor: deps.supervisor, tempDir: deps.tempDir, now: this.now, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, envFor: (account) => this.status.envFor(account) });
     this.kept = new ClaudeKept({ supervisor: deps.supervisor, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, now: this.now });
     this.trust = new ManagedSessions({ engine: this, store: deps.managed, locate: (account, ref) => this.transcriptOf(account, ref) });
     this.turns = new ClaudeTurns({ supervisor: deps.supervisor, graceMs: deps.graceMs, lateLineMs: deps.lateLineMs, now: this.now, uuid: this.uuid, noEffort: this.noEffort, purging: this.purging, lifecycle: deps.lifecycle });
@@ -150,7 +158,9 @@ export class ClaudeEngine implements Engine {
     // No answer and no earlier list: the static list would drop the CLI's own models (1M variants,
     // legacy ids) and add ones the plan may lack – the catalog keeps its previous listing instead.
     if (probe?.failed && !probe.init) throw new Error('Claude Code did not answer the model list.');
-    const models = claudeModels(probe?.init, this.windows.get(account.id));
+    const windows = this.windows.get(account.id);
+    const named = claudeModels(probe?.init, windows);
+    const models = exe && probe && !probe.failed && this.tries ? this.tries.extend(exe, account, probe.usage.limits, named, windows) : named;
     for (const m of models) {
       if (m.efforts.length) this.noEffort.delete(m.model);
       else this.noEffort.add(m.model);
@@ -165,6 +175,13 @@ export class ClaudeEngine implements Engine {
     catch { return { state: 'error', message: 'Claude Code did not answer the account check.' }; }
   }
 
+  /** The CLI's `--help` (lean.ts CliFlags); one that did not come whole is no answer. */
+  private async help(exe: Executable, account: Account, timeoutMs: number): Promise<string> {
+    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: this.status.envFor(account), cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
+    if (help.timedOut || help.code !== 0) throw new Error('claude --help did not answer');
+    return help.stdout;
+  }
+
   /** A line steered into the running turn (turns.ts). */
   readonly steerConfirms = true;
   steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return this.turns.steer(runId, text, taken); }
@@ -177,8 +194,9 @@ export class ClaudeEngine implements Engine {
     return this.turns.preparing(input, () => this.runTurn(input, false));
   }
 
-  private async runTurn(input: EngineTurnInput, kept: boolean): Promise<EngineTurnResult> {
+  private async runTurn(input: EngineTurnInput, kept: boolean, plain = false): Promise<EngineTurnResult> {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
+    if (!kept) await this.files.mkdir(this.deps.tempDir);
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
     if (kept) return this.keptTurn(exe, input);
@@ -190,7 +208,9 @@ export class ClaudeEngine implements Engine {
     // B-057: a fork's first turn resumes its parent.
     const target = resume ? this.forks.target(resume) : undefined;
     const agentTurn = Boolean(input.mcp || input.tools.length);
-    await this.files.mkdir(this.deps.tempDir);
+    const cli = this.cli = CliFlags.of(exe, this.cli); // no await since the lookup; this turn's own to its end, whatever changes meanwhile
+    if (agentTurn && (plain ? input.signal.aborted : !(await cli.first(() => this.help(exe, input.account, FIRST_HELP_MS), input.signal)))) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // nothing written, no session marked
+    const flags = agentTurn && !plain ? cli.args() : []; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
     const mcpFile = `${base}.mcp.json`;
@@ -205,8 +225,7 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
-      const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings),
-        ...(agentTurn ? this.cli.args() : [])]; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
+      const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings), ...flags];
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
         await this.files.writeFile(mcpFile, hubConfig(input.mcp));
@@ -220,7 +239,7 @@ export class ClaudeEngine implements Engine {
       if (historyFile) await this.files.writeFile(historyFile, transcript!);
       args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])]
         : [...(historyFile ? ['--resume', historyFile, '--fork-session'] : []), '--session-id', sessionId]));
-      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await this.content(input)];
+      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await userContent(this.files, input)];
       if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = security ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
@@ -236,12 +255,14 @@ export class ClaudeEngine implements Engine {
     }
     const { parser, broken, interrupted } = ran;
     const s = parser.state;
+    // It ended without a line under flags not every Claude Code takes (replaced a moment ago, not noticed yet): once more without them.
+    if (flags.length && !ran.started && !broken && !interrupted && !input.signal.aborted) { if (this.cli === cli) this.cli = undefined; return this.runTurn(input, false, true); }
     // No model call ran and the CLI could not take the transcript: the same turns as text, once, in a session of its own.
     if (historyFile && !interrupted && !input.signal.aborted && s.modelCalls === 0 && !this.refused(parser) && (!ran.started || MISSING_SESSION.test(s.errorText ?? ''))) {
-      return this.runTurn({ ...input, earlier: [{ role: 'user', text: earlierText(input.earlier!) }] }, false);
+      return this.runTurn({ ...input, earlier: [{ role: 'user', text: earlierText(input.earlier!) }] }, false, plain);
     }
     this.forks.settle(resume, s.sessionId, s.done && !broken); // B-057: a fork the CLI took is no longer pending
-    this.cli.seen(s.version, () => runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs: 30_000, owner: 'claude-help' }).then((help) => help.stdout));
+    cli.seen(s.version, flags.includes(AGENT_ARGS[0]!), () => this.help(exe, input.account, 30_000));
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = {
       text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,
@@ -289,7 +310,7 @@ export class ClaudeEngine implements Engine {
     if (ref && !this.kept.has(ref)) return { text: '', stop: 'error', error: KEPT_GONE };
     ref ??= await this.startKept(exe, input);
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
-    const line = await this.kept.say(ref, await this.content(input), emit, input.signal, input.beforeDispatch);
+    const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch);
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
@@ -343,6 +364,8 @@ export class ClaudeEngine implements Engine {
    */
   async cliChanged(): Promise<void> {
     this.status.forget();
+    this.tries?.forget();
+    this.cli = undefined;
     this.kept.closeIdle(0);
   }
 
@@ -356,6 +379,14 @@ export class ClaudeEngine implements Engine {
 
   /** 0.3.19 (managed-session.ts): whether `ref` may resume natively. */
   managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); }
+
+  /** Deletes a session nothing resumes any more (agents/session-sweep.ts, stale.ts); without `stale`, or in a home that is not the app's own, never. */
+  async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
+    if (!stale || !account.home || account.detected) return 'kept';
+    const outcome = await deleteStale(this.files, account.home, ref, stale, () => this.forks.reads(ref));
+    if (outcome !== 'kept') { this.trust.forget(account, ref); this.folders.delete(ref); }
+    return outcome;
+  }
 
   /** The transcript a session resumes from, in the account's home (the managed-shell mark, managed-session.ts). */
   private transcriptOf(account: Account, ref: string): Promise<string | undefined> {
@@ -375,30 +406,6 @@ export class ClaudeEngine implements Engine {
     let windows = this.windows.get(accountId);
     if (!windows) this.windows.set(accountId, windows = new Map());
     rememberWindows(windows, reported);
-  }
-
-  /**
-   * The user message: a standing update first, marked as the system's (shared.ts standingText – Claude Code's stream-json input
-   * takes only user lines: 2.1.352 answers a role "system" with "Expected message role 'user', got 'system'" and drops a line of
-   * type "system", tried 20.12.2026), then the live context block, then the turn's input (text, images, files).
-   */
-  private async content(input: EngineTurnInput): Promise<Array<Record<string, unknown>>> {
-    const out: Array<Record<string, unknown>> = [];
-    const standing = standingText(input.system.standing);
-    if (standing) out.push({ type: 'text', text: standing });
-    const context = contextText(input.system.volatile);
-    if (context) out.push({ type: 'text', text: context });
-    for (const item of input.input) {
-      if (item.type === 'text') out.push({ type: 'text', text: item.text });
-      else if (item.type === 'image') {
-        try {
-          const data = Buffer.from(await this.files.readFile(item.path)).toString('base64');
-          out.push({ type: 'image', source: { type: 'base64', media_type: item.mime, data } });
-        } catch { out.push({ type: 'text', text: `[image unavailable: ${path.basename(item.path)}]` }); }
-      } else out.push({ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item) }); // 2.1.84: a recording with its words
-    }
-    if (!out.length) out.push({ type: 'text', text: '(continue)' });
-    return out;
   }
 
   /**

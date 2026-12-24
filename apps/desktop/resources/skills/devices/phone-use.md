@@ -14,8 +14,13 @@ minApp: 0.3.77
   package. `phone.act` `type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on.
+- Before I tap through menus I ask `phone.shortcuts` with a few words ("bluetooth", "notifications whatsapp"): it finds what this
+  very phone opens in one step – settings pages, also those about one app, apps and their own shortcuts –, and `phone.open` with
+  the id as `shortcut` goes there. A shortcut that would call somebody is not in the list. `acts` means that opening it already
+  does something, e.g. starts a recording. What no page and no tap gives me (where the phone is, a sensor, sorting photos) my own
+  code in the app may: knowledge.open devices/phone-script.
 - Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
-  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). On Android 14
+  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
   so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions

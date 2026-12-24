@@ -1,0 +1,120 @@
+// Owns: that "Hey Autark" needs a voice (owner, 23.12.2026: a soft hiss or a breath in a quiet room woke the phone, though nobody
+// spoke). The small net of the words (WordEar) looks at how the sound moves between the pitches and now and then takes a breath
+// for the words; the text check behind it (WakeCheck) finds that out only once the phone has vibrated and lit up. So where that
+// net is sure, the net that knows voices (VoiceEar) first hears the last two seconds, which are kept here in memory. No voice in
+// them: it was no call, and the listener goes on as if nothing had been. As long as the words' net stays sure it is asked again
+// with every block, and only the new sound is heard then. Between the hits it does not run at all, but for its first two seconds'
+// worth, on silence: a listener ends with the call it hears, so its first hit is mostly its only one, and has to be answered fast.
+// It is generous: a call that is lost is worse than a wrong start (hotword/README.md, "Only with a voice").
+// Never: keeps sound beyond those two seconds, says what was heard, touches Android, or is used by two threads at once.
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+final class VoiceGate implements WakeEar.Spotter {
+    /** How far back it listens, in blocks of 32 ms: two seconds, the words and a moment before them. */
+    static final int LOOK = 62;
+    /** So many of these blocks have to reach LIKELY. One alone says little: a breath's start looks like a voice for a moment. */
+    static final int ENOUGH = 8;
+    /** From how likely on a block counts, far below VoiceEar.LIKELY: a whisper hardly has a voice. Chosen on one half of the sounds
+     *  and calls of 23.12.2026, looked at on the other (hotword/README.md). */
+    static final float LIKELY = 0.15f;
+    /** Where the words' net is this sure, no voice is asked for: of the whispers without any voice half are kept by it, and of the
+     *  sounds that were no call hardly one gets there. */
+    static final float SURE = 0.9f;
+    /** So long after its last block a hit without a voice is over, and counts as one that was let go. */
+    private static final int OVER = SpokenAudio.RATE;
+
+    private final WakeEar.Spotter words;
+    private final Supplier<VoiceEar> load;
+    private final Consumer<String> log;
+    private boolean loaded, looked;
+    private VoiceEar voice;
+    /** So many blocks of silence the voice net has heard before its first look. */
+    private int warm;
+    private final short[] still = new short[VoiceEar.BLOCK];
+    /** The last sound, a ring, and how many samples there were so far. */
+    private final short[] ring = new short[LOOK * VoiceEar.BLOCK];
+    private long total;
+    /** Up to which sample the voice net has heard, and what it said of the last LOOK blocks, a ring. */
+    private long heardTo;
+    private final float[] likely = new float[LOOK];
+    private int next;
+    private final short[] block = new short[VoiceEar.BLOCK];
+    /** The sample at which the words' net was last sure and no voice was there; -1: not lately. */
+    private long without = -1;
+    /** The microphone's thread alone writes it. */
+    private volatile int gone;
+
+    /** `load`: the voice net, fetched with the first sound; one that cannot be had lets every hit through. `log`: how long a hit's
+     *  look took, and that a hit was none (the microphone's thread). */
+    VoiceGate(WakeEar.Spotter words, Supplier<VoiceEar> load, Consumer<String> log) {
+        this.words = words;
+        this.load = load;
+        this.log = log;
+    }
+
+    @Override public float sure() { return words.sure(); }
+
+    @Override public String tally() { return words.tally() + ", " + gone + " hits let go for want of a voice"; }
+
+    @Override public boolean heard(short[] sound, int count) {
+        for (int i = 0; i < count; i++) ring[(int) (total++ % ring.length)] = sound[i];
+        ready();
+        boolean sure = words.heard(sound, count);
+        if (sure && (words.sure() >= SURE || look())) {
+            if (without >= 0) gone--; // it was a call after all
+            without = -1;
+            return true;
+        }
+        if (sure) {
+            if (without < 0) gone++;
+            without = total;
+        } else if (without >= 0 && total - without >= OVER) {
+            without = -1;
+            log.accept("a hit let go, there was no voice in it");
+        }
+        return false;
+    }
+
+    /** Fetches the voice net and lets it run: code that never ran is many times slower. A block of it for each block of sound, so
+     *  that whoever stops the listener need not wait for all of it. */
+    private void ready() {
+        if (!loaded) {
+            loaded = true;
+            try { voice = load.get(); } catch (RuntimeException | OutOfMemoryError broken) { voice = null; } // it listens as it did without this
+        } else if (voice != null && !looked && warm < LOOK) {
+            warm++;
+            voice.all(still);
+        }
+    }
+
+    /** voiced(), and for the log how long a hit's first look took: the phone answers that much later. */
+    private boolean look() {
+        if (voice == null) return true;
+        boolean first = !looked, again = without >= 0;
+        looked = true;
+        long from = System.nanoTime();
+        boolean voiced = voiced();
+        if (!again) log.accept("the look for a voice took " + (System.nanoTime() - from) / 1_000_000 + " ms, " + (first ? "first" : "later"));
+        return voiced;
+    }
+
+    /** Whether somebody spoke in the last two seconds. */
+    private boolean voiced() {
+        if (heardTo == 0 || total - heardTo > ring.length) { // not lately: from two seconds ago on
+            voice.clear();
+            java.util.Arrays.fill(likely, 0);
+            heardTo = total - Math.min(total, ring.length) / VoiceEar.BLOCK * VoiceEar.BLOCK;
+        }
+        for (; heardTo + VoiceEar.BLOCK <= total; heardTo += VoiceEar.BLOCK) {
+            for (int i = 0; i < block.length; i++) block[i] = ring[(int) ((heardTo + i) % ring.length)];
+            likely[next] = voice.all(block)[0];
+            next = (next + 1) % LOOK;
+        }
+        int blocks = 0;
+        for (float one : likely) if (one >= LIKELY) blocks++;
+        return blocks >= ENOUGH;
+    }
+}

@@ -15,6 +15,9 @@ const QUICK_SECONDS = 20;
 /** Seconds of one wait command: under the 600 s Claude Code gives a command at most. */
 const WAIT_SECONDS = 540;
 
+/** One message is at most this long (measured: 7.4 MB goes through). */
+const MESSAGE_CHARS = 7_300_000;
+
 export const sha256 = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
 function block(mode: string, attributes: Record<string, string | number>, body: string | Buffer = ''): string {
@@ -54,6 +57,16 @@ export function waitMessage(job: string): string {
     'If its last line says "AUTARK1 running", run the same command again, until it says "AUTARK1 end" or "AUTARK1 lost". Then reply with the single word done.',
     block('wait', { id: job }),
   ].join('\n');
+}
+
+/** Blocks in as few messages as they fit in. */
+export function inMessages(blocks: readonly string[]): string[] {
+  const messages = [''];
+  for (const one of blocks) {
+    const last = messages.length - 1;
+    if (messages[last] && messages[last].length + one.length > MESSAGE_CHARS) messages.push(one); else messages[last] += `${messages[last] ? '\n' : ''}${one}`;
+  }
+  return messages;
 }
 
 /** The same without a model: the hook itself waits. A cancel does not get through meanwhile. */
