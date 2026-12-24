@@ -2,7 +2,7 @@
 // Autark.exe as Node (ELECTRON_RUN_AS_NODE, sleeper-main.ts – Smart App Control blocks every new unsigned executable),
 // without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
 // (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
-// one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (in the background) and ends;
+// one of my own linked PCs, fresh and once (checkWake). Then it answers and starts the app (in the background);
 // anything else is refused. A wake a PC sent by itself (`auto`) starts the app only while the company rests (deps.rests); else the
 // helper answers that it was closed and waits on. It ends too when the server hands its key to another helper (close 4009) or the app starts
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
@@ -34,8 +34,8 @@ export interface SleeperSocket {
 export interface SleeperDeps {
   file: WakeFile;
   socket(url: string): SleeperSocket;
-  /** Starts the app without a window (sleeper-main.ts: the same executable, without the Node switch, with --background). */
-  startApp(): void;
+  /** Starts in the background. For an automatic wake the app must still be resting when it takes the start. */
+  startApp(restOnly: boolean): void;
   exit(): void;
   /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
   gone?(): boolean;
@@ -141,12 +141,14 @@ export class Sleeper {
     const body = cipher ? await openJson(cipher, frame.c) : undefined;
     if (!cipher || body === undefined) { send(ws, { t: 'pairReply', ref, error: 'stale' }); return; }
     const mine = !this.ended && checkWake(body, frame.from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
-    const woken = mine && (!byItself(body) || this.deps.rests?.() === true);
+    const restOnly = mine && byItself(body);
+    const woken = mine && (!restOnly || this.deps.rests?.() === true);
     send(ws, { t: 'pairReply', ref, c: await sealJson(cipher, woken ? { ok: true } : mine ? CLOSED : REFUSED) });
     if (!woken) return;
     this.deps.log?.('woken by a linked PC: starting the app');
-    this.deps.startApp();
-    this.timers.set(() => this.end(), FLUSH_MS);
+    this.deps.startApp(restOnly);
+    // A rest-only start can still be declined. Keep listening until the app really runs.
+    if (!restOnly) this.timers.set(() => this.end(), FLUSH_MS);
   }
 
   private closed(code: number, relay: string): void {

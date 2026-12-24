@@ -485,18 +485,28 @@ test('the app starting while the helper waits ends the helper (run-state.json), 
 // The same cases for both real helpers. Both take the PC's real start (or sign-in) as `since`, so "before the restart" is a time years ago.
 const LONG_AGO = 1_600_000_000_000;
 const STARTED = ['START --company=company-9|--background NODE='];
+const REST_ONLY = ['START --company=company-9|--background|--rest-only NODE='];
 const put = (s: Session, name: string, value: unknown) => writeFileSync(path.join(s.data, name), JSON.stringify(value));
 const workState = (open: boolean, next: number | null = null) => ({ v: 1, at: LONG_AGO, open, next });
 const logOf = (s: Session) => { try { return readFileSync(path.join(s.data, 'logs', 'sleeper.log'), 'utf8'); } catch { return ''; } };
 const deadPid = () => spawnSync(process.execPath, ['-e', '0']).pid;
-/** The app started once, in the background, and the helper ended with 0. */
-async function startedOnce(s: Session): Promise<void> {
-  await waitFor('the stand-in app', () => s.stubLog().length > 0, 20_000);
+/** The app started in the background as expected, and the helper ended with 0. */
+async function checkStarts(s: Session, expected: string[]): Promise<void> {
+  await waitFor('the stand-in app', () => s.stubLog().length >= expected.length, 20_000);
   await waitFor('the helper to end', () => s.exited(), 8_000);
   await sleep(300);
   assert.equal(s.exitCode(), 0);
-  assert.deepEqual(s.stubLog(), STARTED, 'once, with the registered arguments, in the background');
+  assert.deepEqual(s.stubLog(), expected, 'with the registered arguments and only the expected switches');
   assert.equal(existsSync(path.join(s.data, 'sleeper.json')), false, 'its mark is gone');
+}
+
+async function startedOnce(s: Session, restOnly = false): Promise<void> {
+  if (restOnly && s.twin === 'node') {
+    // Only an actual app start dismisses the Node helper after a conditional handoff.
+    await waitFor('the conditional start', () => s.stubLog().length > 0);
+    put(s, 'run-state.json', { state: 'running', at: Date.now(), pid: process.pid });
+  }
+  await checkStarts(s, restOnly ? REST_ONLY : STARTED);
 }
 
 for (const twin of ['native', 'node'] as const) {
@@ -518,7 +528,7 @@ for (const twin of ['native', 'node'] as const) {
     put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() });
     put(s, 'work-state.json', { ...workState(false), filesAt });
     startHelper(s);
-    await startedOnce(s);
+    await startedOnce(s, true);
     const launch = /^(\S+) files: starting the app/m.exec(logOf(s));
     assert.ok(launch && Date.parse(launch[1]!) >= filesAt, logOf(s));
   });
@@ -609,7 +619,7 @@ for (const twin of ['native', 'node'] as const) {
     s.relay.deliver(frame);
     await waitFor('the answer', () => s.relay.replies.length > 0);
     assert.deepEqual(await openJson(cipher, s.relay.replies[0]!.c), { ok: true });
-    await startedOnce(s);
+    await startedOnce(s, true);
   });
 
   test(`by itself (${twin} helper): a rest that turned into the person's quit while the helper runs is closed – another PC's own wake is told so and starts nothing, a person's wake right after it does`, { skip }, async (t) => {
@@ -669,6 +679,38 @@ for (const twin of ['native', 'node'] as const) {
     assert.ok(Date.now() >= due, 'not before its time');
   });
 }
+
+test('Node helper: a file handoff declined by Quit leaves the due timer alive even without a relay', async (t) => {
+  const s = await session(t, { twin: 'node', unlinked: true });
+  put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() });
+  put(s, 'work-state.json', { ...workState(false), filesAt: LONG_AGO });
+  startHelper(s);
+  await waitFor('the conditional start', () => s.stubLog().length > 0);
+  assert.deepEqual(s.stubLog(), REST_ONLY);
+  // The stub never marks itself running. Simulate a quit whose five-minute hold has passed.
+  const due = Date.now() + 2_000;
+  put(s, 'work-state.json', { ...workState(false, due), filesAt: LONG_AGO });
+  put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() - 6 * 60_000 });
+  await checkStarts(s, [...REST_ONLY, ...STARTED]);
+  assert.ok(Date.now() >= due);
+  assert.equal(s.relay.connections, 0);
+});
+
+test('Node helper: a person can wake right after a declined automatic peer handoff', async (t) => {
+  const s = await session(t, { twin: 'node' });
+  put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() });
+  put(s, 'work-state.json', workState(false));
+  startHelper(s);
+  await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+  s.relay.deliver((await s.relay.pair(s.phone.fp, byItself(s.phone))).frame);
+  await waitFor('the conditional start', () => s.stubLog().length > 0);
+  put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() });
+  await sleep(1_500); // beyond the normal reply flush and exit
+  assert.deepEqual(s.stubLog(), REST_ONLY);
+  assert.equal(s.exited(), false);
+  s.relay.deliver((await s.relay.pair(s.phone.fp, wakeBody(s.phone))).frame);
+  await checkStarts(s, [...REST_ONLY, ...STARTED]);
+});
 
 /** Whether this PC is on battery now, as Windows says it: then nothing is held awake. */
 const onBattery = () => /Offline/.test(spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [string][System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');

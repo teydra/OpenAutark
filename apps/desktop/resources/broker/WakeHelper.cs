@@ -31,7 +31,7 @@
 //
 // What a wake can do (Konrad's rules, 27.11.2026):
 //  1. Exactly one thing: start THE registered app (--app, set by the broker from the registration) for the signed-in person,
-//     with the registered arguments and --background. The wake takes no parameter, path or command: only op, at, nonce, sig and auto are
+//     with the registered arguments and --background (--rest-only for automatic wakes). Only op, at, nonce, sig and auto are
 //     read, and auto can only keep it from starting: a PC that asks by itself starts a company that rests, never one a person closed.
 //  2. Only real wakes count: a sender that is no pin, a body that does not open, a bad or foreign signature, a stale or repeated
 //     wake is dropped WITHOUT any answer (the old helper answered 'forbidden'/'stale'). Work for pinned senders is throttled
@@ -955,10 +955,10 @@ namespace AutarkWake
         string Sign(string text) { return B64.Enc(Ed25519.Sign(file.Seed, Encoding.UTF8.GetBytes(text))); }
 
         /// The text to send back (or null), for one text frame from the meeting server. `wake` is true when a valid wake was taken: the
-        /// caller sends the answer, then starts the app once.
-        public string OnFrame(string text, out bool wake)
+        /// caller sends the answer, then starts the app once. `restOnly` carries the automatic wake restriction into that start.
+        public string OnFrame(string text, out bool wake, out bool restOnly)
         {
-            wake = false;
+            wake = restOnly = false;
             Dictionary<string, object> frame;
             try { frame = MiniJson.Parse(text) as Dictionary<string, object>; } catch (Exception) { return null; }
             if (frame == null) return null;
@@ -971,13 +971,13 @@ namespace AutarkWake
                     + ",\"box\":" + MiniJson.Quote(box.PubText) + ",\"boxSig\":" + MiniJson.Quote(Sign("wf-relay-v1|box|" + box.PubText)) + ",\"peers\":[],\"findable\":true}";
             }
             if (type == "ready") { Ready = true; log("waiting for a wake at the meeting server"); return null; }
-            if (type == "pair") return Pair(frame, out wake);
+            if (type == "pair") return Pair(frame, out wake, out restOnly);
             return null;
         }
 
-        string Pair(Dictionary<string, object> frame, out bool wake)
+        string Pair(Dictionary<string, object> frame, out bool wake, out bool restOnly)
         {
-            wake = false;
+            wake = restOnly = false;
             long t = now();
             string from = MiniJson.Str(frame, "from");
             bool pinned = false;
@@ -988,7 +988,8 @@ namespace AutarkWake
             PairCipher cipher = box.FromSender(e, PairBox.PairInfo);
             object body = cipher == null ? null : cipher.OpenJson(c);
             if (body == null || !WakeRules.Check(body, from, file.Pins, file.Fp, box.PubText, t, seen)) { Dropped++; return null; }
-            wake = !WakeRules.ByItself(body) || rests();
+            restOnly = WakeRules.ByItself(body);
+            wake = !restOnly || rests();
             if (wake) lastWake = t;
             log(wake ? "woken by a linked PC: starting the app" : "a linked PC asked by itself, and this company was closed: it stays closed");
             object reference;
@@ -1585,7 +1586,7 @@ namespace AutarkWake
         static volatile bool ended;
         static readonly ManualResetEvent endSignal = new ManualResetEvent(false);
         static readonly object startGate = new object();
-        static bool starting;
+        static bool starting, startingRest;
         static WsClient client;
         static string markFile = "";
         static long startedAt, since;
@@ -1687,19 +1688,21 @@ namespace AutarkWake
             catch (Exception) { }
         }
 
-        /// The app with its registered arguments, in the background (no window), once: never while it runs, never twice at the same time.
-        static void StartApp()
+        /// Start the registered app in the background. At most one conditional start and one unconditional start, never while running.
+        static void StartApp(bool restOnly)
         {
             lock (startGate)
             {
-                if (starting || Running() || Gone()) return; // a removed company is never started again
-                starting = true;
+                // A file start may still be declined: a person's wake arriving with it must get through.
+                if (starting || (restOnly && startingRest) || Running() || Gone()) return;
+                if (restOnly) startingRest = true; else starting = true;
             }
             try
             {
                 StringBuilder args = new StringBuilder();
                 foreach (string arg in appArgs) args.Append(Life.Quote(arg)).Append(' ');
                 args.Append("--background");
+                if (restOnly) args.Append(" --rest-only"); // Quit may replace rest before the app gets the single-instance lock
                 ProcessStartInfo info = new ProcessStartInfo(appExe, args.ToString());
                 info.UseShellExecute = false;
                 info.WorkingDirectory = Path.GetDirectoryName(appExe);
@@ -1823,7 +1826,7 @@ namespace AutarkWake
                 needed = true;
             }
             Log(armedWhat + ": starting the app");
-            StartApp();
+            StartApp(armed.Why == "files");
             Thread.Sleep(1000);
             End();
         }
@@ -1924,8 +1927,8 @@ namespace AutarkWake
                     {
                         string text = ws.ReadText();
                         if (text == null) continue;
-                        bool woke;
-                        string reply = core.OnFrame(text, out woke);
+                        bool woke, restOnly;
+                        string reply = core.OnFrame(text, out woke, out restOnly);
                         if (core.Ready)
                         {
                             attempt = 0;
@@ -1935,7 +1938,7 @@ namespace AutarkWake
                         if (reply != null) ws.SendText(reply);
                         if (woke)
                         {
-                            StartApp();
+                            StartApp(restOnly);
                             Thread.Sleep(500); // the answer is on its way
                             ws.Close(1000);
                             End();

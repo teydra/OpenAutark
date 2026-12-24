@@ -11,10 +11,13 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readRunState } from '../../../src/main/launcher.ts';
+import { launchFlags, secondStart } from '../../../src/main/app-paths.ts';
+import { startCompanyAfterQuit } from '../../../src/main/companies.ts';
+import { RUN_STATE_FILE, WORK_STATE_FILE } from '../../../src/shared/model/launch.ts';
+import { beginLaunch, readRunState } from '../../../src/main/launcher.ts';
 import { SESSION_END_LINE } from '../../../src/main/shutdown.ts';
 import { stopHarness } from './stop-harness.ts';
 
@@ -297,4 +300,72 @@ test('a start that cannot be prepared does not keep the company from ending', as
   const { h } = await during(t, 'rest', 'bye', ({ stop }) => { stop.startAgain(false); }, { again: () => { throw new Error('no helper'); } });
   assert.equal(h.calls.at(-1), 'finished');
   assert.ok(h.lines.includes('starting again failed: Error: no helper'), h.lines.join('\n'));
+});
+
+const automatic = ['--background', '--rest-only'];
+const work = (dir: string, removed = false) => writeFileSync(path.join(dir, WORK_STATE_FILE),
+  JSON.stringify({ v: 1, at: 1, open: false, next: null, ...(removed ? { removed: true } : {}) }));
+const deliver = (stop: ReturnType<typeof stopHarness>['stop'], argv = automatic) =>
+  secondStart(argv, stop, () => assert.fail('no window'));
+const lockWon = (dataDir: string, argv = automatic) =>
+  beginLaunch({ dataDir, source: 'person', restOnly: !!launchFlags(argv).restOnly, now: 10, bootAt: 0, pid: 3 });
+
+test('an automatic wake on its way when Quit takes over: neither delivery to the old process nor a new lock opens it', async t => {
+  for (const before of [true, false]) {
+    const dir = tmp(t), h = stopHarness(dir);
+    work(dir);
+    h.stop.rest(false);
+    if (before) deliver(h.stop);
+    h.stop.requestStop('person');
+    if (!before) deliver(h.stop);
+    await h.done;
+    deliver(h.stop); // still holding the lock
+    assert.ok(!h.calls.some(call => call.startsWith('again:')));
+    assert.equal(lockWon(dir).start, false);
+    assert.equal(readRunState(dir)?.by, 'person');
+    assert.equal(lockWon(dir, ['--background']).start, true, 'a due task or explicit start still goes on');
+  }
+});
+
+test('a rest-only wake reaching the old process stays conditional all the way to its successor', async t => {
+  for (const quit of [true, false]) {
+    const dir = tmp(t), starts: string[][] = [];
+    const h = stopHarness(dir, { again: window => startCompanyAfterQuit('company-2', window, () => {}, next => { starts.push(next.args); }) });
+    work(dir); // a peer can ask without any timer
+    h.stop.rest(false);
+    deliver(h.stop);
+    await h.done;
+    assert.deepEqual(starts, [['--company=company-2', ...automatic]]);
+    if (quit) h.stop.requestStop('person'); // the handoff is already underway
+    assert.equal(lockWon(dir, starts[0]!).start, !quit);
+  }
+});
+
+test('no automatic return after removal, or without readable run and work states', async t => {
+  const dir = tmp(t), h = stopHarness(dir);
+  work(dir);
+  h.stop.rest(false);
+  deliver(h.stop);
+  work(dir, true);
+  await h.done;
+  assert.ok(!h.calls.includes('again:rest'));
+  assert.equal(lockWon(dir).start, false);
+  writeFileSync(path.join(dir, WORK_STATE_FILE), '{');
+  assert.equal(lockWon(dir).start, false);
+  work(dir);
+  rmSync(path.join(dir, RUN_STATE_FILE));
+  assert.equal(lockWon(dir).start, false);
+});
+
+test('a due or explicit start wins over a rest-only one, in either order', async t => {
+  for (const before of [true, false]) {
+    const dir = tmp(t), h = stopHarness(dir);
+    work(dir);
+    h.stop.rest(false);
+    if (before) deliver(h.stop);
+    deliver(h.stop, ['--background']);
+    if (!before) deliver(h.stop);
+    await h.done;
+    assert.deepEqual(h.calls.filter(call => call.startsWith('again:')), ['again:background']);
+  }
 });

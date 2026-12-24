@@ -17,7 +17,8 @@
 // 12.1.3 (24.12.2026): a wake another PC sent by itself starts the app only while run-state.json says that the company rests, read at
 // that wake (shared/model/company-rest.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
 // 12.1.21 (24.12.2026): a company nobody could wake (no linked device or no meeting server, wake-sign.ts wakeable) has a helper too, for
-// what is open or due. It connects to nothing, and on a Mac or Linux it ends with nothing planned: only a run of the app plans something, and
+// what is open or due. It connects to nothing, and on a Mac or Linux it ends with nothing planned unless a conditional start was handed off:
+// only a run of the app plans something, and
 // that run's end starts the next helper. Until then such a company takes no memory. On Windows it stays, like the small native helper: the
 // broker starts one whenever none runs, but later each time one ended soon (Waker.cs), and what is planned meanwhile would wait for that.
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
@@ -41,6 +42,7 @@ import { proxied } from '../http/env-proxy.ts';
 
 const [file = '', ...rest] = process.argv.slice(2);
 const backgroundArgs = [...(rest[0] === '--' ? rest.slice(1) : rest), '--background']; // every start by the helper: no window
+const restArgs = [...backgroundArgs, '--rest-only']; // Quit may replace rest before the app gets the single-instance lock
 const dir = path.dirname(path.resolve(file || '.'));
 const wakeName = path.basename(file);
 const startedAt = Date.now();
@@ -79,11 +81,27 @@ try { write(SLEEPER_FILE, `${JSON.stringify({ pid: process.pid, at: startedAt } 
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // the app starts as the app
-const startApp = launchOnce(() => running() || gone(), (args: string[]) => { // a removed company is never started again
+const spawn = (args: string[]) => {
   const child = spawnDesktopApp(process.execPath, args, { detached: true, stdio: 'ignore', env });
   child.on('error', (error) => log(`app launch failed: ${error.name}`));
   child.unref();
-});
+};
+const startOnce = launchOnce(() => running() || gone(), spawn);
+// A conditional start can lose to Quit. Without a broker this helper is the only one left
+// to take a later wake. Hold back repeats, but never a person's start or scheduled work.
+let retryFilesAt = 0;
+function startApp(restOnly: boolean): void {
+  if (!restOnly) {
+    needed = true;
+    startOnce(backgroundArgs);
+    return;
+  }
+  const now = Date.now();
+  if (needed || now < retryFilesAt || running() || gone()) return;
+  retryFilesAt = now + DUE_TICK_MS;
+  lookIn(CHANGED_MS); // re-arm for the earlier of the next task and a retry
+  spawn(restArgs);
+}
 const addresses = new RelayAddresses({
   read: () => read(path.join(dir, RELAY_ADDRESS_FILE)),
   write: (text) => { try { if (!gone()) write(RELAY_ADDRESS_FILE, text); } catch { /* not kept: the next connection tries again */ } },
@@ -101,7 +119,7 @@ const sleeper = new Sleeper({
     return ws;
   },
   ready: () => addresses.worked(wake!.relay!, remote), // only a file with a meeting server connects
-  startApp: () => startApp(backgroundArgs),
+  startApp,
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,
   rests: () => resting(runState()),
@@ -126,14 +144,16 @@ function look(): void {
   // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
   if (!armed || now < armed.at || armed.why === 'files') { // recheck rest even at the file slot: Quit cancels it
     const work = json<WorkState>(WORK_STATE_FILE);
+    if (now < retryFilesAt && typeof work?.filesAt === 'number') work.filesAt = Math.max(work.filesAt, retryFilesAt);
     const nextDue = json<NextDue>(NEXT_DUE_FILE)?.at;
     const run = runState();
     const need = needOf({ work, nextDue, run, now, since: session(run?.at) });
     armed = need && { ...need, what: need.why === 'open' ? 'open work' : need.why === 'files' ? 'files' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
   }
   if (!armed) {
-    // The Windows broker sees a live helper and leaves it alone. A failed read need not be followed by a file change.
-    if (process.platform === 'win32') { lookIn(DUE_TICK_MS); return; }
+    // The Windows broker sees a live helper and leaves it alone. After a conditional handoff keep
+    // watching on every platform too: a failed read need not be followed by a file change.
+    if (process.platform === 'win32' || retryFilesAt > 0) { lookIn(DUE_TICK_MS); return; }
     if (wakeable(wake!)) return;
     if (idle) { sleeper.end(); return; }
     clearTimeout(timer);
@@ -148,10 +168,9 @@ function look(): void {
     lookIn(dueDelay(armed.at, now));
     return;
   }
-  needed = true;
   log(`${armed.what}: starting the app`);
-  startApp(backgroundArgs);
-  setTimeout(() => sleeper.end(), 1_000);
+  startApp(armed.why === 'files');
+  if (needed) setTimeout(() => sleeper.end(), 1_000);
 }
 
 try {
