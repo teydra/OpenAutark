@@ -90,9 +90,51 @@ final class SpokenTurn {
         final BubbleNow.Row to;
         final long at;
         final boolean hold;
-        Request(String text, BubbleNow.Row to, long at, boolean hold) { this.text = text; this.to = to; this.at = at; this.hold = hold; }
+        final boolean tasks; // explicitly to Tasks, even when the open field writes into a chat
+        Request(String text, BubbleNow.Row to, long at, boolean hold) { this(text, to, at, hold, false); }
+        Request(String text, BubbleNow.Row to, long at, boolean hold, boolean tasks) {
+            this.text = text; this.to = to; this.at = at; this.hold = hold; this.tasks = tasks;
+        }
+
         /** The person said where or when. */
-        boolean placed() { return to != null || at > 0; }
+        boolean placed() { return tasks || to != null || at > 0; }
+
+        /** A wake request never takes a hidden draft along, or a draft for another destination. A visible
+         *  Tasks field (including a screenshot just taken there) already is where "send to Tasks" goes. */
+        boolean separate(boolean visible, BubbleNow.Row open) {
+            return !visible || to != null || (tasks ? open != null : at > 0);
+        }
+    }
+
+    /** At the second tap on the panel mic only. A PC that ignored closingOnly could have read a command
+     *  anywhere in the dictation. Accept only a marked reply that leaves the dictated prefix intact. */
+    static final class Closing {
+        final String text, chat, name;
+        final boolean tasks;
+
+        private Closing(String text, String chat, String name, boolean tasks) {
+            this.text = text; this.chat = chat; this.name = name; this.tasks = tasks;
+        }
+
+        static Closing read(Object answer, String words, boolean draft) {
+            if (!(answer instanceof Map)) return null;
+            Map<?, ?> read = (Map<?, ?>) answer;
+            if (!Boolean.TRUE.equals(read.get("closing")) || !(read.get("text") instanceof String)
+                    || read.containsKey("to") || read.containsKey("at") || Boolean.TRUE.equals(read.get("hold"))) return null;
+            String text = (String) read.get("text");
+            String said = words.trim();
+            if (!said.startsWith(text) || said.length() == text.length() || !text.equals(text.trim())) return null;
+            Object kind = read.get("kind");
+            if ("send".equals(kind)) {
+                if (text.isEmpty() && !draft || read.containsKey("conversationId") || read.containsKey("name")) return null;
+                boolean tasks = Boolean.TRUE.equals(read.get("tasks"));
+                if (!tasks && read.containsKey("tasks")) return null;
+                return new Closing(text, null, null, tasks);
+            }
+            if (text.isEmpty() || read.containsKey("tasks") || !"call".equals(kind) && !"join".equals(kind)) return null;
+            String chat = string(read.get("conversationId")), name = string(read.get("name"));
+            return chat == null || chat.trim().isEmpty() || name == null || name.trim().isEmpty() ? null : new Closing(text, chat, name, false);
+        }
     }
 
     /** What ends a dictation, the same for everyone in every language; the PC hears it (END_WORD in its call-spoken.ts,
@@ -481,6 +523,7 @@ final class SpokenTurn {
         String id = string(to.get("id")), name = string(to.get("name"));
         long at = read.get("at") instanceof Number ? ((Number) read.get("at")).longValue() : 0;
         boolean hold = locked && (keep || SpokenRead.holds(read));
+        if (Boolean.TRUE.equals(read.get("tasks"))) return new Request(text, null, at, hold, true);
         if (id == null || name == null) return new Request(text, null, at, hold);
         boolean people = Boolean.TRUE.equals(to.get("people"));
         // anyone may be speaking, and the note for a locked phone's words is only read by agents (BubbleLock): one of them gets

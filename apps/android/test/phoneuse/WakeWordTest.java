@@ -316,9 +316,21 @@ public final class WakeWordTest {
                 "the dark phone's processor stays on only while it listens with its PC there or tries to reach it, and without one from a take's microphone until the listener's is open again, which then keeps it on (neither with the bubble put away), by a time limit that outlasts the next look");
         quietDark(button, follow, hotword);
         withoutPc(button, follow, begins);
+        // A panel mic order needs both taps and the same visible draft, not an interrupted/automatic finish.
+        String secondTap = part(button, "    private void dictate() {", "\n    }");
+        String snapshot = part(button, "    private final class MicDraft {", "\n    }");
+        String closingRead = part(takes, "    private SpokenTurn.Closing readClosing(", "\n    }");
+        check(secondTap.contains("micDraft.current()") && secondTap.contains("dictation.checkClosing(micDraft.filled())")
+                && button.split("\\.checkClosing\\(", -1).length == 2, "only the mic tap asks");
+        check(snapshot.contains("guarded()") && snapshot.contains("!words().isShown()") && snapshot.contains("row != openRow")
+                && snapshot.contains("files.equals(post.files())") && snapshot.contains("shots.equals(post.shots())")
+                && button.contains("!began.current()") && button.contains("if (off) micDraft = null;"), "the same visible unlocked draft and destination");
+        check(closingRead.contains("ended.get()") && closingRead.contains("smallModel") && closingRead.contains("\"closingOnly\", true")
+                && closingRead.contains("if (hasDraft) question.put(\"draft\", true)") && takes.contains("if (line == null && kept.isEmpty()) closing = readClosing(heard);"),
+                "only a complete take and only a closing order; the draft itself stays here");
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
         String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
-        check(sends.contains("if (!draftEmpty() && (wakeFrom != Look.PANEL || request.placed())) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
+        check(sends.contains("if (!draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
                 "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
         // spoken run 51493191796: the panel the words had opened stood open after their call, and the next words took the line in it along
         check(part(button, "    private void callByVoice(", "    private boolean spokenCall;").contains("wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();")

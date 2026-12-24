@@ -47,7 +47,9 @@ public final class SpokenTurnTest {
         @Override public void instead(String line) { did.add("instead " + line); }
         @Override public void call(String chat, String name, String before) { did.add("call " + chat + (before == null ? "" : " kept:" + before)); }
         @Override public void hangUp() { did.add("hangUp"); }
+        SpokenTurn.Request sent;
         @Override public void send(SpokenTurn.Request request) {
+            sent = request;
             did.add((request.hold ? "hold " : "send ") + request.text + (request.to == null ? "" : " to:" + (request.to.task ? "task " : "chat ") + request.to.id + " " + request.to.title + (request.to.people ? " people" : "")) + (request.at == 0 ? "" : " at:" + request.at));
         }
         @Override public void over(String kept) { did.add("over" + (kept == null ? "" : " kept:" + kept)); }
@@ -280,7 +282,50 @@ public final class SpokenTurnTest {
     }
     private static Map<String, Object> who(String id, String name) { return said("", "conversationId", id, "name", name); }
 
+    /** "Tasks" is not the selected row. A visible Tasks field still takes its own attachments along. */
+    private static void closing() {
+        BubbleNow.Row row = new BubbleNow.Row(false, "c1", "Chat", "", 0, false, 0, false, false, true, false);
+        for (String kind : new String[] { "send", "note" }) {
+            Fake f = new Fake(false, false);
+            f.speak(3_000).quiet(1_400).answer(said(kind, "text", "Buy milk", "tasks", true)).quiet(SpokenTurn.NOTE_MS);
+            check(f.sent != null && f.sent.placed() && f.sent.to == null, kind + " goes to Tasks, not the selected row");
+            check(f.sent.separate(false, null) && f.sent.separate(true, row) && !f.sent.separate(true, null),
+                    "leave hidden and chat drafts alone, not the open Tasks draft");
+        }
+        SpokenTurn.Request field = new SpokenTurn.Request("Buy milk", null, 0, false);
+        check(!field.placed() && !field.separate(true, row) && field.separate(false, row), "a plain send follows the visible field");
+
+        String words = "Buy milk. Send it to tasks.";
+        Map<String, Object> send = said("send", "text", "Buy milk.", "closing", true, "tasks", true);
+        SpokenTurn.Closing task = SpokenTurn.Closing.read(send, words, false);
+        check(task != null && task.tasks && task.chat == null && "Buy milk.".equals(task.text), "only the dictated text goes to Tasks");
+        send.remove("tasks");
+        check(!SpokenTurn.Closing.read(send, "Buy milk. Send.", false).tasks, "plain send");
+        send.put("to", to("chat", "c1", "Chat", true));
+        check(SpokenTurn.Closing.read(send, words, false) == null, "never tell a named person by the panel mic");
+        send.remove("to");
+        send.put("text", "");
+        check(SpokenTurn.Closing.read(send, "Send it.", false) == null && SpokenTurn.Closing.read(send, "Send it.", true) != null,
+                "only on an existing visible draft can the order stand alone");
+        send.put("tasks", true);
+        check(SpokenTurn.Closing.read(send, "Send it to Tasks.", true).tasks, "that draft to Tasks");
+        for (String kind : new String[] { "call", "join" }) {
+            Map<String, Object> call = said(kind, "text", "Buy milk.", "conversationId", "c1", "name", "Manager", "closing", true);
+            SpokenTurn.Closing ring = SpokenTurn.Closing.read(call, "Buy milk. Call Manager", false);
+            check(ring != null && "c1".equals(ring.chat) && "Buy milk.".equals(ring.text), kind + " keeps the draft");
+            call.put("text", "");
+            check(SpokenTurn.Closing.read(call, "Call Manager", true) == null, "not a stand-alone call");
+        }
+        for (Object bad : new Object[] { null, "send", said("send", "text", "Buy milk."), said("send", "closing", true),
+                said("send", "closing", true, "text", "Buy silk."), said("send", "closing", true, "text", words),
+                said("send", "closing", true, "text", "Buy milk.", "tasks", "true"),
+                said("note", "closing", true, "text", "Buy milk."), said("call", "closing", true, "text", "Buy milk.", "conversationId", "c1") }) {
+            check(SpokenTurn.Closing.read(bad, words, true) == null, "no action on old, malformed or incomplete replies");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        closing();
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom
         Fake f = new Fake(true, true);
         check(f.speak(1_600).told().isEmpty(), "nothing is looked at while the person speaks");
