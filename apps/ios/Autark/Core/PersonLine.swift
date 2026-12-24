@@ -7,8 +7,9 @@
 // - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
 // Anything else is passed over, so that later versions can say more.
 // Every message costs its sender something when it comes in, the unknown ones too (PersonPatience), and is then dealt with when it is that
-// device's turn (PersonTurns). A list with too many wrong signatures ends the line: what was right in it is kept, everything beside it counts
-// for nothing. One notice for each line is looked at.
+// device's turn (PersonTurns). No more than `maxWaiting` of them wait: the line ends with the next one, and what waited goes with it. A list
+// with too many wrong signatures ends the line: what was right in it is kept, everything beside it counts for nothing. One notice for each
+// line is looked at.
 // What was new is always passed on, also when something after it fails: nobody else would tell the other devices.
 // Owns: these messages. Never: who is in (PersonList decides, through the Speaker), who dials whom, a thread.
 import Foundation
@@ -62,6 +63,9 @@ final class PersonLine {
     }
 
     private static let maxTold = 256
+    /// Messages of one line that wait for their turn. An honest device has one or two there, however long its list is: a list is one message,
+    /// and it tells the next one only when it is its own turn. A new line begins with the whole list, so nothing gets lost.
+    static let maxWaiting = 8
 
     let peer: PersonKey
     private let wire: PersonWire
@@ -70,6 +74,8 @@ final class PersonLine {
     private let turn: (@escaping () -> Void) -> Void
     /// This device ended it: what still waits for its turn counts for nothing. A line the other side closed is heard to its end.
     private var over = false
+    /// What waits for its turn, the next one first.
+    private var waiting = [Any?]()
     /// The digest of what this device told last, and how often it told again since both held the same.
     private var told = ""
     private var again = 0
@@ -86,15 +92,18 @@ final class PersonLine {
 
     func close() {
         over = true
+        waiting = []
         wire.close()
     }
 
     /// A message came in.
     func hears(_ message: Any?) {
         if over { return }
-        if !purse.spend(PersonCost()) { return close() }
+        waiting.append(message)
+        if !purse.spend(PersonCost()) || waiting.count > PersonLine.maxWaiting { return close() }
         turn { [self] in
             if over { return }
+            let message = waiting.removeFirst()
             var cost: PersonCost
             do { cost = try hear(message) } catch { cost = PersonCost(how: .failed) } // the record cannot be read or written now: the next line tries again
             cost.messages = 0

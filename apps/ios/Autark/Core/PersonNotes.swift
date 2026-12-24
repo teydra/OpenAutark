@@ -1,7 +1,10 @@
 // What stands beside the signed list (My ID), as the desktop's runtime/person/notes.ts: how the person's devices are called, which agent
 // pressed, who has not heard of a removal yet, whether the server said yes to the number. None of it is signed and none of it decides
 // anything: a file that is gone or unreadable costs names until the devices are heard again.
-// The desktop's `company` is missing: this app has one owner for the person's key, not a window for each company.
+// It never grows past what is read again: then the agents' names go first, then when a device was heard, the longest ago before the others,
+// then names of devices, those that somebody else gave them first. The number and who knows of a removal stay; where they alone are too much,
+// the old file does.
+// The desktop's `company` and `asking` are missing: this app has one owner for the person's key, not a window for each company.
 // Owns: that file, and what of a stranger's words fits into it. Never: a key, a number, a decision about who is in.
 import Foundation
 
@@ -52,7 +55,7 @@ final class PersonNotes {
     }
 
     static let file = "my-id.notes"
-    private static let maxText = 60, maxRows = 512, maxBytes = 1024 * 1024
+    private static let maxText = 60, maxRows = 512, maxBytes = 512 * 1024
 
     private let files: PersonFiles
 
@@ -67,7 +70,8 @@ final class PersonNotes {
         let before = kept
         work(&kept)
         if kept == before { return false }
-        do { try files.write(PersonNotes.file, PersonNotes.written(kept)) } catch { return false } // names come again with the next word of that device
+        guard let bytes = PersonNotes.fitting(&kept), kept != before else { return false }
+        do { try files.write(PersonNotes.file, bytes) } catch { return false } // names come again with the next word of that device
         return true
     }
 
@@ -131,6 +135,39 @@ final class PersonNotes {
             if let key = key(name), let row = read(value[name]) { out[key] = row }
         }
         return out
+    }
+
+    /// As it is written: within `maxBytes`, with what had to go for that taken out of `kept`; nil: it does not fit even so.
+    private static func fitting(_ kept: inout Kept) -> Bytes? {
+        var bytes = written(kept)
+        var over = bytes.count - maxBytes
+        func goes(_ name: String, _ row: Any) { over -= Json.write([name: row] as JSONObject).utf8.count - 2 }
+        func measure() {
+            bytes = written(kept)
+            over = bytes.count - maxBytes
+        }
+        if over > 0 {
+            for (mark, agent) in kept.agents.sorted(by: { $0.key < $1.key }) where over > 0 {
+                goes(mark, agent)
+                kept.agents[mark] = nil
+            }
+            measure()
+        }
+        if over > 0 {
+            for (key, at) in kept.heard.sorted(by: { ($0.value, $0.key.text) < ($1.value, $1.key.text) }) where over > 0 {
+                goes(key.text, at)
+                kept.heard[key] = nil
+            }
+            measure()
+        }
+        if over > 0 {
+            for (key, card) in kept.cards.sorted(by: { ($0.value.own ? 1 : 0, $0.key.text) < ($1.value.own ? 1 : 0, $1.key.text) }) where over > 0 {
+                goes(key.text, card.json)
+                kept.cards[key] = nil
+            }
+            measure()
+        }
+        return over > 0 ? nil : bytes
     }
 
     private static func written(_ kept: Kept) -> Bytes {

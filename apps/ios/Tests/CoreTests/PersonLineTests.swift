@@ -60,11 +60,11 @@ final class PersonLineTests: XCTestCase {
         var list: [PersonEntry] { get throws { try tablet.entries } }
 
         /// A line of the tablet to that device.
-        func line(_ key: PersonKey, given: PersonList.Given?, refused: Int = 0) -> (says: (Any?) -> Void, wire: TestWire) {
+        func line(_ key: PersonKey, given: PersonList.Given?, refused: Int = 0, turn: @escaping (@escaping () -> Void) -> Void = { $0() }) -> (says: (Any?) -> Void, wire: TestWire) {
             let wire = TestWire(key), tablet = self.tablet
             let deps = PersonLine.Deps(look: { try tablet.look }, speaker: Talk(given, refused), notes: notes, clock: { 1_000 },
                                        card: { PersonNotes.Card(name: "Tablet", kind: .phone) }, changed: {}, noted: {})
-            let line = PersonLine(wire, deps, Free()) { $0() }
+            let line = PersonLine(wire, deps, Free(), turn: turn)
             return ({ line.hears(overTheLine($0 ?? NSNull())) }, wire)
         }
 
@@ -143,6 +143,33 @@ final class PersonLineTests: XCTestCase {
         for one in odd { known.says(one) }
         XCTAssertEqual(known.wire.sent.count, 1)
         XCTAssertFalse(known.wire.closed)
+    }
+
+    func testWhatWaitsForItsTurnHasAnEndAndNothingOfItIsHeardAfterThat() throws {
+        let it = try Three(), laptop = try it.laptop.me, list = try it.list
+        var turns = [() -> Void]()
+        func said(_ name: String) -> JSONObject { ["t": "list", "v": 1, "list": list.map(\.json), "card": card(name)] }
+        let flood = it.line(laptop, given: .list(list), turn: { turns.append($0) })
+        for _ in 0..<PersonLine.maxWaiting { flood.says(said("Flood")) }
+        XCTAssertFalse(flood.wire.closed)
+        flood.says(["t": "later version"] as JSONObject)
+        XCTAssertTrue(flood.wire.closed, "words this version does not know wait as well")
+        while !turns.isEmpty { turns.removeFirst()() }
+        XCTAssertEqual(flood.wire.sent.count, 0)
+        XCTAssertNil(it.notes.read().cards[laptop])
+
+        // As many as may wait are all heard in their order, and then there is room for as many again.
+        let honest = it.line(laptop, given: .list(list), turn: { turns.append($0) })
+        for round in 1...2 {
+            for i in 1...PersonLine.maxWaiting { honest.says(said("Laptop \(round).\(i)")) }
+            for i in 1...PersonLine.maxWaiting {
+                turns.removeFirst()()
+                XCTAssertEqual(it.notes.read().cards[laptop]?.name, "Laptop \(round).\(i)")
+            }
+        }
+        XCTAssertFalse(honest.wire.closed)
+        XCTAssertEqual(honest.wire.sent.count, 2 * PersonLine.maxWaiting)
+        XCTAssertEqual(turns.count, 0)
     }
 
     // MARK: two phones on one line

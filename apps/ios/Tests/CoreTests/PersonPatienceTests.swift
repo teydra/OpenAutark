@@ -130,19 +130,25 @@ final class PersonPatienceTests: XCTestCase {
         XCTAssertGreaterThan(rig.left("new 40"), Self.minute, "but one that sent a wrong one waits until the account has something again")
     }
 
-    func testADeviceThatCannotBeKeptWaitsLongerUntilAListIsKept() {
+    func testAListThatCannotBeKeptHereCostsTheShortWaitHoweverOften() {
         let rig = Rig()
         var waits = [Int64]()
-        for _ in 0..<3 {
-            XCTAssertEqual(rig.list("honest", 0, .failed), .ends)
+        for _ in 0..<6 {
+            XCTAssertEqual(rig.list("honest", 0, .failed), .ends, "the next line begins with the whole list")
             waits.append(rig.left("honest") / Self.minute)
             rig.time.at += rig.left("honest")
         }
-        XCTAssertEqual(waits, [1, 2, 4])
+        XCTAssertEqual(waits, [1, 1, 1, 1, 1, 1], "it is not the fault of the other one")
         XCTAssertEqual(rig.list("honest", 0, .fine), .stands)
-        rig.time.at += Self.calm * Self.back
-        XCTAssertEqual(rig.list("honest", 0, .failed), .ends)
-        XCTAssertEqual(rig.left("honest"), Self.minute)
+        // Nor does it end the longer wait of one that sent wrong signatures.
+        for _ in 0..<3 {
+            _ = rig.list("stolen", Self.wrong, .stopped)
+            rig.time.at += rig.left("stolen")
+        }
+        XCTAssertEqual(rig.list("stolen", 0, .failed), .ends)
+        rig.time.at += rig.left("stolen")
+        _ = rig.list("stolen", Self.wrong, .stopped)
+        XCTAssertGreaterThanOrEqual(rig.left("stolen"), 8 * Self.minute)
     }
 
     func testARemovalLiftsTheWaitAndOneThatIsOutAlwaysWaitsTheShortTime() {

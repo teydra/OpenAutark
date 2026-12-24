@@ -31,7 +31,7 @@ final class PersonLineCaseTests: XCTestCase {
     }
 
     func testMessages() throws {
-        for one in LineCases.of("messages", atLeast: 34) { try talks(one) }
+        for one in LineCases.of("messages", atLeast: 36) { try talks(one) }
     }
 
     /// The device `me` holds a list and has a line with `peer`; each step is one thing that happens there.
@@ -55,20 +55,27 @@ final class PersonLineCaseTests: XCTestCase {
         let purse = patience.purse(peer) { !((try? store.look())?.list?.standing.now.contains(peer) ?? false) }
         let card = try XCTUnwrap(PersonNotes.Card(one.object("card")))
         var changed = false
+        /// A message with `waits` lies here until a step with `turn`: then all that lie here are heard, one after the other.
+        var waits = false, lie = [() -> Void]()
         func opens() -> (wire: TestWire, line: PersonLine) {
             let wire = TestWire(peer)
             let deps = PersonLine.Deps(look: { try store.look() }, speaker: speaker, notes: notes, clock: { now }, card: { card }, changed: { changed = true }, noted: {})
-            return (wire, PersonLine(wire, deps, purse) { $0() })
+            return (wire, PersonLine(wire, deps, purse) { if waits { lie.append($0) } else { $0() } })
         }
         var (wire, line) = opens()
         for (number, step) in one.rows("steps").enumerated() {
             let at = "\(one.name), step \(number + 1)"
             now = try XCTUnwrap(LineCases.moment(step["at"]))
             changed = false
+            waits = step["waits"] as? Bool ?? false
             if step["line"] as? String == "new" { (wire, line) = opens() }
             let before = wire.sent.count
             if step["tell"] as? Bool == true { try line.tell() }
             if let gets = step["gets"] as? String { line.hears(try LineCases.message(gets)) }
+            if step["turn"] as? Bool == true {
+                XCTAssertGreaterThan(lie.count, 0, "\(at): something waits")
+                while !lie.isEmpty { lie.removeFirst()() }
+            }
             let says = try (step["says"] as? [String] ?? []).map { LineCases.same(try LineCases.message($0)) }
             XCTAssertEqual(wire.sent.dropFirst(before).map { LineCases.same($0) }, says, "\(at): what it says")
             XCTAssertEqual(!wire.closed, step["open"] as? Bool, "\(at): the line stays")
@@ -85,7 +92,7 @@ final class PersonLineCaseTests: XCTestCase {
     }
 
     func testPatience() throws {
-        for one in LineCases.of("patience", atLeast: 11) {
+        for one in LineCases.of("patience", atLeast: 13) {
             var now = LineCases.begin
             let patience = PersonPatience { now }
             for (number, step) in one.rows("steps").enumerated() {
