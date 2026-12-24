@@ -340,7 +340,8 @@ export class EmulatorPhone {
       await this.tap('button', 'Turn on');
     } else {
       await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });
-      await shell('input keyevent HOME'); await sleep(1000); await this.launch(); // no page that asks: the app does when it is opened
+      await shell('input keyevent HOME'); await this.until(() => look(FRONT), (text) => /launcher/i.test(text), 'the home screen in front', 60_000); // see Person.home
+      await this.launch(); // no page that asks: the app does when it is opened
     }
     await this.battery();
     const seen = [];
