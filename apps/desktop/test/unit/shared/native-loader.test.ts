@@ -106,8 +106,11 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
     const source = code(file).replace(/new ProgressBar\([^;]*progressBarStyleHorizontal\)/g, '');
     assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator|\bRotateAnimation\b|\.INFINITE\b|android:indeterminate|<(?:animated-)?rotate\b/, `${file}: use AutarkLoader`);
   }
-  // iOS brings its own spinner with a pull; Autark's loader stands in its place.
-  assert.match(read('ios/Autark/App/PageBridge.swift'), /refresh\.tintColor = \.clear[\s\S]{0,400}refresh\.addSubview\(mark\)/);
+  // iOS brings its own spinner with a pull. The control is masked whole (a clear tint colour did not hide the spinner), and
+  // Autark's loader stands under the safe area: at the control's own place it would be behind the status bar or Dynamic Island.
+  const pull = read('ios/Autark/App/PageBridge.swift');
+  assert.match(pull, /refresh\.layer\.mask = CALayer\(\)/);
+  assert.match(pull, /webView\.addSubview\(mark\)[\s\S]{0,400}mark\.topAnchor\.constraint\(equalTo: webView\.safeAreaLayoutGuide\.topAnchor\)/);
 });
 
 test('the native screens that wait show it', () => {
