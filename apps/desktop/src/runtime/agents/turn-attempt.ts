@@ -34,8 +34,8 @@ import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { boundKey } from './session-key.ts';
 import { recordBegin } from './stable-delta.ts';
-import { compactDue, contextText } from './compact.ts';
-import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
+import { compactDue, CONTEXT_PREFIX, contextText } from './compact.ts';
+import { addAppNote, addFreshNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
 import { bringLiveAgain } from './live-again.ts';
 import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
@@ -252,9 +252,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           if (event.costUsd !== undefined) usage.costUsd = event.costUsd;
           if (event.contextTokens === undefined) break;
           // Research 16.12.2026: a turn that grows past the size its live prompt says I compact at hears it once, while it runs –
-          // as the Now line says it (compact.ts contextText), with its next Autark tool result (app-notes.ts).
+          // as the Now line says it (compact.ts contextText), with its next Autark tool result (app-notes.ts) and the size it has then.
           if (!compactDue(usage.contextTokens ?? turn.session?.contextTokens, turn.contextWindow) && compactDue(event.contextTokens, turn.contextWindow)) {
-            appNote(contextText(event.contextTokens, true));
+            addFreshNote(request.runId, CONTEXT_PREFIX, () => (compactDue(usage.contextTokens, turn.contextWindow) ? contextText(usage.contextTokens!, true) : ''));
           }
           usage.contextTokens = event.contextTokens;
           break;

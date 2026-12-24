@@ -70,7 +70,7 @@ import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
 import { deleteStale } from './stale.ts';
-import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -166,6 +166,13 @@ export class ClaudeEngine implements Engine {
     catch { return { state: 'error', message: 'Claude Code did not answer the account check.' }; }
   }
 
+  /** The CLI's `--help` (lean.ts CliFlags); one that did not come whole is no answer. */
+  private async help(exe: Executable, timeoutMs: number): Promise<string> {
+    const help = await runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs, owner: 'claude-help' });
+    if (help.timedOut || help.code !== 0) throw new Error('claude --help did not answer');
+    return help.stdout;
+  }
+
   /** A line steered into the running turn (turns.ts). */
   readonly steerConfirms = true;
   steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return this.turns.steer(runId, text, taken); }
@@ -192,6 +199,7 @@ export class ClaudeEngine implements Engine {
     const target = resume ? this.forks.target(resume) : undefined;
     const agentTurn = Boolean(input.mcp || input.tools.length);
     await this.files.mkdir(this.deps.tempDir);
+    if (agentTurn) await this.cli.first(() => this.help(exe, FIRST_HELP_MS), input.signal);
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
     const mcpFile = `${base}.mcp.json`;
@@ -242,7 +250,7 @@ export class ClaudeEngine implements Engine {
       return this.runTurn({ ...input, earlier: [{ role: 'user', text: earlierText(input.earlier!) }] }, false);
     }
     this.forks.settle(resume, s.sessionId, s.done && !broken); // B-057: a fork the CLI took is no longer pending
-    this.cli.seen(s.version, () => runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs: 30_000, owner: 'claude-help' }).then((help) => help.stdout));
+    this.cli.seen(s.version, () => this.help(exe, 30_000));
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = {
       text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,

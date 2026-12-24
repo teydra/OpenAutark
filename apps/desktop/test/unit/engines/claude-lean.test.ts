@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
+import { AGENT_ENV, CORE_TOOLS, FIRST_HELP_MS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
@@ -57,29 +57,74 @@ test('claude lean: a new hub turn – the stable prompt only, the live context f
   assert.equal(call.options.env?.MCP_TIMEOUT, '120000', 'a loaded PC: the turn waits for the hub instead of starting without tools after 30 s');
   assert.equal(call.options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h', 'KI-Runde 17.11.2026: an agent turn asks for the one-hour cache, whatever login the account has');
   assert.equal(call.options.env?.CLAUDE_CODE_DISABLE_CRON, '1', 'the CLI cron stays off');
-  assert.equal(call.args.includes('--autocompact'), false, 'no CLI version known yet: the turn runs as before');
+  assert.equal(call.args.includes('--autocompact'), false, 'its --help does not list the flag');
 });
 
-test('claude lean (Runde "Halb"): --autocompact once the CLI\'s --help lists it – one look per version, never in a turn\'s way; a CLI without it runs as before', async () => {
-  const h = claudeSetup({ version: '2.1.329', help: '  --autocompact <auto|tokens>  Auto-compact window size\n' });
-  await h.engine.run(input({ mcp: HUB }).input);
-  await until(() => h.cli.of('help').length > 0);
-  await tick(); await tick();
-  await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
-  await h.engine.run(input({ runId: 'run_3', tools: [] }).input);
-  const [first, second, helper] = h.cli.of('turn');
-  assert.equal(first.args.includes('--autocompact'), false, 'the first turn names the version; the look runs after it');
-  assert.equal(flag(second.args, '--autocompact'), String(RUN_TOKENS + 33_000), 'the session compacts near the run ceiling, not at the window\'s edge');
+const COMPACTS = '  --autocompact <auto|tokens>  Auto-compact window size\n';
+const LIMIT = String(RUN_TOKENS + 33_000);
+
+test('claude lean (Runde "Halb"): --autocompact from the first turn after an app start on, when the CLI\'s --help lists it – one look per version; a CLI without it never gets it', async () => {
+  const h = claudeSetup({ version: '2.1.329', help: COMPACTS });
+  await Promise.all(['run_1', 'run_2', 'run_3'].map((runId) => h.engine.run(input({ runId, mcp: HUB }).input)));
+  await h.engine.run(input({ runId: 'run_4', mcp: HUB }).input);
+  await h.engine.run(input({ runId: 'run_5', tools: [] }).input);
+  const turns = h.cli.of('turn');
+  const helper = turns.pop()!;
+  assert.deepEqual(turns.map((turn) => flag(turn.args, '--autocompact')), [LIMIT, LIMIT, LIMIT, LIMIT], 'every session compacts near the run ceiling, not at the window\'s edge');
   assert.equal(helper.args.includes('--autocompact'), false, 'a helper turn keeps Claude Code\'s own window');
-  assert.equal(h.cli.of('help').length, 1, 'one look per CLI version');
+  await tick(); await tick();
+  assert.equal(h.cli.of('help').length, 1, 'one look for all that start together, and per CLI version');
+
+  const helpers = claudeSetup({ help: COMPACTS });
+  await helpers.engine.run(input({ tools: [] }).input);
+  assert.equal(helpers.cli.of('help').length, 0, 'a helper turn waits for no look');
 
   const old = claudeSetup({ version: '2.1.200' });
   await old.engine.run(input({ mcp: HUB }).input);
-  await until(() => old.cli.of('help').length > 0);
+  await until(() => old.cli.of('help').length > 1);
   await tick(); await tick();
   const result = await old.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
   assert.equal(result.stop, 'done');
   assert.equal(old.cli.of('turn')[1].args.includes('--autocompact'), false, 'a CLI that does not list the flag never gets it');
+});
+
+test('claude lean: a first look that fails costs the turns that waited their limit only; the look after them gives it to the next', async (t) => {
+  const broken = claudeSetup({ version: '2.1.329', help: COMPACTS, firstHelp: 'breaks' });
+  assert.equal((await broken.engine.run(input({ mcp: HUB }).input)).stop, 'done');
+  await until(() => broken.cli.of('help').length > 1);
+  await tick(); await tick();
+  await broken.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  assert.deepEqual(broken.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [undefined, LIMIT]);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = claudeSetup({ help: COMPACTS, firstHelp: 'hangs' });
+  const running = slow.engine.run(input({ mcp: HUB }).input);
+  await until(() => slow.cli.of('help').length > 0);
+  t.mock.timers.tick(FIRST_HELP_MS - 1);
+  await tick(); await tick();
+  assert.equal(slow.cli.of('turn').length, 0, 'it waits for the look');
+  t.mock.timers.tick(1);
+  await until(() => slow.cli.of('turn').length > 0);
+  assert.equal(slow.cli.of('turn').length, 1, 'a CLI that does not answer holds no turn longer');
+  t.mock.timers.reset();
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude lean: a Stop during the first look ends the turn at once, and the others still get the answer', async () => {
+  const h = claudeSetup({ help: COMPACTS, firstHelp: 'hangs' });
+  const stop = new AbortController();
+  const running = h.engine.run(input({ mcp: HUB, signal: stop.signal }).input);
+  await until(() => h.cli.of('help').length > 0);
+  stop.abort();
+  assert.equal((await running).stop, 'interrupted');
+  assert.equal(h.cli.of('turn').length, 0, 'no process starts for it');
+  const [look] = h.cli.of('help');
+  const other = h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  look.child.stdout.write(COMPACTS);
+  await tick();
+  look.child.exit(0);
+  assert.equal((await other).stop, 'done');
+  assert.equal(flag(h.cli.of('turn')[0].args, '--autocompact'), LIMIT);
 });
 
 test('claude lean: a resumed hub turn has the same prompt file; the live context travels in the message', async () => {

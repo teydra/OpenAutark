@@ -25,6 +25,8 @@ export interface ClaudeScript {
   /** Runde "Halb": the CLI version a turn's system/init names (default none) and what `claude --help` prints (default: no --autocompact). */
   version?: string;
   help?: string;
+  /** The first `claude --help` never answers ('hangs') or ends with code 1 after half its text ('breaks'). */
+  firstHelp?: 'hangs' | 'breaks';
 }
 
 /** Only the probe runs in safe mode (helper turns also pass --no-session-persistence, X08). */
@@ -33,6 +35,7 @@ export const kindOf = (args: string[]): CallKind => (args.includes('auth') ? 'st
 const valueAfter = (args: string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 
 export function claudeCli(script: ClaudeScript = {}) {
+  let looks = 0;
   const fake = fakeSpawn((call) => {
     const { child } = call;
     const kind = kindOf(call.args);
@@ -52,6 +55,10 @@ export function claudeCli(script: ClaudeScript = {}) {
           response: payload && payload !== 'error' ? { subtype: 'success', request_id: message.request_id, response: payload } : { subtype: 'error', request_id: message.request_id, error: 'Unsupported request' },
         });
       };
+      return;
+    }
+    if (kind === 'help' && ++looks === 1 && script.firstHelp) {
+      if (script.firstHelp === 'breaks') setImmediate(() => { child.stdout.write('Usage: claude'); setImmediate(() => child.exit(1)); });
       return;
     }
     if (kind === 'help') { setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(0)); }); return; }
