@@ -26,9 +26,9 @@ public final class OwnIntent {
         if (mark == null) return false;
         intent.removeExtra(EXTRA);
         int dot = mark.indexOf('.');
-        return dot > 0 && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
-                && MessageDigest.isEqual(mark.substring(0, dot).getBytes(StandardCharsets.UTF_8), value(context).getBytes(StandardCharsets.UTF_8))
-                && first(context, mark.substring(dot + 1));
+        if (dot <= 0 || !MessageDigest.isEqual(mark.substring(0, dot).getBytes(StandardCharsets.UTF_8), value(context).getBytes(StandardCharsets.UTF_8))) return false;
+        boolean first = first(context, mark.substring(dot + 1)); // a start from Recents uses it up as well
+        return first && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
     }
 
     /** Whether this one was never used before; from now on it was. */
