@@ -185,7 +185,7 @@ export class MyIdService {
     }
     this.#sealed = undefined;
     // The lock is held only now: another process may have begun in the meantime, and two numbers would be two people.
-    if (is === 'none' && this.#look().is === 'none') { try { await speaker.begin(); } catch (error) { speaker.release(); throw error; } }
+    try { if (!this.#stopped && is === 'none' && this.#look().is === 'none') await speaker.begin(); } catch (error) { speaker.release(); throw error; }
     this.#speak(speaker);
   }
 
@@ -205,6 +205,7 @@ export class MyIdService {
   get #wanted(): string { return this.#deps.store.notes + '.wanted'; }
 
   #speak(speaker: Speaker): void {
+    if (this.#stopped) { speaker.release(); throw new WorkforceError('unavailable', 'Autark is closing.'); } // opening the key takes seconds
     const { store, clock, timers, log, card, relay = {}, near } = this.#deps;
     const notes = this.#notes;
     this.#busy = false;
