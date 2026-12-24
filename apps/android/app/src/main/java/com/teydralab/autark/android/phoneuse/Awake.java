@@ -23,7 +23,7 @@ final class Awake {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(action)) release(reach); // the screen keeps the processor awake itself
             else if (Intent.ACTION_SCREEN_OFF.equals(action)) { release(lit); hold(); }
-            else if (!PhoneReport.lit(context)) hold(); // the cable came or went with the screen off
+            else if (!PhoneReport.lit(context)) hold(!Intent.ACTION_POWER_DISCONNECTED.equals(action) && charging()); // the cable came or went with the screen off; just pulled, Android may still call it charging
         }
     };
 
@@ -77,11 +77,17 @@ final class Awake {
         release(reach);
     }
 
-    private void hold() {
+    private void hold() { hold(charging()); }
+
+    private void hold(boolean charging) {
         if (!UseConsent.agreed(context)) return;
-        BatteryManager battery = context.getSystemService(BatteryManager.class);
         if (new java.io.File(context.getFilesDir(), "soon").exists()) { reach.acquire(7_000); return; } // THROWAWAY (ci/nap-proof-*): as WakeNap.soon
-        reach.acquire(AwakeRule.reach(battery != null && battery.isCharging()));
+        reach.acquire(AwakeRule.reach(charging));
+    }
+
+    private boolean charging() {
+        BatteryManager battery = context.getSystemService(BatteryManager.class);
+        return battery != null && battery.isCharging();
     }
 
     private static void release(PowerManager.WakeLock lock) { if (lock.isHeld()) lock.release(); }
