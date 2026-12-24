@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { bindWorkStop, type WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { cloudAccount, createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
 import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
@@ -146,6 +147,25 @@ test('an end nobody was told of wakes its agent once after a start, on its task'
   assert.deepEqual(wakes.map((wake) => [wake.taskId, wake.note?.split('\n')[0]]), [['task_one', 'My cloud job "Build" (cj_old) ended: exit 0 after 2 min.']]);
   f.services.cloud!.jobs.recover();
   assert.equal(f.services.wakes.list('ag_one').length, 1);
+});
+
+test('6.1.39: an end the agent read with cloud.job wakes it no more; what a part of it reads takes nothing away', async (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ since: now }), now);
+    for (const id of ['cj_read', 'cj_stop', 'cj_left']) kv.set('cloud.jobs', id, jobRow(id, { state: 'done', exit: 0, ms: 90_000, out: 5, tail: 'fine\n', told: undefined }), now);
+  });
+  const waiting = () => f.services.wakes.list('ag_one').map((wake) => /cj_\w+/.exec(wake.note ?? '')?.[0]).sort();
+  const look = async (args: Record<string, unknown>, more: object = {}) => {
+    const out = await cloudTools.find((tool) => tool.name === 'cloud.job')!.run(args, { agent: { id: 'ag_one' }, services: f.services, signal: new AbortController().signal, ...more } as unknown as ToolContext);
+    return out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+  };
+  assert.deepEqual(waiting(), ['cj_left', 'cj_read', 'cj_stop']);
+  assert.match(await look({ id: 'cj_read' }, { split: { splitId: 'sp_one' } }), /exit 0/);
+  assert.equal(waiting().length, 3, 'its origin has not read it');
+  assert.match(await look({ id: 'cj_read' }), /exit 0[\s\S]*fine/);
+  assert.match(await look({ id: 'cj_stop', stop: true }), /had ended already[\s\S]*fine/);
+  await look({});
+  assert.deepEqual(waiting(), ['cj_left'], 'the list says no output, so that end still comes');
 });
 
 test('a job that is open counts as what will wake its task, and ends with it', (t) => {

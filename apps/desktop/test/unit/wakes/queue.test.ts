@@ -240,6 +240,27 @@ test('outdateKey: a wake no turn took goes; the one a turn took, or had when it 
   assert.deepEqual(notes(), [undefined], 'nothing holds any more, but the turn has its next try');
 });
 
+test('takeKey (6.1.39): a call that reads a note now takes its wake; the line of a cut turn stays, one a turn has already is not given twice', () => {
+  const { wakes } = setup();
+  const cut = 'My last turn stopped: Autark restarted. I continue with the same context.';
+  const says = () => wakes.wake({ agentId: 'ag_a', reason: 'schedule', coalesceKey: 'command:1', note: 'It ended.\n\nIts last line.' });
+  const notes = () => wakes.list('ag_a').map((wake) => wake.note);
+
+  says();
+  assert.equal(wakes.takeKey('ag_b', 'command:1'), undefined);
+  assert.equal(wakes.takeKey('ag_a', 'command:2'), undefined);
+  assert.equal(wakes.takeKey('ag_a', 'command:1'), 'It ended.\n\nIts last line.');
+  assert.deepEqual(notes(), []);
+  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined, 'once');
+
+  says();
+  const taken = wakes.claim('ag_a').map((wake) => wake.id);
+  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined, 'a turn has it already');
+  wakes.release(taken, undefined, false, cut);
+  assert.equal(wakes.takeKey('ag_a', 'command:1'), 'It ended.\n\nIts last line.', 'back from the cut turn: without its line');
+  assert.deepEqual(notes(), [cut], 'which still starts the next try');
+  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined);
+});
 test('cancel removes unclaimed wakes of one agent (optionally per task or chat)', () => {
   const { wakes, changes } = setup();
   wakes.wake({ agentId: 'ag_a', reason: 'message', conversationId: 'conv_1' });

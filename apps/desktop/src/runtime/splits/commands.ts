@@ -25,7 +25,7 @@ import type { Db } from '../db/database.ts';
 import { OPEN_JOB } from '../../shared/model/cloud-machine.ts';
 import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { jobNote } from '../../shared/text/cloud-text.ts';
-import { foldPending, readFold } from '../agents/compact.ts';
+import { foldedSince } from '../agents/compact.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { KvRepo } from '../store/kv.ts';
 import { afterRestart, cloudWaitWords, waitWords } from '../../shared/text/wait-words.ts';
@@ -272,8 +272,7 @@ export class PartCommands {
 
   /** Did this turn compact already? Its handover does not know what it reads after that (as gather.ts compacted). */
   private compacted(agentId: string, thread: string, runId: string): boolean {
-    const fold = readFold(this.deps.db, agentId, thread);
-    return fold !== undefined && foldPending(fold) && fold.at >= (this.deps.runs.get(runId)?.startedAt ?? 0);
+    return foldedSince(this.deps.db, agentId, thread, this.deps.runs.get(runId)?.startedAt ?? 0);
   }
 
   // ---------------------------------------------------------------- its origin

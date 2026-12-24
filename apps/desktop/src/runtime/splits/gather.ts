@@ -21,7 +21,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup } from '../../shared/model/splits.ts';
-import { foldPending, readFold } from '../agents/compact.ts';
+import { foldedSince } from '../agents/compact.ts';
 import { isTerminal, type SplitCore } from './core.ts';
 import { comesAtOnce, SELF_STOPPED } from './ended.ts';
 import { fullResults, resultsBlock } from './results.ts';
@@ -86,8 +86,7 @@ const ARRIVE_LEAD = 'A part of me came back while I work. If its result opens th
 
 /** Did this turn compact already? Its handover does not know what it reads after that, and the next turn starts from the handover. */
 function compacted(core: SplitCore, group: SplitGroup, runId: string): boolean {
-  const fold = readFold(core.deps.db, group.agentId, group.thread);
-  return fold !== undefined && foldPending(fold) && fold.at >= (core.deps.runs.get(runId)?.startedAt ?? 0);
+  return foldedSince(core.deps.db, group.agentId, group.thread, core.deps.runs.get(runId)?.startedAt ?? 0);
 }
 
 /**

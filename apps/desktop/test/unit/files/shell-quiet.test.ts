@@ -10,6 +10,8 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { QuietCommands } from '../../../src/runtime/agents/quiet-commands.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import type { UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
@@ -141,6 +143,32 @@ test('a background command that falls silent wakes its agent once, with its last
   assert.match(f.wakes[1], /ended – exit 0[\s\S]*all done/);
 });
 
+test('6.1.39: the running turn reads such a word at its next step; one it reads only after the end takes no wake of the end', LIMIT, async (t) => {
+  const f = fixture(t);
+  const db = new Db(':memory:'); migrate(db);
+  const told: Array<{ text: string; read: () => void }> = [];
+  const gone: string[] = [];
+  Object.assign(f.services, { db, dispatcher: {
+    activity: () => [{ agentId: 'ag_ada', runId: 'run_1', taskId: 'task_1', startedAt: Date.now() }],
+    tell: async (_agent: string, _run: string, text: () => string, _lost: unknown, read: () => void) => { told.push({ text: text(), read }); return 'all'; },
+  } });
+  Object.assign(f.services.wakes, { outdateKey: (_agent: string, _key: string, now?: string) => gone.push(now ?? '') });
+  await f.background();
+  await f.minutes(8);
+  await come(told);
+  assert.match(told[0].text, QUIET);
+  told[0].read();
+  assert.deepEqual(gone, [told[0].text], 'read: its wake goes');
+  f.children[0].say('all done\n'); f.children[0].close(0);
+  await come(told, 2);
+  assert.match(told[1].text, /ended – exit 0[\s\S]*all done/);
+  assert.equal(f.wakes.length, 2, 'each had its wake first');
+  gone.length = 0;
+  told[0].read();
+  assert.deepEqual(gone, [], 'the older word says nothing about the end');
+  told[1].read();
+  assert.deepEqual(gone, [told[1].text]);
+});
 test('a part hears of its background command; a call that waits on one answers at once, and nobody is told twice', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.background({}, { split: { splitId: 'sp_1', part: 1 } });
