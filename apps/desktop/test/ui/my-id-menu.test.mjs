@@ -352,7 +352,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       { key: 'k-phone', name: 'Test Phone', kind: 'phone', by: 'Office PC', seen: AT - 40 * DAY },
       { key: 'k-tablet', name: 'Tablet', kind: 'phone', by: 'Test Phone' },
     ];
-    const { page, errors, button, open, see, fits, shoot, calls, answer } = await start({ phone, mine: inOne(), falls });
+    const { page, errors, button, open, see, text, fits, shoot, calls, answer } = await start({ phone, mine: inOne(), falls });
     await open();
     await button('Your account').click();
     await button('Remove Office PC').click();
@@ -442,8 +442,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-copied`);
     await button('Your account').click();
     await see('This device is a copy of another one. It is not in your My ID yet.');
-    assert.equal(await page.getByRole('group', { name: 'My devices' }).count(), 0, 'and none of the original’s devices');
-    assert.equal(await page.getByRole('button', { name: /^(Add a device|Use another My ID|Remove .*)$/ }).count(), 0);
+    assert.doesNotMatch(await text(), /Office PC|Home PC|Test Phone|Tablet/, 'and none of the original’s devices; the open company’s own list stays as it is');
+    assert.equal(await page.getByRole('button', { name: /^(Add a device|Use another My ID)$/ }).count(), 0);
     await button('Back').click();
     assert.deepEqual(await calls('first', 'connect', 'scan', 'remove'), [], 'nothing by itself');
     await button('Yes').click();
@@ -536,7 +536,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('No, connect it to my other device').click();
     await see('Every device of that My ID can then open the 5 companies on this device.');
     const field = page.getByRole('textbox', { name: 'Type My ID' });
-    assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the field has the focus');
+    await hasFocus(field, 'the field has the focus');
     assert.equal(await field.inputValue(), '', 'and the sentence stands there before anything is typed');
     assert.equal(await button('Scan').count(), phone ? 1 : 0, 'only a phone scans');
     assert.equal(await button('Connect').count(), phone ? 0 : 1, 'one button beside the field');
@@ -629,6 +629,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(await calls('first', 'connect'), []);
     await button('No, connect it to my other device').click();
     await see('Every device of that My ID can then open the company on this device.');
+    await hasFocus(page.getByRole('textbox', { name: 'Type My ID' }), 'the field has the focus');
     await page.keyboard.insertText(` ${grouped(OTHER)}\n`); // pasted, with what a copy brings along
     await button('Connect').click();
     await waitCalls('connect', 1);
@@ -646,7 +647,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see('Only if you are adding a device right now. Not yours? Tap Decline.');
     await clean();
     const field = page.getByRole('textbox', { name: 'The two numbers' });
-    assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'typing works at once');
+    await hasFocus(field, 'typing works at once');
     assert.deepEqual(await popover.getByRole('button').evaluateAll((all) => all.map((one) => one.textContent)), ['Decline'], 'one button');
     assert.equal(await page.getByRole('button', { name: /QR code|Your account|Add a company/ }).count(), 0);
     await fits('the request');
@@ -661,7 +662,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see('That did not match. Tap New numbers on the new device.');
     await page.waitForFunction(() => document.querySelector('.my-id-digits input').value === '', undefined, { timeout: 5000 });
     assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ digits: '17' }]);
-    assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the next pair can be typed at once');
+    await hasFocus(field, 'the next pair can be typed at once');
     await shoot(`${at}-asks-wrong`);
     await clean();
     await answer('enter', { result: { no: 'scan' } });
@@ -692,7 +693,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await item(/A new phone wants to join/).click();
     await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
     const before = (await calls('enter')).length;
-    await field.waitFor({ timeout: 5000 });
+    await hasFocus(field, 'and without a click into it');
     await page.keyboard.insertText(' 4 8\n');
     await waitCalls('enter', before + 1);
     await page.keyboard.type('48');
@@ -880,4 +881,12 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 });
 
 function viewportOf(page) { return page.viewportSize(); }
+/** The focus comes a frame after the view is drawn: it is given a moment, no press. */
+async function hasFocus(field, what) {
+  await field.waitFor({ timeout: 5000 });
+  assert.equal(await field.evaluate(async (el) => {
+    for (let round = 0; el !== document.activeElement && round < 40; round += 1) await new Promise((done) => { setTimeout(done, 50); });
+    return el === document.activeElement;
+  }), true, what);
+}
 function focused(page) { return page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent); }
