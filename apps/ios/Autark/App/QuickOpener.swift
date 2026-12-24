@@ -11,6 +11,7 @@ import AutarkCore
 
 enum QuickOpener {
     static let behind = "Autark is not in front on this iPhone, and iOS lets an app open something only while it is. The person opens Autark, then this works."
+    static let covered = "Something lies over Autark on this iPhone, such as a question from iOS or the notifications. Once it is gone, this works."
     static let missing = "Nothing opened: this app is not on this iPhone, or its links are set to open in the browser."
     /// iOS gives an app its notifications page only once the person was asked, and says nothing when it opens Settings without the page.
     static let notAsked = "Autark has not asked for notifications on this iPhone yet, so iOS has no page for them. The person turns them on in Autark first."
@@ -25,23 +26,45 @@ enum QuickOpener {
         return out
     }
 
+    /// One opening. Autark goes behind while it runs: without the background task iOS may suspend it before the PC has its answer. iOS calls
+    /// back only once the other app is up, which can take longer than the PC waits; Autark being behind for a moment says the same earlier.
+    @MainActor
+    private final class Opening {
+        private var done: ((String?) -> Void)?
+        private var task = UIBackgroundTaskIdentifier.invalid
+        private var watch: NSObjectProtocol?
+
+        init(_ done: @escaping (String?) -> Void) {
+            self.done = done
+            task = UIApplication.shared.beginBackgroundTask(withName: "autark-quick-open") { [weak self] in MainActor.assumeIsolated { self?.release() } }
+            watch = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { self?.finish(nil) } }
+            }
+        }
+
+        func finish(_ problem: String?) {
+            guard let tell = done else { return }
+            done = nil
+            if let watch = watch { NotificationCenter.default.removeObserver(watch) }
+            watch = nil
+            tell(problem)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { self.release() } }
+        }
+
+        private func release() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+    }
+
     /// `done` hears nil when it opened, else what was in the way (on the main thread, once).
     @MainActor
     static func open(_ target: QuickOpen.Target, done: @escaping (String?) -> Void) {
-        let app = UIApplication.shared
-        guard app.applicationState == .active else { done(behind); return }
-        // Autark goes behind while this runs; without the task iOS may suspend it before the PC has its answer.
-        var task = UIBackgroundTaskIdentifier.invalid
-        let release: @MainActor () -> Void = {
-            guard task != .invalid else { return }
-            app.endBackgroundTask(task)
-            task = .invalid
-        }
-        task = app.beginBackgroundTask(withName: "autark-quick-open") { MainActor.assumeIsolated { release() } }
-        let finish: @MainActor (String?) -> Void = { problem in
-            done(problem)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { release() } }
-        }
+        let state = UIApplication.shared.applicationState
+        guard state == .active else { done(state == .inactive ? covered : behind); return }
+        let opening = Opening(done)
+        let finish: @MainActor (String?) -> Void = { opening.finish($0) }
         switch target.way {
         case .universal(let url): link(url, only: true, finish)
         case .scheme(let url), .web(let url): link(url, only: false, finish)

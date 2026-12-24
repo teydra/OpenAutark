@@ -1,8 +1,9 @@
 // What phone.open really brings up on an iPhone: each case starts the app with -AutarkQuickOpen <entry id>, which sends that entry as the
 // step `open` through the same responder and opener a PC's request takes (QuickOpener.runDemo), and then looks at what is in front.
 // The Simulator has Apple's own apps only, so an app from elsewhere is checked by its refusal: the link must not fall into the browser.
-// Its Settings lack some pages an iPhone has. A page is skipped only after the test walked there by hand and found no such row; a page that
-// is there and did not open is red.
+// Its Settings lack some pages an iPhone has, and on some versions they never arrive at a page below Apps. A page is skipped only after the
+// test found the reason itself: it walked there by hand and there is no such row, or Apple's own Calendar page does not open there either.
+// Everything else that did not open is red.
 // Runs in .github/workflows/ios-quick-open.yml; without its folder in the environment every case is skipped (ios-e2e.yml has this target too).
 import XCTest
 
@@ -16,6 +17,23 @@ final class QuickOpenUITests: XCTestCase {
         continueAfterFailure = true
         guard let folder = ProcessInfo.processInfo.environment["AUTARK_QUICK_OPEN_DIR"], !folder.isEmpty else { throw XCTSkip("runs in ios-quick-open.yml") }
         dir = folder
+    }
+
+    /// Answers what iOS asks over Autark, as the person would: yes to opening the app, yes to Autark's own notifications when the case asks
+    /// for them, no to everything else (Maps asks for the location only after its case is over, and Autark cannot open anything under it).
+    @MainActor
+    private func answer(asks: Bool) -> Bool {
+        let alert = springboard.alerts.firstMatch
+        guard alert.exists else { return false }
+        let text = alert.label
+        if alert.buttons["Open"].exists { alert.buttons["Open"].tap(); return true }
+        let own = asks && text.contains("Autark") && alert.buttons["Allow"].exists
+        for name in own ? ["Allow"] : ["Don\u{2019}t Allow", "Not Now", "Cancel"] where alert.buttons[name].exists {
+            print("QUICK-OPEN answered \(name) to: \(text)")
+            alert.buttons[name].tap()
+            break
+        }
+        return false
     }
 
     /// Opens one entry and gives the responder's answer as text ("" when none came). An alert that asks whether Autark may open the app
@@ -34,10 +52,7 @@ final class QuickOpenUITests: XCTestCase {
                 print("QUICK-OPEN \(id) asked=\(asked) reply=\(text)")
                 return text
             }
-            let allow = springboard.alerts.buttons["Allow"]
-            if asks, allow.exists { allow.tap() }
-            let button = springboard.alerts.buttons["Open"]
-            if button.exists { asked = true; button.tap() }
+            if answer(asks: asks) { asked = true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         print("QUICK-OPEN \(id) asked=\(asked) no reply")
@@ -104,10 +119,33 @@ final class QuickOpenUITests: XCTestCase {
         return nil
     }
 
-    /// The entry opens Settings, and the page shows one of these words. `way`: where the page is by hand, for a Simulator that has none.
+    /// Whether these Settings arrive at an app's page at all: asked of Apple's own Calendar, by the address iOS turns openSettingsURLString
+    /// into. (That address is private; it stands in this test only, never in the app.)
     @MainActor
-    private func check(page id: String, shows expected: [String], way: [String] = [], line: UInt = #line) throws {
+    private func reachesAnAppsPage() -> Bool {
         settings.terminate()
+        settings.launch()
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        XCUIDevice.shared.system.open(URL(string: "app-prefs:com.apple.mobilecal")!)
+        var seen = [String]()
+        for _ in 0..<20 {
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            seen = words(settings)
+            if seen.contains(where: { $0 == "Allow Calendar to Access" || $0 == "Time Zone Override" }) { return true }
+        }
+        print("QUICK-OPEN Calendar's page=\(seen.prefix(24).joined(separator: " | "))")
+        look("control-calendar")
+        return false
+    }
+
+    /// The entry opens Settings, and the page shows one of these words – words of the page itself, not of the row that leads to it. `way`:
+    /// where the page is by hand, for a Simulator that has none. `underApps`: the page is one below Apps. Settings runs already, as it does on
+    /// a phone in use.
+    @MainActor
+    private func check(page id: String, shows expected: [String], way: [String] = [], underApps: Bool = false, line: UInt = #line) throws {
+        settings.terminate()
+        settings.launch()
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
         let reply = open(id, asks: true)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
         guard settings.wait(for: .runningForeground, timeout: 20) else { look(id); XCTFail("\(id): Settings did not come to the front", line: line); return }
@@ -121,6 +159,7 @@ final class QuickOpenUITests: XCTestCase {
         look(id)
         if seen.contains(where: expected.contains) { return }
         if !way.isEmpty, let none = missing(way) { throw XCTSkip("\(id): Settings came up, but this Simulator has no \"\(none)\" (\(way.joined(separator: " > ")))") }
+        if underApps, !reachesAnAppsPage() { throw XCTSkip("\(id): Settings came up, but this Simulator's Settings do not arrive at Calendar's page either") }
         XCTFail("\(id) shows \(seen.prefix(12))", line: line)
     }
 
@@ -149,9 +188,9 @@ final class QuickOpenUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")
     }
 
-    @MainActor func testAutarksSettings() throws { try check(page: "settings:autark", shows: ["Autark"]) }
+    @MainActor func testAutarksSettings() throws { try check(page: "settings:autark", shows: ["Allow Autark to Access"], underApps: true) }
 
-    @MainActor func testNotifications() throws { try check(page: "settings:notifications", shows: ["Allow Notifications"]) }
+    @MainActor func testNotifications() throws { try check(page: "settings:notifications", shows: ["Allow Notifications"], underApps: true) }
 
     @MainActor func testPasswords() throws { try check(page: "settings:passwords", shows: ["AutoFill & Passwords", "AutoFill Passwords and Passkeys"]) }
 
@@ -160,13 +199,13 @@ final class QuickOpenUITests: XCTestCase {
     @MainActor
     func testDefaultApps() throws {
         guard #available(iOS 18.3, *) else { throw XCTSkip("from iOS 18.3") }
-        try check(page: "settings:defaultApps", shows: ["Default Apps"], way: ["Apps", "Default Apps"])
+        try check(page: "settings:defaultApps", shows: ["Browser App", "Browser", "Email", "Calling"], way: ["Apps", "Default Apps"], underApps: true)
     }
 
     @MainActor
     func testPersonalVoice() throws {
         guard #available(iOS 18.0, *) else { throw XCTSkip("from iOS 18") }
-        try check(page: "settings:personalVoice", shows: ["Personal Voice"], way: ["Accessibility", "Personal Voice"])
+        try check(page: "settings:personalVoice", shows: ["Allow Apps to Request to Use"], way: ["Accessibility", "Personal Voice"])
     }
 
     @MainActor
@@ -178,13 +217,13 @@ final class QuickOpenUITests: XCTestCase {
     @MainActor
     func testAssistiveTouch() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("from iOS 26") }
-        try check(page: "settings:assistiveTouch", shows: ["AssistiveTouch"], way: ["Accessibility", "Touch", "AssistiveTouch"])
+        try check(page: "settings:assistiveTouch", shows: ["Customize Top Level Menu", "Customize Top Level Menu\u{2026}"], way: ["Accessibility", "Touch", "AssistiveTouch"])
     }
 
     @MainActor
     func testAssistiveTouchDevices() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("from iOS 26") }
-        try check(page: "settings:assistiveTouchDevices", shows: ["Devices"], way: ["Accessibility", "Touch", "AssistiveTouch", "Devices"])
+        try check(page: "settings:assistiveTouchDevices", shows: ["Bluetooth Devices\u{2026}", "Bluetooth Devices", "Mouse Keys"], way: ["Accessibility", "Touch", "AssistiveTouch", "Devices"])
     }
 
     @MainActor
