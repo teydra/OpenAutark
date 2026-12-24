@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, webcrypto } from 'node:crypto';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { HEAVY, KNOCKS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
+import { HEAVY, KNOCKS, LAST_MS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import { MAX_WAITING } from '../../../src/runtime/person/line.ts';
 import { BACK_MS, CALM, FIRST_MS, LONGEST_MS, OPENING } from '../../../src/runtime/person/patience.ts';
@@ -24,8 +24,9 @@ const fpOf = (key: string): string => fingerprintOf(fromB64url(key));
 interface Site {
   pc: Pc;
   links: Links;
-  /** How often the list was read, told, one was to be written down, a connection was signed for, and something changed here. */
-  seen: { looks: number; gives: number; takes: number; signs: number; changed: number };
+  /** How often the list was read, told, one was to be written down, a connection was signed for, something changed here, and the
+   *  last line of a removed device was gone. */
+  seen: { looks: number; gives: number; takes: number; signs: number; changed: number; ends: number };
   /** What fails here while it is set. */
   fails: { give?: string; take?: boolean };
   notes: Notes;
@@ -61,7 +62,7 @@ function net(): Net {
 function site(t: TestContext, { time, at }: Net, one: Pc): Site {
   one.now = time.now;
   const { store, speaker } = one;
-  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0 };
+  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0 };
   const fails: Site['fails'] = {};
   const notes = new Notes(store.notes);
   const links: Links = new Links({
@@ -74,7 +75,8 @@ function site(t: TestContext, { time, at }: Net, one: Pc): Site {
     notes, clock: { now: time.now } as LinksDeps['clock'], timers: time.timers, card: () => ({ name: one.mark ?? 'PC', kind: 'pc' }),
     ways: [(fp) => { const there = at.get(fp); if (!there) return undefined; const [mine, other] = socketPair(); there(other); return Promise.resolve(mine); }],
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
-    changed: () => { seen.changed++; links.tell(); }, noted: () => undefined, others: () => undefined,
+    changed: () => { seen.changed++; if (one.is === 'out') links.end(() => { seen.ends++; }); else links.tell(); }, // as the service does it
+    noted: () => undefined, others: () => undefined,
   });
   at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));
   t.after(() => links.stop());
@@ -333,6 +335,57 @@ test('a removed device that was off for months hears it, also through one that h
   assert.equal(phone.is, 'out', 'the phone knew nothing of the tablet');
   assert.ok(a.notes.read().told[phone.me]);
   assert.deepEqual(a.links.pins().map(({ pub }) => pub).includes(phone.me), false, 'nobody has to tell it again');
+});
+
+/** The office removes the phone and never answers its last word. The phone has a line to the laptop as well. */
+async function unanswered(t: TestContext) {
+  const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
+  const at = net();
+  const [b, p] = [site(t, at, laptop), site(t, at, phone)];
+  b.links.reach(); p.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(p.links.online(laptop.me));
+  const remover = new Stolen(at, office);
+  const line = await remover.open(phone);
+  assert.ok(line);
+  await at.pass(MINUTE);
+  removes(office, phone.me);
+  const given = office.speaker.give(phone.me);
+  assert.ok(given && 'notice' in given);
+  const says = { t: 'notice', v: 1, notice: given.notice };
+  line.channel.send(says);
+  await at.pass(1_000);
+  assert.deepEqual([phone.is, line.heard.at(-1)?.t], ['out', 'heard']);
+  return { at, office, laptop, phone, p, remover, line, says };
+}
+
+test('the line with a removed device\'s last word stands until the other side closes it, for ten seconds at most', async (t) => {
+  const { at, laptop, office, p, remover, line } = await unanswered(t);
+  assert.deepEqual([line.closed(), p.links.online(laptop.me), p.seen.ends], [false, false, 0], 'that one line stands, every other one ended at once');
+  assert.deepEqual([p.links.pins().map(({ pub }) => pub), p.links.known()], [[office.me], []], 'the way to it stays, and it looks for nobody');
+  assert.equal(await remover.open(p.pc), undefined, 'no other line');
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.closed(), p.seen.ends], [false, 0]);
+  await at.pass(3_000);
+  assert.deepEqual([line.closed(), p.seen.ends, p.links.pins()], [true, 1, []]);
+  await at.pass(5 * MINUTE);
+  assert.equal(p.seen.ends, 1, 'once');
+
+  const other = await unanswered(t);
+  other.line.channel.close();
+  await other.at.settle();
+  assert.equal(other.p.seen.ends, 1, 'closed by the other side: done at once');
+});
+
+test('a removed device says nothing after its last word, and nothing it hears then counts', async (t) => {
+  const { at, laptop, office, phone, p, remover, line, says } = await unanswered(t);
+  const [said, held, { takes, gives }] = [line.heard.length, JSON.stringify(list(phone)), p.seen];
+  assert.equal(await joins(await pc(t, 'tablet'), laptop), 'in');
+  for (const message of [remover.says(list(laptop)), { t: 'have', v: 1, h: 'other' }, says, { t: 'heard', v: 1 }]) line.channel.send(message);
+  p.links.tell(); p.links.reach(); p.links.wake();
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.heard.length - said, line.closed()], [0, false]);
+  assert.deepEqual([JSON.stringify(list(phone)), p.seen.takes - takes, p.seen.gives - gives, office.speaker.trusts(phone.me)], [held, 0, 0, false]);
 });
 
 test('a list that cannot be told or written down now: the others hear theirs, and that one is there again', async (t) => {

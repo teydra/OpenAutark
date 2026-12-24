@@ -271,11 +271,12 @@ export class MyIdService {
   #listChanged(): void {
     const now = this.#speaking;
     if (!now) return;
-    now.links.tell();
-    now.meeting.refresh();
-    now.links.wake();
-    this.#joining.listed();
-    this.#gone();
+    if (!this.#gone()) {
+      now.links.tell();
+      now.meeting.refresh();
+      now.links.wake();
+      this.#joining.listed();
+    }
     this.#deps.changed();
   }
 
@@ -345,7 +346,10 @@ export class MyIdService {
     const ways: Way[] = [];
     const links = new Links({
       store, speaker, notes, clock, timers, card, ways, noted, sign: (data) => fromB64url(speaker.sign(data)),
-      changed: () => { links.tell(); meeting.refresh(); this.#joining.listed(); this.#gone(); noted(); }, // telling the others needs nothing that can fail
+      changed: () => {
+        if (!this.#gone()) { links.tell(); meeting.refresh(); this.#joining.listed(); }
+        noted();
+      },
       others: () => meeting.refresh(),
     });
     const meeting = new PersonMeeting({
@@ -370,10 +374,16 @@ export class MyIdService {
     noted();
   }
 
-  /** Another device removed this one: nothing is left to say, so the lock and the connection go. */
-  #gone(): void {
+  /** Another device removed this one: it has nothing left to tell and lets nobody in. True: so it is. The lock and the connection go
+   *  as soon as its last word is with the other side (links.ts, `end`); whatever the person does here meanwhile ends that at once. */
+  #gone(): boolean {
     const { is } = this.#look();
-    if (is === 'out' || is === 'finished') this.#deps.timers.set(() => { if (this.#look().is === is) this.#quiet(); }, 0); // after the line has answered
+    if (is !== 'out' && is !== 'finished') return false;
+    const now = this.#speaking;
+    const soon = (work: () => void) => { this.#deps.timers.set(() => { if (this.#speaking === now) work(); }, 0); }; // whoever calls this goes on first
+    soon(() => this.#joining.close());
+    now?.links.end(() => soon(() => this.#quiet()));
+    return true;
   }
 
   /** Another process of this PC wants the lock for a press of its own. */

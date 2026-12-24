@@ -4,7 +4,8 @@
 //   name and kind, `cards` what it heard of the others by key, `agents` the agent behind an entry by the entry's id.
 // - {t:'have', v:1, h}  after every list: the digest of what the sender holds now. Equal ones: both know the same.
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
-// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
+// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again. It is the last word of the device that is out: whoever
+//   gets it closes the line, and until then the line stands (`last`; links.ts, `end`). Closed at once it could be lost on the way.
 // Anything else is passed over, so that later versions can say more.
 // Every message costs its sender something when it comes in, the unknown ones too (patience.ts), and is then dealt with when it is
 // that device's turn (turns.ts). No more than MAX_WAITING of them wait: the line ends with the next one, and what waited goes with
@@ -49,6 +50,8 @@ export const MAX_WAITING = 8;
 
 export class Line {
   readonly peer: string;
+  /** This device is out and has said `heard` here: the other side closes the line. */
+  last = false;
   readonly #channel: SecureChannel;
   readonly #deps: LineDeps;
   readonly #purse: Purse;
@@ -162,7 +165,7 @@ export class Line {
     if (this.#noticed) return {};
     this.#noticed = true;
     const { holds, news, useless, stopped } = this.#deps.speaker.hear(this.peer, notice);
-    if (holds) this.#say({ t: 'heard', v: 1 });
+    if (holds) { this.#say({ t: 'heard', v: 1 }); this.last = true; }
     if (holds || news > 0) this.#deps.changed();
     return { useless, ...(stopped ? { how: 'stopped' } : {}) };
   }
