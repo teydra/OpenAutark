@@ -338,7 +338,7 @@ public final class CallAudioRouteRuleTest {
             int next = volume.arrive(found, now, 15);
             String key = CallAudioRouteRule.Levels.key(0, found);
             if (next < 0) { levels.seen(key, now); continue; }
-            levels.moved(key, now, now);
+            levels.arrived(key, now);
             if (next == now) continue;
             phone[then] = next;
             levels.moved(key, now, next);
@@ -399,10 +399,27 @@ public final class CallAudioRouteRuleTest {
         check(next.back(speaker, 14) == 3, "a second call before it was given back: the level before the first");
         next.moved(ear, 7, 11);
         check(next.back(ear, 11) == 7, "... unless the person moved it in between");
-        next.drop(ear);
-        check(next.back(ear, 11) == -1, "given back once");
+        next.seen(ear, 7);
+        check(next.back(ear, 7) == -1 && next.owes(ear) && next.back(ear, 7) == -1 && !next.owes(ear), "given back once; the second look that finds it there ends the debt");
         check("0@2=3:13".equals(new CallAudioRouteRule.Levels("0@2=3:13 x 3@2=a:4 3@2 0@1=1:2:3").toString()) && new CallAudioRouteRule.Levels(null).toString().isEmpty(), "broken text: only its whole entries");
         levels.moved("3@3", 6, 6);
         check(levels.back("3@3", 6) == -1, "refused, or never changed: nothing to set");
+
+        // 10.1.7, as logged on Android 16 and 17: the loudspeaker is named, the level read is the earpiece's 3 (the loudspeaker's own is 3 too).
+        CallAudioRouteRule.Levels raced = new CallAudioRouteRule.Levels("");
+        raced.arrived(speaker, 3);
+        raced.moved(speaker, 3, 14);
+        raced.seen(speaker, 10);
+        check(raced.back(speaker, 3) == -1 && raced.back(speaker, 10) == 3, "the earpiece's level read at the hang-up: the loudspeaker is still owed its own");
+        raced.seen(speaker, 3);
+        check(raced.back(speaker, 10) == 3, "... and in the call's last look: the call's level is not the person's move");
+        raced.seen(speaker, 3);
+        raced.arrived(speaker, 10);
+        check(raced.back(speaker, 10) == 3, "... and a new call before it was given back keeps the level before the first");
+        raced.seen(speaker, 3);
+        check(raced.back(speaker, 10) == 3 && raced.back(speaker, 3) == -1 && raced.back(speaker, 10) == 3 && raced.owes(speaker), "set on the wrong output: the next look finds the call's level and sets it again");
+        raced.theirs();
+        check(raced.back(speaker, 8) == -1 && raced.back(speaker, 8) == -1 && !raced.owes(speaker), "long after the call, or after somebody else's: moved by the person, theirs");
+        check(CallAudioRouteRule.builtIn(1) && CallAudioRouteRule.builtIn(2) && !CallAudioRouteRule.builtIn(7) && !CallAudioRouteRule.builtIn(3), "the phone's own outputs are there after the call too, a headset may be gone");
     }
 }
