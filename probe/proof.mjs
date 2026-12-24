@@ -292,17 +292,25 @@ await step('2 a draft, cut: the app ended and opened twice, then sent', async ()
 });
 
 // ===== 3. the Tasks page
+// A task given and not yet on the PC stands in a row of its own above the to-dos (WaitingRows.tsx).
+const rowsOf = (words) => page.eval(`(() => { const has = (one) => one.innerText.includes(${JSON.stringify(words)}); const all = [...document.querySelectorAll('li.todo-row')].filter(has), waits = all.filter((one) => one.classList.contains('waiting')), box = waits[0]?.getBoundingClientRect(); return { waiting: waits.length, others: all.length - waits.length, reads: waits[0]?.innerText.replace(/\\s+/g, ' ').trim() ?? null, onScreen: !!box && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight, empty: document.body.innerText.includes('Nothing to do.') }; })()`);
+const rowWaits = async (words, when, name = '') => {
+  const good = (row) => row.waiting === 1 && row.others === 0 && row.onScreen && !row.empty && row.reads.includes('Waiting for a connection, then it goes out by itself') && row.reads.includes(name);
+  const from = Date.now(), found = await until(async () => { const row = await rowsOf(words); return good(row) ? row : undefined; }, 20_000, 150);
+  return check(found, `${when}: the task stands in its waiting row${name ? ` with ${name}` : ''}${found ? `, seen after ${Date.now() - from} ms` : ''} (${JSON.stringify(found ?? await rowsOf(words))})`);
+};
+const rowGone = async (words) => { const good = (row) => row.waiting === 0 && row.others === 1; await until(async () => good(await rowsOf(words)), 30_000); const row = await rowsOf(words); check(good(row), `the waiting row is gone and the task stands once among the to-dos (${JSON.stringify(row)})`); };
 await step('3 the task line, cut: given, the app ended, opened while still cut, then the connection back', async () => {
   const picked = await bring('task-list.pdf'), words = 'Sort the seed boxes'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
   const tapped = await pick(picked, 'file'); if (!tapped || !(await chipIsThere(picked, tapped))) return;
   await write('.task-input-field', words); await shot('3-field');
-  await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await sleep(2000);
+  await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await rowWaits(words, 'right after Give', picked.shown); await sleep(2000);
   const line = () => page.eval(`({ words: document.querySelector('.task-input-field')?.value ?? null, says: document.querySelector('.task-input-hint')?.textContent ?? null, page: document.body.innerText.includes(${JSON.stringify(words)}) })`);
   const at = await line(); check(at.words === '' && (await chips()).length === 0, `given: the line is empty again (${JSON.stringify(at)})`); await shot('3-given');
-  await endApp(); await openApp(); await go('#/tasks'); await sleep(3000); say('opened again, still cut:', JSON.stringify(await line()), JSON.stringify(await chips())); await shot('3-opened-still-cut');
+  await endApp(); await openApp(); await go('#/tasks'); await sleep(3000); say('opened again, still cut:', JSON.stringify(await line()), JSON.stringify(await chips())); await rowWaits(words, 'opened again, still cut', picked.shown); await shot('3-opened-still-cut');
   check((await tasksWith(words)).length === 0, 'the PC does not have it yet');
   await endApp(); await openApp(); await go('#/tasks'); await sleep(2000);
-  await back(); await arrives('the task', tasksWith, words, picked); await sleep(2000); await shot('3-arrived');
+  await back(); await arrives('the task', tasksWith, words, picked); await rowGone(words); await shot('3-arrived');
 });
 await step('3b the task line, cut: only a draft, the app ended and opened', async () => {
   const picked = local('task-list.pdf'), words = 'Paint the garden gate'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
@@ -316,10 +324,11 @@ await step('3b the task line, cut: only a draft, the app ended and opened', asyn
 
 await step('7 the task line, cut: words only, given, the app ended and opened', async () => {
   const words = 'Water the young trees'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
-  await write('.task-input-field', words); await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await sleep(2000);
-  const read = () => page.eval(`({ says: document.querySelector('.task-input-hint')?.textContent ?? null, page: document.body.innerText.includes(${JSON.stringify(words)}) })`);
-  say('given:', JSON.stringify(await read())); await endApp(); await openApp(); await go('#/tasks'); await sleep(4000); say('opened again, still cut:', JSON.stringify(await read())); await shot('7-opened-still-cut');
-  await back(); check(await until(async () => (await tasksWith(words)).length === 1, 90_000, 700), 'the task is on the PC once');
+  await write('.task-input-field', words); await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await rowWaits(words, 'right after Give'); await sleep(2000); await shot('7-given');
+  await endApp(); await openApp(); await go('#/tasks'); await rowWaits(words, 'opened again, still cut'); await sleep(1500); await shot('7-opened-still-cut');
+  check((await tasksWith(words)).length === 0, 'the PC does not have it yet');
+  await back(); check(await until(async () => (await tasksWith(words)).length > 0, 150_000, 700), 'the task is on the PC'); await rowGone(words); await sleep(12_000);
+  const count = (await tasksWith(words)).length; expected.push({ what: 'the task', find: tasksWith, words }); check(count === 1, `exactly once (${count})`); await shot('7-arrived');
 });
 
 // ===== 5. a slow connection
