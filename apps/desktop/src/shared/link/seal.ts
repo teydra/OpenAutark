@@ -14,6 +14,8 @@ import { aesKey, FRESH, hkdf, open, seal, verify, x25519, type Fresh, type Key }
 
 export const PAIR_INFO = 'wf-relay-pair-v1';
 export const TUNNEL_INFO = 'wf-relay-tunnel-v1';
+/** A new device's request to join a person's others (My ID), through the server and on the own network alike. */
+export const ASK_INFO = 'wf-my-id-ask-v1';
 
 /** What the relay protocol has a device sign (services/remote-relay/src/protocol.ts). */
 export const helloText = (challenge: string): string => `wf-relay-v1|hello|${challenge}`;
