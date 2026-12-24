@@ -3,7 +3,6 @@
 // no calls: until it is in, nobody has a reason to call it.
 // Owns: this connection and the wait for it. Never: whom the run asks (run.ts), the number (number.ts).
 
-import { fromB64url } from '../../../shared/bytes.ts';
 import { DEFAULT_RELAY } from '../../../shared/model/relay.ts';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -31,7 +30,7 @@ export class ServerLine {
     this.#timers = timers;
     this.#url = relay.url ?? DEFAULT_RELAY;
     this.#client = new RelayClient({
-      identity: { publicKey: fromB64url(key), sign: (data) => fromB64url(sign(data)) },
+      identity: { publicKey: Buffer.from(key, 'base64url'), sign: (data) => Buffer.from(sign(data), 'base64url') },
       numbersOnly: true, log, timers, ...(relay.socket ? { socket: relay.socket } : {}), ...(relay.random ? { random: relay.random } : {}),
       events: {
         changed: () => { for (const look of [...this.#waiting]) look(); },
