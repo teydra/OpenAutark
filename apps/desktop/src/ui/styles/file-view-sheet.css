@@ -58,4 +58,4 @@
 .sheet-tabs { display: flex; flex: none; gap: 2px; padding: 0 6px; overflow-x: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); background: var(--sidebar); scrollbar-width: none; }
 .sheet-tab { flex: none; min-width: 44px; max-width: 220px; min-height: 44px; padding: 0 14px; overflow: hidden; border-top: 2px solid transparent; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .sheet-tab:hover { background: var(--hover); }
-.sheet-tab.selected { border-top-color: var(--focus); background: var(--surface); color: var(--text); font-weight: 600; }
+.sheet-tab.selected { border-top-color: var(--focus); background: var(--surface); color: var(--text); }

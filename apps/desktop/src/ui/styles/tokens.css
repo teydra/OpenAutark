@@ -86,6 +86,10 @@
   --badge-fg: #fff;
   --qr-bg: #fff; /* QR codes need a light quiet zone in both themes */
   --paper: #fff; /* 08.12.2026: an HTML file's page brings its own colours – shown on white in both themes, as a browser shows it */
+  /* 24.12.2026: what lies on such a sheet (a PDF's page, a slide) while its own content is missing – the same in every theme, as the sheet is.
+     The middle greys read on a slide of any colour. */
+  --paper-ink: #000; --paper-quiet: #555; --paper-shadow: 0 1px 3px #0000002e;
+  --paper-shade: #8080801f; --paper-faint: #6e6e6eb3; --paper-line: #80808059; --paper-outline: #00000059;
   /* the caret of native selects (base.css select.select): --text at the Select caret's 55 % */
   --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%231a1c1f' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
 

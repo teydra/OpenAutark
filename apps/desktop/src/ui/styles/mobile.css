@@ -185,6 +185,7 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 .mobile-shell .icon-button:not(.small) { width: 40px; height: 40px; }
 .mobile-shell :is(.chip:not(.small), .button) { min-height: 40px; }
 .mobile-shell .pane-foot:has(.button) { height: 48px; } /* else the button is taller than its line and loses its lower edge */
+.mobile-shell .pane-file .pane-foot-action { height: 40px; } /* the Reload button's box (file-tab.css), as high as the button is here */
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }
 .mobile-shell .w-checklist li > button { min-height: 44px; }
 /* small controls keep their look; an invisible ring grows the hit area to 44 × 44 */
