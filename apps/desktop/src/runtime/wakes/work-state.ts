@@ -58,7 +58,7 @@ function openWork(s: RuntimeServices): { busy: boolean; until?: number } {
   };
   busy = cutAgents(s.db).some(works) || backgroundAgents(s.db).some(works)
     || splits.listSplits({ statuses: ['queued', 'running'] }).some((split) => works(split.agentId) && goesOn(split.groupId))
-    || !!s.cloud?.jobs.open().some((job) => !job.stopping && works(job.agentId));
+    || !!s.cloud?.jobs.open().some((job) => !job.stopping && job.held === undefined && works(job.agentId)); // held: its plan waits for the person
   return { busy, until };
 }
 
