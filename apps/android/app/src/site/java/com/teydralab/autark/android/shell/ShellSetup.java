@@ -339,6 +339,8 @@ public final class ShellSetup extends Activity {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
                         auth = null;
                         if (!asked.equals(device)) return; // the page is another company's by now
+                        // Not asked: whether the page was away in between. Some phones' own lock question takes it from the front, and there
+                        // nobody could ever finish. The hold still needs a hand, and what an agent does ends the attempt.
                         two.first(SystemClock.elapsedRealtime());
                         if (front) watch();
                     }

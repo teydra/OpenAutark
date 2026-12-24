@@ -1,0 +1,111 @@
+name: Full access without a fingerprint, proof (throwaway)
+on:
+  push:
+    branches: ['ci/full-access-double-yes', 'ci/full-access-double-yes-newest']
+permissions:
+  contents: read
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '33', build: after, only: '^(0|1|2|5b|5c) ' }
+          - { api: '33', build: red-running, only: '^(0|1|5c) ' }
+          - { api: '36', build: after, only: '' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          { echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"; } >> "$GITHUB_ENV"; echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # "userdebug" images: their su opens the page and presses the kernel's own keys, which no "user" image lets a proof do.
+          sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[0-9]|4[0-9])[^ ]*;google_apis(_ps16k)?;x86_64' | sort -uV > images.txt; tail -6 images.txt
+          if [ "$API" = newest ]; then image=$(tail -1 images.txt); else image=$(grep "android-$API;" images.txt | head -1); fi
+          echo "IMAGE $image"; test -n "$image"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/proof.avd/config.ini"
+          nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 3 > emulator.log 2>&1 &
+      - name: This run's meeting server, and what only a proof may see
+        run: |
+          set -e
+          sudo ip addr add 10.0.2.2/32 dev lo
+          A=apps/android/app/src/main/java/com/teydralab/autark/android; E=apps/ios/Tools/e2e-pc.mjs
+          sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://10.0.2.2:18080#' $A/ConnectionAddress.java
+          sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#120 * 60_000#' $E
+          sed -i "s#new WebSocketServer({ host: '127.0.0.1', port: 0 })#new WebSocketServer({ host: '0.0.0.0', port: 18080 })#; s#const relayUrl = .*#const relayUrl = 'ws://10.0.2.2:18080';#" $E
+          test "$(grep -c "runtimeToken\|120 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
+          grep -q '10.0.2.2:18080' $A/ConnectionAddress.java; grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java
+          M=apps/desktop/src/runtime/devices/meeting-address.ts; sed -i "s#hostname.startsWith('127.')#(hostname.startsWith('127.') || hostname === '10.0.2.2')#" $M; grep -q "10.0.2.2" $M
+          # Pictures of the page, in this build only.
+          S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java
+          sed -i '/FLAG_SECURE);/d' $S; test "$(grep -c 'FLAG_SECURE);' $S)" = 0
+      - name: Red, every touch counts as a hand's
+        if: matrix.build == 'red'
+        run: |
+          S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java
+          sed -i 's#return from != null \&\& !from.isVirtual() \&\& !from.isExternal();#return true;#' $S; test "$(grep -c '^        return true;$' $S)" -ge 1; ! grep -q 'from.isVirtual()' $S
+      - name: Red, an agent on the phone ends no attempt
+        if: matrix.build == 'red-agent'
+        run: |
+          S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellTwoSteps.java
+          sed -i 's#return step != Step.NONE \&\& acted > began;#return false;#' $S; ! grep -q 'acted > began;' $S; grep -q '{ return false; }' $S
+      - name: Red, a step of the agent that is still running does not count
+        if: matrix.build == 'red-running'
+        run: |
+          S=apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java
+          sed -i 's#return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted;#return acted;#' $S; ! grep -q 'acting.get() > 0' $S; grep -q 'long acted() { return acted; }' $S
+      - name: The PC
+        env:
+          ANDROID_ADB_SERVER_PORT: '5099'
+          ADB_LOCAL_TRANSPORT_MAX_PORT: '5553'
+        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" || { cut -c1-300 "$RUNNER_TEMP/pc-out/pc.stderr" | tail -20; exit 1; }
+      - name: The app's build
+        run: |
+          set -e
+          mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          bash probe/build.sh
+          cd apps/android; for try in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $try = 3 ] && exit 1; echo "try $try failed (Maven answers 429 now and then)"; sleep 90; done
+      - name: Proof
+        timeout-minutes: 50
+        env:
+          API: ${{ matrix.api }}
+          ONLY: ${{ matrix.only }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          timeout 400 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 15; adb logcat -G 8M
+          adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          node probe/double-yes-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+      - if: always()
+        run: |
+          mkdir -p out-proof
+          echo "--- crashes"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|ANR in' | tail -30 || true
+          { echo '### Full access without a fingerprint, Android ${{ matrix.api }}, ${{ matrix.build }}'; echo; cat out-proof/table.md 2>/dev/null || echo 'The proof did not begin.'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: double-yes-${{ matrix.api }}-${{ matrix.build }}
+          path: out-proof
+          retention-days: 7

@@ -54,6 +54,7 @@ public final class ShellTwoStepsTest {
         check(two.agent(50_001) && two.agent(54_000), "what it did during the first step does, although that one is over");
         two.down(KEY, true, 56_000);
         check(two.agent(57_000), "and during the hold");
+        check(two.agent(56_500) && two.agent(58_900), "a step of it that is still running is now, at every look");
         two.end();
         check(!two.agent(57_000) && !two.done(59_000), "said once, and the attempt is over");
         two = first();
