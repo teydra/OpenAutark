@@ -39,10 +39,11 @@ test('two machines on two plans, one switched off: the other takes every job and
   assert.deepEqual(w.counts(), { free: 0, busy: 1, starting: 0, waiting: 2 });
   await w.clock.run(3 * HOUR);
   assert.deepEqual([w.ran('cj_a'), w.ran('cj_b'), w.ran('cj_c'), w.at('cm_one').sent.length, w.held], [['cm_two'], ['cm_two'], ['cm_two'], 0, []]);
-  w.turn('acc_one', 'on');
   w.add('cj_d', 'cj_e');
+  await w.clock.run(1_000);
+  w.turn('acc_one', 'on'); // cm_two stands idle for long: with no job at this moment it would be let go
   await w.clock.run(HOUR);
-  assert.deepEqual([...w.ran('cj_d'), ...w.ran('cj_e')].sort(), ['cm_one', 'cm_two']);
+  assert.deepEqual([w.ran('cj_d'), w.ran('cj_e')], [['cm_two'], ['cm_one']], 'switched on, it takes the one that waits');
 });
 
 test('a job that runs there goes on to its end and can be stopped; the next one waits', async () => {
