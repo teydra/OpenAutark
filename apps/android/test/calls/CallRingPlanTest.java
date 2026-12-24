@@ -234,6 +234,9 @@ public final class CallRingPlanTest {
         String sound = source(base + "CallSound.java");
         check(sound.contains("if (audio == null || !keeper.gone(audio.getMode())) return;") && sound.contains("MAIN.postDelayed(LOOK, CallAudioRouteRule.ModeKeeper.LOOK_MS);") && sound.contains("MAIN.postDelayed(SOON, CallAudioRouteRule.ModeKeeper.SOON_MS);")
                 && sound.contains("audio.registerAudioPlaybackCallback(PLAYERS, MAIN);") && sound.contains("audio.registerAudioRecordingCallback(RECORDINGS, MAIN);"), "a call mode that nobody has comes back right after each sound or recording that changes, and at every look, as often as it takes (10.1.6)");
+        String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
+        check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
+                && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");
         check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
                 && keep.indexOf("if (pageConnected) CallSound.connected();\n        }") > keep.indexOf("CallAudioRoute.begin(this)") && !source(base + "CallSound.java").contains("\"connected\".equals"), "every kind of call voice says that it is up, by one way: KeepAlive (2.1.193)");
         check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
