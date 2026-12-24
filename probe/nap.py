@@ -12,7 +12,7 @@ RATE = 16000
 LEVEL = 60 if JOB == 'B1' else 12
 # What the app is expected to do, in seconds; E1 and E2 plan and judge by these alone (second_test.py reads them here too).
 HOLD = 600        # Autark's own hold (autark:phone-use) after the screen went off, and anew after each step of the PC (AwakeRule.REACH_MS)
-AFTER_HOLD = 300  # from the end of that hold to the first nap; 0 if the rest may run beside the hold (WakeNap.SURE_MS)
+AFTER_HOLD = 300  # the first nap begins at the first look after that hold, never before its end: the still phone looks only this often (WakeLook.SAFE_MS)
 TRIAL = 600       # from the beginning of a nap until a phone that never slept in it gives it up (WakeRhythm.TRIAL_MS)
 os.makedirs(OUT, exist_ok=True)
 T0 = time.time()

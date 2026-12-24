@@ -80,7 +80,7 @@ final class Awake {
     private void hold() {
         if (!UseConsent.agreed(context)) return;
         BatteryManager battery = context.getSystemService(BatteryManager.class);
-        if (new java.io.File(context.getFilesDir(), "soon").exists()) { reach.acquire(15_000); return; } // THROWAWAY (ci/nap-proof-*): as WakeNap.soon
+        if (new java.io.File(context.getFilesDir(), "soon").exists()) { reach.acquire(7_000); return; } // THROWAWAY (ci/nap-proof-*): as WakeNap.soon
         reach.acquire(AwakeRule.reach(battery != null && battery.isCharging()));
     }
 

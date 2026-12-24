@@ -8,6 +8,7 @@ sys.dont_write_bytecode = True
 OUT = tempfile.mkdtemp()
 TICK = 0.02
 EXPECTED = {k: int(v) for k, v in re.findall(r'^(HOLD|AFTER_HOLD|TRIAL) = (\d+)', open(HERE + '/nap.py', encoding='utf-8').read(), re.M)}
+CHECK, SETTLE, SURE, AGAIN = 2, 5, 300, 120  # WakeLook.CHECK_MS and SETTLE, WakeNap.SURE_MS and AGAIN_MS
 HOLD, AFTER_HOLD, TRIAL = (EXPECTED[k] for k in ('HOLD', 'AFTER_HOLD', 'TRIAL'))
 FULL, NAP, TAKE, GONE = 'full', 'nap', 'take', 'gone'
 
@@ -19,6 +20,7 @@ class Phone:
         self.t, self.log, self.recs, self.sounds, self.later, self.ill = 1000.0, [], [], [], [], ill
         self.state, self.soon, self.other, self.op, self.wakes, self.faults, self.pc = GONE, False, False, 'foreground', True, [], False
         self.lock, self.quiet, self.poor, self.first, self.holds = 1000.0, 1000.0, False, True, []
+        self.settle, self.check = SETTLE, 1000.0
 
     def say(self, text):
         self.log.append((self.t, 'autark', text))
@@ -31,14 +33,31 @@ class Phone:
         self.shut(); self.recs.append([self.t, None])
 
     def listen(self):
-        self.state, self.quiet = FULL, self.t; self.open()
+        self.state, self.quiet = FULL, self.t; self.open(); self.event()
+
+    def event(self):
+        """Something the app is told of: it looks at once and SETTLE times more (WakeLook)."""
+        self.settle, self.check = SETTLE, self.t
+
+    def looks(self):
+        """TodoButton.followWake while it listens: a nap, or when it looks again. While the hold runs no nap is due, so the still phone's rare look finds its end."""
+        alone = not self.poor and not self.wakes and not self.other and (self.ill.get('old_nap') or not self.held(self.t))
+        if not alone:
+            self.quiet = self.t
+        due = self.quiet + (self.soon or (SURE if self.first else AGAIN)) if alone else 1e12
+        if self.t >= due:
+            self.state, self.free, self.first, self.next = NAP, self.lock if self.ill.get('old_trial') else self.t, False, self.t + 5; self.shut()
+        elif self.settle:
+            self.settle -= 1; self.check = self.t + CHECK
+        else:
+            self.check = min(due, self.t + AFTER_HOLD)
 
     def then(self, after, what):
         self.later.append((self.t + after, what))
 
     def over(self, why):
         if self.state == NAP:
-            self.say(f'Hey Autark: nap over ({why}): n looks'); self.state, self.quiet = FULL, self.t
+            self.say(f'Hey Autark: nap over ({why}): n looks'); self.state, self.quiet = FULL, self.t; self.event()
             if self.recs[-1][1] is not None:  # a look that hears something stays open
                 self.open()
 
@@ -46,7 +65,7 @@ class Phone:
         return any(a <= t < b for a, b in self.holds)
 
     def hold(self):
-        self.holds.append((self.t, self.t + (15 if self.soon else HOLD)))
+        self.holds.append((self.t, self.t + (self.ill.get('soon_hold', 7) if self.soon else HOLD)))
 
     def locked(self):
         self.holds = [(a, min(b, self.t)) for a, b in self.holds]; self.hold()
@@ -60,14 +79,13 @@ class Phone:
             what()
         if self.state != GONE and int(self.t * 50) % 25 == 0 and any(a <= self.t <= b for a, b in self.ill.get('faults', ())):
             self.faults.append((self.t, 'error'))
-        if self.state == FULL and not self.poor and not self.wakes and not self.other:
-            wants = (max(33, self.soon) if self.first else self.soon) if self.soon else AFTER_HOLD if self.first else 120
-            if self.t - (self.quiet if self.ill.get('old_nap') else max(self.quiet, *(b for _, b in self.holds))) >= wants:
-                self.state, self.free, self.first, self.next = NAP, self.lock if self.ill.get('old_trial') else self.t, False, self.t + 5; self.shut()
+        if self.state == FULL:
+            if self.t >= self.check:
+                self.looks()
         elif self.state == NAP:
             if self.t >= self.next:
                 self.next += 5
-                if self.other:
+                if self.other or self.held(self.t) and not self.ill.get('old_nap'):
                     return self.over('the phone is not alone')
                 if self.t - self.free >= TRIAL:
                     self.poor = True
@@ -190,12 +208,12 @@ def run(job, **ill):
         p.other = True
 
         def stop():
-            p.other = False; p.ill['stopped'] = p.t
+            p.other = False; p.ill['stopped'] = p.t; p.event()
         return stop, lambda: True
 
     def step(what):
         if what['op'] == 'ui_tree':
-            p.hold() if not p.ill.get('no_renewal') else None; p.then(1, lambda: p.say('TestStep ui_tree: done {}'))
+            p.hold() if not p.ill.get('no_renewal') else None; p.ill.get('silent') or p.event(); p.then(1, lambda: p.say('TestStep ui_tree: done {}'))
         if what['op'] == 'key':
             p.say('TestStep key: begins'); p.then(1, lambda: p.say('TestStep key: done {}')); p.then(p.ill.get('agent_after', 2), lambda: p.over('the phone is not alone'))
 
@@ -241,6 +259,10 @@ rows, n, m, said = run('E2', old_nap=True)
 check(f'E2, the old rule: {n}', of(rows, '7b', 'WRONG'), rows, said)
 rows, n, m, said = run('E2', old_trial=True)
 check(f'E2, a trial that runs under the renewed hold: {n}', of(rows, '7', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', silent=True)
+check(f'E2, the looks are not told of a step: {n}', not n['WRONG'] and not n['void'], rows, said)
+rows, n, m, said = run('E3', soon_hold=15)
+check(f'E3, sped up with a hold longer than the looks after the lock: {n}', n['void'] and not n['right'], rows, said)
 rows, n, m, said = run('E2', no_renewal=True)
 check(f'E2, a step does not renew the hold: {n}', of(rows, '7a', 'WRONG'), rows, said)
 rows, n, m, said = run('E2', deaf=lambda p: 'stopped' in p.ill and p.t < p.ill['stopped'] + 60)

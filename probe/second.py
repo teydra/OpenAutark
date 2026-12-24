@@ -167,11 +167,11 @@ def hold_row(point, planned, samples, still, due):
 
 
 def nap_row(point, begin, free, still):
-    """Whether the first nap began so long after the hold as nap.py expects."""
+    """Whether the first nap began at the first look after the hold (nap.py, AFTER_HOLD), and not before its end."""
     since = begin - free if free else None
-    good = since is not None and AFTER_HOLD - 10 <= since <= AFTER_HOLD + 45
-    reason = None if good or since is None or since < AFTER_HOLD else rules.fault(list(HAL), begin - since, begin)
-    row(point, f'{AFTER_HOLD} s after the hold was gone (10 s less to 45 s more), never before', f'{at_(begin, free)} from there, {at_(begin, still)} from the lock' if free else f'{at_(begin, still)} from the lock; no end of the hold seen',
+    good = since is not None and -10 <= since <= AFTER_HOLD + 45  # 10 s: how exactly the samples show the end of the hold
+    reason = None if good or since is None or since < 0 else rules.fault(list(HAL), begin - since, begin)
+    row(point, f'at the first look after the hold was gone: 0 to {AFTER_HOLD} s later (45 s more at most), never before', f'{at_(begin, free)} from there, {at_(begin, still)} from the lock' if free else f'{at_(begin, still)} from the lock; no end of the hold seen',
         'recordings of 1.3 s every 5 s from then on (events.txt)' + (f'; {reason}' if reason else ''), 'right' if good else 'void' if reason else 'WRONG')
 
 
@@ -190,7 +190,7 @@ def trial_once(still, samples):
     begin = rested('nap', still, HOLD + AFTER_HOLD + 150)
     if not begin:
         stop(); reason = rules.fault(list(HAL), still, now())
-        row('1 first nap and trial', f'a nap begins about {(HOLD + AFTER_HOLD) / 60:.0f} min after the lock', f'none within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG')
+        row('1 first nap and trial', f'a nap begins {HOLD / 60:.0f} to {(HOLD + AFTER_HOLD) / 60:.0f} min after the lock', f'none within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG')
         return not reason
     over = None
     while now() < still + course():
@@ -256,7 +256,7 @@ def renewed_hold():
     free = hold_row('7a the hold goes on', f'steps {", ".join(at_(a, still) for a, _ in told)} from the lock: held until {HOLD} s after the last one', 'samples7.txt', still, told[-1][0] - still + HOLD)
     if not begin:
         reason = rules.fault(list(HAL), still, now())
-        row('7b then it naps', f'{AFTER_HOLD} s after the hold was gone', f'no nap within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG'); return not reason
+        row('7b then it naps', f'0 to {AFTER_HOLD} s after the hold was gone', f'no nap within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG'); return not reason
     nap_row('7b no nap before, one after the last hold', begin, free, still)
     over = logged('nap over', still)
     early = [o for o in over if o[0] < begin]
@@ -399,7 +399,8 @@ def broke(name, wrong):
     row(name, '', f'the rig broke: {wrong!r}', '', 'void')
 
 
-# ---------------------------------------------------------------- naps that begin soon (files/soon, as many bytes as seconds): Autark's hold ends after 15 s
+# ---------------------------------------------------------------- naps that begin soon (files/soon, as many bytes as seconds): Autark's hold ends after 7 s,
+# while the looks after the lock still go on (WakeLook.SETTLE, 10 s): the last of them then knows when the nap is due
 SHORT = 20    # E3 and E4: the next nap may come at once
 MIDDLE = 120  # E2: long enough that the calls after a nap that something ended do not fall into the next one
 SOON_NOW = []
