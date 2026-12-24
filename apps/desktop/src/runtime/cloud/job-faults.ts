@@ -13,6 +13,8 @@ export class Halted extends Error {}
 export class Moved extends Error {}
 /** The plan was switched off while a job is handed over: nothing more goes out, but what did may have arrived. */
 export class SwitchedOff extends Error {}
+/** A job's row could not be kept here. It says nothing about the job: its loop takes it up again after a while. */
+export class Unkept extends Error {}
 /** The machine, or its silence about the job's own files, says that this job is over. */
 export class JobOver extends Error {
   readonly why: JobWhy; readonly detail?: string;
