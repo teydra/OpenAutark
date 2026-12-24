@@ -105,7 +105,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const menu = useContextMenu((): MenuSection[] => canOpen && file ? [{ items: [
     { label: 'Open', onSelect: () => open(false) },
     { label: 'Show in folder', onSelect: () => open(true) },
-  ] }] : []);
+  ] }] : [], { touchByButton: true }); // a finger's long press marks the file's text, as everywhere; "Open" is a button below
 
   if (near) return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path ?? ''} device={device} near={near} /></div></div>;
   const kind = file ? viewKind(file.mime, file.name) : 'file';

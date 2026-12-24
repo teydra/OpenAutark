@@ -72,6 +72,14 @@ test('a second clock stands there only where it differs from the reader\'s', () 
   // Lagos keeps Vienna's winter time all year: one evening in January is the same, a weekly one is not
   assert.match(vienna.when('20260113T180000', 'Africa/Lagos'), /6:00.PM$/);
   assert.match(vienna.when('20260113T180000', 'Africa/Lagos', true), /Vienna\n.*Lagos$/);
+  // half a year after 1 April it is summer time again, the winter between them an hour off
+  assert.match(vienna.when('20260401T180000', 'Africa/Johannesburg', true), /6:00.PM · Europe\/Vienna\n.*6:00.PM · Africa\/Johannesburg$/);
+  assert.match(vienna.when('20260401T180000', 'Europe/Berlin', true), /^[^\n]*6:00.PM$/);
+  // every week at 16:00 UTC is 18:00 in summer and 17:00 in winter; where no clock changes, one is enough
+  assert.match(vienna.when('20260401T160000Z', '', true), /6:00.PM · Europe\/Vienna\n.*4:00.PM · UTC$/);
+  assert.match(dates('en-US', 'Asia/Tokyo').when('20260401T160000Z', '', true), /^[^\n]*1:00.AM$/);
+  // Morocco leaves its summer time for the weeks of Ramadan only
+  assert.match(dates('en-US', 'Africa/Lagos').when('20260401T180000', 'Africa/Casablanca', true), /Lagos\n.*Casablanca$/);
 });
 
 test('a span names its day once, both days over midnight, and hides no zone it cannot read', () => {
@@ -83,6 +91,9 @@ test('a span names its day once, both days over midnight, and hides no zone it c
   assert.match(plain(vienna.range('20261202T100000', '20261202T110000', 'Moon')), /10:00–11:00 · Moon$/);
   // the hour that comes twice: 02:30 to 02:30 is an hour, not a moment
   assert.match(vienna.range('20261025T003000Z', '20261025T013000Z'), /02:30 – .*02:30$/);
+  // 02:00 to 02:30 that night is 90 minutes, 01:00 to 04:00 in March two hours: the UTC line shows it
+  assert.match(plain(vienna.range('20261025T000000Z', '20261025T013000Z')), /02:00–02:30 · Europe\/Vienna\n.*00:00–01:30 · UTC$/);
+  assert.match(plain(vienna.range('20260329T000000Z', '20260329T020000Z')), /01:00–04:00 · Europe\/Vienna\n.*00:00–02:00 · UTC$/);
   assert.equal(vienna.range('soon', 'later'), 'soon – later');
 });
 

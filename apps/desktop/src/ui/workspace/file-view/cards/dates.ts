@@ -84,7 +84,7 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     return format;
   }
   const show = (ms: number, ...how: Parameters<typeof formatter>) => formatter(...how).format(ms);
-  /** `series`: the time comes again, so another zone is only the reader's clock if it is so in summer and in winter. */
+  /** `series`: the time comes again, so one clock is enough only if the other never moves against it, whatever the season. */
   function when(value: string, zone = '', series = false): string {
     const parsed = dateParts(value);
     if (!parsed) return [value, zone].filter(Boolean).join(' ');
@@ -100,8 +100,14 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     if (!source || ms == null) return there;
     const here = show(ms, style, local);
     // UTC is how programs write a moment down, nobody's clock there; the reader's own time says it all.
-    if (utc || sameClock(source, ms) && (!series || sameClock(source, ms + 182 * day))) return here;
+    if ((utc || sameClock(source, ms)) && (!series || steady(source, ms))) return here;
     return here + ' · ' + local + '\n' + there;
+  }
+  /** Whether the reader's clock keeps its distance for a year from then on. Summer time can last seven months and end within weeks, a change for Ramadan lasts one: so every four weeks are asked. */
+  function steady(source: Intl.DateTimeFormat, ms: number): boolean {
+    const reader = clock(local);
+    const apart = (at: number) => reader && wallTime(reader, at) - wallTime(source, at);
+    return Array.from({ length: 13 }, (_, i) => ms + (i + 1) * 28 * day).every((at) => apart(at) === apart(ms));
   }
   function sameClock(source: Intl.DateTimeFormat, ms: number): boolean {
     const reader = clock(local);
@@ -124,7 +130,9 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     const reader = clock(local);
     if (!reader || wallTime(reader, to) <= wallTime(reader, from)) return both; // the clock goes back in between: a span would show one time
     const here = span(from, to, local);
-    return a.utc || sameClock(source, from) && sameClock(source, to) ? here : here + ' · ' + local + '\n' + there;
+    // a clock change in between makes the span look an hour longer or shorter than it is: then UTC stands beside it
+    const plain = a.utc ? wallTime(reader, to) - wallTime(reader, from) === to - from : sameClock(source, from) && sameClock(source, to);
+    return plain ? here : here + ' · ' + local + '\n' + there;
   }
   function birthday(value: string): string {
     if (!value.startsWith('--')) return when(value);

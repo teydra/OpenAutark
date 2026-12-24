@@ -32,7 +32,7 @@ export const LEFT_OUT = 'left out';
  */
 export function brokenOff(bytes: Uint8Array): boolean {
   for (let at = bytes.length - 1; at >= 0; at -= 1) {
-    if (bytes[at] !== 0x73 && bytes[at] !== 0x6f) continue; // "s" or "o": a scan can be 100 MB
+    if (bytes[at] === 0x73 ? bytes[at + 1] !== 0x74 : bytes[at] !== 0x6f || bytes[at + 1] !== 0x62) continue; // "st" or "ob": a scan can be 100 MB
     const [before, here] = [at - 3, at].map((from) => String.fromCharCode(...bytes.subarray(Math.max(from, 0), at + 9))) as [string, string];
     if (here.startsWith('startxref')) return false;
     if (/^(end|.?\d\s)obj/s.test(before)) return true; // "endobj" or "12 0 obj", not a word like "object" somebody put behind the end

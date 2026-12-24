@@ -42,6 +42,7 @@ test('MediaView: a PDF on the desktop is an iframe of its wf-file:// URL; elsewh
   assert.match(source, /else if \(pdfFrame\) stage = <iframe class="pane-media-pdf" src=\{pdfFrame\} title=\{file\.name\} \/>;/);
   assert.match(source, /const viewed = file !== null && !pdfFrame && /, 'without that frame a PDF goes to its view');
   assert.match(source, /else if \(viewed\) stage = <FileStage file=\{file\} way=\{wayToIt\(file\)\} \/>;/);
+  assert.match(source, /const menu = useContextMenu\([\s\S]{0,300}?, \{ touchByButton: true \}\);/, 'a finger marks text in a file; an empty menu of ours would wipe the mark');
   assert.equal(viewFor('application/pdf', 'x'), 'pdf');
   const id = 'a'.repeat(64);
   assert.equal(streamUrl(id, { platform: 'desktop', origin: '', token: '' }), `wf-file://${id}`);
