@@ -1,0 +1,83 @@
+name: Hey Autark join, all checks (throwaway)
+# On exactly the parent commit: the app compiles for site and play, the whole apps/android/test.ps1, and the desktop app's
+# types, boundaries and unit tests. Only this file is added. Never merged.
+on:
+  push:
+    branches: ['ci/hey-joined-*']
+permissions:
+  contents: read
+concurrency:
+  group: hey-joined-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2 }
+      - run: |
+          echo "tested sources: $(git rev-parse HEAD^)"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android
+          for try in 1 2 3; do
+            bash gradlew --no-daemon -q :app:compileSiteDebugJavaWithJavac :app:compilePlayDebugJavaWithJavac :app:processSiteDebugResources :app:processPlayDebugResources > /tmp/gradle.log 2>&1 && built=0 || built=$?
+            cat /tmp/gradle.log
+            [ $built -ne 0 ] && [ $try -lt 3 ] && grep -qE "status code (429|50[0-9])" /tmp/gradle.log || break
+            sleep $((try*60))
+          done
+          echo "COMPILE site play exit $built"
+          exit $built
+  suite:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2 }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "tested sources: $(git rev-parse HEAD^)"; git diff --stat HEAD^ HEAD
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          & "$env:JAVA_HOME\bin\javac.exe" -version; python --version
+          foreach ($j in 'org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar', 'com/google/zxing/core/3.5.3/core-3.5.3.jar') {
+            $p = $j -split '/'; $name = $p[-1]; $group = $p[0..($p.Count - 4)] -join '.'
+            $dir = "$env:USERPROFILE\.gradle\caches\modules-2\files-2.1\$group\$($p[-3])\$($p[-2])\x"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Invoke-WebRequest "https://repo1.maven.org/maven2/$j" -OutFile "$dir\$name" -MaximumRetryCount 4 -RetryIntervalSec 60
+            $want = "$(Invoke-RestMethod "https://repo1.maven.org/maven2/$j.sha1" -MaximumRetryCount 4 -RetryIntervalSec 60)".Trim().Substring(0, 40)
+            $have = (Get-FileHash "$dir\$name" -Algorithm SHA1).Hash
+            if ($have -ne $want) { throw "$name does not match its checksum" }
+            "$name $have"
+          }
+          cd apps/android
+          pwsh -NoProfile -File test.ps1
+          $code = $LASTEXITCODE
+          "SUITE exit $code"
+          python test/phoneuse/reattach/run.py --java "$env:JAVA_HOME\bin\java.exe" --javac "$env:JAVA_HOME\bin\javac.exe"
+          "REATTACH exit $LASTEXITCODE"
+          if ($LASTEXITCODE) { $code = 1 }
+          exit $code
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: echo "tested sources $(git rev-parse HEAD^)"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run check # typecheck, boundaries and the unit tests
