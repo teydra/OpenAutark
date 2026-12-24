@@ -1,0 +1,43 @@
+name: New tests on the old code (throwaway)
+# Each changed host test alone: green on the parent commit, red on BASE's production files, red on single broken rules. Never merged.
+on:
+  push:
+    branches: ['ci/hears-offline-red-*']
+permissions:
+  contents: read
+env:
+  BASE: 3e0837f3b8
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - run: |
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          cd apps/android
+          main=app/src/main/java; use=$main/com/teydralab/autark/android/phoneuse
+          one() { # one test alone, as test.ps1 runs it
+            rm -rf /tmp/out; mkdir -p /tmp/out
+            if ! javac -nowarn -encoding UTF-8 -d /tmp/out -sourcepath $main test/phoneuse/$1.java >/tmp/log 2>&1; then
+              echo "$2 $1: RED (does not compile) $(grep -m1 'error:' /tmp/log)"; return; fi
+            if java -Dautark.android="$PWD" -cp /tmp/out com.teydralab.autark.android.phoneuse.$1 >/tmp/log 2>&1; then echo "$2 $1: green $(tail -1 /tmp/log)"
+            else echo "$2 $1: RED $(grep -m1 -E 'AssertionError|Exception' /tmp/log)"; fi
+          }
+          all='WakeWhenTest WakePaceTest WakeWordTest HeldAudioTest LaterTakeTest SpokenTurnTest TodoTest'
+          echo "sources $(git rev-parse HEAD^)"
+          for t in $all; do one $t new; done
+          git checkout -q $BASE -- app/src/main; rm -f $use/LaterTake.java
+          for t in $all; do one $t old; done
+          git checkout -q HEAD -- app/src/main
+          broken() { # name, file, sed, test
+            sed -i "$3" $use/$2; git diff --quiet -- $use/$2 && echo "$1: NOTHING CHANGED"; one $4 "broken[$1]"; git checkout -q HEAD -- $use/$2; }
+          broken 'locked without a PC is deaf' WakeWhen.java 's/dark \&\& !reached ? ALONE : LISTENS/dark \&\& !reached ? LOCKED : LISTENS/' WakeWhenTest
+          broken 'any company' HeldAudio.java 's/if (!Objects.equals(company, waitsFor(folder))) continue;//' HeldAudioTest
+          broken 'no mark with the first piece' HeldAudio.java 's/if (company != null) mark();//' HeldAudioTest
+          broken 'order' LaterTake.java 's/if (round.waits) { take.leave(); continue; }//' LaterTakeTest
+          broken 'the name must be there' LaterTake.java 's/: text.trim();/: "";/' LaterTakeTest
+          broken 'any voice offline' TodoButton.java 's/(!wakeAny || link.reachable())/true/' WakeWordTest
+          broken 'lands while locked' TodoButton.java 's/return !guarded() \&\& !typing/return !typing/' WakeWordTest
+          broken 'send keeps the mark' TodoButton.java 's/dictation.later(null);//' WakeWordTest
