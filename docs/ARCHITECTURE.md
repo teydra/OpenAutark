@@ -2893,7 +2893,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,
   messageId}], ring?, agents?}. `calls.start {conversationId, callId?}` → `{callId, holder, say?}` opens it or returns
   that device's call open there (with `callId` it takes that call, below);
-  `calls.end {callId}` (its own device only), the device's connection closing or the runtime stopping end it – a call
+  `calls.end {callId}` (its own device only; with `dropped`, said for a start the link broke and for a Join that got no
+  microphone, only this device leaves and another person's call goes on; a phone whose start another PC of its person took is
+  dropped there: a quiet note with `dropped` tells that PC, `phone-legs.ts` `dropElsewhere`), the device's connection closing or the runtime stopping end it – a call
   left open at a stop ends at the next start at its last line (`calls/wiring.ts` `endCallsLeftOpen` →
   `CallLog.endLeftOpen`, §4.1), so the end travels; open
   calls are kept in kv `calls`/`open`. While a call is open every final line after its row is appended – the person's
@@ -2988,8 +2990,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Electron: the preload's `voiceLive` makes main lift background throttling (`window.ts`). X during live voice only
       hides the window; the close runs when voice ends (`main/window-voice.ts`). Quit, update quit and Windows session
       end let go first.
-    * Android app: native-port `{t:'voice.live', on, kind}`; `KeepAlive` turns into a microphone foreground service
-      with "Call running · End" (`{t:'voice.stop'}` back to the page). `MainActivity` leaves the WebView unpaused.
+    * Android app: native-port `{t:'voice.live', on, kind, starting?}`; `KeepAlive` turns into a microphone foreground service
+      with "Call running · End" (`{t:'voice.stop'}` back to the page). A call is held from its tap on; while it is `starting`
+      (no voice yet) the phone's sound – audio focus, call mode, route – is not taken. `MainActivity` leaves the WebView unpaused.
       Only a page without the native port (a browser) still ends its conversation on hide.
   * Android bubble (`phoneuse/TodoButton.java`):
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the

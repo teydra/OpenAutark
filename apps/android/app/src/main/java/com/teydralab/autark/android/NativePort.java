@@ -15,7 +15,7 @@
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes,
 // and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair); 'feedback.open' {image?} (18.12.2026:
 // the same press on a pairing screen or while the page loads) waits for the page's port like the crash report. Owner
-// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected, held} – any voice capture of
+// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected, starting, held} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), `held` – the
 // chat of a live voice one PC holds – to the connection (PhoneConnection.held: the page returns to that PC), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
@@ -137,8 +137,9 @@ final class NativePort {
         void refused();
         /** W: wake the PC `id` whose wake helper key is `key`; the answer goes back with woken(). */
         void wake(String id, String key, String name);
-        /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up. */
-        void voiceLive(boolean on, String kind, boolean connected);
+        /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up;
+         *  starting: a call was tapped and has no voice yet (7.1.13; a page before it never says so). */
+        void voiceLive(boolean on, String kind, boolean connected, boolean starting);
         void updateIdle(long request, boolean ready);
         boolean inFront();
         /** The company on the screen, null without one, and this phone's device id in it. */
@@ -585,7 +586,7 @@ final class NativePort {
         attached = null;
         sink = null;
         ridden = null;
-        if (voice) voice(false, null, false, null);
+        if (voice) voice(false, null, false, false, null);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -634,7 +635,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
-            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), text(in, "held")); break;
+            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), in.optBoolean("starting"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.sound": CallSound.mend(text(in, "why"), true); break;
@@ -726,12 +727,12 @@ final class NativePort {
         main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
     }
     /** `held`: the chat of a live voice, which the PC the page is on holds (PhoneConnection.held). */
-    private void voice(boolean on, String kind, boolean connected, String held) {
+    private void voice(boolean on, String kind, boolean connected, boolean starting, String held) {
         voice = on;
         PhoneConnection current = connection.get();
         if (current != null) current.held(on ? held : null);
         shareWait.voice(on);
-        listener.voiceLive(on, kind, connected);
+        listener.voiceLive(on, kind, connected, starting);
     }
 
     /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. With a
