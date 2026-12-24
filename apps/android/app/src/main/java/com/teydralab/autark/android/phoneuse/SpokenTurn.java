@@ -143,7 +143,7 @@ final class SpokenTurn {
     static final long AGAIN_MS = 3_000;
     /** Quiet for longer than between two words: he stopped. The ear misses about 200 ms of a sentence's soft end (VoiceEar.near). */
     static final long STILL_MS = 300;
-    /** So long a call or an end word waits at most for a soft voice (soft): a television behind him has soft voices all the time. */
+    /** So long a call waits at most for a soft voice (softTo): a television behind him has soft voices all the time. */
     static final long SOFT_MAX_MS = 600;
     /** After so much talk without a pause the words so far are read all the same. */
     static final long RUN_MS = 10_000;
@@ -161,9 +161,9 @@ final class SpokenTurn {
     private boolean looking, last, talked, first;
     private boolean early; // the answer (soon) came before the pause was long enough to act
     private Object soon;
-    private long soft, held; // until when a soft voice may be his; since when an act waits for it (0: none does)
+    private long softTo, waitsSince; // until when a soft voice may be his; since when a deed waits for it (0: none does)
     private int looks; // which look is the newest one
-    private int stale; // up to this one they were asked for before the phone locked: their answers do not know what has to wait
+    private int stale; // up to this one they are from before the phone locked or last spoke: their answers do not know what has to wait, or what was asked
     private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
     private boolean known; // the PC read something of this take, if only that there is no word in it
     private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
@@ -263,13 +263,13 @@ final class SpokenTurn {
 
     /** Until when a voice too soft to count as speaking may still be his (Dictation.softTo): the end of the sentence, or how a "no,
      *  wait" begins. To the ear a pause of 0.7 s lasted 1.2 s that way, and it rang while he took the call back (24.12.2026). */
-    void soft(long until) { soft = until; }
+    void softTo(long until) { softTo = until; }
 
-    /** … then what he cannot take back waits a moment longer: he goes on, or he does not. */
-    private boolean softly(String kind, long now) {
-        if (now >= soft || !kind.equals("call") && !kind.equals("join") && !kind.equals("send")) return false;
-        if (held == 0) held = now;
-        return now - held < SOFT_MAX_MS;
+    /** … then what he cannot take back waits a moment longer: he goes on, or he does not. The end word (`end`) counts either way. */
+    private boolean waitsForHim(String kind, boolean end, long now) {
+        if (now >= softTo || end || !kind.equals("call") && !kind.equals("join") && !kind.equals("send")) return false;
+        if (waitsSince == 0) waitsSince = now;
+        return now - waitsSince < SOFT_MAX_MS;
     }
 
     /** Several times a second: `spokeAt` is when somebody was last heard speaking (0: not yet). */
@@ -325,7 +325,7 @@ final class SpokenTurn {
         else swaps = 0;
         early = false;
         soon = null;
-        held = 0;
+        waitsSince = 0;
         looking = true;
         looked = now;
         noted = null;
@@ -361,7 +361,7 @@ final class SpokenTurn {
         boolean end = kind.equals("send") && !"tell".equals(action) && !cut;
         if (look != looks) {
             if (phase != Phase.LISTENING || !end) return;
-        } else if (phase == Phase.LISTENING && talked && !last && spokeAt <= looked && (now - Math.max(spokeAt, since) < PAUSE_MS || softly(kind, now))) {
+        } else if (phase == Phase.LISTENING && talked && spokeAt <= looked && (!last && now - Math.max(spokeAt, since) < PAUSE_MS || waitsForHim(kind, end, now))) {
             again = false; // a pause after the cut: should he go on, that may take the order back
             early = true; // tick() gives it again
             soon = said;
@@ -503,10 +503,14 @@ final class SpokenTurn {
                 : line("There is more than one. Say the full name.", "Davon gibt es mehrere. Sag den ganzen Namen.");
         if (names.isEmpty()) say(join ? line("Which meeting?", "Welches Meeting?") : tell ? line("Tell whom?", "Wem soll ich es sagen?") : line("Call whom?", "Wen soll ich anrufen?"), null);
         else if (locked) say(nobody, null);
-        else if (names.size() == 1) say(line("Do you mean " + names.get(0) + "?", "Meinst du " + names.get(0) + "?"), nobody);
+        else if (names.size() == 1) say(yes(names.get(0), join, tell), nobody);
         else say(String.join(", ", names.subList(0, names.size() - 1)) + or + names.get(names.size() - 1) + "?", nobody);
     }
 
+    /** One name it is not sure of. It says what a "yes" does: "Do you mean Thomas?" to words that were a message rang him. */
+    private String yes(String name, boolean join, boolean tell) {
+        return join ? line("Shall I join " + name + "?", "Soll ich in " + name + " gehen?") : tell ? line("Shall I tell " + name + "?", "Soll ich es " + name + " sagen?") : line("Shall I call " + name + "?", "Soll ich " + name + " anrufen?");
+    }
     /** `unnamed`: the same without a name, for a phone that locks meanwhile (lock); null: there is none in it. */
     private void say(String line, String unnamed) {
         this.unnamed = unnamed;
@@ -533,6 +537,7 @@ final class SpokenTurn {
         if (phase != Phase.SAYING) return;
         chance = aloud ? STOP_MS : STOP_SHOWN_MS;
         since = looked = now;
+        stale = looks;
         cuts.clear(); // a question back out of cut-off words was read again after 1.2 s of quiet, as a missing answer
         if (ends) { close(); return; }
         phase = called ? Phase.STOPPABLE : Phase.LISTENING;

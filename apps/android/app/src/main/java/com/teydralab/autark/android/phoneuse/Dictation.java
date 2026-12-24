@@ -374,7 +374,7 @@ final class Dictation {
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
         if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
-        if (ear != null) softTo = now + ear.soft();
+        if (ear != null) softTo = now + ear.softFor();
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);

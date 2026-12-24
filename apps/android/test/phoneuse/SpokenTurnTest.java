@@ -94,7 +94,7 @@ public final class SpokenTurnTest {
         f.speak(1_600).quiet(1_000).told();
         f.answer(said);
         check(f.told().isEmpty(), "an answer from before the pause was long enough waits");
-        f.turn.soft(f.now + 200 + soft);
+        f.turn.softTo(f.now + 200 + soft);
         return f.quiet(200);
     }
     /** The pause was only 0.7 s, for the ear 1.2: the last word's end and the next one's beginning are soft. Nobody may be called in it. */
@@ -107,8 +107,31 @@ public final class SpokenTurnTest {
         check(pausedFor(0, thomas()).told().equals("say Calling Thomas. | call c1"), "no soft voice: it calls as soon as ever");
         f = pausedFor(60_000, thomas());
         check(f.told().isEmpty() && f.quiet(SpokenTurn.SOFT_MAX_MS).told().equals("say Calling Thomas. | call c1"), "a television goes on softly: it calls all the same");
-        check(pausedFor(300, said("join", "conversationId", "c1", "name", "Team")).told().isEmpty() && pausedFor(300, said("send", "text", "Build it")).told().isEmpty(), "a meeting and the end word wait too");
-        check(pausedFor(300, said("stop")).told().equals("say Stopped."), "a stop does not");
+        check(pausedFor(300, said("join", "conversationId", "c1", "name", "Team")).told().isEmpty(), "a meeting waits too");
+        check(pausedFor(300, said("stop")).told().equals("say Stopped.") && pausedFor(300, said("send", "text", "Build it")).told().equals("send Build it | over"), "a stop does not, nor the end word: that one counts whatever he says after it");
+        f = pausedFor(60_000, thomas());
+        check(f.speak(600).quiet(1_400).told().equals("look") && f.answer(clara()).told().isEmpty() && f.quiet(SpokenTurn.SOFT_MAX_MS).told().equals("say Calling Clara. | call c2"), "every reading waits for its own moment, also when the one before it did");
+
+        // the answer to a question back is read as the last one, and may be taken back just the same
+        Object annas = Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier"));
+        Object call = said("ask", "action", "call", "among", annas), tell = said("ask", "action", "tell", "among", annas, "text", "I am late");
+        Object maier = said("call", "conversationId", "b", "name", "Anna Maier"), meyer = said("call", "conversationId", "a", "name", "Anna Meyer");
+        check(pickedFor(0, call, maier).told().equals("say Calling Anna Maier. | call b"), "\"Anna Maier.\", and no soft voice: she is called at once");
+        check(pickedFor(300, call, maier).quiet(400).told().equals("say Calling Anna Maier. | call b"), "a soft voice, and it was nobody: a moment later");
+        f = pickedFor(300, call, maier);
+        check(f.told().isEmpty() && f.speak(600).told().isEmpty(), "\"… no, Anna Meyer\": the one before it is not called");
+        check(f.quiet(1_400).told().equals("look last call[a, b]") && f.answer(meyer).told().equals("say Calling Anna Meyer. | call a"), "the other one is");
+        f = pickedFor(300, tell, said("send", "text", "I am late", "to", to("chat", "b", "Anna Maier", true)));
+        check(f.told().isEmpty() && f.speak(600).quiet(1_400).told().equals("look last tell[a, b] about:I am late"), "a message to the one he picks waits too");
+        check(f.answer(said("send", "text", "I am late", "to", to("chat", "a", "Anna Meyer", true))).told().equals("send I am late to:chat a Anna Meyer people | over"), "and goes to the other one");
+        check(pickedFor(300, call, said("send", "text", "Build it")).told().equals("send Build it | over"), "the end word does not wait there either");
+    }
+    /** The phone asked which Anna, and the PC read what he says to that. `soft`: as in pausedFor. */
+    private static Fake pickedFor(long soft, Object question, Object said) {
+        Fake f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(question).spoken().speak(600).quiet(1_400).told();
+        f.turn.softTo(f.now + soft);
+        return f.answer(said);
     }
     /** "Hey Autark, call Thomas" to the locked phone without internet: all of it was said before the phone knew the words. */
     private static Fake quick(boolean later) {
@@ -414,7 +437,9 @@ public final class SpokenTurnTest {
         f = new Fake(true, false);
         check(f.speak(1_600).quiet(1_400).answer(two).told().endsWith("say Anna Meyer oder Anna Maier?"), "unlocked it says the names");
         f = new Fake(false, false);
-        check(f.speak(1_600).quiet(1_400).answer(one).told().endsWith("say Do you mean Payroll?"), "and the one it is not sure of");
+        check(f.speak(1_600).quiet(1_400).answer(one).told().endsWith("say Shall I join Payroll?"), "and the one it is not sure of, with what a yes does");
+        for (String[] asked : new String[][] { { "join", "Shall I join Thomas?", "Soll ich in Thomas gehen?" }, { "tell", "Shall I tell Thomas?", "Soll ich es Thomas sagen?" }, { "call", "Shall I call Thomas?", "Soll ich Thomas anrufen?" } })
+            for (boolean german : new boolean[] { false, true }) check(new Fake(german, false).speak(1_600).quiet(1_400).answer(said("ask", "action", asked[0], "among", Arrays.asList(who("c1", "Thomas")))).told().endsWith("say " + asked[german ? 2 : 1]), asked[german ? 2 : 1]);
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).told();
         check(f.answer(said("ask", "action", "call", "among", new ArrayList<>())).told().equals("say Call whom?"), "nobody named: whom?");
@@ -704,6 +729,13 @@ public final class SpokenTurnTest {
         check(f.told().equals("look | look | say Anna Meyer or Anna Maier?") && f.spoken().quiet(7_800).told().isEmpty() && f.quiet(400).told().equals("look last call[a, b]"), "a question back out of cut-off words waits as long for its answer as any");
         f = new Fake(false, false).speak(10_600).quiet(1_400).answer(said("call"));
         check(f.told().equals("look | look | say I did not understand that.") && f.spoken().quiet(7_800).told().isEmpty(), "\"I did not understand that.\" too");
+        for (boolean amid : new boolean[] { true, false }) { // … but what was cut off, or read before the question, stays that: its late end word sent the first half
+            f = new Fake(false, false);
+            f = amid ? f.speak(10_600) : f.speak(1_600).quiet(600);
+            int half = f.turn.looks();
+            check(f.amid == amid && f.speak(600).quiet(1_400).answer(two).spoken().speak(600).quiet(1_400).told().endsWith("look last call[a, b]"), "asked back while the first half is still being read");
+            check(f.answer(half, send).told().isEmpty() && f.answer(said("call", "conversationId", "b", "name", "Anna Maier")).told().endsWith("call b"), "it comes back after the question: only the answer to that counts " + amid);
+        }
         check(new Fake(false, false).quiet(1_000).told().isEmpty(), "and before the first look nothing was cut off: only \"Hey Autark\" is looked at after FIRST_MS");
         // elsewhere the words are few and have rules of their own
         check(new Fake(false, false).doubted().speak(30_000).told().isEmpty(), "in doubt it waits for the pause");

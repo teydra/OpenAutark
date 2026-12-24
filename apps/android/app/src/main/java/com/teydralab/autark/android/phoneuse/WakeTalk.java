@@ -123,7 +123,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         lockedMeanwhile();
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
-        turn.soft(take.softTo());
+        turn.softTo(take.softTo());
         turn.tick(now, take.spokeAt());
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
@@ -135,7 +135,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (over) return;
         if (goes()) { main.postDelayed(() -> answer(look, said), TICK_MS); return; } // for a phone that was unlocked again at once
         lockedMeanwhile();
-        turn.soft(take.softTo());
+        turn.softTo(take.softTo());
         turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
 

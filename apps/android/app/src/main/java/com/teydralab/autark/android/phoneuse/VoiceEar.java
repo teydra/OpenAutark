@@ -112,8 +112,8 @@ final class VoiceEar {
     }
 
     /** For how many ms from here on a soft voice may still be the person, so that nothing starts that he could not take back
-     *  (SpokenTurn.soft): a whole pause after the soft end of a sentence, a moment after a voice that has just begun. 0: no such voice. */
-    long soft() { return Math.max(0, softTo - at) / 16; }
+     *  (SpokenTurn.softTo): a whole pause after the soft end of a sentence, a moment after a voice that has just begun. 0: no such voice. */
+    long softFor() { return Math.max(0, softTo - at) / 16; }
 
     /** From sample `from` to `to`, counted from the first, the phone itself vibrates (WakeLine.woke). In its own microphone that can
      *  be louder than the person, and the net often takes it for a voice. A pause then begins a moment later, no more: how loud the
