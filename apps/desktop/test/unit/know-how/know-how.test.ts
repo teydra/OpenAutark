@@ -160,6 +160,28 @@ test('DuckDuckGo turns a question away: the next one waits 12 s, and when that o
   assert.match(blocked.list, /Missing here: [^\n]*"followed[^\n]*" got no answer \(not asked, DuckDuckGo had turned away the two before it\)/);
 });
 
+test('a refusal counts at once, also while the weaker pages are still being asked', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = web({ 'https://one.example/a': article('Only one') });
+  const events: string[] = [];
+  let next = (): void => {};
+  const further = new Promise<void>((resolve) => { next = resolve; }); // the next question went on, with or without a pause
+  const fetch: FetchFn = async (url, init) => {
+    if (url.startsWith('https://www.bing.com/')) { // asked after the refusal; it answers only once the 3 s for one question are over
+      t.mock.timers.tick(3_000);
+      await further;
+      return new Response('<li class="b_algo"><h2><a href="https://one.example/a">Recurring wall crack repair: causes</a></h2><p>painting mistakes</p></li>');
+    }
+    if (!url.startsWith('https://html.duckduckgo.com/')) return w.fetch(url, init);
+    if (events.push(new URL(url).searchParams.get('q')!.split(' ')[0]) === 1) return new Response('anomaly-modal', { status: 202 });
+    next();
+    return new Response(ddg([]));
+  };
+  const find = findToolsWith({ ...w, fetch, pause: async (ms) => { events.push(`${ms / 1_000} s`); next(); } })[0];
+  await find.run({ query: QUERY, wrong: ['filled a wall crack twice, back again', WRONG], public: true }, context());
+  assert.deepEqual(events, ['recurring', '12 s', 'filled', 'followed']);
+});
+
 test('control characters of a page and of the search page reach no line an agent reads', async () => {
   const w = web({ 'https://html.duckduckgo.com/*': ddg([['Told\u0007', 'https://control.example/c']]), 'https://control.example/c': article('Red \u001b[31malarm\u009b') }); // an address of its own: pages read lately are kept for the whole file
   const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));

@@ -103,7 +103,7 @@ const logTool = defineTool<{ agent?: string; before?: string; turns?: number }>(
   describe: (args) => internal(`Read the activity log of ${args.agent?.trim() || 'myself'}`),
   async run(args, ctx) {
     const agent = agentByRef(ctx, args.agent?.trim() || undefined);
-    if (!agent) return failure(noAgent(args.agent));
+    if (!agent) return failure(noAgent(ctx, args.agent));
     const before = args.before === undefined ? undefined : parseWhen(args.before, ctx.services.clock.now());
     if (args.before !== undefined && before === undefined) return failure('`before` is no time I can read (ISO, e.g. 2026-11-13T09:12:00Z).');
     const page = readAgentLog(ctx.services.db, agent.id, { maxRuns: Math.min(MAX_TURNS, Math.max(1, Math.floor(args.turns ?? DEFAULT_TURNS))), maxItems: 300, splits: true, ...(before === undefined ? {} : { before }) });

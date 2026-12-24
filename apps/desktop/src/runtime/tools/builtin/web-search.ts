@@ -273,11 +273,8 @@ const problemText = (error: unknown): string => (error instanceof SearchProblem 
 /** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `note`: what failed before it. */
 export interface WebAnswer { results: SearchResult[]; by: string; note?: string }
 
-/** Whether what a search noted, or failed with, says that DuckDuckGo turned the question away with its bot check. */
-export const turnedAway = (why = ''): boolean => why.includes(`${PROVIDER_NAMES.duckduckgo}: ${BOT_CHECK}`);
-
-/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). `strays: false`: the pages that mix in what nobody asked for (KEYLESS) are not asked. */
-export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal, { strays = true }: { strays?: boolean } = {}): Promise<WebAnswer> {
+/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). `strays: false`: the pages that mix in what nobody asked for (KEYLESS) are not asked. `turnedAway`: told at once when DuckDuckGo answers with its bot check, while the next page is still being asked. */
+export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal, { strays = true, turnedAway }: { strays?: boolean; turnedAway?: () => void } = {}): Promise<WebAnswer> {
   const notes: string[] = [];
   let provider: Provider | undefined;
   try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
@@ -297,7 +294,10 @@ export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, do
     }));
   }
   for (const source of KEYLESS.filter((each) => strays || !each.strays)) {
-    ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited)));
+    ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited).catch((error: unknown) => {
+      if (source.name === PROVIDER_NAMES.duckduckgo && problemText(error) === BOT_CHECK) turnedAway?.();
+      throw error;
+    })));
   }
   try {
     // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).

@@ -27,7 +27,8 @@ const EMOJI_STYLE = String.fromCodePoint(0xFE0F);
 /** `text` without invisible characters, and how many were removed. */
 export function stripInvisible(text: string): { text: string; removed: number } {
   let removed = 0;
-  const visible = text.replace(INVISIBLE, () => { removed++; return ''; }).replace(SELECTORS, (_match, base: string | undefined, run: string) => {
+  // U+0085 is a line break of old systems, or a "…" read in the wrong character set: a space, so the words beside it stay two.
+  const visible = text.replace(/\u{85}/gu, ' ').replace(INVISIBLE, () => { removed++; return ''; }).replace(SELECTORS, (_match, base: string | undefined, run: string) => {
     if (base && (run === EMOJI_STYLE || run === TEXT_STYLE)) return base + run;
     removed += run.length;
     return base ?? '';

@@ -14,7 +14,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ToolContext } from '../tools/types.ts';
 import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
-import { searchWeb, turnedAway, type SearchFetch, type SearchResult, type WebAnswer } from '../tools/builtin/web-search.ts';
+import { searchWeb, type SearchFetch, type SearchResult, type WebAnswer } from '../tools/builtin/web-search.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import { findRepos } from './github.ts';
 import { craftList, toldList, whoSpeaks, type Found } from './order.ts';
@@ -128,24 +128,16 @@ interface Asked { question: string; found: Found[]; note?: string; failed?: Erro
 export async function askOutside(ctx: ToolContext, out: Outside, craft: string, wrong: readonly string[], limit = DEFAULT_HITS): Promise<string> {
   const [query, ...wordings] = [craft, ...wrong].map((each) => ctx.services.secrets.redact(each)); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
   let last: Promise<unknown> = Promise.resolve();
-  let refused = 0; // so many in a row
+  const away: boolean[] = []; // per question asked: DuckDuckGo turned it away, known before the weaker pages have answered
+  const refused = (): number => away.length - 1 - away.lastIndexOf(false); // so many in a row, up to the last one asked
   const search = async (question: string, where: string): Promise<WebAnswer> => {
-    if (refused > 1) throw new Error('not asked, DuckDuckGo had turned away the two before it');
-    let why: string | undefined;
-    try {
-      // Bing and Seznam brought book shops and a pharmacy for a case that went wrong, and no case (23.12.2026): they are not asked for one.
-      const answer = await searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal, { strays: !where });
-      why = answer.note;
-      return answer;
-    } catch (error) {
-      why = (error as Error).message;
-      throw error;
-    } finally {
-      refused = turnedAway(why) ? refused + 1 : 0;
-    }
+    if (refused() > 1) throw new Error('not asked, DuckDuckGo had turned away the two before it');
+    const mine = away.push(false) - 1;
+    // Bing and Seznam brought book shops and a pharmacy for a case that went wrong, and no case (23.12.2026): they are not asked for one.
+    return searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal, { strays: !where, turnedAway: () => { away[mine] = true; } });
   };
   const ask = (question: string, where = ''): Promise<Asked> => {
-    const turn = last.then(() => (refused === 1 ? (out.pause ?? wait)(REFUSED_MS, ctx.signal) : undefined));
+    const turn = last.then(() => (refused() === 1 ? (out.pause ?? wait)(REFUSED_MS, ctx.signal) : undefined));
     const answer = turn.then(() => search(question, where));
     last = turn.then(() => Promise.race([answer.catch(() => undefined), new Promise((resolve) => { setTimeout(resolve, NEXT_MS).unref(); })])); // its time begins when it is asked
     return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, question, results) })).catch((failed: Error) => ({ question, failed, found: [] }));

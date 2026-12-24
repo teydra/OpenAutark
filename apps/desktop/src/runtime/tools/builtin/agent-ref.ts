@@ -1,28 +1,46 @@
 // The agent a tool's argument names: by id, or by its whole name in any case.
-// Owns: agentByRef, managerRef and noAgent (agents.update, agents.archive, agents.create, agents.log). An active agent goes
-// before an archived one of the same name. Never: takes part of a name – these tools change or archive whom they find, so a
-// near guess is refused (chat.open is the one that guesses: chat-joins.ts namedOne).
+// Owns: agentByRef, managerRef, severalNamed and noAgent (agents.update, agents.archive, agents.create, agents.log). An active
+// agent goes before an archived one of the same name. Two active ones of one name exist: each PC guards only the names it knows,
+// so two PCs can both hire a Nora before they sync. Then nobody is meant and the refusal lists the ids. Never: takes part of a
+// name – these tools change or archive whom they find, so a near guess is refused (chat.open guesses: chat-joins.ts namedOne).
 
 import type { Agent } from '../../../shared/model/org.ts';
+import { isHumanActor } from '../../../shared/model/people.ts';
 import type { ToolContext } from '../types.ts';
 import { clip } from './util.ts';
 
-/** The agent `ref` names; absent, "me" or "self": the caller. An empty one names nobody: it must not archive the caller. */
-export function agentByRef(ctx: ToolContext, ref: string | undefined): Agent | undefined {
+/** Everyone `ref` fits; absent, "me" or "self": the caller. An empty one names nobody: it must not archive the caller. */
+function agentsNamed(ctx: ToolContext, ref: string | undefined): Agent[] {
   const org = ctx.services.org;
   const wanted = ref?.trim() ?? 'me';
-  if (!wanted) return undefined;
-  if (/^(?:me|self)$/i.test(wanted)) return org.get(ctx.agent.id) ?? ctx.agent;
+  if (!wanted) return [];
+  if (/^(?:me|self)$/i.test(wanted)) return [org.get(ctx.agent.id) ?? ctx.agent];
+  const byId = org.get(wanted);
+  if (byId) return [byId];
   const name = wanted.toLocaleLowerCase();
   const named = (agent: Agent) => agent.name.toLocaleLowerCase() === name;
-  return org.get(wanted) ?? org.list().find(named) ?? org.list({ includeArchived: true }).find(named);
+  const active = org.list().filter(named);
+  return active.length ? active : org.list({ includeArchived: true }).filter(named);
+}
+
+/** The one agent `ref` names; undefined when nobody or more than one fits (noAgent says which). */
+export function agentByRef(ctx: ToolContext, ref: string | undefined): Agent | undefined {
+  const found = agentsNamed(ctx, ref);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** A `manager` argument as an id: an agent by id or name; "" (the person) and a person's id stay, OrgService checks them. */
 export function managerRef(ctx: ToolContext, ref: string): string {
-  return ref.trim() ? agentByRef(ctx, ref)?.id ?? ref : '';
+  const wanted = ref.trim();
+  return isHumanActor(wanted) ? wanted : wanted && (agentByRef(ctx, wanted)?.id ?? ref);
 }
 
-export function noAgent(ref: string | undefined): string {
-  return `No agent has the id or name "${clip(ref ?? '', 80)}". agents.list shows them all.`;
+/** Why `ref` is not clear: more than one agent has this name. */
+export function severalNamed(ctx: ToolContext, ref: string | undefined): string | undefined {
+  const found = agentsNamed(ctx, ref);
+  return found.length > 1 ? `"${clip(ref!.trim(), 80)}" fits ${found.slice(0, 5).map((agent) => `${agent.name} (${agent.id})`).join(', ')}: name one by id.` : undefined;
+}
+
+export function noAgent(ctx: ToolContext, ref: string | undefined): string {
+  return severalNamed(ctx, ref) ?? `No agent has the id or name "${clip(ref ?? '', 80)}". agents.list shows them all.`;
 }

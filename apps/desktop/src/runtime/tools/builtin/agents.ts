@@ -33,7 +33,7 @@ import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
 import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
-import { agentByRef, managerRef, noAgent } from './agent-ref.ts';
+import { agentByRef, managerRef, noAgent, severalNamed } from './agent-ref.ts';
 import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
 import { pinFor } from './agent-pin.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -99,6 +99,8 @@ type UpdateArgs = {
 function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | string {
   const org = ctx.services.org;
   const patch: Partial<Agent> = {};
+  const unclear = severalNamed(ctx, args.manager);
+  if (unclear) return unclear;
   if (args.manager !== undefined) patch.managerId = managerRef(ctx, args.manager) || undefined; // '' = reports to the person; OrgService refuses cycles
   if (args.space !== undefined) {
     const space = org.spaces().find((entry) => entry.id === args.space);
@@ -162,7 +164,7 @@ const updateAgent = defineTool<UpdateArgs>({
   },
   async run(args, ctx) {
     const target = agentByRef(ctx, args.agent);
-    if (!target) return failure(noAgent(args.agent));
+    if (!target) return failure(noAgent(ctx, args.agent));
     const targetId = target.id;
     const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode); // refused before anything changes, a move included
     if (mode && 'error' in mode) return failure(mode.error);

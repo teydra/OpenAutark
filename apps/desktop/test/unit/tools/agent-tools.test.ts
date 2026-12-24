@@ -27,7 +27,8 @@ import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 const MODE = { key: 'manager', name: 'Manager', tools: ['*'] } as unknown as ModeInfo;
 
 function rig() {
-  const org = new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
+  const db = memoryDb();
+  const org = new Org({ db, bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
   const manager = org.ensureSeed()!;
   const summaries: string[] = [];
   const services = {
@@ -58,7 +59,7 @@ function rig() {
     try { data = JSON.parse(text); } catch { /* error text */ }
     return { failed: Boolean(out.isError), data: data as Record<string, any>, text };
   };
-  return { org, manager, summaries, run, services, registry };
+  return { org, db, manager, summaries, run, services, registry };
 }
 
 test('a team of three is one call with results per hire, all reporting to the manager', async () => {
@@ -186,6 +187,29 @@ test('24.12.2026: agents.update and agents.archive find an agent by its whole na
 
   const heir = org.create({ name: 'Runtime Lead', role: 'New lead', managerId: manager.id, createdBy: manager.id });
   assert.equal((await run(manager, 'agents.update', { agent: 'Runtime Lead', role: 'Lead again' })).data.agentId, heir.id, 'the active one goes before the archived one of the same name');
+});
+
+test('24.12.2026: two active agents of one name: nobody is changed, and the refusal names both by id', async () => {
+  const { org, db, manager, run } = rig();
+  const hire = (name: string) => org.create({ name, role: 'Tester', managerId: manager.id, createdBy: manager.id });
+  const [first, second, dev] = [hire('Nora'), hire('Nora 2'), hire('Dev')];
+  db.run('UPDATE agents SET name = ? WHERE id = ?', ['nora', second.id]); // as the sync writes an agent another PC hired
+  for (const [tool, args] of [
+    ['agents.archive', { agent: 'Nora', reason: 'Not needed' }], ['agents.archive', { agent: 'Dev', successor: 'Nora', reason: 'Not needed' }],
+    ['agents.update', { agent: 'Nora', role: 'Other' }], ['agents.update', { agent: 'Dev', manager: 'Nora' }], ['agents.create', { name: 'Ivo', role: 'Helper', manager: 'Nora' }],
+  ] as const) {
+    const out = await run(manager, tool, args);
+    assert.equal(out.failed || out.data.ok === false, true, tool);
+    for (const part of [/Nora\W+ fits /, `Nora (${first.id})`, `nora (${second.id})`, /: name one by id/]) assert.ok(typeof part === 'string' ? out.text.includes(part) : part.test(out.text), `${tool}: ${out.text}`);
+  }
+  assert.equal(org.list().length, 4, 'nobody archived or hired');
+  assert.deepEqual([first, second, dev].map(({ id }) => [org.get(id)?.role, org.get(id)?.managerId]), [first, second, dev].map(() => ['Tester', manager.id]), 'nobody changed');
+  assert.equal((await run(manager, 'agents.archive', { agent: second.id, reason: 'Hired twice' })).failed, false);
+  assert.equal((await run(manager, 'agents.update', { agent: 'nora', role: 'Lead tester' })).data.agentId, first.id, 'the active one is clear again');
+
+  const human = hire('Human');
+  assert.equal((await run(manager, 'agents.update', { agent: 'Dev', manager: 'human' })).failed, false);
+  assert.notEqual(org.get(dev.id)?.managerId, human.id, '"human" is the person, whatever an agent is called');
 });
 
 test('24.12.2026: a role has one limit, and the refusal says it', async () => {

@@ -28,7 +28,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, MODEL_PROPERTY, failure, json } from '../types.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { pinFor } from './agent-pin.ts';
-import { agentByRef, managerRef, noAgent } from './agent-ref.ts';
+import { agentByRef, managerRef, noAgent, severalNamed } from './agent-ref.ts';
 import { areaKind } from '../../org/spaces.ts';
 import { ROLE_MAX } from '../../org/validate.ts';
 import { SYSTEM_FILE } from '../../../shared/model/agent-core.ts';
@@ -165,6 +165,8 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
       return { ok: true, agentId: existing.id, name: existing.name, role: existing.role, spaceId: existing.spaceId, existing: true, note: `${existing.name} already works for the person; I talk to them instead of hiring another.` };
     }
   }
+  const unclear = severalNamed(ctx, args.manager);
+  if (unclear) return { ok: false, hire: label, error: unclear };
   const managerId = args.manager !== undefined ? managerRef(ctx, args.manager) : template && BESIDE.has(template.key) ? '' : ctx.agent.id; // '' = reports to the person
   const place = placement(args, ctx);
   if (place.error) return { ok: false, hire: label, error: place.error };
@@ -278,13 +280,13 @@ const archiveAgent = defineTool<{ agent?: string; successor?: string; reason: st
   async run(args, ctx) {
     const org = ctx.services.org;
     const target = agentByRef(ctx, args.agent);
-    if (!target) return failure(noAgent(args.agent));
+    if (!target) return failure(noAgent(ctx, args.agent));
     if (target.archivedAt) return failure(`${target.name} is archived already.`);
     const targetId = target.id;
     const active = org.list();
     if (active.length <= 1) return failure('The last agent stays.');
     const successor = args.successor ? agentByRef(ctx, args.successor) : undefined;
-    if (args.successor && !successor) return failure(`Successor: ${noAgent(args.successor)}`);
+    if (args.successor && !successor) return failure(`Successor: ${noAgent(ctx, args.successor)}`);
     if (successor?.archivedAt) return failure(`The successor ${successor.name} is archived.`);
     const reports = active.filter((agent) => agent.managerId === targetId && agent.id !== successor?.id).map((agent) => agent.name);
     org.archive(targetId, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason, ...(successor ? { successorId: successor.id } : {}) });
