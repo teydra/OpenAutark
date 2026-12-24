@@ -43,7 +43,7 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
     private var raised = false
     /// The system kept the first bound although the second was set. Later sockets then have the second from the start; PeerChannel ends
     /// a line at a long message before the proof by itself. Under `keepsLock`.
-    private static var keeps = false
+    private(set) static var keeps = false
     private static let keepsLock = NSLock()
 
     private let options: WebSocketOptions
