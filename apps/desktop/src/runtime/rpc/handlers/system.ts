@@ -276,8 +276,8 @@ export function register(table: HandlerTable): void {
 
   // MM7: Settings › About › Backup – the restore's state and the in-app restart (paths and the runtime of this PC; 16.11.2026
   // the owner's own phone on a secure transport too, like system.backup).
-  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'staged/last restore, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
-  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime (applies a staged restore); \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
+  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'the backup this company was opened from, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
+  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime; \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
   // B-044: where <data> and its generated README.md map are (paths of this PC – 16.11.2026 for whoever reads its paths:
   // the owner and the phone's pane on a secure transport). B-081: with `device` that
   // linked CEO PC's (files.path 'root', devices/sync/paths.ts) – the new-tab page's Files cell of that PC.
