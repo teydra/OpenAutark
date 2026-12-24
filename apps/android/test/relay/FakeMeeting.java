@@ -41,6 +41,8 @@ final class FakeMeeting implements AutoCloseable {
         volatile Map<String, Object> companies;
         /** It ends the handshake, as for a phone it removed. */
         volatile boolean turnsAway;
+        /** It takes the tunnel and never answers the handshake. */
+        volatile boolean silent;
         /** The phones' calls (`id` and `method`) and their other frames. */
         final LinkedBlockingQueue<Map<String, Object>> calls = new LinkedBlockingQueue<>(), frames = new LinkedBlockingQueue<>();
         /** Says a frame on the channel that stood last, on its own (a late answer). */
@@ -204,6 +206,7 @@ final class FakeMeeting implements AutoCloseable {
 
         private void hello(Map<String, Object> hello) {
             if (pc.turnsAway) { pc.turned.incrementAndGet(); tunnel.close(); return; }
+            if (pc.silent) return;
             phone = Crypto.fromB64url(Json.str(hello, "pub"));
             byte[] eph = Crypto.fromB64url(Json.str(hello, "eph"));
             byte[][] mine = Crypto.x25519Pair();

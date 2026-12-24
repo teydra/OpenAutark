@@ -24,6 +24,8 @@ final class FakePeer implements AutoCloseable {
     final AtomicInteger came = new AtomicInteger(), dialed = new AtomicInteger();
     /** False: a phone gets no upgrade, or after it no welcome – its socket stays open and silent. */
     volatile boolean upgrades = true, welcomes = true;
+    /** How long it takes for its welcome. */
+    volatile long welcomeAfterMs;
     private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
     private final byte[] seed, pub;
 
@@ -54,6 +56,7 @@ final class FakePeer implements AutoCloseable {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         Map<String, Object> hello = Json.object(new String(FakeWs.read(in, new int[1]), StandardCharsets.UTF_8));
         if (!welcomes) return;
+        Thread.sleep(welcomeAfterMs);
         byte[][] mine = Crypto.x25519Pair();
         byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), Crypto.fromB64url(Json.str(hello, "pub")), Crypto.fromB64url(Json.str(hello, "eph")),
                 Crypto.fromB64url(Json.str(hello, "n")), pub, mine[1]));

@@ -2,7 +2,7 @@
 // meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
 // linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
 // it; what an answer may name and how long it counts; the small tunnel kept from the page until the answer is in, its end meanwhile,
-// one time limit for answer and dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device
+// one time limit for answer and dial, no other device opened beside it, an answer too late for a dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device
 // of the company the phone does not pin; who is never asked; and a device with addresses, for which nothing changed.
 // Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
 package com.teydralab.autark.android.relay;
@@ -39,7 +39,8 @@ public final class DoorTest {
             noWallClock();
             for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
                     DoorTest::answerPastItsTime, DoorTest::silentRuntime, DoorTest::silentPort, DoorTest::networkAfterTheTunnel, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks,
-                    DoorTest::smallTunnelSilent, DoorTest::keptTunnelEnds, DoorTest::smallTunnelOneLimit, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
+                    DoorTest::smallTunnelSilent, DoorTest::keptTunnelEnds, DoorTest::smallTunnelOneLimit, DoorTest::smallTunnelBesideSilent, DoorTest::smallTunnelLateAnswer,
+                    DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
                 Door.answerMs = answer;
                 Door.calmMs = calm;
                 Door.handshakeMs = handshake;
@@ -344,23 +345,61 @@ public final class DoorTest {
     /** The small tunnel and a port that takes the socket and falls silent, before the upgrade or before the welcome: answer and dial have one time limit together. */
     private static void smallTunnelOneLimit() throws Exception {
         for (boolean upgrades : new boolean[] { false, true }) {
-            Door.answerMs = 2_000;
+            Door.answerMs = 2_500;
             Door.handshakeMs = 15_000;
             try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
                 t.meeting.small = true;
                 port.upgrades = upgrades;
                 port.welcomes = false;
                 long[] asked = { 0 };
-                t.answer = call -> { if (asked[0] == 0) asked[0] = System.nanoTime(); sleep(500); return opened(port.port()); };
+                t.answer = call -> { if (asked[0] == 0) asked[0] = System.nanoTime(); sleep(200); return opened(port.port()); };
                 t.start();
                 check(until(t::up) && t.tunnelled(), "the page gets the small tunnel");
                 long took = (System.nanoTime() - asked[0]) / 1_000_000;
                 check(port.came.get() == 1, "the port was dialed meanwhile: " + port.came);
-                check(took < 4_500, "the page waits for answer and dial together no longer than for an answer (" + took + " ms, upgrade " + upgrades + ")");
+                check(took < 4_800, "the page waits for answer and dial together no longer than for an answer (" + took + " ms, upgrade " + upgrades + ")");
             }
         }
     }
 
+    /** Beside a kept small tunnel no other device is opened: one that is online and silent would hold the page for its whole handshake. It gets its turn once the page has the tunnel. */
+    private static void smallTunnelBesideSilent() throws Exception {
+        for (boolean comesLater : new boolean[] { false, true }) {
+            Door.answerMs = 2_000;
+            FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
+            second.silent = true;
+            try (Try t = new Try(false, second)) {
+                t.meeting.small = true;
+                if (!comesLater) t.meeting.online(second);
+                long[] asked = { 0 };
+                t.answer = call -> { if (asked[0] == 0) asked[0] = System.nanoTime(); return null; };
+                t.start();
+                check(until(() -> t.questions() == 1), "asked");
+                if (comesLater) t.meeting.online(second);
+                boolean up = until(t::up);
+                long took = (System.nanoTime() - asked[0]) / 1_000_000;
+                check(up && took < 5_000, "a silent device beside it does not hold the page (" + took + " ms, comes later " + comesLater + ")");
+                check(t.tunnelled() && t.pc.fp.equals(t.connection.usedPc()), "the page has the small tunnel: " + t.said);
+                check(until(() -> t.meeting.tunnels.get() == 2), "then the other device is tried: " + t.meeting.tunnels);
+            }
+        }
+    }
+
+    /** The answer leaves less than a dial needs: the page gets the small tunnel, and the port, open for longer, is dialed with the full time after that. */
+    private static void smallTunnelLateAnswer() throws Exception {
+        DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
+        Door.answerMs = 2_500;
+        try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.meeting.small = true;
+            port.welcomeAfterMs = 800;
+            t.answer = call -> { sleep(2_000); return opened(port.port()); };
+            t.start();
+            check(until(t::direct), "a late answer still links: " + t.said);
+            check(until(() -> t.pageCalls.size() == 1) && t.order.equals(Arrays.asList("direct.open", "page.call")), "the page had the small tunnel before: " + t.order);
+            check(port.came.get() == 1 && t.questions() == 1, "one dial, one question: " + port.came + ", " + t.asked);
+            check(t.states.equals(Arrays.asList("false", "true")), "the page moved without hearing of it: " + t.states);
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
     /** A device of the company this phone does not pin (it joined through a PC that is off) is asked like a pinned one; over a small
      *  tunnel, when the PC is back before the answer, the tunnel closes and the page starts on the PC. */
     private static void ofTheCompany() throws Exception {

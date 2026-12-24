@@ -428,8 +428,8 @@ public final class PhoneConnection {
                 keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
                 String failure = null;
-                for (String fp : links.toOpen(order, one -> current.online(one) && !door.keeps(one), System.currentTimeMillis())) {
-                    if (stopped) break;
+                for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
+                    if (stopped || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack)
                     if (links.used() == null) say("Connecting to " + nameOf(fp) + "…", false);
                     try { openChannel(fp, false); }
                     catch (IOException | RuntimeException error) {

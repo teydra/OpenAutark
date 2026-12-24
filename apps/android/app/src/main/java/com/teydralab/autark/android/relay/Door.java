@@ -41,6 +41,8 @@ final class Door {
     static volatile long answerMs = 5_000;
     /** A dial to an asked port, handshake included: the connection's thread stands still for it. While the page waits (keep) it only gets what the answer left of answerMs. */
     static final long DIAL_MS = 5_000;
+    /** With less than this left of answerMs the page gets the small tunnel first, and the next look dials with DIAL_MS: the port is open for longer, and a dial cut short would use its address up. */
+    static final long MIN_DIAL_MS = 1_000;
     /** How long that port may take to answer the handshake (host tests change it) – the iPhone waits as long. */
     static volatile long handshakeMs = 3_000;
     /** A link that ended sooner than this is asked for on the steps, not at once: a Wi-Fi that drops each link must not move the page back and forth. */
@@ -105,7 +107,7 @@ final class Door {
         synchronized (this) {
             Asked state = of(on);
             within = kept.get(fp) == on ? left(state) : DIAL_MS;
-            if (within > 0) { // else the page gets the small tunnel first, and the next look dials
+            if (within >= MIN_DIAL_MS) { // else the answer stays for the next look
                 if (nowMs() < state.openUntil) open = state.open;
                 state.open = Collections.emptyList();
             }
@@ -172,7 +174,8 @@ final class Door {
         return false;
     }
 
-    synchronized boolean keeps(String fp) { return kept.containsKey(fp); }
+    /** True while the page waits for a kept tunnel: the loop opens no other device then, a silent one would hold the page for longer than the question may. */
+    synchronized boolean keeps() { return !kept.isEmpty(); }
 
     synchronized Map<String, PeerChannel> kept() { return new LinkedHashMap<>(kept); }
 
