@@ -74,6 +74,8 @@
 .todo-check:hover:not(:disabled) { border-color: var(--secondary); color: var(--muted); }
 .todo-check:disabled { opacity: 1; cursor: default; }
 .todo-row.done .todo-check { border-color: var(--success); background: var(--success); color: var(--badge-fg); }
+.todo-wait { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; color: var(--muted); }
+.todo-row.waiting:hover { background: none; } /* nothing to open or tick yet */
 .todo-open { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; color: var(--text); text-align: left; }
 .todo-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
@@ -147,7 +149,7 @@
 
 @media (pointer: coarse) {
   .todo-row { padding-block: 12px; }
-  .todo-check { width: 24px; height: 24px; }
+  .todo-check, .todo-wait { width: 24px; height: 24px; }
   .tasks-switch button, .cal-modes button { min-height: 40px; }
   .cal-today, .cal-chip { min-height: 36px; }
 }

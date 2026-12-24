@@ -18,15 +18,20 @@ function pending(value: unknown): value is PendingLine {
 export class LineOutbox {
   private readonly prefix: string;
   private readonly kv: KeyValue | null;
+  private readonly seen: ((entries: PendingLine[]) => void) | undefined;
 
-  constructor(scope: string, kv: KeyValue | null = pageStorage) {
+  /** `seen`: what each reading found, for the page that shows it. The queue itself never uses it again. */
+  constructor(scope: string, kv: KeyValue | null = pageStorage, seen?: (entries: PendingLine[]) => void) {
     this.prefix = `taskgive:${encodeURIComponent(scope)}:`;
     this.kv = kv;
+    this.seen = seen;
   }
 
   async list(): Promise<PendingLine[]> {
     const values = await this.kv?.values(this.prefix);
-    return (values ?? []).filter(pending).sort((a, b) => a.at - b.at);
+    const entries = (values ?? []).filter(pending).sort((a, b) => a.at - b.at);
+    this.seen?.(entries);
+    return entries;
   }
 
   async put(entry: PendingLine): Promise<void> {

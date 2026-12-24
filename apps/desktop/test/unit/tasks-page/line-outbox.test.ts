@@ -14,7 +14,7 @@ const { session, loadSession, resetSessionLink } = await import('../../../src/ui
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { startLineSync, activeLineSync, queueLine, saveLineNow } = await import('../../../src/ui/tasks/line-sync.ts');
-const { lineOf } = await import('../../../src/ui/tasks/page-state.ts');
+const { lineOf, waitingLines } = await import('../../../src/ui/tasks/page-state.ts');
 const { LineOutbox } = await import('../../../src/ui/tasks/line-outbox.ts');
 
 const device = (id: string): SessionInfo => ({ kind: 'device', device: id, allowedMethods: ['tasks.addLine', 'files.upload'], secure: true });
@@ -82,6 +82,7 @@ test('Give waits for bytes and a durable record. A different pairing neither see
   assert.equal((await a.list()).length, 1);
   line.text.value = 'next for a';
   await saveLineNow();
+  assert.deepEqual(waitingLines.peek().map((entry) => [entry.text, entry.attachments[0]?.name]), [['private', 'secret.png']], 'the page can show what waits');
   resetSessionLink();
   await pause();
   assert.deepEqual(calls, [], 'an open link and an old device copy do not authorize any task RPC');
@@ -90,6 +91,7 @@ test('Give waits for bytes and a durable record. A different pairing neither see
   await pause();
   assert.equal(line.text.peek(), '');
   assert.deepEqual(line.files.peek(), []);
+  assert.deepEqual(waitingLines.peek(), [], 'another pairing sees nothing of it');
   assert.deepEqual(calls, []);
   line.text.value = 'b only';
   await saveLineNow();
@@ -99,6 +101,7 @@ test('Give waits for bytes and a durable record. A different pairing neither see
   assert.equal(line.text.peek(), 'next for a');
   assert.deepEqual(calls, ['files.upload', 'tasks.addLine']);
   assert.deepEqual(await a.list(), []);
+  assert.deepEqual(waitingLines.peek(), [], 'sent: the row is gone');
   assert.equal(await localFileBlob(file.fileId), undefined);
   activeLineSync()?.stop();
 });

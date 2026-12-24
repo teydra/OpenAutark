@@ -20,7 +20,7 @@ import { isKeptLine, LineDrafts, type KeptLine } from './line-drafts.ts';
 import { LineSync } from './line-engine.ts';
 import { LineOutbox } from './line-outbox.ts';
 import { clearLineTakes, keepLineTake } from './line-takes.ts';
-import { clearLine, lineOf, micKey, type Line } from './page-state.ts';
+import { clearLine, lineOf, micKey, waitingLines, type Line } from './page-state.ts';
 import { joinSaid } from './when-text.ts';
 
 export { isKeptLine, type KeptLine } from './line-drafts.ts';
@@ -53,7 +53,7 @@ export function startLineSync(): void {
       sync.stop();
       sync = undefined;
       clearLineTakes();
-      batch(() => { clearLine(line); line.giving.value = false; });
+      batch(() => { clearLine(line); line.giving.value = false; waitingLines.value = []; });
     }
     identity = next;
     if (!allowed) return;
@@ -67,8 +67,10 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
   const person = session.peek()?.person?.id;
   // Upgrade a pre-scope PWA draft only with the cached identity it belonged to, never on a new pairing.
   const legacy = !sessionConfirmed() ? box(person ? `taskdraft:${person}:` : 'taskdraft:') : undefined;
+  // A late reading of the queue before a new pairing never shows in the new one. A refused line is shown by the field.
+  const seen = (entries: PendingLine[]) => { if (pickedScope() === scope) waitingLines.value = entries.filter((entry) => !entry.refused); };
   return new LineSync({
-    line, localOnly, queue: new LineOutbox(scope),
+    line, localOnly, queue: new LineOutbox(scope, undefined, seen),
     box: new LineDrafts(`taskdraft:${encodeURIComponent(scope)}:`),
     ...(legacy ? { legacy } : {}),
     read: () => rpc.call('tasks.draft'),
