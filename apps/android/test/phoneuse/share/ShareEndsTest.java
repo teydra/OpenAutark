@@ -128,7 +128,8 @@ public final class ShareEndsTest {
             try {
                 MediaProjection share = phone.share("before");
                 ScreenShare.privateWindow(first, true);
-                check(share.stopped && phone.told("screen.stopped id before"), "the call no longer sees the screen");
+                over(phone, share, "before", "when the editor opens");
+                check(KeepAlive.holdsMicrophone() && MainActivity.voiceStops == 0, "the audio call continues");
                 ScreenShare.privateWindow(second, true);
                 ScreenShare.privateWindow(first, false);
                 phone.port.screen().start("during");
