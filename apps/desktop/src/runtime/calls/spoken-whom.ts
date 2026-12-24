@@ -16,12 +16,14 @@ export const NO = /^(nein|nee?|no|nope)$/;
 /** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
 const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
 /** … and right behind one: "no wait", "no thanks". Everything else makes it a word of its sentence: "no rush", "no idea", "no es urgente". */
-const OFF = /^(wait|warte|thanks?|stop|forget|never|don|not|leave|let|cancel|skip|drop|actually|instead|gracias|dejalo|olvidalo|cancela|mejor)$/;
+const OFF = /^(wait|warte|thanks?|stop|forget|never|don|not|leave|let|cancel|skip|drop|actually|instead|scratch|hang|hold|nothing|gracias|dejalo|olvidalo|cancela|mejor)$/;
 /** … and behind a "ne", which is a no only there and before a name alone. */
-const NE_OFF = /^(lass|vergiss|stopp?)$/;
+const NE_OFF = /^(lass|vergiss|stopp?|nicht|warte|egal)$/;
 export const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 'ist', 'mean', 'meant', 'meine', 'meinte']);
 /** "No, rather Clara", "nein, lieber Clara". */
 const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch', 'mejor', 'plutot']);
+/** What a recognizer makes of a "no": "mein", "kein", "now", "know". "Not" and "nur" are words of their own: "Thomas, not Clara". */
+const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
@@ -65,7 +67,7 @@ function takesBack(parts: readonly (readonly string[])[], n: number, all: readon
   if (part.some((word, at) => nope(word) && /^(wait|warte)$/.test(part[at + 1] ?? ''))) return true;
   const at = part.findIndex((word) => !AH.test(word) && !FILLER.has(word));
   if (part[at] === 'ne') { // "Ne, Clara." – not "Ne, der wartet schon."
-    const [own = []] = [part.slice(at + 1), ...parts.slice(n + 1)].map((words) => words.filter((word) => !small(word) && !AH.test(word))).filter((words) => words.length);
+    const [own = []] = [part.slice(at + 1), ...parts.slice(n + 1)].map((words) => words.filter((word) => !small(word) && (NE_OFF.test(word) || !AH.test(word)))).filter((words) => words.length);
     if (NE_OFF.test(own[0] ?? '') || heardNames(own, all).some((hit) => hit.count === own.length)) return true;
   }
   if (nope(part[at])) {
@@ -77,10 +79,23 @@ function takesBack(parts: readonly (readonly string[])[], n: number, all: readon
 }
 
 /**
+ * Who a short piece names instead of `target`: it ends with their name and has one word more at most, one that sounds like a "no" or stands
+ * beside a "rather". "Ruf Thomas an. Nein, lieber Clara." was heard "Mein lieber Clara.", and Thomas was called (24.12.2026). `alone`: the bare
+ * name does it too, which it does in a piece of its own and not in "Call Thomas and Clara".
+ */
+function namedInstead(part: readonly string[], target: CallTarget, all: readonly CallTarget[], alone: boolean): CallTarget[] {
+  const hits = heardNames(part, all.filter((one) => one !== target)).filter((hit) => hit.from + hit.count === part.length);
+  const ahead = part.slice(0, hits[0]?.from ?? 0), own = ahead.filter((word) => !small(word) && !AH.test(word));
+  const no = ahead.some((word) => RATHER.has(word) || LIKE_NO.test(word));
+  return own.length > 1 || !(no || (alone && !own.length)) ? [] : hits.map((hit) => hit.target);
+}
+
+/**
  * Why a call the model read rings nobody yet. Nobody said that name: "Hejoter kalla." was read as a call to Thomas, sure 0.55, and he was
  * called (24.12.2026). Or a "no" that takes something back (takesBack) stands behind the last place it was heard, and who was named then
  * was not understood: "Call Thomas. … No, way klarer."
  * When the model is not very sure, any "no" behind the name does it: "Call Thomas. No klarer." rang him, sure 0.55.
+ * A "no" that was misheard still leaves the other name behind the call (namedInstead).
  * The same holds without such a "no" where the name stands only in a call that was taken back (`back`), with another one behind it or
  * with nobody: "Appelle Thomas. Non, laisse tomber."
  * And a "no" corrects a tale as well: "Yesterday I called Thomas. … No, wait, it was Clara." was read as a call to Clara, 9 of 10 times. So a name
@@ -97,6 +112,8 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
   const behind = [rest, ...parts.slice(at + 1)];
   const from = behind.findIndex((part, n) => takesBack(behind, n, all, true) || (sure < VERY_SURE && part.some(nope)));
   if (from >= 0) return heardNames(behind.slice(from).flat(), all).map((hit) => hit.target);
+  const other = behind.flatMap((part, n) => namedInstead(part, target, all, n > 0));
+  if (other.length) return other;
   let start = at; // of the sentence that names them
   while (start > 0 && !ENDS.test(own[start - 1])) start--;
   if (back) {
@@ -134,7 +151,9 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
   const first = parts.findIndex((part) => places(part, target).length > 0);
-  const no = parts.findLastIndex((_, n) => n <= first && takesBack(parts, n, all));
+  // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung
+  const swapped = first > 0 && first === parts.length - 1 && all.some((one) => one !== target && namedInstead(parts[first], one, all, true).includes(target) && parts.slice(0, first).some((part) => isRung(part, one)));
+  const no = swapped ? first : parts.findLastIndex((_, n) => n <= first && takesBack(parts, n, all));
   const ahead = no < 0 ? [] : heardNames(parts.slice(0, no + 1).flat(), all.filter((one) => one !== target)).map((hit) => hit.target);
   if (ahead.length) {
     const from = parts.findIndex((part) => ahead.some((one) => isRung(part, one)));
