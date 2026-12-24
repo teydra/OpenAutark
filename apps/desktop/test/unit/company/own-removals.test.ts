@@ -14,14 +14,12 @@ import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { OWNER, Pc, Phone, SHOP, accept, listed, pressRemove, removalWays, share, twoPcs, withBea } from './account-rig.ts';
+import { OWNER, Phone, SHOP, beaJoins, between, cut, linkUp, listed, pressRemove, removalWays, share, tower, twoPcs, withBea, type Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
-import { settle, type Dev, type World } from './rig.ts';
+import { settle, type Dev } from './rig.ts';
 
-const FIRST_NAME = 'First'; // the name the first company has on both PCs (account-rig.ts folder)
 const MINUTE = 60_000;
 type Rig = Awaited<ReturnType<typeof twoPcs>>;
-type Calls = Array<{ to: string; method: string; params: unknown }>;
 
 const companyKey = (dev: Dev): string => dev.company.keys.pub()!;
 const keyOf = (phone: Phone, dev: Dev): string => Phone.pub(phone.keys.get(companyKey(dev))!);
@@ -32,65 +30,27 @@ const stands = (dev: Dev, phone: Phone): string | undefined =>
 const inShop = (pc: Pc, key: string): Dev => [...pc.devs.values()].find((dev) => dev.company.keys.pub() === key)!;
 const removalOf = (dev: Dev, key: string) => dev.company.state.removals().find((one) => one.key === key);
 
-/** Every call `dev` makes over its links goes through `change`; `calls` holds them. Undone by the answer. */
-function between(dev: Dev, change: (call: { to: string; method: string; params: unknown }) => unknown = ({ params }) => params) {
-  const calls: Calls = [];
-  const mesh = dev.mesh as unknown as { call: (to: string, method: string, params: unknown, ...rest: unknown[]) => Promise<unknown> };
-  const real = Object.getPrototypeOf(dev.mesh).call as typeof mesh.call;
-  mesh.call = async (to, method, params, ...rest) => {
-    calls.push({ to, method, params });
-    return real.call(dev.mesh, to, method, change({ to, method, params }), ...rest);
-  };
-  return { calls, undo: () => { delete (dev.mesh as unknown as { call?: unknown }).call; } };
-}
-const cut = (): never => { throw new Error('unreachable'); };
-/** The link from `dev` to `other` came up (again). */
-const linkUp = async (dev: Dev, other: Dev): Promise<void> => {
-  dev.bus.emit('device.upserted', { ...dev.repo.get(other.identity.deviceId)!, status: 'online' } as never);
-  await dev.company.linkUp(other.identity.deviceId);
-  await settle();
-};
-
 /** The person's phone in both of their companies; `at` holds its row in the first one, and every PC of that company lists it. */
 async function withPhone(rig: Rig, at: Dev = rig.a1): Promise<Phone> {
-  const phone = new Phone('Pocket');
+  const phone = new Phone('Pixel');
   await phone.accepted(at);
   await phone.accepted(rig.b1);
   if (at !== rig.a1) share(at, rig.a1);
   if (at !== rig.a2) share(at, rig.a2);
-  assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone'), listed(rig.b1, 'phone')], [['Pocket'], ['Pocket'], ['Pocket']]);
+  assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone'), listed(rig.b1, 'phone')], [['Pixel'], ['Pixel'], ['Pixel']]);
   return phone;
 }
-/** Bea joins the first company with a PC of her own; the lists of `knows` name her. */
-async function beaJoins(rig: Rig, ...knows: Dev[]): Promise<Dev> {
-  const bea = await rig.world.add('Office', 'http://10.0.0.9:1', { owner: 'Bea', setUp: false });
-  await settle();
-  await rig.world.ask(bea, rig.a1.company.ids().companyId!, 'Bea');
-  await accept(rig.one, rig.a1Dir);
-  assert.equal(bea.remote.state().outgoing?.status, 'accepted');
-  for (const dev of [bea, ...knows]) share(rig.a1, dev);
-  return bea;
-}
-/** A third PC of the person, in the company at `dir` of their first PC. */
-async function tower(world: World, label: string, one: Pc, dir: string): Promise<Dev> {
-  const pc = new Pc(world, `${label}-3`, 'Tower', 'http://10.0.0.3');
-  const dev = await pc.run(pc.folder(null), { setUp: false });
-  await settle();
-  await world.ask(dev, one.devs.get(dir)!.company.ids().myId!);
-  await accept(one, dir);
-  assert.equal(dev.remote.state().outgoing?.status, 'accepted');
-  share(one.devs.get(dir)!, dev);
-  await settle(20);
-  return dev;
-}
+/** What the second company, in which the phone still is, offers it of the first. */
+const offered = (rig: Rig, phone: Phone) => phone.offer(rig.one, rig.b1Dir, companyKey(rig.a1));
 const asks = async (rig: Rig, phone: Phone, what: string): Promise<void> => {
   const code = rig.a1.company.ids().companyId!;
-  assert.deepEqual([(await phone.list(rig.one, rig.b1Dir))[FIRST_NAME]?.ask, (await phone.list(rig.one, rig.b1Dir))[FIRST_NAME]?.code], [true, code], `${what}: the offer says that it asks`);
+  const offer = await offered(rig, phone);
+  assert.deepEqual([offer?.ask, offer?.code], [true, code], `${what}: the offer says that it asks`);
   assert.deepEqual(await phone.tap(rig.one, rig.b1Dir, companyKey(rig.a1)), { ask: true, code }, `${what}: the tap asks`);
   assert.deepEqual(listed(rig.a1, 'phone'), [], `${what}: nothing came in`);
 };
 const comesIn = async (rig: Rig, phone: Phone, what: string): Promise<void> => {
-  const offer = (await phone.list(rig.one, rig.b1Dir))[FIRST_NAME];
+  const offer = await offered(rig, phone);
   assert.ok(offer && !offer.ask, `${what}: the offer adds at once`);
   assert.ok('grant' in await phone.tap(rig.one, rig.b1Dir, companyKey(rig.a1)), `${what}: one tap`);
   share(rig.a1, rig.a2);
@@ -98,7 +58,7 @@ const comesIn = async (rig: Rig, phone: Phone, what: string): Promise<void> => {
   rig.a2.company.broadcast();
   await settle(20);
   share(rig.a2, rig.a1);
-  assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone')], [['Pocket'], ['Pocket']], `${what}: in, on both PCs`);
+  assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone')], [['Pixel'], ['Pixel']], `${what}: in, on both PCs`);
 };
 
 // ---------------------------------------------------------------- the person's own removal
@@ -180,20 +140,23 @@ test('the person\'s word goes on from one of their PCs to the next, and to nobod
 
 // ---------------------------------------------------------------- everybody else's
 
-test('one another person took out asks for an Accept, also where this PC of the person passed the removal on in its own name', async () => {
-  const rig = await twoPcs('bea-removes');
-  const phone = await withPhone(rig);
-  const bea = await beaJoins(rig); // the Laptop's list does not name her yet
-  bea.company.remove(keyOf(phone, rig.a1));
-  await settle(20);
-  assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone')], [[], []]);
-  assert.equal(removalOf(rig.a2, keyOf(phone, rig.a1))!.by, rig.a1.company.selfKey, 'the Laptop has it from the person\'s own Desk, signed there');
-  assert.equal(rig.a2.numbers.users().some((user) => user.name === 'Bea'), false);
-  assert.equal(stands(rig.a2, phone), 'accept', 'whose word it was goes with it');
-  share(rig.a1, rig.a2);
-  assert.equal(stands(rig.a2, phone), 'accept', 'and once she is in its list too');
-  await asks(rig, phone, 'at the Desk');
-});
+for (const passedOn of [false, true]) {
+  test(`one another person took out asks for an Accept, ${passedOn ? 'also where a PC of the person passed the removal on in its own name' : 'where their PC is linked with both PCs of the person'}`, async () => {
+    const rig = await twoPcs(`bea-removes-${passedOn}`);
+    const phone = await withPhone(rig);
+    rig.a2.off = passedOn; // her PC then gets no link with the Laptop, which keeps the one it has with the Desk
+    const bea = await beaJoins(rig);
+    bea.company.remove(keyOf(phone, rig.a1));
+    await settle(20);
+    assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone')], [[], []]);
+    assert.equal(rig.a2.numbers.users().some((user) => user.name === 'Bea'), !passedOn, 'whether the Laptop knows her');
+    if (passedOn) assert.equal(removalOf(rig.a2, keyOf(phone, rig.a1))!.by, rig.a1.company.selfKey, 'it has the removal from the person\'s own Desk, signed there');
+    assert.equal(stands(rig.a2, phone), 'accept', 'whose word it was goes with it');
+    share(rig.a1, rig.a2);
+    assert.equal(stands(rig.a2, phone), 'accept', 'and once she is in its list too');
+    await asks(rig, phone, 'at the Desk');
+  });
+}
 
 test('one another person took out on the person\'s own PC, signed in there, asks for an Accept', async () => {
   const rig = await twoPcs('bea-here');
@@ -288,13 +251,12 @@ test('the word covers that one removal: a later one of the same phone by another
   const rig = await twoPcs('earlier-word');
   const phone = await withPhone(rig);
   const bea = await beaJoins(rig, rig.a2);
-  const keys = phone.keys.get(companyKey(rig.a1))!;
   await pressRemove(rig.one, rig.a1Dir, phone.idIn(rig.a1));
   assert.equal(stands(rig.a1, phone), 'tap');
   for (const dev of [rig.a1, rig.a2, bea]) dev.clock.advance(MINUTE);
-  await phone.accepted(rig.a1, keys); // paired again, with the key it had
+  await phone.again(rig.a1);
   share(rig.a1, bea);
-  assert.deepEqual([listed(rig.a1, 'phone'), listed(bea, 'phone')], [['Pocket'], ['Pocket']]);
+  assert.deepEqual([listed(rig.a1, 'phone'), listed(bea, 'phone')], [['Pixel'], ['Pixel']]);
   for (const dev of [rig.a1, rig.a2, bea]) dev.clock.advance(MINUTE);
   bea.company.remove(keyOf(phone, rig.a1));
   await settle(20);
@@ -384,11 +346,11 @@ test('offered nothing: a phone of another person or another local profile, one t
   assert.equal(cleo.company.keys.pub(), undefined);
 
   const other = await twoPcs('other-profile', { shopOf: 'Cleo Park' });
-  const hers = new Phone('Pocket');
+  const hers = new Phone('Pixel');
   await hers.accepted(other.a1);
   await hers.accepted(other.b1);
   await pressRemove(other.one, other.a1Dir, hers.idIn(other.a1));
-  assert.equal((await hers.list(other.one, other.b1Dir))[FIRST_NAME], undefined, 'a company of another local profile offers it nothing');
+  assert.equal(await offered(other, hers), undefined, 'a company of another local profile offers it nothing');
   assert.ok('error' in await hers.tap(other.one, other.b1Dir, companyKey(other.a1)));
   assert.deepEqual(listed(other.a1, 'phone'), []);
 });
@@ -407,7 +369,7 @@ test('the old removal reaches a third PC after the phone is back: it stays in ev
   const rig = await twoPcs('late-phone');
   const phone = await withPhone(rig);
   const third = await tower(rig.world, 'late-phone', rig.one, rig.a1Dir);
-  assert.deepEqual(listed(third, 'phone'), ['Pocket']);
+  assert.deepEqual(listed(third, 'phone'), ['Pixel']);
   const away = [rig.a1, rig.a2].map((dev) => between(dev, ({ to, params }) => (to === third.identity.deviceId ? cut() : params)));
   const old = keyOf(phone, rig.a1);
   await pressRemove(rig.one, rig.a1Dir, phone.idIn(rig.a1));
@@ -421,7 +383,7 @@ test('the old removal reaches a third PC after the phone is back: it stays in ev
   assert.equal(third.numbers.deviceByKey(old)?.removedAt !== undefined, true);
   for (const [from, to] of [[third, rig.a1], [rig.a1, rig.a2], [rig.a2, third]] as const) { share(from, to); await linkUp(from, to).catch(() => undefined); }
   for (const dev of [rig.a1, rig.a2, third]) {
-    assert.deepEqual(listed(dev, 'phone'), ['Pocket'], dev.name);
+    assert.deepEqual(listed(dev, 'phone'), ['Pixel'], dev.name);
     assert.equal(dev.numbers.deviceByKey(keyOf(phone, rig.a1))?.removedAt, undefined);
   }
 });
@@ -456,12 +418,11 @@ test('the words kept are bounded, and one of a phone that is in again is dropped
   const rig = await twoPcs('bounded');
   const phone = await withPhone(rig);
   const { a1, a2 } = rig;
-  const keys = phone.keys.get(companyKey(a1))!;
   const notes = (dev: Dev) => new KvRepo(dev.db).get<Array<{ key: string; at: number }>>('company', 'own-removals') ?? [];
   await pressRemove(rig.one, rig.a1Dir, phone.idIn(a1));
   assert.deepEqual(notes(a1).map((one) => one.key), [keyOf(phone, a1)]);
   a1.clock.advance(MINUTE);
-  await phone.accepted(a1, keys);
+  await phone.again(a1);
   const many = Array.from({ length: MAX_NOTES + 20 }, (_, i) => ({ key: Phone.pub(phoneKeys()), at: a1.clock.now() + i }));
   for (const part of [many.slice(0, 40), many.slice(40)]) await a2.mesh.call(a1.identity.deviceId, OWN_REMOVALS_METHOD, { removals: part });
   assert.equal(notes(a1).length, MAX_NOTES);

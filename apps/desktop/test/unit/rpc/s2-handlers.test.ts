@@ -294,8 +294,9 @@ test('devices.revoke: an agent and a phone this PC has not proven remove a devic
   for (const scope of [agent, FULL_SECURE]) {
     await call('devices.revoke', { id: 'dev_laptop000001' }, scope);
     await rejectsCode(call('devices.revoke', { id: 'dev_laptop000001', companies: ['company-2'] }, scope), 'forbidden');
-    assert.equal(await call('devices.elsewhere', { id: 'dev_laptop000001' }, scope), null);
   }
+  assert.equal(await call('devices.elsewhere', { id: 'dev_laptop000001' }, FULL_SECURE), null, 'the phone is told of no other company');
+  await rejectsCode(call('devices.elsewhere', { id: 'dev_laptop000001' }, agent), 'forbidden');
   assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop', { own: false }], ['company.remove', 'key-laptop', { own: false }]]);
 });
 

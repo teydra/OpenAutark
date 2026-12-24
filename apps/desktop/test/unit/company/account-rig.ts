@@ -24,7 +24,7 @@ import { companyFolder, listCompanies } from '../../../src/runtime/root/companie
 import { createForProfile, localProfile, profileEntries, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { phoneKeys, type PhoneKeys } from './phone.ts';
+import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
 import { World, settle, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
@@ -214,13 +214,26 @@ export class Phone {
     await settle(20);
     return dev.numbers.deviceByKey(pub)!.ref!;
   }
-  /** What the offers of the company `at` show it: its row there is the one with the phone's key. */
-  async list(pc: Pc, dir: string, mark: string | undefined = this.mark): Promise<Record<string, Offer>> {
-    return Object.fromEntries((await pc.offers(dir).forPhone(this.idIn(pc.devs.get(dir)!), mark)).map((offer) => [offer.name, offer]));
+  /** Linked again in the company of `dev` with the key it had there: it asks with the My ID, as a Pixel (phone.ts), and gets an Accept. */
+  async again(dev: Dev): Promise<void> {
+    const before = new Set(dev.shown.map((view) => view.id));
+    const asked = await ask(dev, undefined, true, this.keys.get(dev.company.keys.pub()!)!);
+    await dev.remote.decide(dev.shown.find((view) => !before.has(view.id))!.id, true);
+    assert.equal((await asked.wait({ mark: this.mark })).status, 'accepted');
+    await settle(20);
   }
+  /** What the offers of the company `at` show it: its row there is the one with the phone's key. */
+  private async offers(pc: Pc, dir: string, mark?: string): Promise<Offer[]> { return pc.offers(dir).forPhone(this.idIn(pc.devs.get(dir)!), mark); }
+  async list(pc: Pc, dir: string, mark: string | undefined = this.mark): Promise<Record<string, Offer>> {
+    return Object.fromEntries((await this.offers(pc, dir, mark)).map((offer) => [offer.name, offer]));
+  }
+  /** The offer of one company, by its key. */
+  async offer(pc: Pc, dir: string, company: string): Promise<Offer | undefined> { return (await this.offers(pc, dir, this.mark)).find((offer) => offer.key === company); }
+  /** Its row there: the live one, where it was linked again with the same key. */
   idIn(dev: Dev): string {
     const pub = Phone.pub(this.keys.get(dev.company.keys.pub()!)!);
-    return dev.repo.list({ includeRevoked: true }).find((row) => row.publicKey === pub)?.id ?? 'dev_notlinkedhere';
+    const rows = dev.repo.list({ includeRevoked: true }).filter((row) => row.publicKey === pub);
+    return (rows.find((row) => !row.revokedAt) ?? rows[0])?.id ?? 'dev_notlinkedhere';
   }
   /** "Add to this device" over its link with the company at `dir`: a fresh key, signed by the one it has there. */
   async tap(pc: Pc, dir: string, company: string, keys = phoneKeys(), forge: { by?: PhoneKeys; pub?: string; company?: string } = {}): Promise<Added> {
@@ -343,6 +356,49 @@ export async function memberPcs(label: string, input: { own?: boolean } = {}) {
   share(ceo, first);
   await settle(20);
   return { world, office, desk, laptop, ceo, first, shop, lap, firstDir, shopDir, lapDir, b: shop.company.keys.pub()! };
+}
+
+/** Bea joins the first company of `rig` with a PC of her own; the lists of `knows` name her. */
+export async function beaJoins(rig: Awaited<ReturnType<typeof twoPcs>>, ...knows: Dev[]): Promise<Dev> {
+  const bea = await rig.world.add('Office', 'http://10.0.0.9:1', { owner: 'Bea', setUp: false });
+  await settle();
+  await rig.world.ask(bea, rig.a1.company.ids().companyId!, 'Bea');
+  await accept(rig.one, rig.a1Dir);
+  assert.equal(bea.remote.state().outgoing?.status, 'accepted');
+  for (const dev of [bea, ...knows]) share(rig.a1, dev);
+  return bea;
+}
+/** A third PC of the person, in the company at `dir` of their first PC. */
+export async function tower(world: World, label: string, one: Pc, dir: string): Promise<Dev> {
+  const pc = new Pc(world, `${label}-3`, 'Tower', 'http://10.0.0.3');
+  const dev = await pc.run(pc.folder(null), { setUp: false });
+  await settle();
+  await world.ask(dev, one.devs.get(dir)!.company.ids().myId!);
+  await accept(one, dir);
+  assert.equal(dev.remote.state().outgoing?.status, 'accepted');
+  share(one.devs.get(dir)!, dev);
+  await settle(20);
+  return dev;
+}
+
+export interface Call { to: string; method: string; params: unknown }
+/** Every call `dev` makes over its links goes through `change`; `calls` holds them. Undone by the answer. */
+export function between(dev: Dev, change: (call: Call) => unknown = ({ params }) => params) {
+  const calls: Call[] = [];
+  const mesh = dev.mesh as unknown as { call: (to: string, method: string, params: unknown, ...rest: unknown[]) => Promise<unknown> };
+  const real = Object.getPrototypeOf(dev.mesh).call as typeof mesh.call;
+  mesh.call = async (to, method, params, ...rest) => {
+    calls.push({ to, method, params });
+    return real.call(dev.mesh, to, method, change({ to, method, params }), ...rest);
+  };
+  return { calls, undo: () => { delete (dev.mesh as unknown as { call?: unknown }).call; } };
+}
+export const cut = (): never => { throw new Error('unreachable'); };
+/** The link from `dev` to `other` came up (again). */
+export async function linkUp(dev: Dev, other: Dev): Promise<void> {
+  dev.bus.emit('device.upserted', { ...dev.repo.get(other.identity.deviceId)!, status: 'online' } as never);
+  await dev.company.linkUp(other.identity.deviceId);
+  await settle();
 }
 
 /** The live devices of `kind` in a company's list, by name. */

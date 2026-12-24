@@ -116,7 +116,8 @@ test('the person has the box at their PC and on their own phone; another person 
   assert.deepEqual((await askElsewhere(one, a1Dir, id, own))!.companies.map(({ name }) => name), [SHOP], 'on the phone let in at this PC');
 
   for (const [who, scope] of [['another person', BEA], ['an agent', { ...owner, agentId: 'ag_1' }], ['a device nobody let in here', { kind: 'device', deviceId: 'dev_listedonly0001' }]] as const) {
-    assert.equal(await askElsewhere(one, a1Dir, id, scope), null, who);
+    if ('agentId' in scope) await assert.rejects(askElsewhere(one, a1Dir, id, scope), /own step/, who); // rpc-guard.ts answers before the method does
+    else assert.equal(await askElsewhere(one, a1Dir, id, scope), null, who);
     await assert.rejects(pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER], scope }), NOT_THEIRS, who);
     assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']], `${who}: nothing is removed`);
   }
