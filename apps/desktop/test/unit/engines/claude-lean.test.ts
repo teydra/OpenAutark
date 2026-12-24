@@ -177,6 +177,40 @@ test('claude lean: a CLI that ends without a line whatever its flags are is star
   const failed = await h.engine.run(input({ mcp: HUB }).input);
   assert.match(failed.error?.message ?? '', /older than Autark needs/);
   assert.deepEqual(h.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [LIMIT, undefined]);
+  assert.equal(h.cli.of('help').length, 1, 'the second start needs no look, so it waits for none');
+});
+
+test('claude lean: a resumed turn refused for its flag runs once more at once, also when the next look hangs', async () => {
+  const script: ClaudeScript = { version: '2.1.356', help: COMPACTS };
+  const h = claudeSetup(script);
+  const { session } = await h.engine.run(input({ mcp: HUB }).input);
+  Object.assign(script, OLDER, { firstHelp: 'hangs' });
+  let done = false;
+  const again = h.engine.run(input({ runId: 'run_2', mcp: HUB, session }).input).then((result) => { done = true; return result; });
+  await until(() => h.cli.of('help').length > 1);
+  await until(() => done);
+  assert.equal((await again).stop, 'done');
+  assert.deepEqual(h.cli.calls.map((call) => call.args.includes('--help') ? 'help' : 'turn'), ['help', 'turn', 'turn', 'turn', 'help'], 'the look comes after the turn');
+  assert.equal(flag(h.cli.of('turn')[2].args, '--resume'), session!.ref);
+});
+
+test('claude lean: a turn that found the old Claude Code just before the change answers nothing for the new one', async () => {
+  const script: ClaudeScript = { ...OLDER };
+  const h = claudeSetup(script);
+  const { mkdir } = h.files;
+  let go = () => {};
+  let held = false;
+  h.files.mkdir = () => { held = true; return new Promise<void>((resolve) => { go = resolve; }); };
+  const old = h.engine.run(input({ mcp: HUB }).input);
+  await until(() => held);
+  h.files.mkdir = mkdir;
+  await h.engine.cliChanged();
+  go();
+  assert.equal((await old).stop, 'done');
+  await tick(); await tick();
+  Object.assign(script, { version: '2.1.356', help: COMPACTS, refuse: undefined });
+  await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  assert.deepEqual(h.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [undefined, LIMIT]);
 });
 
 test('claude lean: a Stop during the look leaves no file and no mark on the session, so a resumed one stays warm', async () => {
