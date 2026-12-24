@@ -4,13 +4,14 @@
 // fails, a same-origin link to the same route with `download=1` (runtime/http/files.ts answers `attachment` with the
 // stored name), which the browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal
 // (MediaView), not here. identity-sync P8: a page inside a phone app has no file route – its bytes come over the link
-// (lib/files.ts piecesOverLink: piece by piece, a lost connection loses nothing) and go to the app's Downloads through the
+// (lib/files.ts storedPieces: from the phone itself when it holds the file, else piece by piece, a lost connection loses
+// nothing) and go to the app's Downloads through the
 // port as they arrive, or, in a browser, through a blob: link. A file over what the app (pwa/phone-download.ts
 // appSaveMax) or the link (PHONE_FILE_MAX) takes is refused in plain words with the way to get it (cantSave).
 // Owns: that choice and the link. Never: builds a URL for anything but a stored blob (lib/media-stream.ts streamUrl).
 
 import type { FileRef } from '../../shared/model/system.ts';
-import { overLimit, PHONE_FILE_MAX, piecesOverLink, readOverLink } from '../lib/files.ts';
+import { overLimit, PHONE_FILE_MAX, readStored, storedPieces } from '../lib/files.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
@@ -61,8 +62,8 @@ export function saveBlob(blob: Blob, name: string): void {
 const PAGE: SaveDeps = {
   url: streamUrl,
   link: onPhoneLink,
-  readLink: (file, progress) => readOverLink(file.id, PHONE_FILE_MAX, progress),
-  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => piecesOverLink(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress), file.id),
+  readLink: (file, progress) => readStored(file.id, PHONE_FILE_MAX, progress),
+  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => storedPieces(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress), file.id),
   appMax: appSaveMax,
   port: hasNativePort,
   blobs: () => !isAndroidApp(),

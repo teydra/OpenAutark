@@ -7,6 +7,8 @@
 // is loaded when the person asks for it, up to PHONE_FILE_MAX (blocks/ui/media-link.tsx).
 // 22.12.2026: profile pictures and logos (pictureUrl) come from this device first (pwa/kept-pictures.ts); one that did not
 // load is asked for again when the connection opens.
+// 24.12.2026: in a phone app what was loaded or sent once is kept there (pwa/kept-files.ts) and read from there first, also
+// without a connection; two that ask for the same file at once share one load.
 // F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
 // upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
 // Owns: base64 encoding, the inline/chunked choice, the preview URL cache, the size limits of reading a stored file.
@@ -26,6 +28,7 @@ import { fileSize } from './format.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
+import { dropFiles, filesReady, holdsFile, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
@@ -66,7 +69,7 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
     onProgress?.((index + 1) / count);
     if (final) {
       if (!result.file) throw new UploadRefused('Upload did not finish.');
-      return result.file;
+      return keepSent(result.file, blob, via);
     }
   }
   throw new UploadRefused('Upload did not finish.');
@@ -82,7 +85,13 @@ export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
   if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat);
-  return via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
+  return keepSent(await via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) }), file, via);
+}
+
+/** What a phone sent stays on it from the sending itself: its picture and its recording are not loaded back. */
+function keepSent(ref: FileRef, blob: Blob, via: UploadRpc): FileRef {
+  if (onPhoneLink() && via === rpc && ref.size === blob.size) void keepFile(ref.id, blob.slice(0, blob.size, ref.mime), { ref });
+  return ref;
 }
 
 /** A stored file as a message attachment. */
@@ -141,9 +150,15 @@ export const GIVE_UP_MS = 120_000;
 type PieceRpc = { call(method: 'files.piece', params: ParamsOf<'files.piece'>): Promise<ResultOf<'files.piece'>> };
 /** What a read over the link waits with (tests give their own clock). */
 export interface PieceDeps { rpc: PieceRpc; wait(ms: number): Promise<void>; now(): number }
-const PIECES: PieceDeps = { rpc, wait: (ms) => new Promise((done) => { setTimeout(done, ms); }), now: () => Date.now() };
+/** The wait between two tries. The connection's return ends it: a file someone waits for does not come up to 30 s after it (24.12.2026). */
+const pause = (ms: number) => new Promise<void>((done) => {
+  const go = () => { clearTimeout(timer); off(); done(); };
+  const off = rpc.onOpen(go);
+  const timer = setTimeout(go, ms);
+});
+const PIECES: PieceDeps = { rpc, wait: pause, now: () => Date.now() };
 /** A refusal that asking again would not change (the file is not there, or not for this person). */
-const settled = (error: unknown): boolean => ['not_found', 'forbidden', 'bad_request'].includes(String((error as { code?: unknown })?.code));
+export const settled = (error: unknown): boolean => ['not_found', 'forbidden', 'bad_request'].includes(String((error as { code?: unknown })?.code));
 
 /**
  * identity-sync P8: on a phone's link a stored file comes in pieces of at most 1 MiB (one frame each, files.piece), up to
@@ -198,6 +213,72 @@ async function readBlob(fileId: string, max: number, progress: (ratio: number) =
   return new Blob([bytes], { type: mime });
 }
 
+/** The reads over a phone's link that run now, by file and limit: a chat that draws a picture while its line fetches it asks once. */
+const reads = new Map<string, { blob: Promise<Blob>; hear: Set<(ratio: number) => void> }>();
+
+/**
+ * A stored file's bytes: in a phone app from the phone when it holds them (whatever their size: they cost nothing there),
+ * else from a PC and then kept – after they were handed out, so a full or failing storage never keeps a file from being shown.
+ */
+export async function readStored(fileId: string, max: number, progress: (ratio: number) => void = () => undefined): Promise<Blob> {
+  if (!onPhoneLink()) return readBlob(fileId, max, progress);
+  const held = await keptFile(fileId);
+  if (held) return held;
+  const key = `${fileId}:${max}`;
+  let running = reads.get(key);
+  if (!running) {
+    const hear = new Set<(ratio: number) => void>();
+    running = { hear, blob: readBlob(fileId, max, (ratio) => { for (const one of hear) one(ratio); }).finally(() => { reads.delete(key); }) };
+    reads.set(key, running);
+    running.blob.then((blob) => keepFile(fileId, blob), () => undefined);
+  }
+  running.hear.add(progress);
+  return running.blob;
+}
+
+const KEPT_PIECE = 1024 * 1024;
+/**
+ * A stored file piece by piece, to save it: from this phone when it holds the file, else over the link and then kept, so it
+ * saves again without a connection.
+ */
+export async function storedPieces(fileId: string, max: number, take: (bytes: Uint8Array<ArrayBuffer>, file: { mime: string; size: number }) => boolean | void, progress?: (ratio: number) => void): Promise<void> {
+  const held = await keptFile(fileId);
+  if (held) {
+    for (let offset = 0; offset < held.size; offset += KEPT_PIECE) {
+      const bytes = new Uint8Array(await held.slice(offset, offset + KEPT_PIECE).arrayBuffer());
+      if (take(bytes, { mime: held.type, size: held.size }) === false) return;
+      progress?.((offset + bytes.length) / held.size);
+    }
+    return;
+  }
+  let whole = await filesReady();
+  let parts: Blob[] = [];
+  let mime = '';
+  await piecesOverLink(fileId, max, (bytes, file) => {
+    whole &&= file.size <= KEPT_FILE_MAX;
+    if (whole) { parts.push(new Blob([bytes])); mime = file.mime; }
+    const on = take(bytes, file);
+    if (on === false) { whole = false; parts = []; }
+    return on;
+  }, progress);
+  if (whole) void keepFile(fileId, new Blob(parts, { type: mime }));
+}
+
+/**
+ * What is known of a stored file (files.get). A phone that holds the file says it at once, also without a connection, and
+ * asks the PC behind it: a file the PC no longer gives this person leaves the phone.
+ */
+export async function fileFacts(fileId: string): Promise<FileRef> {
+  const ask = () => rpc.call('files.get', { id: fileId }).then((ref) => { rememberRef(ref); return ref; }, (error: unknown) => {
+    if (settled(error)) void dropFiles(keptFor(fileId));
+    throw error;
+  });
+  const held = await keptRef(fileId);
+  if (!held) return ask();
+  if (rpc.status.peek() === 'open') ask().catch(() => undefined);
+  return held;
+}
+
 const loads = new Map<string, Promise<string>>();
 /** Loaded previews in the order they were last drawn (oldest first): their object URL and size. */
 const kept = new Map<string, { url: string; bytes: number; blob: Blob }>();
@@ -238,7 +319,7 @@ function trim(keep?: string): void {
 }
 
 /** The one load of a stored file's object URL (shared by fileUrl and fileUrlReady; forgotten when it fails – but not a refusal for its size). */
-function load(fileId: string, max = PREVIEW_MAX, read = readBlob): Promise<string> {
+function load(fileId: string, max = PREVIEW_MAX, read = readStored): Promise<string> {
   if ((refused.get(fileId) ?? max) < max) { refused.delete(fileId); loads.delete(fileId); urls.delete(fileId); }
   let pending = loads.get(fileId);
   if (!pending) {
@@ -348,4 +429,10 @@ export function usePictureUrl(fileId: string | null | undefined): string | null 
 /** B-084: the same object URL, awaited – a first tap on a file whose preview has not loaded yet. Throws when unavailable. `max`: a load the person asked for. */
 export function fileUrlReady(fileId: string, max?: number): Promise<string> {
   return load(fileId, max);
+}
+
+/** The object URL of a file this device already holds – in the page, or on the phone –, else null: a PC is asked only when the kept bytes turn out to be lost. */
+export async function heldFileUrl(fileId: string): Promise<string | null> {
+  if (!kept.has(fileId) && !((await filesReady()) && holdsFile(fileId))) return null;
+  return load(fileId).catch(() => null);
 }

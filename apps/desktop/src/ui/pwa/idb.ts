@@ -3,7 +3,8 @@
 // its window, units.ts: 'unit:<kind>/<key>' and 'units.seen', which the page reads – local-page.ts; device-copy.ts: the app
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
-// profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
+// profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), in a phone app the files of its chats theirs
+// ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', kept-files.ts) – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
 // TAKE_MAX_AGE_MS).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
@@ -59,6 +60,24 @@ export function idbSet(key: string, value: unknown): Promise<void> {
 
 export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
+}
+
+/** Several rows in one transaction: all of them are kept, or none (a disk that fills up between two leaves no half). */
+export function idbSetAll(rows: ReadonlyArray<readonly [key: string, value: unknown]>): Promise<void> {
+  return write((store) => {
+    // A value the store cannot take throws here at once: without the abort the rows before it would stay.
+    try { for (const [key, value] of rows) store.put(value, key); } catch (error) { store.transaction.abort(); throw error; }
+  });
+}
+
+/** Deletes these rows in one transaction. */
+export function idbDeleteAll(keys: readonly string[]): Promise<void> {
+  return write((store) => { for (const key of keys) store.delete(key); });
+}
+
+/** Deletes every row under `prefix` without reading one (idbSweep reads each value, for files too much). */
+export function idbClear(prefix: string): Promise<void> {
+  return write((store) => { store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`)); });
 }
 
 /**

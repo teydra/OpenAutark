@@ -1,0 +1,192 @@
+// Which chat line names which file, for the files a phone keeps (kept-files.ts; the owner, 24.12.2026). Two things follow from it:
+//  - a picture is fetched when its line arrives while the phone is connected, so it is there later in flight mode although
+//    nobody opened the chat. Lines of the last week only, the newest first, one at a time, up to PREVIEW_MAX each and a cap per
+//    connection. Voice messages, videos and other files come when they are played or opened: their line says how long or
+//    how big they are;
+//  - a file leaves the phone with the last line that names it: a deleted message, a chat this person lost, an attachment
+//    taken out of a line. The names stand beside the file, so a deletion that arrives at a later start still finds it.
+// Owns: these two rules and their queue. Never: keeps or cleans (kept-files.ts), reads bytes itself (lib/files.ts), or runs
+// outside a phone app (device-copy.ts starts it beside the page's units).
+
+import type { Message } from '../../shared/model/chat.ts';
+import type { FileRef } from '../../shared/model/system.ts';
+import { uiBlocksOf } from '../../shared/blocks/parse.ts';
+import { messages } from '../lib/chat-lines.ts';
+import { FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
+import { rpc } from '../lib/rpc.ts';
+import { viewKind } from '../workspace/media-facts.ts';
+import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine } from './kept-files.ts';
+import { lineOf } from './unit-views.ts';
+import type { PhoneUnits, UnitChange } from './units.ts';
+
+/** A picture of an older line is loaded when it is drawn. */
+export const AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+/** The most fetched ahead per connection (a very busy week held 40 pictures, 17 MB). */
+export const AHEAD_FILES = 60;
+export const AHEAD_BYTES = 64 * 1024 * 1024;
+/** Lines come in pages: a moment later all of a page are known, and what is drawn right away has asked for itself. */
+const GATHER_MS = 1_000;
+
+export interface LineFile {
+  id: string;
+  /** Drawn by itself in the chat: worth having before anybody looks. */
+  picture: boolean;
+  /** What the line says of the file (none for a file inside an agent's block). */
+  ref?: FileRef;
+}
+
+/** The stored files a chat line names: its attachments, and the files in an agent's blocks. */
+export function filesOf(line: Message): LineFile[] {
+  if (!line.attachments?.length && !line.body.includes('fileId')) return []; // nearly every line
+  const out: LineFile[] = (line.attachments ?? []).map(({ fileId, ...file }) => ({
+    id: fileId, picture: file.mime.startsWith('image/') && file.size <= PREVIEW_MAX, ref: { ...file, id: fileId, createdAt: line.createdAt },
+  }));
+  if (line.body.includes('fileId')) for (const { block } of uiBlocksOf(line.body)) {
+    for (const part of [block, ...(Array.isArray(block.items) ? block.items : [])] as Array<Record<string, unknown> | null>) {
+      if (typeof part?.fileId !== 'string') continue;
+      out.push({ id: part.fileId, picture: block.type === 'media' && mediaKind(String(part.src ?? part.url ?? ''), part.kind) === 'image' });
+    }
+  }
+  return out;
+}
+
+/** image | audio | video as the block draws it (blocks/ui/Media.tsx mediaKind, which stands on the whole page). */
+function mediaKind(src: string, declared: unknown): string {
+  if (declared === 'image' || declared === 'audio' || declared === 'video') return declared;
+  const kind = viewKind('', /\.[a-z0-9]{2,5}(?=\?|#|$)/i.exec(src)?.[0] ?? '');
+  return kind === 'audio' || kind === 'video' ? kind : 'image';
+}
+
+const names = (line: Message | null | undefined, file: string): boolean => !!line && filesOf(line).some(({ id }) => id === file);
+
+export interface FileLinesOptions {
+  units: Pick<PhoneUnits, 'onChange'>;
+  now?: () => number;
+  wait?: (ms: number) => Promise<void>;
+}
+
+/** Follows the lines the phone takes from its PCs. Start it before the page reads its units: a deletion is looked up in the
+ *  lists as they were before it. Returns the stop. */
+export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }: FileLinesOptions): () => void {
+  /** Pictures to fetch: file → its newest line's time. */
+  const wanted = new Map<string, number>();
+  /** Fetched, or refused for good, since this start: not again. */
+  const tried = new Set<string>();
+  /** Kept a moment ago, not named yet. */
+  const unnamed = new Set<string>();
+  /** Files of lines that went while they may still have been on their way here. */
+  const leaving = new Set<string>();
+  let files = 0;
+  let bytes = 0;
+  let running = false;
+  let naming = false;
+  let stopped = false;
+
+  const each = (look: (line: Message, chat: string) => void) => {
+    for (const [chat, list] of messages) for (const line of list.peek()) look(line, chat);
+  };
+
+  /** The files kept a moment ago get the lines that name them, from the chats as they stand. */
+  const nameNow = () => {
+    if (!unnamed.size) return;
+    const found = new Map<string, Array<[string, string]>>();
+    each((line, chat) => {
+      for (const file of filesOf(line)) for (const id of keptFor(file.id)) {
+        if (!unnamed.has(id)) continue;
+        const lines = found.get(id);
+        if (lines) lines.push([line.id, chat]); else found.set(id, [[line.id, chat]]);
+        if (file.ref) rememberFromLine(file.ref);
+      }
+    });
+    const drop: string[] = [];
+    for (const id of unnamed) {
+      const lines = found.get(id);
+      if (lines) fileNamed(id, lines); else if (leaving.has(namedAs(id))) drop.push(id);
+      leaving.delete(namedAs(id));
+    }
+    unnamed.clear();
+    void dropFiles(drop);
+  };
+  const nameSoon = (ids: readonly string[]) => {
+    for (const id of ids) unnamed.add(id);
+    if (naming || !unnamed.size) return;
+    naming = true;
+    void wait(GATHER_MS).then(() => { naming = false; if (!stopped) nameNow(); });
+  };
+
+  const want = (line: Message) => {
+    if (now() - line.createdAt > AHEAD_MS) return;
+    for (const { id, picture } of filesOf(line)) {
+      if (picture && !holdsFile(id) && !tried.has(id)) wanted.set(id, Math.max(wanted.get(id) ?? 0, line.createdAt));
+    }
+  };
+
+  /** Fetches what is wanted, one after the other, as long as the connection stands. */
+  const more = () => !stopped && wanted.size > 0 && rpc.status.peek() === 'open' && files < AHEAD_FILES && bytes < AHEAD_BYTES;
+  const fetchSoon = () => {
+    if (running || !more()) return;
+    running = true;
+    void (async () => {
+      await wait(GATHER_MS);
+      if (!(await filesReady())) wanted.clear(); // nothing would be kept
+      while (more()) {
+        const [id] = [...wanted].reduce((newest, one) => (one[1] > newest[1] ? one : newest));
+        wanted.delete(id);
+        if (holdsFile(id) || tried.has(id)) continue;
+        files++;
+        try {
+          bytes += (await readStored(id, PREVIEW_MAX)).size;
+          tried.add(id);
+        } catch (error) {
+          // Refused: not again. Otherwise the connection broke: the next one looks for it again.
+          if (error instanceof FileTooLarge || settled(error)) tried.add(id);
+        }
+      }
+    })().catch(() => wanted.clear()).finally(() => { running = false; fetchSoon(); });
+  };
+
+  const changed = (changes: readonly UnitChange[]) => {
+    const lines = new Map<string, Message | null>();
+    const chats = new Set<string>();
+    for (const { k, id, s } of changes) {
+      if (k === 'messages') lines.set(id, s ? lineOf(s) : null);
+      else if (k === 'conversations' && !s) chats.add(id);
+    }
+    if (!lines.size && !chats.size) return;
+    nameNow(); // from the lists as they were: a file kept a moment ago is named before its line goes
+    const lost = (id: string, chat: string, file: string) => chats.has(chat) || (lines.has(id) && !names(lines.get(id), file));
+    if (chats.size || [...lines.values()].includes(null)) {
+      each((line, chat) => {
+        for (const { id } of filesOf(line)) if (lost(line.id, chat, id) && !keptFor(id).length) { leaving.add(id); wanted.delete(id); }
+      });
+    }
+    void linesGone(lost).catch(() => undefined);
+    for (const line of lines.values()) {
+      if (!line) continue;
+      for (const { id, ref } of filesOf(line)) for (const held of keptFor(id)) { fileNamed(held, [[line.id, line.conversationId]]); if (ref) rememberFromLine(ref); }
+      want(line);
+    }
+    fetchSoon();
+  };
+
+  /** A new connection: pictures that came while there was none, or whose load broke, as long as there is room for them. */
+  const connected = async () => {
+    files = 0;
+    bytes = 0;
+    if (!(await filesReady()) || stopped) return;
+    nameSoon(filesWithoutLines());
+    let left = await pictureRoom();
+    const from = now() - AHEAD_MS;
+    each((line) => {
+      if (line.createdAt < from) return;
+      const size = (line.attachments ?? []).reduce((sum, file) => sum + (file.mime.startsWith('image/') && !holdsFile(file.fileId) ? file.size : 0), 0);
+      if (size > left) return; // the store cleans what is over: what went would be fetched at every start
+      left -= size;
+      want(line);
+    });
+    fetchSoon();
+  };
+
+  const stops = [units.onChange(changed), onFileKept((id) => nameSoon([id])), rpc.onOpen(() => { void connected().catch(() => undefined); })];
+  return () => { stopped = true; for (const stop of stops) stop(); };
+}

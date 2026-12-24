@@ -1,0 +1,240 @@
+// 24.12.2026: what a phone keeps of its chats' files (pwa/kept-files.ts) – two shares with their limits, a little cleaning at a
+// time, a full or silent storage that never stops a file from being shown, and nothing of anybody else's rows touched.
+// Owns: these assertions over a storage in memory, with the grant, the clock and the idle moments in the test's hand.
+// Never: loads from a PC (phone-kept-chat.test.ts), which line names what (file-lines.test.ts), or a WebView.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { memoryIdb } from './memory-idb.ts';
+
+// inside the Android app (before the modules under test read it)
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
+const idb = memoryIdb();
+const store = await import('../../../src/ui/pwa/kept-files.ts');
+const { keepFile, keptFile, holdsFile, filesReady, dropFiles, fileNamed, linesGone, forgetFiles, restartFileStore, rememberRef, rememberCopy, keptFor, keptRef, pictureRoom, TIDY_FILES, UNUSED_MS } = store;
+
+const HOUR = 60 * 60 * 1000;
+const OTHERS = { offline: { v: 5 }, 'take:k1': 'a recording not sent yet', 'draft:c1': 'half a line', 'outbox:1': 'a line on its way', 'picture:p1': 'a face', 'unit:messages/m1': 'a line' };
+const mine = () => [...idb.rows.keys()].filter((key) => key.startsWith('file')).sort();
+const bytesOf = (prefix = '') => mine().filter((key) => key.startsWith(`file:${prefix}`)).map((key) => key.slice(5));
+const picture = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/png' });
+const voice = (size: number) => new Blob([new Uint8Array(size)], { type: 'audio/webm' });
+const ref = (id: string, size = 10) => ({ id, name: `${id}.mp4`, mime: 'video/mp4', size, createdAt: 1 });
+
+/** A phone with an empty store (beside what others keep there). `grant` 4000 gives each share 400 bytes, a single file 100. */
+function phone(grant: number | null = 1e12) {
+  const own = { now: 1_000 * HOUR, grant, jobs: [] as Array<() => void> };
+  const start = () => {
+    own.jobs.length = 0;
+    idb.read.length = 0;
+    idb.wrote.length = 0;
+    restartFileStore({ idle: (job) => { own.jobs.push(job); }, grant: async () => own.grant ?? undefined, now: () => own.now });
+  };
+  /** One idle moment; true when there was something to do. */
+  const idle = async () => { const jobs = own.jobs.splice(0); for (const job of jobs) job(); await rest(); return jobs.length > 0; };
+  idb.fault = undefined;
+  idb.silent = false;
+  idb.rows.clear();
+  for (const [key, value] of Object.entries(OTHERS)) idb.rows.set(key, value);
+  start();
+  return { own, start, idle };
+}
+/** Until everything under way has settled (the storage answers in a few turns). */
+const turn = () => new Promise((done) => setImmediate(done));
+const rest = async () => { for (let i = 0; i < 60; i++) await turn(); };
+const othersStand = () => { for (const [key, value] of Object.entries(OTHERS)) assert.deepEqual(idb.rows.get(key), value, `${key} is untouched`); };
+
+test('a kept file is there at the next start with its kind; a start reads no bytes and a use writes one small row an hour', async () => {
+  const { own, start } = phone();
+  await keepFile('a', new Blob(['hello'], { type: 'image/png' }));
+  start();
+  assert.equal(await filesReady(), true);
+  assert.deepEqual(idb.read, ['file-facts:a'], 'only the small row');
+  const blob = await keptFile('a');
+  assert.deepEqual([blob?.type, await blob?.text()], ['image/png', 'hello']);
+  await rest();
+  assert.deepEqual(idb.wrote, [], 'looked at within the hour: nothing is written');
+  own.now += 2 * HOUR;
+  await keptFile('a');
+  await rest();
+  assert.deepEqual(idb.wrote, ['file-facts:a'], 'the last use is written without the bytes');
+  assert.equal(await keptFile('b'), undefined);
+  othersStand();
+});
+
+test('over its share the files not opened for longest go; voice never pushes a picture out', async () => {
+  const { own, idle } = phone(4_000);
+  await keepFile('p1', picture(100));
+  for (const id of ['v1', 'v2', 'v3', 'v4']) { own.now += HOUR; await keepFile(id, voice(100)); }
+  await idle();
+  assert.deepEqual(bytesOf().sort(), ['p1', 'v1', 'v2', 'v3', 'v4'], 'a full share is not over');
+  own.now += HOUR;
+  await keptFile('v1'); // the oldest one is played again
+  own.now += HOUR;
+  await keepFile('v5', voice(100));
+  await idle();
+  assert.deepEqual(bytesOf().sort(), ['p1', 'v1', 'v3', 'v4', 'v5'], 'v2 was the one not opened for longest');
+  assert.deepEqual(mine().filter((key) => key.endsWith(':v2')), [], 'with its small rows');
+  assert.equal(await pictureRoom(), 300);
+  othersStand();
+});
+
+test('a phone with far too much cleans a few files at each idle moment, never all at once', async () => {
+  const { own, start, idle } = phone(8_000);
+  for (let i = 0; i < 40; i++) { own.now += HOUR; await keepFile(`v${String(i).padStart(2, '0')}`, voice(20)); }
+  own.grant = 4_000; // the storage grants less from now on: 400 bytes over
+  start();
+  await filesReady();
+  await rest();
+  assert.equal(bytesOf().length, 40, 'nothing before the page is idle');
+  const left: number[] = [];
+  while (await idle()) left.push(bytesOf().length);
+  assert.deepEqual(left.slice(0, 3), [40 - TIDY_FILES, 40 - 2 * TIDY_FILES, 20]);
+  assert.equal(bytesOf()[0], 'v20', 'the oldest twenty went');
+});
+
+test('a file above its size is not kept: a quarter of a share, and never more than 32 MB', async () => {
+  phone(4_000);
+  await keepFile('v', voice(101));
+  assert.deepEqual([holdsFile('v'), mine().length], [false, 0]);
+  phone();
+  await keepFile('big', voice(store.KEPT_FILE_MAX + 1));
+  assert.deepEqual([holdsFile('big'), mine().length], [false, 0]);
+  phone(null); // a browser that names no grant
+  await keepFile('v', voice(101));
+  assert.equal(holdsFile('v'), true);
+});
+
+test('what nobody opened for 90 days goes, also with room left', async () => {
+  const { own, start, idle } = phone();
+  await keepFile('old', voice(10));
+  own.now += HOUR;
+  await keepFile('newer', voice(10));
+  own.now += UNUSED_MS;
+  start();
+  await filesReady();
+  await idle();
+  assert.deepEqual(bytesOf(), ['newer']);
+});
+
+test('the disk fills up in the middle of a write: no half file, a little room is made, and the next file is kept', async () => {
+  const { own, idle } = phone();
+  for (const id of ['v1', 'v2', 'v3']) { own.now += HOUR; await keepFile(id, voice(50)); }
+  idb.fault = { name: 'QuotaExceededError', when: (key) => key === 'file-facts:v4' }; // the bytes fit, the row after them does not
+  await keepFile('v4', voice(40));
+  assert.deepEqual([holdsFile('v4'), mine().filter((key) => key.endsWith(':v4'))], [false, []]);
+  assert.equal(await keptFile('v4'), undefined);
+  await idle();
+  assert.deepEqual(bytesOf(), ['v3'], 'twice its size went, the longest not opened first');
+  idb.fault = undefined;
+  await keepFile('v4', voice(40));
+  while (await idle()) { /* until it rests */ }
+  assert.deepEqual(bytesOf().sort(), ['v3', 'v4']);
+
+  // nothing left to make room with: the next file does not pay for it
+  const again = phone();
+  idb.fault = { name: 'QuotaExceededError', when: (key) => key.startsWith('file') };
+  await keepFile('x', voice(80));
+  idb.fault = undefined;
+  await again.idle();
+  await keepFile('y', voice(40));
+  await again.idle();
+  assert.deepEqual(bytesOf(), ['y']);
+  othersStand();
+});
+
+test('the same file twice at once is written once; another file under the same id replaces it', async () => {
+  phone();
+  await Promise.all([keepFile('a', voice(10)), keepFile('a', voice(10)), keepFile('a', voice(10))]);
+  assert.deepEqual(idb.wrote, ['file:a', 'file-facts:a']);
+  await keepFile('a', voice(12));
+  assert.equal((await keptFile('a'))?.size, 12);
+  idb.rows.set('file:a', voice(5)); // the bytes behind the row are not what it says
+  assert.equal(await keptFile('a'), undefined, 'loaded anew');
+  await rest();
+  assert.deepEqual([holdsFile('a'), mine()], [false, []]);
+});
+
+test('storage that never answers: the first ask waits two seconds, the ones after it none', async () => {
+  phone();
+  idb.silent = true;
+  const from = Date.now();
+  assert.equal(await keptFile('a'), undefined);
+  const first = Date.now() - from;
+  assert.ok(first >= 1_900 && first < 6_000, `${first} ms`);
+  const then = Date.now();
+  await keepFile('a', voice(10));
+  assert.equal(await keptFile('a'), undefined);
+  assert.equal(await pictureRoom(), 0);
+  assert.ok(Date.now() - then < 500);
+});
+
+test('5,000 small files: a start reads their small rows only, and a lost chat finds its own', async () => {
+  const { own, start, idle } = phone();
+  for (let i = 0; i < 5_000; i++) {
+    idb.rows.set(`file:${i}`, voice(10));
+    idb.rows.set(`file-facts:${i}`, { bytes: 10, picture: i % 2 === 0, at: own.now - i, lines: { [`m${i}`]: `c${i % 500}` } });
+  }
+  start();
+  const from = Date.now();
+  assert.equal(await filesReady(), true);
+  assert.ok(holdsFile('4999'));
+  assert.deepEqual(idb.read.filter((key) => key.startsWith('file:')), []);
+  await idle();
+  assert.equal(bytesOf().length, 5_000, 'within the shares nothing goes');
+  await linesGone((_line, chat) => chat === 'c7');
+  assert.equal(bytesOf().length, 4_990);
+  assert.ok(Date.now() - from < 5_000, `${Date.now() - from} ms`);
+});
+
+test('a file goes with the last line that names it, also when the line goes at a later start', async () => {
+  const { start } = phone();
+  await keepFile('a', voice(10));
+  await keepFile('b', voice(10));
+  fileNamed('a', [['m1', 'c1'], ['m2', 'c2']]);
+  await rest();
+  start();
+  await linesGone((line) => line === 'm1');
+  await rest();
+  assert.deepEqual(bytesOf().sort(), ['a', 'b'], 'another chat still shows it');
+  start();
+  await linesGone((_line, chat) => chat === 'c2');
+  assert.deepEqual([bytesOf(), holdsFile('a')], [['b'], false], 'b was never named by a line: only its age or its PC takes it');
+});
+
+test('a video’s light copy opens under the video’s name and goes with the video’s line', async () => {
+  const { start } = phone();
+  rememberRef(ref('video', 90));
+  rememberCopy('light', 'video');
+  await keepFile('light', new Blob([new Uint8Array(20)], { type: 'video/mp4' }));
+  fileNamed('light', [['m1', 'c1']]);
+  await rest();
+  start();
+  assert.deepEqual(await keptRef('video'), ref('video', 90));
+  assert.deepEqual([keptFor('video'), store.namedAs('light')], [['light'], 'video']);
+  await linesGone((_line, _chat, file) => file === 'video');
+  assert.deepEqual(mine(), []);
+});
+
+test('a removed device keeps none of them, also not one on its way to the disk', async () => {
+  phone();
+  await keepFile('a', voice(10));
+  const under = keepFile('b', voice(10));
+  await turn();
+  await forgetFiles();
+  await under;
+  await rest();
+  assert.deepEqual([mine(), holdsFile('a'), await keptFile('b')], [[], false, undefined]);
+  othersStand();
+});
+
+test('a file dropped while it is written does not come back', async () => {
+  phone();
+  const under = keepFile('a', voice(10));
+  await turn();
+  assert.equal(holdsFile('a'), true, 'on its way');
+  await dropFiles(['a']);
+  await under;
+  await rest();
+  assert.deepEqual([mine(), holdsFile('a')], [[], false]);
+});

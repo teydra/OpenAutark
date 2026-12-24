@@ -24,6 +24,9 @@ import { can } from '../lib/session.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
+import { ON_PC, useAway } from '../pwa/away.ts';
+import { rememberCopy } from '../pwa/kept-files.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 import { mediaFacts } from './media-facts.ts';
 import { saveLimit } from './media-save.ts';
 import { SaveButton, saveLabel } from './SaveButton.tsx';
@@ -56,6 +59,8 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   const resumeAt = useRef<number | null>(null);
   const playhead = useMemo(() => signal(0), []);
   const [broken, setBroken] = useState<string | null>(null); // the stream the player could not play
+  const away = useAway();
+  const solo = useRef(false);
   useEffect(() => { setPicked(props.fileId ?? null); }, [props.fileId]);
   useEffect(() => {
     let alive = true;
@@ -97,8 +102,15 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
 
   const playId = clip ? playbackId(clip) : undefined; // 17.11.2026: the light preview copy when there is one
   const url = playId ? streamUrl(playId) : null;
+  useEffect(() => { if (clip && playId) rememberCopy(playId, clip.fileId); }, [clip?.fileId, playId]);
+  // 24.12.2026: a phone without its connection cannot ask for the chat's videos. The one that was tapped plays from the phone,
+  // or its line says where it is; it stays the same player when the connection is back.
+  if (!clip && onPhoneLink() && (away || failed)) solo.current = true;
+  const alone = solo.current && (!clip || clip.fileId === props.fileId) ? props.fileId : undefined;
   let stage;
-  if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
+  if (alone) stage = <MediaPlayer key={alone} src={alone} fileId={alone} kind="video" />;
+  else if (!clip && away && onPhoneLink()) stage = <p class="pane-note">{ON_PC}</p>;
+  else if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
   else if (url && url === broken) stage = <CantShow kind="video" save={false} />;
   else if (url) {
     const track = (event: Event) => { playhead.value = (event.currentTarget as HTMLVideoElement).currentTime * 1000; };

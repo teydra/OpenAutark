@@ -21,7 +21,7 @@
 // chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
 // 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
-// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files (profile pictures: kept-pictures.ts), who works
+// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files (profile pictures: kept-pictures.ts; a phone's chat files: kept-files.ts), who works
 // (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
 // the copy itself, or runs in the desktop window (its runtime is local).
 
@@ -46,7 +46,10 @@ import { heldTasks, replaceTasks, taskRows } from '../lib/task-map.ts';
 import { heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
 import { readLocal, readsLocal } from '../lib/local-store.ts';
 import { localPage, type LocalPage } from './local-page.ts';
+import { watchFileLines } from './file-lines.ts';
+import { forgetFiles } from './kept-files.ts';
 import { forgetPictures } from './kept-pictures.ts';
+import { onPhoneLink } from './phone-link.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
@@ -189,7 +192,8 @@ export const idbCopyStore: CopyStore = {
   writeApp: (copy) => idbSet(APP_KEY, copy),
   writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
+  // Side by side: one that fails leaves nothing of the others.
+  forget: async () => { await Promise.all([idbDelete(APP_KEY), idbSweep(CHAT_PREFIX, () => true), forgetPictures(), forgetFiles()]); },
 };
 
 /**
@@ -199,6 +203,7 @@ export const idbCopyStore: CopyStore = {
 export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
   if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
     readLocal();
+    if (onPhoneLink()) watchFileLines(phone); // before the page takes a change itself: a deletion is looked up in the lists as they were
     const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
     void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
     return { app: app ? applyCopy(app) : false, chats };

@@ -3,12 +3,13 @@
 // cannot decode the file), the played part darker, and the time. A tap or drag on the bars seeks there; the bars are a
 // slider for the keyboard too (arrows ±5 s, Home, End). One voice message plays at a time. The <audio> underneath has no
 // controls of its own and takes the same guard as every player (lib/media-stream.ts playerGuard). Other recordings
-// (meetings, files) keep the plain player (Attachments.tsx AudioPlayer).
+// (meetings, files) keep the plain player (Attachments.tsx AudioPlayer). 24.12.2026: in a phone app the player stands there
+// before its file does (`ask`, PhoneFiles.tsx): the first tap asks for it, and it plays once it is here.
 // Owns: this player's markup, its playback state and seeking. Never: the levels (voice-peaks.ts) or the file's URL.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { IconButton } from '../lib/ui.tsx';
+import { IconButton, Spinner } from '../lib/ui.tsx';
 import { playerGuard } from '../lib/media-stream.ts';
 import { PEAK_BARS, clock, keySeek, loadPeaks, seekShare } from './voice-peaks.ts';
 
@@ -18,13 +19,18 @@ const EVEN = new Array<number>(PEAK_BARS).fill(0.3);
 const PITCH = 3;
 const HEIGHT = 24;
 
-export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?: Blob }) {
-  const { attachment, url, bytes } = props;
+/** A recording that is not here yet: how to get it, whether it is on its way, why it does not come, and its size where no length is known. */
+export interface AskForSound { load(): void; busy: boolean; why?: string; size: string }
+
+export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes?: Blob; length?: number; ask?: AskForSound }) {
+  const { attachment, url, bytes, ask } = props;
   const audio = useRef<HTMLAudioElement>(null);
   const [levels, setLevels] = useState<number[] | null>(null);
   const [on, setOn] = useState(false);
   const [at, setAt] = useState(0);
-  const [length, setLength] = useState((attachment.durationMs ?? 0) / 1000); // the player's own measure replaces it
+  const [measured, setLength] = useState(0);
+  const length = measured || (props.length ?? attachment.durationMs ?? 0) / 1000; // the player's own measure replaces what was named
+  const wanted = useRef(false); // tapped before the file was here
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -48,15 +54,25 @@ export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?
     if (el.duration === Infinity) { el.currentTime = 1e9; return; }
     if (Number.isFinite(el.duration)) setLength(el.duration);
   };
-  const toggle = () => {
-    const el = audio.current;
-    if (!el) return;
-    if (!el.paused) { el.pause(); return; }
+  const play = (el: HTMLAudioElement) => {
     if (current && current !== el) current.pause();
     current = el;
     if (length && el.currentTime >= length - 0.05) el.currentTime = 0;
     void el.play().catch(() => setOn(false));
   };
+  const toggle = () => {
+    const el = audio.current;
+    if (!el) return;
+    if (!url && ask) { wanted.current = true; el.load(); ask.load(); return; } // load() inside the tap: an iPhone then lets this player sound later
+    if (!el.paused) { el.pause(); return; }
+    play(el);
+  };
+  useEffect(() => { if (ask?.why) wanted.current = false; }, [ask?.why]); // what comes minutes later does not start to sound by itself
+  useEffect(() => {
+    if (!url || !wanted.current) return;
+    wanted.current = false;
+    if (audio.current) play(audio.current);
+  }, [url]);
   const seekTo = (seconds: number) => {
     const el = audio.current;
     if (!el || !(length > 0)) return;
@@ -72,8 +88,10 @@ export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?
   const bars = levels ?? EVEN;
   return (
     <div class={`voice-player${on ? ' is-playing' : ''}`}>
-      <IconButton icon={on ? 'pause' : 'play'} label={on ? 'Pause voice message' : 'Play voice message'} class="voice-player-toggle" onClick={toggle} />
-      <div class="voice-player-bars" role="slider" tabIndex={0} aria-label="Position in the voice message"
+      {!url && ask?.busy
+        ? <span class="icon-button voice-player-toggle"><Spinner size={14} label="Loading voice message" /></span>
+        : <IconButton icon={on ? 'pause' : 'play'} label={on ? 'Pause voice message' : 'Play voice message'} class="voice-player-toggle" onClick={toggle} />}
+      {!url && ask?.why ? <span class="voice-player-why" role="status">{ask.why}</span> : <div class="voice-player-bars" role="slider" tabIndex={0} aria-label="Position in the voice message"
         aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(at)} aria-valuetext={`${clock(at)} of ${clock(length)}`}
         onPointerDown={(event) => { dragging.current = true; (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId); seekAt(event); }}
         onPointerMove={(event) => { if (dragging.current) seekAt(event); }}
@@ -90,9 +108,9 @@ export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?
             return <rect key={index} class={(index + 0.5) / bars.length <= share ? 'played' : undefined} x={index * PITCH} y={(HEIGHT - tall) / 2} width={PITCH - 1} height={tall} rx={1} />;
           })}
         </svg>
-      </div>
-      <span class="voice-player-time tabular">{clock(on || at > 0 ? at : length)}</span>
-      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" {...playerGuard(url)}
+      </div>}
+      <span class="voice-player-time tabular">{ask && !url && !length ? ask.size : clock(on || at > 0 ? at : length)}</span>
+      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" {...playerGuard(url ?? null)}
         onLoadedMetadata={(event) => known(event.currentTarget)}
         onDurationChange={(event) => { const el = event.currentTarget; if (Number.isFinite(el.duration)) { setLength(el.duration); if (el.currentTime >= 1e8) el.currentTime = 0; } }}
         onPlay={() => setOn(true)} onPause={() => setOn(false)}
