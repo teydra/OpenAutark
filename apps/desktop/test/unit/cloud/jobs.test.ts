@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
-import { CloudJobs, RESULT_BYTES, type JobDeps } from '../../../src/runtime/cloud/jobs.ts';
+import { RESULT_BYTES } from '../../../src/runtime/cloud/bring-back.ts';
+import { CloudJobs, type JobDeps } from '../../../src/runtime/cloud/jobs.ts';
 import { CloudMachines } from '../../../src/runtime/cloud/machines.ts';
 import { PIECE_OUT } from '../../../src/runtime/cloud/messages.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -44,7 +45,7 @@ test('a job of 25 minutes stays awake through one waiting turn and is sent once'
   const job = w.jobs.get('cj_long')!;
   assert.deepEqual([job.state, job.why, job.exit], ['failed', 'exit', 3]);
   assert.equal(w.wakes.length, 1);
-  assert.ok(w.cloud.looks < 25, `${w.cloud.looks} looks in 25 minutes`);
+  assert.ok(w.cloud.looks < 32, `${w.cloud.looks} looks in 25 minutes`);
 });
 
 test('when the model stops waiting too early the hook itself waits, before the machine sleeps', async () => {

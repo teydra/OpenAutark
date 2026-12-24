@@ -334,7 +334,7 @@ test('an order taken back for another name: its words and its reason are not kep
     ['Hey Opa', 'Hey Opa ruft Thomas an. Es geht um das Angebot für die neue Küche. Nein, warte, Hanna.', 'Hey Opa ruft Thomas an. ', 'Es geht um das Angebot für die neue Küche. ', 'Nein, ', 'warte, ', 'Hanna.'],
     ['Hey, all,', 'Hey, all, I called Thomas. It is about the offer for the new kitchen. No, wait, Hanna.', 'I called Thomas. ', 'It is about the offer for the new kitchen. ', ...correction],
   ]) for (const called of [name, 'Hey', '']) for (const way of ['called', 'doubt']) {
-    const heard: Model = async (ask) => ({ ...await says('call', 'Hanna', { back: taken(...pieces) })(ask), called, meant: 'yes' });
+    const heard: Model = async (ask) => ({ ...(await says('call', 'Hanna', { back: taken(...pieces) })(ask))!, called, meant: 'yes' });
     const { meant, ...said } = await read({ words, places: true, [way]: true }, heard);
     assert.deepEqual(said, { kind: 'call', ...hanna }, `${way}, ${JSON.stringify(called)}: ${words}`);
   }

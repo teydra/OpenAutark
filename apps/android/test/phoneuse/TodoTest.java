@@ -190,7 +190,8 @@ public final class TodoTest {
         check(dictation.contains("TAKE_MAX_MS = 4 * 60 * 60_000") && note.contains("TAKE_MAX_MS = 4 * 60 * 60_000") && !note.contains("getCacheDir"));
         check(note.contains("sound.fresh()") && note.contains("BubbleSound.PART_MS"));
         // every way a take ends without its words leaves it on the disk; only Forget cancels
-        check(part(button, "private void dropDictation() {", "\n    }\n").contains("dictation.leave(recover)"));
+        check(part(button, "private void dropDictation() {", "\n    }\n").contains("Runnable left = waits ? () -> { recoverTakes(); oneMoreLater(); } : recover;")
+                && part(button, "private void dropDictation() {", "\n    }\n").contains("dictation.leave(left)")); // the locked phone's waits for the PC (8.1.28)
         String drop = part(button, "private void dropHold() {", "\n    }\n");
         check(drop.contains("holdTake.leave(recover)") && drop.contains("holdEnded.leave(recover)"));
         check(button.split("\\.cancel\\(\\)", -1).length > 1 && !part(button, "void close() {", "\n    }\n").contains("take.cancel"));
@@ -433,7 +434,8 @@ public final class TodoTest {
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        check(button.contains("if (next != Look.PANEL) {\n            endTyping();\n            BubbleTyping.end(host);"));
+        // A panel that goes takes its typing with it, and is no longer the one the spoken words opened (wakePanel).
+        check(button.contains("if (next != Look.PANEL) {\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));

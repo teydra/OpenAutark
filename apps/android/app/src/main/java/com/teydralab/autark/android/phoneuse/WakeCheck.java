@@ -13,7 +13,9 @@
 // A hearing that knows no Autark also writes words for it that no distance of sounds tells from a sentence ("Hey Ottawa, was hat
 // Anna geschrieben?"): about one real call in five was thrown away. Such a text, when it sounds near the words (WakeWord.near), is
 // shown to the small model on the PC (holds, calls.said `unsure`), and only its yes keeps the take. A text that holds the words
-// never waits for it. No PC, one from before the question, and no answer in NAME_MS are a no, as it was without it (23.12.2026).
+// never waits for it. One from before the question and no answer in NAME_MS are a no, as it was without it (23.12.2026). No PC in
+// reach says neither: the take goes on unchecked, as when nobody could hear it, and a later text asks again (review of 24.12.2026:
+// "Hey Ottawa, call Thomas", said without internet and heard by the phone's own login, was thrown away).
 // And often the hearing makes ordinary words of the name or leaves it out, because the sentence behind it wins: "Hey Autark,
 // would you fancy …" comes back as "Hey, would you fancy …" (18 of 40 lost calls in the emulator were not even near). Heard
 // alone, the name's own second and a half often comes out right: 26 of those 40 came back, and of 60 other calls the net had
@@ -56,8 +58,8 @@ final class WakeCheck {
     /** So much of the text goes there: the start says it, and the rest may be the room's talk. */
     static final int NAME_CHARS = 200;
 
-    /** The PC's model: whether this text begins with the words, written down wrong. Worker thread; no answer is false. */
-    interface Near { boolean named(String text) throws Exception; }
+    /** The PC's model: whether this text begins with the words, written down wrong. Worker thread; no answer is false, null: no PC is in reach. */
+    interface Near { Boolean named(String text) throws Exception; }
 
     /** Gets the check's answer (words), on the worker. */
     interface Said { void answer(Boolean words); }
@@ -144,17 +146,19 @@ final class WakeCheck {
     }
 
     /** A worker thread: whether this text of the take holds the words. When it does not, the name alone is heard, and the PC is
-     *  asked only when that did not hold them either and the text is near. */
-    boolean holds(String text) throws InterruptedException {
+     *  asked only when that did not hold them either and the text is near. null: near, and no PC is there to say it. */
+    Boolean holds(String text) throws InterruptedException {
         if (WakeWord.heard(text)) { TestLink.log("kept by its text"); return true; }
         if (alone(false)) return true;
         if (asked || !WakeWord.near(text)) return false;
         asked = true;
-        try { bent = near.named(text); }
+        Boolean named;
+        try { named = near.named(text); }
         catch (InterruptedException stop) { throw stop; }
-        catch (Exception none) { bent = false; } // no PC, too late, or one from before the question: as good as a no
-        if (bent) TestLink.log("kept by the small model");
-        return bent;
+        catch (Exception none) { named = false; } // too late, or a PC from before the question: as good as a no
+        if (named == null) { asked = false; return null; } // nobody was asked
+        if (named) TestLink.log("kept by the small model");
+        return bent = named;
     }
 
     /** The PC judged the whole take: it is for Autark. What stands in the name's place goes as after near's yes. */
@@ -212,7 +216,7 @@ final class WakeCheck {
     /** The microphone's thread: whether a take from the words ends now – quiet, and no answer of its check out. */
     boolean ends(long now, long began, long spokeAt) { return !asking && quiet(now, began, spokeAt); }
 
-    /** A worker thread: whether the first seconds hold the words; null when nobody could hear them now. Without any voice in
+    /** A worker thread: whether the first seconds hold the words; null when nobody could hear them now, or say it (holds). Without any voice in
      *  them they hold none – the take's own pieces would go to nobody either (SpokenAudio.voicedSpan). */
     Boolean words(short[] first, HeldAudio.Hearer hearer) throws InterruptedException {
         int[] voiced = SpokenAudio.voicedSpan(first, 0, first.length);
