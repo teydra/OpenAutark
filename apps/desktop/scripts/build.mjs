@@ -68,7 +68,11 @@ const calendarRuntime = {
 };
 
 const targets = {
-  main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
+  // loader.css beside it: the floating button's page is no part of the UI's stylesheet and shows the same loader (main/float-bar-page.ts).
+  main: async () => {
+    await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
+    await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
+  },
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
   preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
