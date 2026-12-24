@@ -3788,7 +3788,8 @@ final class TodoButton {
         long now = SystemClock.elapsedRealtime();
         boolean opening = wake != null && !wake.sounds() && !wake.mute(); // it gives sound soon, turns mute or is lost
         boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN;
-        boolean hold = wakePace.holds(now, reached, opening || state == WakeWhen.BUSY) && would; // from a take's microphone to the listener's no other one is open
+        boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now); // from a take's microphone to the listener's no other one is open, nor from a lost one to its next try
+        boolean hold = wakePace.holds(now, reached, gap) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
         boolean naps = doze.follow(wake, on && state.may(), !dark);
         long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), doze.due()));
@@ -3822,9 +3823,10 @@ final class TodoButton {
         return !watchingLock || power == null || power.isInteractive();
     }
 
-    /** The dark, locked phone listens and nothing of Autark is under way: it may nap (WakeDoze). */
+    /** The dark, locked phone listens and nothing of Autark is under way: it may nap (WakeDoze). Words kept without a PC that are being heard now (hearLater) need the
+     *  processor all along, and a nap would leave them a second in five. */
     private boolean wakeIdle() {
-        if (closed || wake == null || wakeTake || inUse() || !locked() || service.agentHolds() || !Hotword.locked(service) || micBusy()) return false;
+        if (closed || wake == null || wakeTake || laterRuns || inUse() || !locked() || service.agentHolds() || !Hotword.locked(service) || micBusy()) return false;
         AudioManager audio = service.getSystemService(AudioManager.class);
         return wake.sounds() && !micWatch.others() && (audio == null || audio.getMode() == AudioManager.MODE_NORMAL);
     }
@@ -3862,8 +3864,8 @@ final class TodoButton {
      *  turn's microphone and the call's, when nothing else holds it. By its time limit it ends by itself. An open microphone keeps the
      *  processor on anyway (Android's audio server holds "AudioIn" for it, RecordThread in audioflinger/Threads.cpp), so this one costs
      *  nothing beside it – it is there for the moments without one: a microphone that opens, is opened anew or is tried again later,
-     *  and a PC that went for a moment. With the PC away for long it is there for the first of them alone: while a take runs and until
-     *  the listener's microphone gives sound again (WakePace.holds). */
+     *  and a PC that went for a moment. With the PC away for long it is there while a take runs, until the listener's microphone gives
+     *  sound again, and through the two short pauses after a lost one (WakePace.holds, soon). */
     private void stayAwake(long limit) {
         if (wakeAwake == null) {
             PowerManager power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
