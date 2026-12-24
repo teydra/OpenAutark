@@ -38,6 +38,18 @@ export class Person {
     }
   }
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
+  /** A row the app asked Android's settings to open at. Now and then they open at the top of their list instead: a person scrolls to it then. */
+  async tapsRow(what) {
+    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const row = async () => (await this.nodes()).find((node) => says(node, what));
+    let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
+    for (; !there && swipes < 20; swipes += 1) { // slowly, so that the list stands where the finger left it
+      await mine(`input swipe ${width >> 1} ${Math.round(height * 0.75)} ${width >> 1} ${Math.round(height * 0.35)} 900`); await sleep(700);
+      there = await row();
+    }
+    if (swipes && there) this.fact(`Android's settings opened at the top of their list; ${what} came after ${swipes} swipes`);
+    await this.taps(what, 3000);
+  }
   /** The app in front of the person, by Android's own word. */
   async front() { return /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(await mine('dumpsys activity activities'))?.[1] ?? 'none'; }
   /** The display that app is on, by Android's own list; undefined: on none. */
@@ -103,7 +115,7 @@ export class Person {
     await this.taps(/^Turn on$/); await sleep(2500); await finger();
     await this.sees(/^Turn off$/, 15_000);
     await this.taps(/^Open Wireless debugging$/); await sleep(2500);
-    await this.taps(/^Wireless debugging$/); await sleep(2000);
+    await this.tapsRow(/^Wireless debugging$/); await sleep(2000);
     const wireless = async () => await mine('settings get global adb_wifi_enabled') === '1';
     if (!await wireless()) { await this.taps(/^(Use wireless debugging|Off)$/); await sleep(2000); }
     for (let asks = 0; asks < 3 && !await wireless(); asks += 1) { // Android asks about this Wi-Fi
