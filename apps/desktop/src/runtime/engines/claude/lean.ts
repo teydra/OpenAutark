@@ -27,6 +27,7 @@
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
 import type { Effort } from '../../../shared/model/providers.ts';
+import type { Executable } from '../../accounts/executables.ts';
 import { HUB_SERVER } from '../shared.ts';
 import { USER_SETTINGS_ONLY } from './status.ts';
 import { cliModel } from './models.ts';
@@ -97,14 +98,23 @@ export const FIRST_HELP_MS = 15_000;
  * The flags that depend on the installed Claude Code; whether it takes AGENT_ARGS its `--help` says, read once per version (a turn's
  * system/init names it). A first turn without the flag grew to about 470k tokens (23.12.2026), so an agent turn waits for the look
  * (first); once a look failed or took too long none waits again, and the next named version is looked at beside the turns.
- * An answer belongs to the CLI it was asked of: another version is asked itself, and the engine takes a new CliFlags when Claude
- * Code changed, so what the old one still answers counts for nothing. Not known is no flag.
+ * They belong to one program (of), so another one's answer never counts for it; one replaced at the same path starts anew when the
+ * engine hears of it (cliChanged). Not known is no flag.
  */
 export class CliFlags {
   private version = ''; // none named yet
   private readonly takes = new Map<string, boolean>(); // by version
   private readonly looks = new Map<string, Promise<void>>(); // running or answered
   private patient = true;
+  private readonly program: string;
+
+  private constructor(program: string) { this.program = program; }
+
+  /** The flags of the program at `exe`: `now` when they are that one's, else new ones. */
+  static of(exe: Executable, now: CliFlags | undefined): CliFlags {
+    const program = JSON.stringify([exe.path, exe.command, ...exe.prefixArgs]);
+    return now?.program === program ? now : new CliFlags(program);
+  }
 
   /** The flags an agent turn starts with now; summarized thinking so reasoning can be shown. */
   args(): readonly string[] {
@@ -144,15 +154,6 @@ export class CliFlags {
     });
     this.looks.set(version, look);
     return look;
-  }
-}
-
-/** The program a turn starts and the CliFlags that belong to it: changed while it was looked up, it is looked up again, so no answer meets the other one's program. */
-export async function cliWithFlags<T>(flags: () => CliFlags, find: () => Promise<T>): Promise<{ cli: CliFlags; exe: T }> {
-  for (;;) {
-    const cli = flags();
-    const exe = await find();
-    if (cli === flags()) return { cli, exe };
   }
 }
 

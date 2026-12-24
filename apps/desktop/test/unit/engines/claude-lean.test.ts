@@ -194,27 +194,8 @@ test('claude lean: a resumed turn refused for its flag runs once more at once, a
   assert.equal(flag(h.cli.of('turn')[2].args, '--resume'), session!.ref);
 });
 
-test('claude lean: a turn that found the old Claude Code just before the change answers nothing for the new one', async () => {
-  const script: ClaudeScript = { ...OLDER };
-  const h = claudeSetup(script);
-  const { mkdir } = h.files;
-  let go = () => {};
-  let held = false;
-  h.files.mkdir = () => { held = true; return new Promise<void>((resolve) => { go = resolve; }); };
-  const old = h.engine.run(input({ mcp: HUB }).input);
-  await until(() => held);
-  h.files.mkdir = mkdir;
-  await h.engine.cliChanged();
-  go();
-  assert.equal((await old).stop, 'done');
-  await tick(); await tick();
-  Object.assign(script, { version: '2.1.356', help: COMPACTS, refuse: undefined });
-  await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
-  assert.deepEqual(h.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [undefined, LIMIT]);
-});
-
 for (const found of ['old', 'new'] as const) {
-  test(`claude lean: Claude Code changed while a turn looked it up, and the lookup answers with the ${found} one – the turn runs the new one with the new one's own flags`, async () => {
+  test(`claude lean: Claude Code changed while a turn looked it up, and the lookup answers with the ${found} one – the turn asks the program it starts, and the next turn runs the new one`, async () => {
     const script: ClaudeScript = { ...OLDER };
     const h = claudeSetup(script);
     const { deps } = h.engine as unknown as { deps: { finder: { find(id: string): Promise<{ command: string; path: string; prefixArgs: string[] } | null> } } };
@@ -234,11 +215,52 @@ for (const found of ['old', 'new'] as const) {
     answer(found === 'old' ? old : fresh);
     assert.equal((await crossing).stop, 'done');
     const turn = h.cli.of('turn').at(-1)!;
-    assert.equal(turn.command, '/updated/claude');
+    assert.equal(turn.command, found === 'old' ? old.command : '/updated/claude');
+    assert.equal(h.cli.of('help').at(-1)!.command, turn.command);
     assert.equal(flag(turn.args, '--autocompact'), LIMIT);
     assert.equal(h.cli.of('turn').length, 2, 'started once');
+    await h.engine.run(input({ runId: 'run_3', mcp: HUB }).input);
+    assert.equal(h.cli.of('turn').at(-1)!.command, '/updated/claude');
+    assert.equal(flag(h.cli.of('turn').at(-1)!.args, '--autocompact'), LIMIT);
   });
 }
+
+for (const where of ['another path', 'the same shim']) {
+  test(`claude lean: the lookup finds the updated Claude Code (${where}) before the update is noticed – the turn asks the new one, not the old one's answer`, async () => {
+    const script: ClaudeScript = { ...OLDER };
+    const h = claudeSetup(script);
+    const { deps } = h.engine as unknown as { deps: { finder: { find(id: string): Promise<{ command: string; path: string; prefixArgs: string[] } | null> } } };
+    await h.engine.run(input({ mcp: HUB }).input);
+    await until(() => h.cli.of('help').length > 1);
+    await tick(); await tick(); // the old one is known not to take the flag
+    const fresh = { ...(await deps.finder.find('claude'))!, command: '/updated/claude', ...(where === 'another path' ? { path: '/updated/claude' } : {}) };
+    Object.assign(script, { version: '2.1.356', help: COMPACTS, refuse: undefined });
+    deps.finder = { find: async () => fresh };
+    assert.equal((await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input)).stop, 'done');
+    const turn = h.cli.of('turn').at(-1)!;
+    assert.equal(turn.command, '/updated/claude');
+    assert.equal(flag(turn.args, '--autocompact'), LIMIT);
+  });
+}
+
+test('claude lean: Claude Code replaced at its own path while a turn prepares its folder – the turn starts with the new one\'s flags', async () => {
+  const script: ClaudeScript = { ...OLDER };
+  const h = claudeSetup(script);
+  await h.engine.run(input({ mcp: HUB }).input);
+  await until(() => h.cli.of('help').length > 1);
+  await tick(); await tick();
+  const { mkdir } = h.files;
+  let release: (() => void) | undefined;
+  h.files.mkdir = () => new Promise<void>((resolve) => { release = resolve; });
+  const crossing = h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  await until(() => release !== undefined);
+  Object.assign(script, { version: '2.1.356', help: COMPACTS, refuse: undefined });
+  await h.engine.cliChanged();
+  h.files.mkdir = mkdir;
+  release!();
+  assert.equal((await crossing).stop, 'done');
+  assert.equal(flag(h.cli.of('turn').at(-1)!.args, '--autocompact'), LIMIT);
+});
 
 test('claude lean: a Stop during the look leaves no file and no mark on the session, so a resumed one stays warm', async () => {
   const marks: string[] = [];
@@ -271,7 +293,7 @@ test('claude lean: a Stop during the look leaves no file and no mark on the sess
 
 test('claude lean: the wait for the first look has an end of its own, also when the help never settles; no later turn waits again, and a late answer still counts', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const flags = new CliFlags();
+  const flags = CliFlags.of({ command: 'claude', path: 'claude', prefixArgs: [] }, undefined);
   let answer = (_text: string) => {};
   let looks = 0;
   const help = () => { looks++; return new Promise<string>((resolve) => { answer = resolve; }); };
