@@ -90,6 +90,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
     private LiveMic.Recorder open() {
         // The check stands here (not only in allowed()) so lint sees it before AudioRecord is built.
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
+        if (new java.io.File(context.getFilesDir(), "nomic").exists()) { Log.i("autark", "TestMic: refused"); return null; } // THROWAWAY
         int min = AudioRecord.getMinBufferSize(SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord record = null;
         try {

@@ -1,5 +1,5 @@
 # THROWAWAY: lets a locked emulator lie still until "Hey Autark" naps, and writes down what the phone itself says about it.
-# nap.py <A|B1|B2|C1|C2> <voice folder> <out>. Sound goes into the host's null sink 'room';
+# nap.py <A|B1|B2|C1|C2|D1|D2> <voice folder> <out>. Sound goes into the host's null sink 'room';
 # bridge.py carries the room to the phone's microphone.
 import calendar, json, os, re, subprocess, sys, threading, time
 import numpy as np
@@ -649,6 +649,184 @@ def offsets(still, wanted, first):
     note('hours still rare: ' + str(set((hours() or '').split(','))))
 
 
+# ---------------------------------------------------------------- 30309f8998: a microphone lost in a nap, and words kept without the PC
+def held(name, path, since, until, what='autark:hotword'):
+    """From Android's own list, about twice a second: the stretches in which the app held `what`."""
+    rows, current = [], None
+    for line in open(path, errors='replace'):
+        line = line.strip()
+        if line[:2] == 'S ':
+            current = [float(line[2:]), False]
+        elif current and line[:2] == 'M ':
+            rows.append(current); current = None
+        elif current and what in line:
+            current[1] = True
+    rows = [r for r in rows if since <= r[0] <= until]
+    runs = []
+    for at, has in rows:
+        if runs and runs[-1][0] == has:
+            runs[-1][2] = at
+        else:
+            runs.append([has, at, at])
+    facts = dict(samples=len(rows), with_it=sum(r[1] for r in rows), longest_gap=round(max([b[0] - a[0] for a, b in zip(rows, rows[1:])] or [0]), 2),
+                 runs=[[('held' if r[0] else 'not held'), round(r[1] - since, 1), round(r[2] - since, 1)] for r in runs][:20])
+    note(f'{name}: {what} ' + json.dumps(facts))
+    return facts
+
+
+def slept():
+    """How often the emulator's processor really slept so far (success, fail), and its uptime."""
+    return ' '.join(sh('cat /sys/power/suspend_stats/success /sys/power/suspend_stats/fail; cat /proc/uptime').split())
+
+
+def lost_microphone():
+    """No PC all the time. The microphone cannot be had (the throwaway flag in Mic.open) for two, then for three openings in a row."""
+    control([0, 1, 2])
+    out = []
+    keep(lost=out)
+    for count in (2, 3):
+        begin = rested(f'nap before {count} losses', renewed())
+        if not begin:
+            return
+        path = f'{OUT}/samples{count}.txt'
+        row = dict(losses=count, slept_before=slept())
+        with open(path, 'w') as file:
+            sampler = subprocess.Popen(['adb', 'shell', 'sh /data/local/tmp/s.sh'], stdout=file)
+            while now() < begin + 32:
+                time.sleep(0.2)
+            look, period = next_look()
+            time.sleep(max(0, look + 2.5 - now()))
+            at = now()
+            sh(f'run-as {PKG} touch files/nomic')
+            note('no microphone from now on: ' + sh(f'run-as {PKG} ls files/nomic').strip())
+            line, end = r'the microphone .*(again in|opened anew, if)', time.time() + 150
+            while len(logged(line, at)) < count and time.time() < end:
+                time.sleep(0.1)
+            losses = logged(line, at)
+            row['lines'] = [[round(a - at, 2), t] for a, t in losses]
+            note(f'losses {row["lines"]}')
+            if len(losses) < count:
+                note('too few losses'); note('\n'.join(ours(at)))
+            first, last = (losses[0][0], losses[-1][0]) if losses else (at, now())
+            while now() < last + (8 if count == 2 else 45):
+                time.sleep(0.2)
+            state(f'after loss {len(losses)}')
+            sh(f'run-as {PKG} rm files/nomic')
+            note('the microphone can be had again: ' + ' '.join(sh(f'run-as {PKG} ls files').split()))
+            back = reopened(last + 0.5, 90 if count == 2 else 340)
+            listens = wait('Hey Autark: listening', last, 10)
+            time.sleep(6); poll()
+            sampler.terminate(); sh('pkill -f s.sh')
+        row.update(open_after_first_loss=back and round(back - first, 2), open_after_last_loss=back and round(back - last, 2),
+                   says=listens and [round(listens[0] - first, 2), listens[1]], slept_after=slept())
+        row['nap'] = held('in the nap before it', path, begin + 3, at)
+        row['pauses'] = held('from the first loss to the open microphone', path, first + 0.3, back or now())
+        out.append(row); keep(lost=out)
+        note(json.dumps(row)); note('\n'.join(ours(at)))
+        row['heard_after'] = bool(said('after the microphone came back', words((SURE or [2])[0])[0])[2])
+        keep(lost=out)
+
+
+CALLS = []
+
+
+def pc():
+    """Stands for the PC from now on (TestLink): takes a recording, says what was spoken, refuses the rest."""
+    import socket
+
+    def talk(one):
+        one.sendall(b'{}\n')
+        for line in one.makefile('r', encoding='utf-8'):
+            ask = json.loads(line)
+            method = ask['method']
+            CALLS.append((now(), method, json.dumps(ask.get('params'))))
+            if method == 'files.upload':
+                answer = dict(result=dict(file=dict(id=f'file_{len(CALLS)}')))
+            elif method == 'voice.transcribe':
+                answer = dict(result=dict(text='Hey Autark, please write down that the milk is empty.'))
+            else:
+                answer = dict(error='not here')
+            one.sendall((json.dumps(dict(id=ask['id'], **answer)) + '\n').encode())
+
+    server = socket.socket()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(('0.0.0.0', 8123))
+    server.listen(5)
+
+    def door():
+        while True:
+            one, _ = server.accept()
+            threading.Thread(target=talk, args=(one,), daemon=True).start()
+
+    threading.Thread(target=door, daemon=True).start()
+
+
+def sentence(take):
+    how = SynthesisConfig(speaker_id=SPEAKERS[take % 5], length_scale=1.1, noise_scale=0.55, noise_w_scale=0.6)
+    name = np.fromfile(words(take)[0], '<i2').astype(float)
+    rest = np.concatenate([p.audio_float_array for p in voice.synthesize('Please write down that the milk is empty.', how)])
+    rest = resample_poly(rest, RATE, voice.config.sample_rate)
+    level = np.sqrt(np.mean(rest[np.abs(rest) > 0.02] ** 2))
+    return clip(f'sentence{take}', np.concatenate([name, np.zeros(int(0.12 * RATE)), rest * (2600 / level)]))
+
+
+def files():
+    return ' '.join(sh(f"run-as {PKG} find files -name '*.wav' -o -name '*.txt'").split())
+
+
+def kept_words():
+    """A sentence said without the PC, the phone naps, the PC comes back."""
+    time.sleep(45)
+    out = {}
+    keep(kept=out)
+    for take in (0, 2, 1, 3, 4):
+        path = sentence(take)
+        began, ended = play(path)
+        line = wait('the words were heard', began, 4)
+        note(f'a sentence without the PC, voice {take}: said {began:.3f}-{ended:.3f}, {line}')
+        if line:
+            break
+        time.sleep(8)
+    if not line:
+        return
+    time.sleep(25)
+    out['files'] = files()
+    note('\n'.join(ours(began - 0.3))); note('kept: ' + out['files'])
+    still = renewed()
+    note('kept over the new process: ' + files())
+    begin = rested('nap before the PC comes back', still)
+    if not begin:
+        return
+    while now() < begin + 17:
+        time.sleep(0.2)
+    look, period = next_look()
+    time.sleep(max(0, look + 2.5 - now()))
+    at = now()
+    pc(); note(f'the PC is back from now on, {at:.3f}')
+    link = wait('TestLink: the PC is there', at, 30)
+    over, heard = wait('nap over', at, 30), wait('kept without a connection heard', at, 90)
+    since = link[0] if link else at
+    open_ = reopened(since - 0.05)
+    out.update(server_to_link=link and round(link[0] - at, 2), nap_over=over and [round(over[0] - since, 3), over[1]],
+               heard=heard and [round(heard[0] - since, 3), heard[1]], open_after=open_ and round(open_ - since, 3),
+               asked=[[round(a - since, 2), m, len(p)] for a, m, p in CALLS][:12])
+    keep(kept=out); note(json.dumps(out)); note('\n'.join(ours(at)))
+    # does it nap again beside a PC that is there?
+    again = rested('nap with the PC there', max(at, heard[0] if heard else 0))
+    if again:
+        while now() < again + 62:
+            time.sleep(0.5)
+        measure('with_pc', again, now()); state('nap with the PC there')
+    lit, mark = now(), len(CALLS)
+    sh('input keyevent 224'); time.sleep(1); sh('wm dismiss-keyguard'); time.sleep(2); sh('input text 1234'); sh('input keyevent 66')
+    line = wait("in the bubble's line", lit, 60)
+    time.sleep(5); shot('unlocked')
+    note('unlocked, keyguard ' + str(re.findall(r'(?:mShowing|showing)=(\w+)', sh('dumpsys window policy'))[:1]))
+    out.update(line=line and [round(line[0] - lit, 2), line[1]], left=files(),
+               asked_after=[[round(a - lit, 2), m, p[:300]] for a, m, p in CALLS[mark:] if 'milk' in p or m == 'voice.transcribe'][:5])
+    keep(kept=out); note(json.dumps(out)); note('\n'.join(ours(lit)))
+
+
 try:
     note(f'phone {sh("getprop ro.build.fingerprint").strip()}, clock {OFF:+.3f} s (trip {TRIP * 1000:.0f} ms), zone {ZONE}')
     endless(LEVEL)
@@ -667,6 +845,7 @@ try:
     if JOB in ('B1', 'B2'):
         control([0, 1, 2, 3, 4]); still = renewed()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
+     'D1': lost_microphone, 'D2': kept_words,
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:
     sh('dumpsys battery reset')
