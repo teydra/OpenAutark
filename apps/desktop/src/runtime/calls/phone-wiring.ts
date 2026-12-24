@@ -14,6 +14,7 @@ import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type P
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { REMOVED_REASON, removedHere, whileHere } from '../devices/removed-here.ts';
 import { RuntimeLeg } from './audio-port/rtc-leg.ts';
 import { admit, type Admission } from './phone/admit.ts';
 import { LocalIngress } from './phone/local-ingress.ts';
@@ -28,7 +29,7 @@ import { engineFor } from './voice/voice-engines.ts';
 import { voiceCallsOf } from './voice/wiring.ts';
 import type { SocketFactory } from './realtime/engine.ts';
 
-interface Phone { services: RuntimeServices; connect: SocketFactory; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string }
+interface Phone { services: RuntimeServices; connect: SocketFactory; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string; call?: PhoneCall }
 
 const phones = new WeakMap<object, Phone>();
 
@@ -68,6 +69,7 @@ export function admitNow(s: RuntimeServices, set = phoneSettings(s)): Admission 
   const now = new Date(s.clock.now());
   const agent = set.agentId ? s.org.get(set.agentId) : undefined;
   return admit({
+    removed: !!removedHere(s.db),
     answer: set.answer, hours: set.hours, localMinute: now.getHours() * 60 + now.getMinutes(),
     agent: agent ? { id: agent.id, archived: !!agent.archivedAt } : undefined,
     providerReady: !('missing' in routeConfig(s, set)), voiceReady: !!webrtcCandidate(s),
@@ -100,6 +102,7 @@ async function postNote(s: RuntimeServices, note: Readonly<CallerNote>, agentId:
 
 function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwilioStream>[2]>[0], agentId: string): void {
   const s = phone.services;
+  if (removedHere(s.db)) { session.end(REMOVED_REASON); return; } // let in just before the removal
   const agent = s.org.get(agentId);
   const candidate = webrtcCandidate(s);
   if (!agent || !candidate) { session.end('no-voice'); return; }
@@ -111,7 +114,7 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
     openVoice: async ({ instructions, offer, events, cut }) => {
       const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect }, { callId: session.key, conversationId: '', cut });
       const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: '', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
-      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE });
+      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE }, whileHere(s.db));
       if (!opened.answer) { opened.session.close(); throw new Error('The voice gave no answer SDP.'); }
       return { session: opened.session, answer: opened.answer };
     },
@@ -119,6 +122,8 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
     now: () => s.clock.now(),
     ended: ({ reason, note }) => { phone.stats.lastCall = { ...(phone.stats.lastCall ?? { at: s.clock.now() }), endedAt: s.clock.now(), reason, note }; },
   });
+  phone.call = call;
+  void call.done.then(() => { if (phone.call === call) phone.call = undefined; });
   phone.stats.lastCall = { at: s.clock.now() };
   try { s.log.info('phone call answered', { engine: candidate.offer.id }); } catch { /* no log */ }
   void call.start();
@@ -134,7 +139,10 @@ function follow(phone: Phone): void {
   if (!ready || (phone.ingress && !listening)) { phone.ingress?.close(); phone.ingress = null; phone.port = undefined; }
   if (!ready) return;
   const ingress = new LocalIngress({ route: () => phone.route, stream: (socket, route) => attachTwilioStream(socket, route, (session, slot) => startCall(phone, session, slot.agentId)) });
-  phone.starting = ingress.listen(wanted).then(() => { phone.ingress = ingress; phone.port = ingress.port; phone.error = undefined; }, (error: unknown) => {
+  phone.starting = ingress.listen(wanted).then(() => {
+    if (phones.get(s) !== phone) { ingress.close(); return; } // stopped while it opened: nobody else would close it
+    phone.ingress = ingress; phone.port = ingress.port; phone.error = undefined;
+  }, (error: unknown) => {
     phone.error = String(error);
     try { s.log.warn('phone port did not open', { error: String(error) }); } catch { /* no log */ }
   }).finally(() => { phone.starting = null; });
@@ -155,6 +163,9 @@ export function wirePhone(services: object, connect: SocketFactory): void {
   try { phone.off = s.bus.on('settings.updated', () => follow(phone)); } catch { /* no bus in tests */ }
   follow(phone);
 }
+
+/** This PC was removed from the company: the phone call it answers ends now. The port stays open, so a later caller hears that nobody can answer (admitNow). */
+export function endPhoneCall(services: object, why: string): void { void phones.get(services)?.call?.end(why); }
 
 export function stopPhone(services: object): void {
   const phone = phones.get(services);

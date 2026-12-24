@@ -23,7 +23,7 @@ import { askedKind, attachOrRefuse, quietHolder, type Attached, type AttachKind,
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -35,11 +35,9 @@ import { HeardNotes, onAgain, overtook } from './heard-notes.ts';
 import { earlierStay, phoneElsewhere, phoneKey } from './phone-legs.ts';
 import { isOver, legStay, movedOn, othersStay, over, sameStay, stayed } from './stay.ts';
 
-/** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
-export interface RunningCall { callId: string; conversationId: string }
-
 export { callRowId, callRunning, callStartedAt, thisPc, writeCallRow } from './call-row.ts';
 export { attachKind, type Attached, type AttachKind, type Taken } from './call-attach.ts';
+export type { RunningCall } from './call-members.ts';
 
 export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
@@ -292,6 +290,8 @@ export class CallLog {
 
   /** The calls running on this PC right now (the fold asks whether its agent is in one). */
   running(): RunningCall[] { return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId })); }
+  /** Every call a device of this PC is in: the ones held here and the ones another PC holds (end-here.ts). */
+  here(): string[] { return [...this.calls.keys(), ...this.guests.keys()]; }
   /** A device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
   live(conversationId: string, callId: string, deviceKey: string): boolean { return liveLeg(this.calls.get(callId), this.guests.get(callId), this.record(conversationId, callId)?.holderOut === true, deviceKey); }
 

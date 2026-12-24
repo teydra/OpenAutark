@@ -45,6 +45,7 @@ import { configureCall, ringRoles, startPlace } from '../../calls/live/start-sco
 import { relayLogin } from '../../calls/relay/relay-wiring.ts';
 import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
+import { whileHere } from '../../devices/removed-here.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { liveForDevice } from '../ring-device.ts';
@@ -216,7 +217,7 @@ export function register(table: HandlerTable): void {
     const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
     if (!words) bad('words', 'the spoken words');
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx))) ?? null;
+    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx), whileHere(ctx.services.db))) ?? null;
   });
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {

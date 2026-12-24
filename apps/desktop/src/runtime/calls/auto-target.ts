@@ -54,8 +54,8 @@ export function namedTarget(words: string, targets: readonly CallTarget[]): Call
   return chats.length === 1 && !ROOM_WORDS.test(said) ? chats[0] : undefined;
 }
 
-/** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it) as said on `readOn` (a devices row); undefined: no pick. */
-export async function autoCall(s: S, words: string, chats: readonly ConversationSummary[], running: ReadonlySet<string>, readOn?: string): Promise<AutoPick | undefined> {
+/** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it) as said on `readOn` (a devices row); undefined: no pick, or `here` fired meanwhile (this device was removed from the company). */
+export async function autoCall(s: S, words: string, chats: readonly ConversationSummary[], running: ReadonlySet<string>, readOn?: string, here?: AbortSignal): Promise<AutoPick | undefined> {
   const targets = callTargets(s, chats, running);
   let pick = namedTarget(words, targets);
   let why = pick ? `"${pick.name}" was said.` : '';
@@ -75,7 +75,7 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
       }
     }
   }
-  if (!pick) return undefined;
+  if (!pick || here?.aborted) return undefined;
   if (!pick.room) s.chats.send({ conversationId: pick.id, body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
   return { conversationId: pick.id, name: pick.name, why };
 }

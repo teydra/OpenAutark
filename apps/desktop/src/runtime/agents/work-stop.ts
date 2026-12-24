@@ -250,6 +250,11 @@ export function unfinishedStop(services: object): WorkStop | undefined {
   return stop?.stopped && stop.current().stoppedRuns === undefined ? stop : undefined;
 }
 
+/** A linked PC's call here, held by that latch (devices/tools.ts); a runtime without one leaves it its own signal. */
+export function holdWork(services: object, signal: AbortSignal): { signal: AbortSignal; end(): void } {
+  return latches.get(services)?.hold(signal) ?? { signal, end: () => {} };
+}
+
 export function workStopOf(services: object): WorkStop {
   const stop = latches.get(services);
   if (!stop) throw new WorkforceError('unavailable', 'Agent work cannot be stopped in this runtime.');
