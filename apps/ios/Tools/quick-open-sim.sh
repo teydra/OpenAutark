@@ -17,7 +17,7 @@ start() {
   local round
   for round in 1 2; do # a start can time out on these Macs
     if xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE" -AutarkQuickOpen "$1" -AutarkQuickOpenReply "$2" \
-      -AppleLanguages "(en)" -AppleLocale en_US ${3:+-AutarkQuickOpenKeep 1} > /dev/null; then break; fi
+      -AppleLanguages "(en)" -AppleLocale en_US ${3:+-AutarkQuickOpenKeep 1} > "$2.pid"; then break; fi
     if [ "$round" = 2 ]; then return 1; fi
     sleep 5
   done
@@ -29,29 +29,45 @@ start() {
   return 1
 }
 
+# Autark (process $1) is silent: does it wait for a turn (its processor time stands still, the stack is anywhere) or hang in a call (the stack
+# says where), and who has the processor meanwhile.
+stuck() {
+  { ps -o pid,state,pri,time -p "$1"; top -l 2 -n 8 -o cpu -stats pid,command,cpu,state | tail -9; ps -o pid,state,pri,time -p "$1"; } > "$OUT/stuck-turns.log" 2>&1 || true
+  sample "$1" 2 -mayDie -file "$OUT/stuck-stack.log" > /dev/null 2>&1 || sudo -n sample "$1" 2 -mayDie -file "$OUT/stuck-stack.log" > /dev/null 2>&1 || true
+}
+
 # The PC is gone after the open (no `done`). QuickOpener.follow writes five numbers twice a second until no activity runs or iOS suspends Autark:
 # activities at the answer, activities now, seconds since, background seconds left while one ran, activities an earlier start had left (then
 # their states). Whether the activity really went is what the next start of the app finds: the last line of the first one can be from just
 # before. A third start is the control: the second one's activity runs on, so this one has to find it.
 # Shortcuts, not Maps: Maps asks for the location, and that question would lie over the next start.
 # Behind another app iOS gives Autark its lowest priority, and on a busy Mac it then got no processor time for up to 27 s (24 Dec 2026). An
-# activity that stayed after such a gap says nothing about the watch: 2, and the round runs again. One that stayed although Autark had its turns: 1.
+# activity that stayed after such a gap says nothing about the watch: 2, and the round runs again. The same when Autark was silent from the moment
+# it went behind (its last line still knows no limit). One that stayed although Autark had its turns: 1.
 behind() {
   local over=com.apple.shortcuts
   xcrun simctl terminate "$UDID" "$over" 2>/dev/null || true
   start "app:$over" "$OUT/behind.json" || { echo "error: no answer to the open of Shortcuts"; return 1; }
   cat "$OUT/behind.json"; echo
   grep -q '"away":true' "$OUT/behind.json" || { echo "error: Shortcuts did not open"; return 1; }
-  local before now seconds left rest found states control gap
+  local before now seconds left rest found states control gap pid looks="" said="" at=$SECONDS quiet=0
+  pid="$(awk '{ print $NF }' "$OUT/behind.json.pid")"
   : > "$OUT/behind.turns"
   for _ in $(seq 45); do # iOS gives about 30
-    read -r _ _ seconds rest < "$OUT/behind.json.live" || true
+    read -r _ now seconds rest < "$OUT/behind.json.live" || true
     echo "$seconds" >> "$OUT/behind.turns"
+    if [ "$seconds" != "$said" ]; then said="$seconds"; at=$SECONDS; fi
+    if [ -z "$looks" ] && [ "$now" != 0 ] && [ $((SECONDS - at)) -ge 10 ]; then stuck "$pid" & looks=$!; fi
     sleep 1
   done
+  if [ "$now" != 0 ]; then quiet=$((SECONDS - at)); fi
+  if [ -n "$looks" ]; then
+    wait "$looks" || true
+    { cat "$OUT/stuck-turns.log"; grep -a -m1 -A14 'Call graph' "$OUT/stuck-stack.log"; } 2>/dev/null | cut -c1-200 | sed 's/^/STUCK /' || true
+  fi
   read -r before now seconds left rest < "$OUT/behind.json.live" || true
   gap="$(awk '$1 - last > gap { gap = $1 - last } { last = $1 } END { printf "%.1f", gap }' "$OUT/behind.turns")"
-  echo "BEHIND the last line of the start behind Shortcuts: before=$before now=$now seconds=$seconds left=$left, longest time without a turn $gap s"
+  echo "BEHIND the last line of the start behind Shortcuts: before=$before now=$now seconds=$seconds left=$left, longest time without a turn $gap s, silent for the last $quiet s"
   xcrun simctl io "$UDID" screenshot "$OUT/behind-shortcuts.png" > /dev/null 2>&1 || true
   xcrun simctl terminate "$UDID" "$over" 2>/dev/null || true
   start app:net.whatsapp.WhatsApp "$OUT/next.json" keep || { echo "error: no answer from the next start"; return 1; }
@@ -62,6 +78,7 @@ behind() {
   echo "BEHIND the control start found $control on the Lock Screen ${states:-}"
   if [ "${control:-0}" -lt 1 ]; then echo "error: the control found none though one ran, so this check says nothing"; return 1; fi
   if [ "$before" != 1 ]; then echo "error: $before activities ran when Shortcuts opened, not 1"; return 1; fi
+  if [ "$quiet" -gt 6 ] && awk "BEGIN { exit !($left > 9000) }"; then echo "Autark had no turn since it went behind Shortcuts"; return 2; fi
   if awk "BEGIN { exit !($left > 9000) }"; then echo "error: iOS set no limit for Autark behind Shortcuts, so this check says nothing"; return 1; fi
   if [ "$found" != 0 ]; then
     # More than 8 s left in the last line: Autark had no turn any more in the time iOS still gave it.
@@ -123,7 +140,7 @@ if [ "$said" != 0 ]; then
   # What iOS did with Autark meanwhile: background time given and taken back, suspended, ended.
   xcrun simctl spawn "$UDID" log show --start "$since" --style compact --info \
     --predicate 'process == "runningboardd" AND eventMessage CONTAINS "com.teydralab.autark"' > "$OUT/ios.log" 2>&1 || true
-  grep -aiE 'autark-live|suspend|terminat|expir|exited|darwin role' "$OUT/ios.log" | cut -c1-300 | tail -40 | sed 's/^/IOS /' || true
+  grep -a '\[app<com.teydralab.autark' "$OUT/ios.log" | grep -avE 'xpcservice<|_checkForSuspendable' | grep -aiE 'autark-live|suspend|terminat|expir|exited|darwin role' | cut -c1-300 | tail -40 | sed 's/^/IOS /' || true
 fi
 silent || rc=1
 if [ -n "$KEEP" ]; then mkdir -p "$KEEP"; cp "$OUT"/*.png "$OUT"/*.log "$KEEP"/ || true; fi
