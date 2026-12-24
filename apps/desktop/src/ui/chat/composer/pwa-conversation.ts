@@ -24,7 +24,7 @@ import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
-import { leaveCall, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveCall, START_LOST, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
 import { leaveLost } from '../call/realtime-call.ts';
 import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
@@ -69,8 +69,8 @@ export class ConversationCancelled extends Error {
   constructor() { super('Voice conversation was cancelled.'); this.name = 'ConversationCancelled'; }
 }
 
-/** A start on its way; `over`: its chat was ended meanwhile. */
-interface Start { conversationId: string; over: boolean }
+/** A start on its way; `over`: its chat was ended meanwhile, or the PC stayed away (`lost`) – nobody ended it then, so the person reads that it did not start. */
+interface Start { conversationId: string; over?: 'ended' | 'lost' }
 
 export class PageConversation {
   private readonly deps: PageConversationDeps;
@@ -133,7 +133,7 @@ export class PageConversation {
 
   /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
   async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
-    const start: Start = { conversationId, over: false };
+    const start: Start = { conversationId };
     this.starts.add(start);
     try {
       if (!this.capture) this.opening = this.openCapture().finally(() => { this.opening = null; });
@@ -143,7 +143,7 @@ export class PageConversation {
     } catch (error) {
       // The link stayed away: the start this one took over from may have a call on the PC that no voice is in (call-start.ts free)
       if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId);
-      throw start.over ? new ConversationCancelled() : startError(error);
+      throw start.over === 'lost' ? new Error(START_LOST) : start.over ? new ConversationCancelled() : startError(error);
     } finally {
       this.starts.delete(start);
       if (this.capture) this.rest();
@@ -160,16 +160,16 @@ export class PageConversation {
     this.rest();
   }
 
-  /** Ends every conversation (a dictation takes the microphone, the page hid, the microphone failed). */
-  stopAll(error?: string): void {
-    this.overtake();
+  /** Ends every conversation (a dictation takes the microphone, the page hid, the microphone failed; `lost`: the PC stays away). */
+  stopAll(error?: string, why: Start['over'] = 'ended'): void {
+    this.overtake(undefined, why);
     this.sessions.stopAll(error);
     this.teardown();
   }
 
   /** The starts still on their way in this chat (without one: in every chat) are over. */
-  private overtake(conversationId?: string): void {
-    for (const start of this.starts) if (conversationId === undefined || start.conversationId === conversationId) start.over = true;
+  private overtake(conversationId?: string, why: Start['over'] = 'ended'): void {
+    for (const start of this.starts) if (conversationId === undefined || start.conversationId === conversationId) start.over ??= why;
   }
 
   /** Closes the microphone once no chat talks and none is about to: ending one chat never takes it from another's start. */
@@ -194,7 +194,8 @@ export class PageConversation {
     }
     if (this.capture !== capture) throw new ConversationCancelled(); // ended while the microphone opened
     this.releases.push(this.deps.onHide(() => { if (this.capture === capture) this.stopAll(); }));
-    this.releases.push(watchLostPc(() => { if (this.capture === capture) this.stopAll(CALL_LOST); }));
+    const talks = () => this.sessions.sessions().some((chat) => chat.status !== 'starting'); // one that only starts says it itself (start())
+    this.releases.push(watchLostPc(() => { if (this.capture === capture) this.stopAll(talks() ? CALL_LOST : undefined, 'lost'); }));
     this.keepAwake(capture);
   }
 
