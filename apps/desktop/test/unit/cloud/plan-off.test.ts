@@ -4,10 +4,11 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { jobHeldNote, jobText, machineText } from '../../../src/shared/text/cloud-text.ts';
+import * as texts from '../../../src/shared/text/cloud-text.ts';
 import { jobRow, offline } from './fake.ts';
 import { HOUR, MIN, row, world } from './line-world.ts';
 
+const { jobHeldNote, jobText, machineText } = texts;
 const OFF = 'This Claude plan is switched off in Settings › Models';
 type World = ReturnType<typeof world>;
 /** What the person reads of each machine. */
@@ -124,9 +125,9 @@ test('no further machine on the first one\'s plan while that is switched off: th
   const w = world(PLANS());
   w.turn('acc_one', 'off');
   w.add('cj_a');
-  await w.clock.run(1_000);
+  await w.clock.run(MIN);
   assert.deepEqual(w.states(), { cj_a: 'running' }, 'the other plan still takes jobs');
-  assert.equal(w.ask('cj_b'), `${OFF}; further cloud machines start only on the plan of cm_one.`);
+  assert.equal(w.ask('cj_b'), `No further cloud machine was started: ${OFF}; further cloud machines start only on the plan of cm_one.`);
 });
 
 test('switched off while a job\'s files are read: the other machine takes it, and with none nothing of it goes out', async () => {
@@ -211,7 +212,7 @@ test('the script goes out hours after the first file and the plan is switched of
 });
 
 test('switched on again it looks before it sends: a script that arrived is not sent twice, and a job lost meanwhile is told', async () => {
-  for (const [ms, end] of [[3 * MIN, { state: 'done', why: undefined }], [HOUR, { state: 'failed', why: 'asleep' }]] as const) {
+  for (const [ms, end] of [[3 * MIN, { state: 'done', why: undefined }], [20 * MIN, { state: 'failed', why: 'asleep' }], [HOUR, { state: 'failed', why: 'unknown' }]] as const) {
     const w = world(); const machine = w.at('cm_one'); const look = machine.look.bind(machine);
     w.add('cj_a');
     await w.clock.run(100);
@@ -260,7 +261,156 @@ test('what a reader sees: the plan is switched off, beside a job that still runs
   assert.equal(text('starting'), `Starting. ${off}`);
   assert.equal(text('signed_out'), 'Claude Code is signed out on this PC');
   assert.match(text('failed'), /^Not reachable/);
-  const note = (state: 'ready' | 'signed_out') => jobHeldNote({ id: 'cj_a', name: 'Tests' }, { state });
-  assert.match(note('ready'), /^My cloud job "Tests" \(cj_a\) stands still: the Claude plan of its machine is switched off in Settings › Models.*its end still comes by itself after that\.$/);
-  assert.match(note('signed_out'), /signed out on this PC.*after the sign-in\.$/);
+});
+
+test('what whoever waits is told says when it was so, for it may be read once the plan is on again', () => {
+  const note = (state: 'ready' | 'signed_out') => jobHeldNote({ id: 'cj_a', name: 'Tests' }, { state }, '24 Dec 14:05');
+  assert.match(note('ready'), /^My cloud job "Tests" \(cj_a\) had no end in sight at 24 Dec 14:05: the Claude plan of its machine was switched off in Settings › Models.*cloud\.job shows how it stands now.*its end still comes by itself\.$/);
+  assert.match(note('signed_out'), /at 24 Dec 14:05: Claude Code was signed out on this PC.*its end still comes by itself\.$/);
+  for (const state of ['ready', 'signed_out'] as const) assert.doesNotMatch(note(state), /(?<!While it )stands still| is (switched|signed)/);
+});
+
+test('Settings says it too while the machine starts, beside what the window may ask', () => {
+  const hint = (off?: number) => texts.machineHint({ state: 'starting', since: 1, jobs: [], ...(off === undefined ? {} : { off }) }, String);
+  assert.deepEqual([hint(), hint(1)], [texts.CLOUD_TEXT.starting, `${texts.CLOUD_TEXT.starting} ${OFF}.`]);
+  assert.equal(texts.machineHint({ state: 'ready', since: 1, jobs: [], off: 1 }, String), OFF);
+});
+
+/** No way through from now on; the answer brings the internet back. */
+const cut = (w: World) => {
+  const machine = w.at('cm_one'); const send = machine.send.bind(machine); const look = machine.look.bind(machine);
+  machine.send = async () => { throw offline(); }; machine.look = async () => { throw offline(); };
+  return () => { machine.send = send; machine.look = look; };
+};
+/** One job whose script the machine just took. */
+const taken = async (minutes = 30) => {
+  const w = world(undefined, { plan: () => ({ ms: 10 * MIN }) });
+  w.jobs.add(jobRow('cj_a', { minutes, at: w.clock.at }));
+  await w.clock.run(100);
+  assert.deepEqual([w.states(), scripts(w)], [{ cj_a: 'sent' }, 1]);
+  return w;
+};
+
+test('no internet for three minutes right after the script was taken: the job runs to its end and is told once, plan on or off, also over a restart', async () => {
+  for (const plan of ['on', 'off'] as const) for (const restarts of [false, true]) {
+    const w = await taken(); const back = cut(w);
+    if (plan === 'off') w.turn('acc_one', 'off');
+    if (restarts) w.restart();
+    await w.clock.run(3 * MIN);
+    back();
+    await w.clock.run(HOUR);
+    assert.deepEqual([w.states(), w.ran('cj_a'), scripts(w), w.wakes], [{ cj_a: 'done' }, ['cm_one'], 1, ['cj_a']], `${plan} ${restarts}`);
+  }
+});
+
+test('no internet till the time of a sent job is over: nobody says that it could not be sent, only that nobody knows whether it ran', async () => {
+  for (const restarts of [false, true]) {
+    const w = await taken(); cut(w);
+    if (restarts) w.restart();
+    await w.clock.run(30 * MIN);
+    assert.deepEqual([w.states(), w.wakes], [{ cj_a: 'sent' }, []], 'till then it is asked for');
+    await w.clock.run(10 * MIN);
+    assert.deepEqual([w.jobs.get('cj_a')!.why, w.states(), w.wakes, w.ran('cj_a')], ['unknown', { cj_a: 'failed' }, ['cj_a'], ['cm_one']]);
+    assert.match(texts.jobNote(w.jobs.get('cj_a')!), /failed: there was no way through to the machine after it was sent, so nobody knows whether it ran there/);
+  }
+});
+
+test('a script that never got out is still said to have not been sent', async () => {
+  const w = world(); cut(w);
+  w.add('cj_a');
+  await w.clock.run(10 * MIN);
+  assert.deepEqual([w.jobs.get('cj_a')!.why, w.wakes], ['not_sent', ['cj_a']]);
+});
+
+test('switched on, stopped or "Stop all" while the machine is being looked at: none of them is lost', async () => {
+  for (const what of ['on', 'stop', 'stop all'] as const) {
+    const w = world(undefined, { plan: () => ({ ms: 5 * MIN }) }); const machine = w.at('cm_one'); const look = machine.look.bind(machine);
+    machine.deaf = 1; // the script never arrives
+    w.jobs.add(jobRow('cj_a', { minutes: 10, at: w.clock.at }));
+    await w.clock.run(100);
+    w.turn('acc_one', 'off');
+    const since = w.clock.at;
+    machine.look = async () => {
+      const found = await look();
+      if (w.clock.at - since >= 12 * MIN) { // the last look before the long pause: the job's time is over
+        machine.look = look;
+        if (what === 'on') w.turn('acc_one', 'on'); else if (what === 'stop') w.jobs.stop('cj_a'); else w.jobs.stopAll('Stop all');
+      }
+      return found;
+    };
+    await w.clock.run(2 * HOUR);
+    const end = what === 'on' ? [{ cj_a: 'done' }, ['cm_one'], ['run', 'run', 'wait'], ['cj_a'], []]
+      : [{ cj_a: 'stopped' }, [], ['run', 'cancel'], [], what === 'stop' ? [] : ['cj_a Stop all']];
+    assert.deepEqual([w.states(), w.ran('cj_a'), machine.sent.flatMap(({ modes }) => modes), w.wakes, w.told], end, what);
+  }
+});
+
+test('switched on during a look: only a look that began after that decides whether the script goes out again', async () => {
+  const w = world(undefined, { plan: () => ({ ms: 5 * MIN }) }); const machine = w.at('cm_one');
+  const send = machine.send.bind(machine); const look = machine.look.bind(machine);
+  let late: (() => Promise<void>) | undefined;
+  machine.send = async (to, text) => { machine.send = send; late = () => send(to, text); }; // taken, and on its way for a while
+  w.add('cj_a');
+  await w.clock.run(100);
+  w.turn('acc_one', 'off');
+  machine.look = async () => { const found = await look(); machine.look = look; await late!(); w.turn('acc_one', 'on'); return found; };
+  await w.clock.run(HOUR);
+  assert.deepEqual([w.states(), w.ran('cj_a'), scripts(w), w.wakes], [{ cj_a: 'done' }, ['cm_one'], 1, ['cj_a']]);
+});
+
+test('stopped while the machine is asked to stay awake: the cancel goes out at once, not after the next pause', async () => {
+  const w = world(undefined, { plan: () => ({ ms: 220 * MIN }) }); const machine = w.at('cm_one'); const send = machine.send.bind(machine);
+  machine.send = async (to, text) => { await send(to, text); if (machine.sent.at(-1)!.modes.includes('wait')) { machine.send = send; w.jobs.stop('cj_a'); } };
+  w.jobs.add(jobRow('cj_a', { minutes: 230, at: w.clock.at }));
+  await w.clock.run(MIN);
+  const [wait, cancel] = machine.sent.slice(-2);
+  assert.deepEqual([wait.modes, cancel.modes, cancel.at - wait.at < 1_000], [['wait'], ['cancel'], true]);
+  await w.clock.run(5 * MIN);
+  assert.deepEqual(w.states(), { cj_a: 'stopped' });
+});
+
+test('only files went out before the plan was switched off: nothing can run there, so the machine is not looked at till the plan is on', async () => {
+  const w = world(); const read = w.reads(); const machine = w.at('cm_one');
+  w.jobs.add(jobRow('cj_f', { files: [{ name: 'big.bin' }], minutes: 60, at: w.clock.at }));
+  await w.clock.run(100);
+  read[0].done(Buffer.alloc(6_000_000, 7));
+  await w.clock.run(100);
+  w.turn('acc_one', 'off');
+  await w.clock.run(MIN);
+  const looks = machine.looks;
+  await w.clock.run(HOUR);
+  assert.deepEqual([machine.looks - looks, w.held], [0, ['cj_f']]);
+  w.turn('acc_one', 'on');
+  await w.clock.run(HOUR);
+  assert.deepEqual([w.states(), w.ran('cj_f'), w.wakes], [{ cj_f: 'done' }, ['cm_one'], ['cj_f']]);
+});
+
+test('a told job that goes on is no longer said to stand still: on the same machine, or when another one can take it', async () => {
+  const w = world();
+  w.turn('acc_one', 'off');
+  w.add('cj_a');
+  await w.clock.run(20 * MIN);
+  assert.deepEqual([w.held, w.freed, w.jobs.openFor('ag_one', 'task_one')], [['cj_a'], [], false]);
+  w.turn('acc_one', 'on');
+  assert.deepEqual([w.freed, w.jobs.get('cj_a')!.held, w.jobs.openFor('ag_one', 'task_one')], [['cj_a'], undefined, true], 'taken back at that moment');
+  await w.clock.run(HOUR);
+  assert.deepEqual([w.freed, w.wakes], [['cj_a'], ['cj_a']]);
+  const two = world(PLANS());
+  two.turn('acc_one', 'off'); two.turn('acc_two', 'off');
+  two.add('cj_a');
+  await two.clock.run(20 * MIN);
+  assert.deepEqual([two.held, two.freed], [['cj_a'], []], 'told once, though both machines stand still');
+  two.turn('acc_two', 'on');
+  await two.clock.run(MIN);
+  assert.deepEqual([two.freed, two.jobs.get('cj_a')!.held, two.states()], [['cj_a'], undefined, { cj_a: 'running' }]);
+});
+
+test('two machines on one plan that is switched off: a job that waits is told once', async () => {
+  const w = world([row('cm_one'), row('cm_two')]);
+  w.turn('acc_one', 'off');
+  w.add('cj_a', 'cj_b');
+  await w.clock.run(3 * HOUR);
+  w.restart();
+  await w.clock.run(HOUR);
+  assert.deepEqual([[...w.held].sort(), w.freed], [['cj_a', 'cj_b'], []]);
 });

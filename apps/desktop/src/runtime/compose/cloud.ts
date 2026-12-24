@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { CloudJob } from '../../shared/model/cloud-machine.ts';
+import { OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
 import { switchedOff } from '../../shared/model/providers.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
@@ -23,7 +23,7 @@ import { FurtherMachines } from '../cloud/further.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
 import { CloudJobs } from '../cloud/jobs.ts';
 import { CloudMachines, type CloudClock } from '../cloud/machines.ts';
-import { profileZone, stampText } from '../context/time.ts';
+import { clockText, dateText, profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/cloud.ts';
 import { REMOVED_REASON, removedHere } from '../devices/removed-here.ts';
@@ -81,8 +81,12 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
-    held: (job, machine) => { const note = jobHeldNote(job, machine); if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, note)) wakeAgent(job, note); },
-    unheld: (job) => s.wakes.outdateKey?.(job.agentId, keyOf(job)),
+    held: (job, machine) => { const note = jobHeldNote(job, machine, `${dateText(clock.now(), profileZone(s))} ${clockText(clock.now(), profileZone(s))}`); if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, note)) wakeAgent(job, note); },
+    unheld: (job) => {
+      s.wakes.outdateKey?.(job.agentId, keyOf(job));
+      const now = s.cloud?.jobs.get(job.id); // a stop has a word of its own for the part (stopped)
+      if (job.splitId && now && OPEN_JOB.has(now.state) && !now.stopping) s.splits?.commandResumed?.(job.splitId, job.id);
+    },
     stopped: (job, why) => {
       const note = jobStoppedNote(job, why);
       if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, note)) tellStopped(s, job, note);

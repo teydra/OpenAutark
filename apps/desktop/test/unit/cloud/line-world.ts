@@ -45,7 +45,7 @@ interface Start { id: string; quiet: boolean; account: string; ready: () => void
 export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })], more: { plan?: (job: string) => Plan } = {}) {
   const kv = new KvRepo(memoryDb()); const clock = new SideBySide();
   const there = new Map<string, FakeMachine>(); const every: Array<[string, FakeMachine]> = [];
-  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
+  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const freed: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
   const files = new FakeFiles();
   let windows = 0; let most = 0;
   let stopper = new AbortController(); // a new one after the Resume, as agents/work-stop.ts does
@@ -88,14 +88,14 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     });
     const jobs = new CloudJobs({
       kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
-      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
+      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, unheld: (job) => { freed.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
     const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };
   const w = {
-    kv, clock, starts, wakes, held, told, letGo, on, packing, at, ...app(), most: () => most,
+    kv, clock, starts, wakes, held, freed, told, letGo, on, packing, at, ...app(), most: () => most,
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
     ask: (id: string): string => {

@@ -18,7 +18,7 @@
 // comes from cloud/jobs.ts as always, and settle() compares the rows with the jobs once both are there, in whatever order
 // they came back. It is stopped by its id (cloud/jobs.ts stop), which works after a restart as before it.
 // A job on a machine whose plan is signed out or switched off has no end in sight: its part is told so once (`held`) and does not wait for it;
-// its row stays, so the end still finds the part, or its origin.
+// its row stays, so the end still finds the part, or its origin. If the job goes on before the part has read that, the part waits for it again (resumed).
 // Owns: those rows, who is told and the words. Never: runs a command (tools/builtin/background.ts), or starts a part (runner.ts).
 
 import type { Db } from '../db/database.ts';
@@ -181,6 +181,14 @@ export class PartCommands {
     this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);
     return true;
+  }
+
+  /** The job goes on: a part that has not read yet that it stood still never does, and waits for it as before. One that read it went on without it. */
+  resumed(splitId: string, id: string): void {
+    const row = this.row(splitId, id);
+    if (!row?.held || row.note !== undefined || this.given.get(keyOf(row)) === row.held) return;
+    const { held: _held, heldAt: _heldAt, ...rest } = row;
+    this.kv().set(NS, keyOf(row), rest satisfies Row, this.deps.clock.now());
   }
 
   /** The part read what this row had for it: an end is done with; what has none yet stays for it. */
@@ -354,8 +362,8 @@ export class PartCommands {
   }
 
   /** Once the cloud jobs are there too (compose/cloud.ts, or recover when they were first): a job whose part was stopped ends,
-   *  one that was given right before Autark ended gets the row it has not yet, so that its part can stop and hear it, and a
-   *  row whose job will bring no end any more gets its word. Every other end is still to come. */
+   *  one that was given right before Autark ended gets the row it has not yet, so that its part can stop and hear it, one that
+   *  went on meanwhile is waited for again, and a row whose job will bring no end any more gets its word. Every other end is still to come. */
   settle(): void {
     const jobs = this.jobs();
     if (!jobs) return;
@@ -363,6 +371,7 @@ export class PartCommands {
       const split = job.splitId && !job.stopping ? this.deps.repo.getSplit(job.splitId) : undefined;
       if (!split) continue;
       if (this.stopped(split) || !this.row(split.id, job.id)) this.started(split.id, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true });
+      else if (job.held === undefined) this.resumed(split.id, job.id);
     }
     for (const row of this.rows()) {
       if (!row.cloud || row.note !== undefined) continue;

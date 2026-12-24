@@ -41,6 +41,10 @@ export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 
   }
 }
 
+/** The small line under a machine in Settings: while it starts, what the window on this PC may ask. */
+export const machineHint = (machine: Parameters<typeof machineText>[0], clock: (at: number) => string): string =>
+  machine.state === 'starting' ? `${CLOUD_TEXT.starting}${machine.off === undefined ? '' : ` ${planOffText()}.`}` : machineText(machine, clock);
+
 /** Why no machine starts on a plan that is itself held back. `why`: the provider refused it, and so it switched itself off. */
 export const planOffText = (why?: string): string => `This Claude plan is switched off in Settings › Models${why ? ` (${why})` : ''}`;
 export const planPauseText = (until: string): string => `This Claude plan pauses after an error – goes on at ${until}`;
@@ -54,6 +58,7 @@ const JOB_WHY: Record<JobWhy, (job: Pick<CloudJob, 'exit' | 'minutes'>) => strin
   no_answer: () => 'the machine did not answer',
   no_result: (job) => `no result 2 min after its ${job.minutes} min were up`,
   not_sent: () => 'it could not be sent',
+  unknown: () => 'there was no way through to the machine after it was sent, so nobody knows whether it ran there',
   gone: () => 'the machine no longer exists',
   refused: () => 'the machine could not start it',
   not_stopped: () => 'it was told to stop, but the machine did not confirm it: it may run on there until its time is over',
@@ -121,12 +126,13 @@ export const jobNote = (job: CloudJob): string => [
 export const jobStoppedNote = (job: CloudJob, why: string): string =>
   `My cloud job "${job.name}" (${job.id}) ${job.state === 'stopped' ? 'was stopped' : 'was told to stop'}: ${why}.`;
 
-/** What the job's agent, or the part that waits for it, is told when only a person brings its end: the plan of its machine is signed out or switched off. */
-export function jobHeldNote(job: Pick<CloudJob, 'name' | 'id'>, machine: Pick<CloudMachine, 'state'>): string {
-  const [why, then] = machine.state === 'signed_out'
-    ? ['Claude Code is signed out on this PC, and only the person can sign it in again (Settings › Models)', 'the sign-in']
-    : ['the Claude plan of its machine is switched off in Settings › Models, and no job goes there until the person switches it on again', 'that'];
-  return `My cloud job "${job.name}" (${job.id}) stands still: ${why}. I do not wait for it: I go on without its result, or say what is missing and why. The job stays, and its end still comes by itself after ${then}.`;
+/** What the job's agent, or the part that waits for it, is told when only a person brings its end: the plan of its machine is signed out or switched off.
+ *  It may be read later, when that is over: so it says what was so at `at`, and where the job stands now. */
+export function jobHeldNote(job: Pick<CloudJob, 'name' | 'id'>, machine: Pick<CloudMachine, 'state'>, at: string): string {
+  const why = machine.state === 'signed_out'
+    ? 'Claude Code was signed out on this PC, and only the person could sign it in again (Settings › Models)'
+    : 'the Claude plan of its machine was switched off in Settings › Models, and only the person could switch it on again';
+  return `My cloud job "${job.name}" (${job.id}) had no end in sight at ${at}: ${why}. cloud.job shows how it stands now. While it stands still I do not wait for it: I go on without its result, or say what is missing and why. The job stays, and its end still comes by itself.`;
 }
 
 export const CLOUD_TEXT = {

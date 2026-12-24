@@ -35,7 +35,7 @@ export interface CloudMachine {
 
 /** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
-export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused' | 'not_stopped';
+export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'unknown' | 'gone' | 'refused' | 'not_stopped';
 
 /** A file of a job on this PC: what goes in (path) or came out (path once it is written). */
 export interface CloudFile { name: string; path?: string; bytes?: number; problem?: string }

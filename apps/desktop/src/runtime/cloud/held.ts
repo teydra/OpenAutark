@@ -1,8 +1,8 @@
 // 6.1.18: a job that only a person brings on: the plan of its machine is signed out or switched off. After ten minutes whoever
 // waits for the job hears so, once each time. Mostly the machine's loop waits for the plan too and says it on the way (wait).
 // But on a plan that is only switched off a job may still run for hours, and the loop is with that one: so the jobs behind it
-// have a timer of their own (watch).
-// Owns: when it is told, and of which jobs. Never: says it of a job that runs on a switched-off plan, for that one goes on to its
+// have a timer of their own (watch). Once a told job no longer waits for that person, what was told is taken back.
+// Owns: when it is told and taken back, and of which jobs. Never: says it of a job that runs on a switched-off plan, for that one goes on to its
 // end; writes a job's row, sends or looks (cloud/jobs.ts).
 
 import { standsSince, type CloudJob, type CloudMachine } from '../../shared/model/cloud-machine.ts';
@@ -21,6 +21,8 @@ export interface StandstillDeps {
   open(): CloudJob[];
   /** Tells whoever waits for the job, and marks its row with `since`: the next time the plan stops, it is told again. */
   tell(job: CloudJob, machine: CloudMachine, since: number): void;
+  /** A told job waits for no person any more: takes back what nobody has read yet, and the mark. */
+  goesOn(job: CloudJob): void;
   clock: CloudClock;
   log: Pick<Logger, 'warn'>;
 }
@@ -39,8 +41,16 @@ export class Standstill {
     return NEVER;
   }
 
-  /** The line or a machine changed: jobs that wait behind one at work on a switched-off plan are told in time. */
+  /** Whether a job stands still and whoever waits for it was told. */
+  holds(job: CloudJob): boolean {
+    const machine = job.held === undefined ? undefined : this.deps.machines.get(job.machine);
+    return machine !== undefined && job.held === standsSince(machine) && this.deps.line.waitsFor(job, machine.id);
+  }
+
+  /** The line or a machine changed: a told job that goes on is no longer said to stand still, and jobs that wait behind one at
+   *  work on a switched-off plan are told in time. */
   watch(): void {
+    for (const job of this.deps.open()) if (job.held !== undefined && !job.stopping && !this.holds(job)) this.deps.goesOn(job);
     for (const machine of this.deps.machines.list()) {
       const left = this.left(machine);
       if (left === undefined || machine.state === 'signed_out' || this.timers.has(machine.id) || !this.works(machine.id) || !this.waiting(machine).length) continue;
