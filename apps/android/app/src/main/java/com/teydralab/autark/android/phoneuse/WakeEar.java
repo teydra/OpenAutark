@@ -4,6 +4,7 @@
 // the take's source (take()): it first hands on what was said since, then goes on live. So nothing said right after the words
 // is lost, and there is never a second recorder to wait for. Until the words the microphone is read a few times a second only,
 // from then on at once (LiveMic, quick). stop() returns once the microphone is released: whatever opens it next finds it free.
+// On a phone left alone it may nap (WakeNap says when): the microphone closes and opens again for a short look every few seconds.
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
 
@@ -17,7 +18,30 @@ final class WakeEar implements WakeWord {
 
         /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
         default String tally() { return ""; }
+
+        /** Something stands out from the room right now; true also where it cannot tell (the microphone's thread). */
+        default boolean stirs() { return true; }
     }
+
+    /** One look of a nap. Its first blocks are the microphone's own start – nothing but zeros, then sound that swells –, which would
+     *  stand out from the room or make the next real sound do so: they are not listened to. */
+    private static final class Look {
+        final Runnable still, stirred;
+        int start = START, silent, left;
+
+        Look(int left, Runnable still, Runnable stirred) {
+            this.left = left;
+            this.still = still;
+            this.stirred = stirred;
+        }
+    }
+
+    /** So many blocks with sound in them (0.2 s) a microphone takes to give the room as it is. */
+    static final int START = 3;
+    /** So long a look listens: at 5 s from one to the next it meets two of five calls, and the next call is heard (hotword/README.md). */
+    static final int LOOK = SpokenAudio.RATE;
+    /** No sound at all for so long: no look, something is wrong with the microphone. */
+    static final int SILENT = SpokenAudio.RATE * 3;
 
     /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died,
      *  or Android keeps it from an app in the background, and reports none of them. LiveMic leaves silence alone; a listener that
@@ -45,6 +69,13 @@ final class WakeEar implements WakeWord {
     private MicSource.Sink sink;
     private Runnable lost;
     private boolean gone;
+    /** What start() was given, for each opening of the microphone. */
+    private MicSource.Sink hears;
+    private Runnable goes;
+    private boolean resting;
+    private Look look;
+    /** So many samples nothing stood out. The microphone's thread alone writes it. */
+    private volatile long quiet;
 
     /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). */
     WakeEar(MicSource mic, Spotter spotter, int back) {
@@ -54,8 +85,14 @@ final class WakeEar implements WakeWord {
     }
 
     @Override public boolean start(Runnable heard, Runnable lost, Runnable turned) {
-        synchronized (this) { phase = Phase.LISTENING; zeros = 0; sounded = false; }
-        if (mic.start((block, count) -> sound(block, count, heard, turned), () -> gone(lost))) return true;
+        synchronized (this) {
+            phase = Phase.LISTENING;
+            zeros = 0;
+            sounded = resting = false;
+            hears = (block, count) -> sound(block, count, heard, turned);
+            goes = () -> gone(lost);
+        }
+        if (mic.start(hears, goes)) return true;
         synchronized (this) { phase = Phase.OVER; }
         return false;
     }
@@ -71,13 +108,56 @@ final class WakeEar implements WakeWord {
 
     @Override public synchronized boolean sounds() { return sounded && zeros < MUTE; }
 
+    @Override public long still() { return quiet * 1_000 / SpokenAudio.RATE; }
+
+    @Override public boolean rest() {
+        synchronized (this) {
+            if (phase != Phase.LISTENING || gone || !resting && quiet == 0) return false;
+            resting = true;
+            look = null;
+            kept = 0;
+        }
+        mic.stop();
+        return true;
+    }
+
+    @Override public boolean look(Runnable still, Runnable stirred) { return open(new Look(LOOK, still, stirred)); }
+
+    @Override public boolean wake() {
+        synchronized (this) {
+            if (!resting) {
+                look = null; // one under way goes on for good
+                return true;
+            }
+        }
+        return open(new Look(Integer.MAX_VALUE, () -> { }, () -> { }));
+    }
+
+    private boolean open(Look next) {
+        synchronized (this) {
+            if (phase != Phase.LISTENING || !resting) return false;
+            resting = false;
+            look = next;
+        }
+        return mic.start(hears, goes);
+    }
+
+    private void over(Look mine, boolean stirred) {
+        synchronized (this) {
+            if (look != mine) return;
+            look = null;
+        }
+        (stirred ? mine.stirred : mine.still).run();
+    }
+
     /** The microphone's thread. */
     private void sound(short[] block, int count, Runnable heard, Runnable turned) {
         MicSource.Sink to;
         short[] before = null;
-        boolean turns;
+        boolean turns, starts;
+        Look now;
         synchronized (this) {
-            if (phase == Phase.OVER) return;
+            if (phase == Phase.OVER || resting) return;
             boolean sounds = sounds(), mute = mute();
             int first = 0;
             while (first < count && block[first] == 0) first++;
@@ -85,8 +165,12 @@ final class WakeEar implements WakeWord {
             else zeros = Math.min(MUTE, zeros + count);
             turns = phase == Phase.LISTENING && (sounds != sounds() || mute != mute());
             to = phase == Phase.TAKEN ? sink : null;
-            if (to == null) keep(block, count);
-            else before = said();
+            now = phase == Phase.LISTENING ? look : null;
+            starts = now != null && now.start > 0;
+            if (to != null) before = said();
+            else if (!starts) keep(block, count);
+            if (starts && first < count) now.start--;
+            else if (starts) now.silent += count;
         }
         if (to != null) { // outside the lock: the take may be slow
             hand(to, before);
@@ -94,11 +178,20 @@ final class WakeEar implements WakeWord {
             return;
         }
         if (turns) turned.run(); // this thread is awake for the sound anyway: nobody else need wake up to ask
+        if (starts) {
+            if (now.silent >= SILENT) over(now, true);
+            return;
+        }
         synchronized (this) { if (phase != Phase.LISTENING) return; }
         long asked = System.nanoTime();
-        if (!spotter.heard(block, count)) return;
+        boolean words = spotter.heard(block, count), stirs = spotter.stirs();
+        quiet = stirs ? 0 : quiet + count;
+        if (!words) {
+            if (now != null && (stirs || (now.left -= count) <= 0)) over(now, stirs);
+            return;
+        }
         synchronized (this) {
-            if (phase != Phase.LISTENING) return;
+            if (phase != Phase.LISTENING || resting) return; // rest() came first: its microphone is closing, no take could have it
             phase = Phase.HEARD;
             hit = kept;
             late = SpokenAudio.samples((int) ((System.nanoTime() - asked) / 1_000_000));
