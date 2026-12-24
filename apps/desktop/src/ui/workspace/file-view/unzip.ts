@@ -147,8 +147,11 @@ export class Zip {
     if (start + item.compressed > bytes.length) throw new CannotShow(DAMAGED);
     const raw = bytes.subarray(start, start + item.compressed);
     if (item.method !== 0 && item.method !== 8) throw new CannotShow('It is packed in a way Autark can’t unpack.');
-    const out = item.method === 0 ? raw.slice() : await inflate(raw, allowed);
-    this.left -= out.length;
+    // Reserve before yielding: several pictures can be requested together. Neither kind may give more than it reserved.
+    if (item.method === 0 && raw.length !== item.size) throw new CannotShow(DAMAGED);
+    this.left -= item.size;
+    const out = item.method === 0 ? raw.slice() : await inflate(raw, item.size);
+    if (out.length !== item.size) throw new CannotShow(DAMAGED);
     return out;
   }
 

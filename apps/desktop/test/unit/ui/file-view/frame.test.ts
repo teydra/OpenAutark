@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { folderRows } from '../../../../src/ui/workspace/file-view/archive/rows.ts';
-import { Zip } from '../../../../src/ui/workspace/file-view/unzip.ts';
+import { Zip, ZIP_VIEW_LIMITS } from '../../../../src/ui/workspace/file-view/unzip.ts';
 import { CannotShow, textOf, viewByBytes, viewFor, viewOf } from '../../../../src/ui/workspace/file-view/view-file.ts';
 import { zip } from '../../files/office-fixture.ts';
 
@@ -76,6 +76,19 @@ test('a zip that is damaged, locked or larger than it says is refused with a sen
 test('one file cannot unpack into more than its limit, whatever the zip claims', async () => {
   const bomb = new Zip(own(zip([{ name: 'bomb', data: Buffer.alloc(65 * 1024 * 1024), claimSize: 10 }])));
   await assert.rejects(bomb.read('bomb'), /too large/);
+});
+
+test('stored entries must fit, and two reads cannot both take the last bytes', async () => {
+  const wrong = new Zip(own(zip([{ name: 'raw', data: 'hello', store: true, claimSize: 1 }])));
+  await assert.rejects(wrong.read('raw'), CannotShow);
+  const limit = ZIP_VIEW_LIMITS.totalBytes;
+  try {
+    ZIP_VIEW_LIMITS.totalBytes = 5;
+    const archive = new Zip(own(zip([{ name: 'a', data: 'hello' }])));
+    const [one, two] = await Promise.allSettled([archive.text('a'), archive.text('a')]);
+    assert.deepEqual(one, { status: 'fulfilled', value: 'hello' });
+    assert.equal(two.status, 'rejected');
+  } finally { ZIP_VIEW_LIMITS.totalBytes = limit; }
 });
 
 test('an archive is listed folder by folder: folders first, names in their natural order, no side files of a Mac', () => {
