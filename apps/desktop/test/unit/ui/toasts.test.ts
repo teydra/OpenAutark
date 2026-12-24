@@ -6,8 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTICE_ONLY_MS, dismissToast, dismissToastsWhere, pushToast, toastNotification, toastStartNotice, toasts } from '../../../src/ui/lib/toasts.ts';
-import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
+import { NOTICE_ONLY_MS, dismissToast, dismissToastsWhere, pushToast, toastNotification, toasts } from '../../../src/ui/lib/toasts.ts';
+import { atToastTarget, showStart } from '../../../src/ui/lib/store-events.ts';
 
 const titles = () => toasts.value.map((toast) => toast.title);
 
@@ -63,13 +63,51 @@ test('dismissToastsWhere drops only the toasts it picks (a chat opened, a to-do 
   assert.deepEqual(titles(), []);
 });
 
+const HOUR = 60 * 60_000;
+/** What system.info says of a PC's start; `failed` names the version that did not install. */
+const start = (version: string, at: number, text?: string, failed?: string, deviceId = 'dev_office') => ({
+  deviceId, version, ...(text ? { notice: { id: `start:${at}`, text, at, ...(failed ? { failed: true as const, to: failed } : {}) } } : {}),
+});
+const FAILED = 'The update to 0.3.8 did not install · still on 0.3.6';
+
 test('F25: a start notice saying an update did not install stays until Dismiss; "Updated to" goes by itself', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   toasts.value = [];
-  toastStartNotice({ text: 'The update to 0.3.8 did not install · still on 0.3.6', failed: true });
-  toastStartNotice({ text: 'Updated to 0.3.8 · 2 tasks continued' });
-  t.mock.timers.tick(60 * 60_000);
-  assert.deepEqual(toasts.value.map(({ title, tone }) => [title, tone]), [['The update to 0.3.8 did not install · still on 0.3.6', 'error']]);
+  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR);
+  t.mock.timers.tick(HOUR);
+  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), 9 * HOUR); // read again, long after: the same start still runs
+  assert.deepEqual(toasts.value.map(({ title, tone }) => [title, tone]), [[FAILED, 'error']]);
+  toasts.value = [];
+  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 2 tasks continued'), 2 * HOUR);
+  assert.deepEqual(titles(), ['Updated to 0.3.8 · 2 tasks continued']);
+  t.mock.timers.tick(HOUR);
+  assert.deepEqual(titles(), []);
+});
+
+test('23.12.2026: a later start takes the failed line away: by its own notice, and without one (or an old one) once the PC runs another version', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failed = () => { toasts.value = []; showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR); assert.deepEqual(titles(), [FAILED]); };
+  failed();
+  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 2 tasks continued'), 2 * HOUR);
+  assert.deepEqual(titles(), ['Updated to 0.3.8 · 2 tasks continued'], 'only the good one is left');
+  failed();
+  showStart(start('0.3.8', 2 * HOUR), 2 * HOUR);
+  assert.deepEqual(titles(), [], 'a start without a notice');
+  failed();
+  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 2 tasks continued'), 20 * HOUR);
+  assert.deepEqual(titles(), [], 'a notice too old to show');
+  failed();
+  showStart(start('0.3.6', 2 * HOUR), 2 * HOUR);
+  assert.deepEqual(titles(), [FAILED], 'still true: it stays');
+});
+
+test('23.12.2026: another PC\'s start, and any other toast, leave the failed line alone', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  toasts.value = [];
+  showStart(start('0.3.6', HOUR, FAILED, '0.3.8'), HOUR);
+  showStart(start('0.3.8', 2 * HOUR, 'Updated to 0.3.8 · 0 tasks continued', undefined, 'dev_home'), 2 * HOUR);
+  toastNotification({ kind: 'todo', title: '3 to-dos due', body: '', tag: 'due' });
+  assert.deepEqual(titles(), [FAILED, 'Updated to 0.3.8 · 0 tasks continued', '3 to-dos due']);
 });
 
 test('feedback F09/F10: important notices go by themselves after a while, with or without a chat; a to-do with a chat stays', (t) => {

@@ -2,7 +2,7 @@
   "name": "workforce-remote-relay",
   "version": "0.1.0",
   "private": true,
-  "description": "Self-hostable meeting server for Autark: linked PCs exchange where they are and then talk directly; a tunnel only as the last fallback. In-memory, end-to-end encrypted traffic only.",
+  "description": "Self-hostable meeting server for Autark: linked PCs exchange where they are and then talk directly; a tunnel only as the last fallback. End-to-end encrypted traffic only; in memory, except for people's numbers when a number store is set.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {

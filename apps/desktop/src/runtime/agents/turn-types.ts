@@ -62,6 +62,8 @@ export interface TurnControl {
   /** Why the dispatcher aborted the turn (the first abort decides): the human pressed Stop or
    *  Cancel, an important message took over, or the runtime shuts down. */
   stopKind?: StopKind;
+  /** The 'human' abort came only because the turn's task was ended or given away (tasks/owners.ts); absent: a person pressed Stop. */
+  taken?: true;
 }
 
 /** One steered stretch of a chat: the lines after `after` up to `upTo`. */
