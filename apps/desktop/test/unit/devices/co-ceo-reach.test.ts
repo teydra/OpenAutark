@@ -27,11 +27,11 @@ const refused = (error: unknown) => (error as { code?: string }).code === 'forbi
 /** Stan's PC `a` with an agent on it, linked with a PC whose row names `owner`. */
 async function linked(t: TestContext, owner: number) {
   const { low: a, high: b } = await linkedPair();
-  const [self, other] = [a.mesh.self(), a.mesh.list().find((one) => one.id === idOf(b))!] as unknown as Array<{ id: string; publicKey: string }>;
+  const [self, other] = [a.mesh.selfInfo(), b.mesh.selfInfo()]; // the mesh's own list leaves the keys out
   const numbers = createNumbers({ db: a.db, clock: a.clock, bus: a.bus, stampIds: true });
-  const theirs = pc(2, owner, other!.id, other!.publicKey);
-  numbers.join({ users, devices: [pc(1, STAN, self!.id, self!.publicKey), theirs] }, { user: STAN, device: 1 });
-  a.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [owner, other!.id]);
+  const theirs = pc(2, owner, other.id, other.pub);
+  numbers.join({ users, devices: [pc(1, STAN, self.id, self.pub), theirs] }, { user: STAN, device: 1 });
+  a.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [owner, other.id]);
   const removed: string[] = [];
   const s = {
     db: a.db, clock: a.clock, bus: a.bus, log: silentLog, numbers, devices: a.mesh,
@@ -40,11 +40,11 @@ async function linked(t: TestContext, owner: number) {
   } as never;
   startRouteAnswers(s, a.mesh);
   startContextAnswers(s, a.mesh);
-  new RemoveSelf({ s, company: { selfKey: self!.publicKey, remove: (key: string) => { removed.push(key); } } as never, mesh: a.mesh });
+  new RemoveSelf({ s, company: { selfKey: self.pub, remove: (key: string) => { removed.push(key); } } as never, mesh: a.mesh });
   wireMeetingRelay(s, { log: { onEnd: () => () => undefined } as never, rings: {} as never });
   t.after(() => stopMeetingRelay(s));
   return {
-    removed, key: other!.publicKey, give: (to: number) => numbers.put({ list: 'devices', entry: { ...theirs, user: to } }),
+    removed, key: other.pub, give: (to: number) => numbers.put({ list: 'devices', entry: { ...theirs, user: to } }),
     ask: (method: string, params: unknown = {}) => b.mesh.call(idOf(a), method, params),
   };
 }
