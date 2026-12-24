@@ -408,6 +408,28 @@ test('5.1.22: a recorder that stops while a turn\'s sound is being stored sends 
   assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
 }));
 
+test('5.1.22: a turn whose hearing is refused after the recorder stopped is not marked as heard; its sound stays and the next start hears it', () => within(async (h) => {
+  const hearFile = h.s.stt.hearFile;
+  let refuse = (): void => undefined;
+  let begun = (): void => undefined;
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+  const inFlight = new Promise<void>((resolve) => { begun = resolve; });
+  h.s.stt.hearFile = (async () => { begun(); await refused; throw new WorkforceError('forbidden', 'the key is refused'); }) as typeof hearFile;
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await inFlight;
+  h.recordings.close();
+  refuse();
+  await h.recordings.settled();
+  const kept = readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8');
+  assert.deepEqual([/"heard"/.test(kept), h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [false, 0, true]);
+  h.s.stt.hearFile = hearFile;
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
 test('5.1.22: a recorder that stops while a long meeting is summed up asks for no further part; the next start writes the summary', () => within(async (h) => {
   h.state.hear = () => 'word '.repeat(3500);
   const { id } = await recorded(h);

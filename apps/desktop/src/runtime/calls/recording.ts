@@ -313,6 +313,7 @@ export class Recordings {
       }
       if (this.stopped) return; // heard again at the next start
     }
+    if (this.stopped) return; // its last try failed after the stop: the turn is not marked and its sound stays, for the next start
     rec.lostInARow = text === undefined ? rec.lostInARow + 1 : 0;
     await this.jot(rec, { heard: turn.turn, ...(text === undefined ? {} : { text }) });
     await rm(this.turnFile(rec, turn.turn), { force: true }).catch(() => undefined);
