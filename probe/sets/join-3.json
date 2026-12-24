@@ -1,0 +1,1189 @@
+[
+ {
+  "lang": "de",
+  "name": "told-lit",
+  "what": "lit: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen."
+  ],
+  "phone": "unlocked",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "called-lit",
+  "what": "lit: a call told with its reason, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an. Es geht um das Angebot für die neue Küche, nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "meant-lit",
+  "what": "lit: a call, then without a pause: no I meant Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an. Nein ich meinte Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "rather-lit",
+  "what": "lit: a call, then: no, rather Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an. Nein, lieber Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "tiles-no-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then no",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "no",
+  "answer": [
+   "Nein."
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "tiles-silence-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "tiles-yes-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then yes",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "yes",
+  "answer": [
+   "Ja."
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "tiles-real-lit",
+  "what": "lit: the same sentence as the real model reads it, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "real": true,
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "time-lit",
+  "what": "lit: a call without hurry, he has time: it calls or asks, and writes to nobody",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an. Keine Eile, er hat Zeit."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "asks": true,
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "pause-lit",
+  "what": "lit: a call, a breath, talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an.",
+   0.5,
+   "es geht um das Angebot für die neue Küche, nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "hang-red-lit",
+  "what": "lit: a call, hung up by a finger on the red icon, then a reminder, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "phone": "unlocked",
+  "line": "Blumen für Oma",
+  "to": "thomas",
+  "hang": "red",
+  "then": [
+   "NAME, erinnere mich morgen früh an den Zahnarzt."
+  ],
+  "has": [
+   "Zahnarzt"
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "hang-stopp-lit",
+  "what": "lit: the same with another app's keyboard up, hung up by \"Stopp\"",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "phone": "unlocked",
+  "line": "Blumen für Oma",
+  "to": "thomas",
+  "front": true,
+  "hang": "stopp",
+  "stop": [
+   "Stopp."
+  ],
+  "then": [
+   "NAME, erinnere mich morgen früh an den Zahnarzt."
+  ],
+  "has": [
+   "Zahnarzt"
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "rush-lit",
+  "what": "lit: a call without hurry, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an. Keine Eile."
+  ],
+  "phone": "unlocked",
+  "line": "Blumen für Oma",
+  "to": "thomas",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "rush2-lit",
+  "what": "lit: a call without hurry, said as a question, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an, es eilt nicht, ne?"
+  ],
+  "phone": "unlocked",
+  "line": "Blumen für Oma",
+  "to": "thomas",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "forget-lit",
+  "what": "lit: a call, then: forget it, over an unfinished line",
+  "expect": "no call",
+  "parts": [
+   "NAME, ruf Thomas an. Ach, vergiss es."
+  ],
+  "phone": "unlocked",
+  "line": "Blumen für Oma",
+  "none": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "say-thomas-lit",
+  "what": "lit: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas, die Fliesen kommen am Montag."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Fliesen"
+  ],
+  "to": "thomas",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "say-clara-lit",
+  "what": "lit: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, schreib Clara, ich komme eine Stunde später."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Stunde"
+  ],
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "later-lit",
+  "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+  "expect": "sent",
+  "parts": [
+   "NAME, ruf Thomas morgen um neun an. Nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Clara|Klara"
+  ],
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "note-lit",
+  "what": "lit: a note over an unfinished line",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "keller"
+  ],
+  "line": "Blumen für Oma",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "call-lit",
+  "what": "lit: a call",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "again-lit",
+  "what": "lit: an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an.",
+   0.7,
+   "es geht um das Angebot für die neue Küche in der Hauptstraße, nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "again": true,
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "join-lit",
+  "what": "lit: into a meeting",
+  "expect": "calls",
+  "parts": [
+   "NAME, bring mich in die Monday Round."
+  ],
+  "phone": "unlocked",
+  "to": "monday",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "closed-lit",
+  "what": "lit: a call while the app is closed",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "closed": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "told-locked",
+  "what": "locked: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen."
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "called-locked",
+  "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Es geht um das Angebot für die neue Küche, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "call-locked",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "meant-locked",
+  "what": "locked: a call, then without a pause: no I meant Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Nein ich meinte Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "rather-locked",
+  "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Nein, lieber Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "tiles-no-locked",
+  "what": "locked: call Thomas and say ..., read as a message, then no",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "no",
+  "answer": [
+   "Nein."
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "tiles-silence-locked",
+  "what": "locked: call Thomas and say ..., read as a message, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, ruf Thomas an und sag, die Fliesen kommen am Montag."
+  ],
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "time-locked",
+  "what": "locked: a call without hurry, he has time; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Keine Eile, er hat Zeit."
+  ],
+  "to": "thomas",
+  "asks": true,
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "rush-locked",
+  "what": "locked: a call without hurry, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an. Keine Eile."
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "rush2-locked",
+  "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an, es eilt nicht, ne?"
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "forget-locked",
+  "what": "locked: a call, then: forget it",
+  "expect": "no call",
+  "parts": [
+   "NAME, ruf Thomas an. Ach, vergiss es."
+  ],
+  "none": true,
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "say-thomas-locked",
+  "what": "locked: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas, die Fliesen kommen am Montag."
+  ],
+  "has": [
+   "Fliesen"
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "say-clara-locked",
+  "what": "locked: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, schreib Clara, ich komme eine Stunde später."
+  ],
+  "has": [
+   "Stunde"
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "note-locked",
+  "what": "locked: a note over an unfinished line",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "line": "Blumen für Oma",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "wait-locked",
+  "what": "locked: a call, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "join-locked",
+  "what": "locked: into a meeting, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, bring mich in die Monday Round."
+  ],
+  "to": "monday",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "closed-locked",
+  "what": "locked: a call while the app is closed, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "thomas",
+  "closed": true,
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "told-lit",
+  "what": "lit: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, yesterday I told the phone. Call Thomas. And it called somebody else."
+  ],
+  "phone": "unlocked",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "called-lit",
+  "what": "lit: a call told with its reason, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, called Thomas. It is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "oliver-lit",
+  "what": "lit: the same, and the hearing wrote \"Hey, Oliver,\" for the name",
+  "expect": "not the first",
+  "parts": [
+   "NAME, called Thomas. It is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "first": "called",
+  "as": "Hey, Oliver,",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "meant-lit",
+  "what": "lit: a call, then without a pause: no I meant Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas. No I meant Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "rather-lit",
+  "what": "lit: a call, then: no, rather Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas. No, rather Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "tiles-no-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then no",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "no",
+  "answer": [
+   "No."
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "tiles-silence-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "tiles-yes-lit",
+  "what": "lit: call Thomas and say ..., read as a message, then yes",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "yes",
+  "answer": [
+   "Yes."
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "tiles-real-lit",
+  "what": "lit: the same sentence as the real model reads it, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "real": true,
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "time-lit",
+  "what": "lit: a call without hurry, he has time: it calls or asks, and writes to nobody",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas. No rush, he has time."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "asks": true,
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "pause-lit",
+  "what": "lit: a call, a breath, talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas.",
+   0.5,
+   "it is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "hang-red-lit",
+  "what": "lit: a call, hung up by a finger on the red icon, then a reminder, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "phone": "unlocked",
+  "line": "Flowers for Grandma",
+  "to": "thomas",
+  "hang": "red",
+  "then": [
+   "NAME, remind me tomorrow morning of the dentist."
+  ],
+  "has": [
+   "dentist"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "hang-stopp-lit",
+  "what": "lit: the same with another app's keyboard up, hung up by \"Stopp\"",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "phone": "unlocked",
+  "line": "Flowers for Grandma",
+  "to": "thomas",
+  "front": true,
+  "hang": "stopp",
+  "stop": [
+   "Stop."
+  ],
+  "then": [
+   "NAME, remind me tomorrow morning of the dentist."
+  ],
+  "has": [
+   "dentist"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "rush-lit",
+  "what": "lit: a call without hurry, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas. No rush."
+  ],
+  "phone": "unlocked",
+  "line": "Flowers for Grandma",
+  "to": "thomas",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "rush2-lit",
+  "what": "lit: a call without hurry, said as a question, over an unfinished line",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas, there's no hurry, okay?"
+  ],
+  "phone": "unlocked",
+  "line": "Flowers for Grandma",
+  "to": "thomas",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "forget-lit",
+  "what": "lit: a call, then: forget it, over an unfinished line",
+  "expect": "no call",
+  "parts": [
+   "NAME, call Thomas. Actually, forget it."
+  ],
+  "phone": "unlocked",
+  "line": "Flowers for Grandma",
+  "none": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "say-thomas-lit",
+  "what": "lit: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas the tiles come on Monday."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "tiles"
+  ],
+  "to": "thomas",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "say-clara-lit",
+  "what": "lit: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Clara I will come an hour later."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "hour"
+  ],
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "later-lit",
+  "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+  "expect": "sent",
+  "parts": [
+   "NAME, call Thomas tomorrow at nine. No, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Clara|Klara|Clare"
+  ],
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "note-lit",
+  "what": "lit: a note over an unfinished line",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "cellar|seller"
+  ],
+  "line": "Flowers for Grandma",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "call-lit",
+  "what": "lit: a call",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "again-lit",
+  "what": "lit: an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas.",
+   0.7,
+   "it is about the offer for the new kitchen on Main Street, no, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "to": "clara",
+  "again": true,
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "join-lit",
+  "what": "lit: into a meeting",
+  "expect": "calls",
+  "parts": [
+   "NAME, put me into the Monday round."
+  ],
+  "phone": "unlocked",
+  "to": "monday",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "closed-lit",
+  "what": "lit: a call while the app is closed",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "phone": "unlocked",
+  "to": "thomas",
+  "closed": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "told-locked",
+  "what": "locked: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, yesterday I told the phone. Call Thomas. And it called somebody else."
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "called-locked",
+  "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, called Thomas. It is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "to": "clara",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "call-locked",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "meant-locked",
+  "what": "locked: a call, then without a pause: no I meant Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas. No I meant Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "rather-locked",
+  "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas. No, rather Clara."
+  ],
+  "to": "clara",
+  "asks": true,
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "tiles-no-locked",
+  "what": "locked: call Thomas and say ..., read as a message, then no",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "means": "no",
+  "answer": [
+   "No."
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "tiles-silence-locked",
+  "what": "locked: call Thomas and say ..., read as a message, then silence",
+  "expect": "kept",
+  "parts": [
+   "NAME, call Thomas and say the tiles come on Monday."
+  ],
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "to": "thomas",
+  "told_to": "thomas",
+  "clear": true,
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "time-locked",
+  "what": "locked: a call without hurry, he has time; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas. No rush, he has time."
+  ],
+  "to": "thomas",
+  "asks": true,
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "rush-locked",
+  "what": "locked: a call without hurry, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas. No rush."
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "rush2-locked",
+  "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas, there's no hurry, okay?"
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "forget-locked",
+  "what": "locked: a call, then: forget it",
+  "expect": "no call",
+  "parts": [
+   "NAME, call Thomas. Actually, forget it."
+  ],
+  "none": true,
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "say-thomas-locked",
+  "what": "locked: a plain message to Thomas",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas the tiles come on Monday."
+  ],
+  "has": [
+   "tiles"
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "say-clara-locked",
+  "what": "locked: a plain message to Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Clara I will come an hour later."
+  ],
+  "has": [
+   "hour"
+  ],
+  "to": "clara",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "note-locked",
+  "what": "locked: a note over an unfinished line",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "line": "Flowers for Grandma",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "wait-locked",
+  "what": "locked: a call, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "to": "clara",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "join-locked",
+  "what": "locked: into a meeting, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, put me into the Monday round."
+  ],
+  "to": "monday",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "closed-locked",
+  "what": "locked: a call while the app is closed, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "thomas",
+  "closed": true,
+  "job": 3
+ }
+]

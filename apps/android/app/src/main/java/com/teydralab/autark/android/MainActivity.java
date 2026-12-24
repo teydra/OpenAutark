@@ -216,6 +216,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         boolean paged = state != null && state.getBoolean(PAGE); // the company's page was open before Android made this screen anew
         Runnable proceed = () -> {
             started = true;
+            if (companies.current() == null) {
+                byte[] seed = com.teydralab.autark.android.relay.Crypto.newSeed(), pub = com.teydralab.autark.android.relay.Crypto.ed25519Public(com.teydralab.autark.android.relay.Crypto.newSeed());
+                companies.add(new PhoneConnection.Paired("wss://127.0.0.1:9/autark", com.teydralab.autark.android.relay.Crypto.b64url(seed), "dev_test",
+                        List.of(new PhoneConnection.Pc(com.teydralab.autark.android.relay.Crypto.fingerprint(pub), com.teydralab.autark.android.relay.Crypto.b64url(pub), "PC", "dev_pc"))));
+            }
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
@@ -224,6 +229,49 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
+        keys.postDelayed(this::testPage, 4000);
+    }
+
+    private String testRoute; // THROWAWAY: what the app's own page was given before the test page stood
+    private boolean testThere;
+
+    /** Throwaway: a page of its own in the interface's place, with the microphone and a call to itself. */
+    @SuppressLint({ "SetJavaScriptEnabled", "JavascriptInterface" })
+    private void testPage() {
+        if (isDestroyed()) return;
+        PairScreens.stop();
+        setup = false;
+        resetHistory = false;
+        content.removeAllViews();
+        if (web != null) { web.stopLoading(); web.loadUrl("about:blank"); }
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
+                try { return new android.webkit.WebResourceResponse("text/html", "utf-8", request.getUrl().getPath().equals("/") ? getAssets().open("heytest.html") : new java.io.ByteArrayInputStream(new byte[0])); }
+                catch (IOException none) { return null; }
+            }
+        });
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request) { request.grant(request.getResources()); }
+        });
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void voice(boolean on, boolean connected) {
+                runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected); });
+            }
+            @android.webkit.JavascriptInterface public String opened() { return port.testOpened(); }
+            @android.webkit.JavascriptInterface public void log(String line) { com.teydralab.autark.android.phoneuse.TestLink.log("page: " + line); }
+        }, "T");
+        content.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web.loadUrl("https://probe.local/");
+        pageUp = true;
+        String route = pendingRoute != null ? pendingRoute : testRoute; // a call that started the app itself: the page takes it once it is up; the app's own page may have been given it already
+        testRoute = null; testThere = true;
+        com.teydralab.autark.android.phoneuse.TestLink.log("start route: " + route + (pendingRoute != null ? ", waiting" : ", the app's page had it"));
+        pendingRoute = null;
+        if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime()), 2000);
+        com.teydralab.autark.android.phoneuse.TestLink.begin(this, () -> { MainActivity here = current; if (here != null) here.finishAndRemoveTask(); });
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */
@@ -343,6 +391,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime). */
     private void toPage(String asked, long since) {
         String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
+        if (!testThere) { testRoute = asked; com.teydralab.autark.android.phoneuse.TestLink.log("route to the app's own page: " + route); } // THROWAWAY
         port.opening(route);
         web.evaluateJavascript("location.hash='" + route + "'", null);
     }
@@ -1302,7 +1351,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
-    boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }
+    boolean voiceStop() { if (isDestroyed() || web == null) return false; web.evaluateJavascript("hangUp()", null); return true; } // the test page hears it as the real one hears voice.stop
 
     // ------------------------------------------------------------------ Back and the lifecycle
 

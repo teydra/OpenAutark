@@ -3895,7 +3895,7 @@ final class TodoButton {
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),
-                () -> main.post(() -> { if (wake == listener) followWake(); }))) wake = listener; // it gives sound now, or fell silent
+                () -> main.post(() -> { if (wake == listener) followWake(); }))) { wake = listener; TestLink.log("listening, dark " + dark); } // it gives sound now, or fell silent
         else wakeLost(listener);
     }
 
@@ -3936,12 +3936,14 @@ final class TodoButton {
         wake = null;
         if (listener == null) return;
         listener.stop();
+        TestLink.log("listener stopped");
         wakeTally(listener, "the listener ends");
         lookSoon(); // whoever stopped it need not think of starting it again
     }
 
     /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
     private void woke() {
+        TestLink.log("woke, dark " + locked());
         if (wakeTake) return;
         wakeTally(wake, "the words were heard");
         lookSoon(); // the take has the microphone from here on: the listener comes back after it
@@ -3958,6 +3960,7 @@ final class TodoButton {
         wakePace.heard();
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
         if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
+        TestLink.log("panel at the wake: " + (look == Look.PANEL)); // THROWAWAY
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
         else if (words() != null) wakeDictate();
@@ -3989,6 +3992,7 @@ final class TodoButton {
     /** A take without the words (Hotword.always) whose first seconds were not spoken to me (WakeCheck): a wrong reaction. The take goes with all it holds, the
      *  bubble looks as before the words – unless the person took the panel meanwhile – and the listener goes on (followWake). */
     private void wakeWrong(Dictation take) {
+        TestLink.log("wake wrong");
         if (dictation != take || transcribing) return; // finished or replaced meanwhile: the person's
         take.cancel();
         android.util.Log.i("autark", "Hey Autark: no words in the take's first seconds, folded away");
@@ -5134,6 +5138,7 @@ final class TodoButton {
         callRoute = route;
         agentInitial(link, chat);
         if (behind && MainActivity.callBehind(route)) {
+            TestLink.log("call way: behind"); // THROWAWAY
             if (look == Look.PANEL) {
                 endTyping();
                 if (pick.getVisibility() == View.VISIBLE) togglePick();
@@ -5171,6 +5176,7 @@ final class TodoButton {
     private void whenOpen(Runnable then) {
         opened = then;
         openedUntil = SystemClock.elapsedRealtime() + UnlockThen.GIVE_UP_MS;
+        TestLink.log("waits for the unlock");
         if (!UnlockThen.ask(service)) android.util.Log.w("autark", "Android did not show the unlock"); // unlocked by hand it goes on, too
     }
 
@@ -5181,7 +5187,38 @@ final class TodoButton {
         if (guarded()) return;
         Runnable then = opened;
         opened = null;
+        TestLink.log("unlocked, goes on");
         then.run();
+    }
+
+    /** THROWAWAY: a finger on the mic or Send – the views' own click, so everything behind it is the app's. */
+    void testTap(String what) {
+        if (what.equals("open")) { show(Look.PANEL); TestLink.log("tap open: panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant()); return; } // what a tap on the round bubble does
+        if (what.equals("field")) { TestLink.log("field: " + currentText()); return; }
+        if (what.equals("clear")) { setText("", 0); if (!locked()) show(Look.DOT); return; }
+        if (what.startsWith("draft:")) { setText(what.substring(6)); if (!locked()) show(Look.DOT); TestLink.log("draft: panel " + (look == Look.PANEL) + ", field " + currentText()); return; } // an unfinished line in the closed bubble
+        if (what.equals("red")) { // where the red hang-up is: a real finger goes there (adb), since the panel looks at the touch itself (hangsUp)
+            boolean there = look == Look.PANEL && callIcon != null && callIcon.isShown() && DotCall.PHONE.active();
+            int[] at = new int[2];
+            if (there) callIcon.getLocationOnScreen(at);
+            TestLink.log("red: " + (there ? "at " + (at[0] + callIcon.getWidth() / 2) + " " + (at[1] + callIcon.getHeight() / 2) : "none") + ", panel " + (look == Look.PANEL) + ", call " + DotCall.PHONE.active());
+            return;
+        }
+        View view = what.equals("mic") ? mic : sendIcon;
+        boolean shown = view != null && view.isShown();
+        TestLink.log("tap " + what + ": " + (view == null ? "not there" : shown ? "shown" : "not shown") + ", panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant());
+        if (shown) view.performClick();
+        main.postDelayed(() -> TestLink.log("after tap " + what + ": panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", busy " + busy + ", field " + currentText()), 6000);
+    }
+
+    /** THROWAWAY: what waits on this phone for the owner's tap or for the PC. */
+    void testWaiting() {
+        run(() -> {
+            StringBuilder all = new StringBuilder();
+            int n = 0;
+            for (Outbox.Entry one : outbox.waiting(company())) { n++; all.append(" | ").append(one.title()).append(" :: ").append(one.waits() ? "waits" : "goes").append(" :: ").append(one.text); }
+            TestLink.log("waiting " + n + all);
+        });
     }
 
     private void callUnheard(String english, String german) {
@@ -5192,6 +5229,7 @@ final class TodoButton {
 
     /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
     private void callInApp() {
+        TestLink.log("call way: app"); // THROWAWAY
         callPanel = look == Look.PANEL && (!wakePanel || callAhead); // one the words opened does not come back: nobody had it open
         if (look == Look.PANEL) callWake = wakePanel;
         collapse();

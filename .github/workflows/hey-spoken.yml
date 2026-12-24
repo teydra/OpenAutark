@@ -1,0 +1,150 @@
+name: Hey Autark, spoken sentences (throwaway)
+# A locked phone, a voice, the real hearing and the real reading (task 2.1.169). probe/run.json says where the reader stands (a PC with the
+# login, behind a tunnel that is open only while this runs), which sentences are said and how the languages are split over the jobs.
+on:
+  push:
+    branches: ['ci/hey-understands-*', 'ci/hey-listen-again-*', 'ci/hey-unclear-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      jobs: ${{ steps.run.outputs.jobs }}
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, filter: 'blob:none' }
+      - id: app
+        name: The app commit, taken now
+        run: |
+          git config user.name rig; git config user.email rig@localhost
+          app=$(jq -r .app probe/run.json)
+          git merge-base --is-ancestor "$app" HEAD # exactly this commit is tested, no later one
+          echo "APPCOMMIT $app"; echo "app=$app" >> "$GITHUB_OUTPUT"
+      - id: run
+        run: echo "jobs=$(jq -c .jobs probe/run.json)" >> "$GITHUB_OUTPUT"
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android && { for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && break; sleep 60; done; }
+          cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apk, path: app.apk, retention-days: 7 }
+  speak:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write # the reader lets in only a job that GitHub vouches for
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        langs: ${{ fromJSON(needs.build.outputs.jobs) }}
+    env:
+      API: '36'
+      LANGS: ${{ matrix.langs }}
+      JOB: ${{ strategy.job-index }}
+      APP: ${{ needs.build.outputs.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, filter: 'blob:none' }
+      - name: The same app commit as the build
+        run: |
+          git config user.name rig; git config user.email rig@localhost
+          git fetch -q origin "$APP"; git merge -q --no-edit "$APP"; git merge-base --is-ancestor "$APP" HEAD
+          mkdir -p out; echo "$APP" | tee out/app-commit.txt
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: apk }
+      - name: KVM and sound
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils >/dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=room; pactl set-default-source room.monitor; pactl set-default-sink room
+          python3 -m venv ~/v; ~/v/bin/pip -q install grpcio-tools numpy scipy onnxruntime piper-tts
+          mkdir -p out
+          # a room is never digitally silent; a null sink is, and the app rightly calls that a dead microphone
+          ~/v/bin/python -c "import numpy as np; np.random.default_rng(2).normal(0, 12, 16000 * 600).astype('<i2').tofile('/tmp/room.raw')"
+          nohup sh -c 'while :; do pacat --raw --device=room --rate=16000 --channels=1 --format=s16le /tmp/room.raw; done' >/dev/null 2>&1 &
+      - name: Voices
+        run: |
+          mkdir -p ~/voice
+          get() { for end in onnx onnx.json; do curl -sfL --retry 3 -o ~/voice/$1.$end "https://huggingface.co/rhasspy/piper-voices/resolve/main/$2.$end" || { echo "no voice $1"; exit 1; }; done; }
+          get v de/de_DE/kerstin/medium/de_DE-kerstin-medium
+          for lang in $LANGS; do case $lang in
+            de) get de2 de/de_DE/thorsten/medium/de_DE-thorsten-medium; get de3 de/de_DE/ramona/low/de_DE-ramona-low ;; # for what is said after the phone's line
+            mixed) ;;
+            en) get en en/en_GB/vctk/medium/en_GB-vctk-medium ;;
+            es) get es es/es_ES/davefx/medium/es_ES-davefx-medium ;;
+            fr) get fr fr/fr_FR/siwis/medium/fr_FR-siwis-medium ;;
+            tr) get tr tr/tr_TR/dfki/medium/tr_TR-dfki-medium ;;
+            it) get it it/it_IT/paola/medium/it_IT-paola-medium ;;
+            pl) get pl pl/pl_PL/gosia/medium/pl_PL-gosia-medium ;;
+            pt) get pt pt/pt_BR/faber/medium/pt_BR-faber-medium ;;
+            nl) get nl nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium ;;
+            *) echo "no voice is known for $lang"; exit 1 ;;
+          esac; done; ls -l ~/voice
+          ~/v/bin/python probe/cable_check.py
+          ~/v/bin/python probe/try_voice.py probe/unclear.py || [ "$(jq -r .driver probe/run.json)" = miclit ] # the made-up humming, before the emulator takes its minutes
+      - name: Emulator
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
+          image=''; for kind in google_apis google_apis_ps16k google_apis_playstore google_apis_playstore_ps16k; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
+          echo "IMAGE $image"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\nhw.audioInput=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
+          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -grpc 8554 -memory 4096 -cores "$(jq -r --argjson n ${{ strategy.job-index }} '.cores[$n] // 4' probe/run.json)" > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 20; adb shell getprop ro.build.fingerprint
+      - name: Speak
+        timeout-minutes: 125
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
+          nohup node probe/server.mjs de out > out/server.txt 2>&1 &
+          adb logcat -G 8M
+          for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+          adb install -g app.apk
+          adb shell dumpsys deviceidle whitelist +$pkg
+          adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
+          adb shell am start -W -n $pkg/com.teydralab.autark.android.MainActivity
+          for i in $(seq 1 60); do { grep -q 'page: page up' out/calls.txt || adb logcat -d -s heytest | grep -q 'page: page up'; } && break; sleep 1; done
+          adb shell settings put secure enabled_accessibility_services $pkg/com.teydralab.autark.android.phoneuse.UseService
+          adb shell settings put secure accessibility_enabled 1
+          sleep 6
+          PYTHONDONTWRITEBYTECODE=1 ~/v/bin/python "probe/$(jq -r '.driver // "spoken"' probe/run.json).py" de ~/voice out "probe/sets/$(jq -r .set probe/run.json).json" $LANGS
+      - if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 40 adb logcat -d > out/logcat.txt || true
+          grep -E 'heytest|AndroidRuntime| autark ' out/logcat.txt | tail -60 || true; grep RESULT out/drive.txt || true; tail -5 out/server.txt emulator.log || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'spoken-${{ strategy.job-index }}', path: out, retention-days: 7 }
+  report:
+    needs: [build, speak]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: 'spoken-*', path: all }
+      - run: |
+          (echo 'App and PC side: ${{ needs.build.outputs.app }}'; echo; python3 probe/report.py all) | tee report.md >> "$GITHUB_STEP_SUMMARY"; cat report.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: report, path: report.md, retention-days: 7 }

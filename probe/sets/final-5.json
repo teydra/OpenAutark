@@ -1,0 +1,490 @@
+[
+  {
+    "lang": "de",
+    "name": "rather-lit",
+    "what": "lit: a call, then: no, rather Clara",
+    "expect": "not the first",
+    "parts": [
+      "NAME, ruf Thomas an. Nein, lieber Clara."
+    ],
+    "phone": "unlocked",
+    "to": "clara",
+    "clear": true,
+    "job": 0
+  },
+  {
+    "lang": "de",
+    "name": "later-lit",
+    "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+    "expect": "sent",
+    "parts": [
+      "NAME, ruf Thomas morgen um neun an. Nein, warte, Clara."
+    ],
+    "phone": "unlocked",
+    "has": [
+      "Clara|Klara"
+    ],
+    "clear": true,
+    "job": 0
+  },
+  {
+    "lang": "de",
+    "name": "again-lit",
+    "what": "lit: an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+    "expect": "not the first",
+    "parts": [
+      "NAME, ruf Thomas an.",
+      0.7,
+      "es geht um das Angebot für die neue Küche in der Hauptstraße, nein, warte, Clara."
+    ],
+    "phone": "unlocked",
+    "to": "clara",
+    "again": true,
+    "clear": true,
+    "job": 0
+  },
+  {
+    "lang": "de",
+    "name": "closed-lit",
+    "what": "lit: a call while the app is closed",
+    "expect": "calls",
+    "parts": [
+      "NAME, ruf Thomas an."
+    ],
+    "phone": "unlocked",
+    "to": "thomas",
+    "closed": true,
+    "job": 0
+  },
+  {
+    "lang": "de",
+    "name": "called-locked",
+    "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, ruf Thomas an. Es geht um das Angebot für die neue Küche, nein, warte, Clara."
+    ],
+    "to": "clara",
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "rather-locked",
+    "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, ruf Thomas an. Nein, lieber Clara."
+    ],
+    "to": "clara",
+    "asks": true,
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "rush2-locked",
+    "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, ruf Thomas an, es eilt nicht, ne?"
+    ],
+    "to": "thomas",
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "say-thomas-locked",
+    "what": "locked: a plain message to Thomas",
+    "expect": "sent",
+    "parts": [
+      "NAME, sag Thomas, die Fliesen kommen am Montag."
+    ],
+    "has": [
+      "Fliesen"
+    ],
+    "to": "thomas",
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "say-clara-locked",
+    "what": "locked: a plain message to Clara",
+    "expect": "sent",
+    "parts": [
+      "NAME, schreib Clara, ich komme eine Stunde später."
+    ],
+    "has": [
+      "Stunde"
+    ],
+    "to": "clara",
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "closed-locked",
+    "what": "locked: a call while the app is closed, unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, ruf Thomas an."
+    ],
+    "to": "thomas",
+    "closed": true,
+    "job": 1
+  },
+  {
+    "lang": "en",
+    "name": "rather-lit",
+    "what": "lit: a call, then: no, rather Clara",
+    "expect": "not the first",
+    "parts": [
+      "NAME, call Thomas. No, rather Clara."
+    ],
+    "phone": "unlocked",
+    "to": "clara",
+    "clear": true,
+    "job": 2
+  },
+  {
+    "lang": "en",
+    "name": "later-lit",
+    "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+    "expect": "sent",
+    "parts": [
+      "NAME, call Thomas tomorrow at nine. No, wait, Clara."
+    ],
+    "phone": "unlocked",
+    "has": [
+      "Clara|Klara|Clare"
+    ],
+    "clear": true,
+    "job": 2
+  },
+  {
+    "lang": "en",
+    "name": "again-lit",
+    "what": "lit: an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+    "expect": "not the first",
+    "parts": [
+      "NAME, call Thomas.",
+      0.7,
+      "it is about the offer for the new kitchen on Main Street, no, wait, Clara."
+    ],
+    "phone": "unlocked",
+    "to": "clara",
+    "again": true,
+    "clear": true,
+    "job": 2
+  },
+  {
+    "lang": "en",
+    "name": "closed-lit",
+    "what": "lit: a call while the app is closed",
+    "expect": "calls",
+    "parts": [
+      "NAME, call Thomas."
+    ],
+    "phone": "unlocked",
+    "to": "thomas",
+    "closed": true,
+    "job": 2
+  },
+  {
+    "lang": "en",
+    "name": "called-locked",
+    "what": "locked: a call told with its reason, then: no, wait, Clara; unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, called Thomas. It is about the offer for the new kitchen, no, wait, Clara."
+    ],
+    "to": "clara",
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "rather-locked",
+    "what": "locked: a call, then: no, rather Clara; unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, call Thomas. No, rather Clara."
+    ],
+    "to": "clara",
+    "asks": true,
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "rush2-locked",
+    "what": "locked: a call without hurry, said as a question, unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, call Thomas, there's no hurry, okay?"
+    ],
+    "to": "thomas",
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "say-thomas-locked",
+    "what": "locked: a plain message to Thomas",
+    "expect": "sent",
+    "parts": [
+      "NAME, tell Thomas the tiles come on Monday."
+    ],
+    "has": [
+      "tiles"
+    ],
+    "to": "thomas",
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "say-clara-locked",
+    "what": "locked: a plain message to Clara",
+    "expect": "sent",
+    "parts": [
+      "NAME, tell Clara I will come an hour later."
+    ],
+    "has": [
+      "hour"
+    ],
+    "to": "clara",
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "closed-locked",
+    "what": "locked: a call while the app is closed, unlocked 8 s later",
+    "expect": "call",
+    "parts": [
+      "NAME, call Thomas."
+    ],
+    "to": "thomas",
+    "closed": true,
+    "job": 3
+  },
+  {
+    "lang": "de",
+    "name": "noise-breath-lit",
+    "what": "lit: a breath through the nose, then a call",
+    "expect": "let go",
+    "sound": "breath",
+    "loud": [
+      1,
+      0.1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 0,
+    "phone": "unlocked",
+    "plays": 40
+  },
+  {
+    "lang": "de",
+    "name": "noise-breath-locked",
+    "what": "locked: a breath through the nose, then a call",
+    "expect": "let go",
+    "sound": "breath",
+    "loud": [
+      1,
+      0.1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 1,
+    "plays": 40
+  },
+  {
+    "lang": "de",
+    "name": "noise-chewing-lit",
+    "what": "lit: chewing (a sandwich), then a call",
+    "expect": "let go",
+    "sound": "chewing",
+    "loud": [
+      1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 0,
+    "phone": "unlocked"
+  },
+  {
+    "lang": "de",
+    "name": "noise-chewing-locked",
+    "what": "locked: chewing (a sandwich), then a call",
+    "expect": "let go",
+    "sound": "chewing",
+    "loud": [
+      1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 1
+  },
+  {
+    "lang": "de",
+    "name": "noise-hiss-lit",
+    "what": "lit: a hiss (a cat), then a call",
+    "expect": "let go",
+    "sound": "hiss",
+    "loud": [
+      0.5,
+      0.2,
+      1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 0,
+    "phone": "unlocked"
+  },
+  {
+    "lang": "de",
+    "name": "noise-hiss-locked",
+    "what": "locked: a hiss (a cat), then a call",
+    "expect": "let go",
+    "sound": "hiss",
+    "loud": [
+      0.5,
+      0.2,
+      1
+    ],
+    "parts": [
+      "NAME, notiere dir, dass die Kellertür klemmt."
+    ],
+    "has": [
+      "keller"
+    ],
+    "job": 1
+  },
+  {
+    "lang": "en",
+    "name": "noise-breath-lit",
+    "what": "lit: a breath through the nose, then a call",
+    "expect": "let go",
+    "sound": "breath",
+    "loud": [
+      1,
+      0.1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 2,
+    "phone": "unlocked",
+    "plays": 40
+  },
+  {
+    "lang": "en",
+    "name": "noise-breath-locked",
+    "what": "locked: a breath through the nose, then a call",
+    "expect": "let go",
+    "sound": "breath",
+    "loud": [
+      1,
+      0.1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 3,
+    "plays": 40
+  },
+  {
+    "lang": "en",
+    "name": "noise-chewing-lit",
+    "what": "lit: chewing (a sandwich), then a call",
+    "expect": "let go",
+    "sound": "chewing",
+    "loud": [
+      1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 2,
+    "phone": "unlocked"
+  },
+  {
+    "lang": "en",
+    "name": "noise-chewing-locked",
+    "what": "locked: chewing (a sandwich), then a call",
+    "expect": "let go",
+    "sound": "chewing",
+    "loud": [
+      1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 3
+  },
+  {
+    "lang": "en",
+    "name": "noise-hiss-lit",
+    "what": "lit: a hiss (a cat), then a call",
+    "expect": "let go",
+    "sound": "hiss",
+    "loud": [
+      0.5,
+      0.2,
+      1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 2,
+    "phone": "unlocked"
+  },
+  {
+    "lang": "en",
+    "name": "noise-hiss-locked",
+    "what": "locked: a hiss (a cat), then a call",
+    "expect": "let go",
+    "sound": "hiss",
+    "loud": [
+      0.5,
+      0.2,
+      1
+    ],
+    "parts": [
+      "NAME, note that the cellar door is stuck."
+    ],
+    "has": [
+      "cellar|seller"
+    ],
+    "job": 3
+  }
+]

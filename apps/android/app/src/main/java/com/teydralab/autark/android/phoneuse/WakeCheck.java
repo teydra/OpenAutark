@@ -124,6 +124,7 @@ final class WakeCheck {
                 String said = name == null ? "" : again.hear(name, "");
                 written.add(said);
                 alone = WakeWord.heard(said);
+                if (alone) TestLink.log("kept by the name alone");
             }
             catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
                 if (!early) cut = CUTS.length;
@@ -147,7 +148,8 @@ final class WakeCheck {
     /** A worker thread: whether this text of the take holds the words. When it does not, the name alone is heard, and the PC is
      *  asked only when that did not hold them either and the text is near. null: near, and no PC is there to say it. */
     Boolean holds(String text) throws InterruptedException {
-        if (WakeWord.heard(text) || alone(false)) return true;
+        if (WakeWord.heard(text)) { TestLink.log("kept by its text"); return true; }
+        if (alone(false)) return true;
         if (asked || !WakeWord.near(text)) return false;
         asked = true;
         Boolean named;
@@ -155,6 +157,7 @@ final class WakeCheck {
         catch (InterruptedException stop) { throw stop; }
         catch (Exception none) { named = false; } // too late, or a PC from before the question: as good as a no
         if (named == null) { asked = false; return null; } // nobody was asked
+        if (named) TestLink.log("kept by the small model");
         return bent = named;
     }
 
@@ -166,6 +169,7 @@ final class WakeCheck {
      *  the request's ("Call Clara, no wait, Thomas"). Only what the name's own second was written as too goes: "Hey all, note that
      *  the cellar door is stuck." was read as words to a group and stayed on the phone (24.12.2026). */
     String after(String text, String first) {
+        TestLink.log("name in the text: " + (WakeWord.heard(text) || first != null && WakeWord.heard(first)));
         if (WakeWord.heard(text) || first != null && WakeWord.heard(first)) return WakeWord.after(text, first);
         if (alone) return WakeWord.nameOnly(text) ? "" : WakeWord.afterSame(text, written);
         return bent ? WakeWord.afterNear(text) : text;

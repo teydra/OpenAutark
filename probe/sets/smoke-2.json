@@ -1,0 +1,8 @@
+[
+  { "lang": "de", "words": "Oder den Thomas, bitte ruf ihn jetzt an.", "want": "call", "to": "thomas" },
+  { "lang": "de", "words": "Kannst du mal eben die Clara anrufen?", "want": "call", "to": "clara" },
+  { "lang": "es", "words": "Llama a Thomas.", "want": "call", "to": "thomas" },
+  { "lang": "fr", "words": "Dis à Clara que la vidéo est prête.", "want": "tell", "to": "clara" },
+  { "lang": "it", "words": "Ricordami domani alle nove di chiamare la banca.", "want": ["task", "note"], "at": "2026-12-23T09:00" },
+  { "lang": "pl", "words": "Zadzwoń do Thomasa.", "want": "call", "to": "thomas" }
+]
