@@ -4,7 +4,8 @@
 //   kind, `cards` what it heard of the others by key, `agents` the agent behind an entry by the entry's mark.
 // - {t:'have', v:1, h}  after every list: the digest of what the sender holds now. Equal ones: both know the same.
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
-// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
+// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again. It is the last word of the device that is out: whoever gets it
+//   closes the line, and until then the line stands (`last`; PersonLinks.end). Closed at once it could be lost on the way.
 // Anything else is passed over, so that later versions can say more.
 // Every message costs its sender something when it comes in, the unknown ones too (PersonPatience), and is then dealt with when it is that
 // device's turn (PersonTurns). No more than `maxWaiting` of them wait: the line ends with the next one, and what waited goes with it. A list
