@@ -29,7 +29,9 @@
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Json;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class WakeCheck {
     /** The words and a moment around them: the take begins Hotword.BACK_MS before the hit. */
@@ -82,6 +84,8 @@ final class WakeCheck {
     /** The worker: the next cut nobody heard yet, and whether one held the words. */
     private int cut;
     private volatile boolean alone;
+    /** What the cuts were written down as: nothing but the name, in the recognizer's words for it (after). */
+    private final List<String> written = new CopyOnWriteArrayList<>();
 
     private HeldAudio.Hearer again = (wav, before) -> { throw new HeldAudio.Unheard("nobody"); };
 
@@ -114,7 +118,11 @@ final class WakeCheck {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
             byte[] name = name(CUTS[cut][0], CUTS[cut][1]);
-            try { alone = name != null && WakeWord.heard(again.hear(name, "")); }
+            try {
+                String said = name == null ? "" : again.hear(name, "");
+                written.add(said);
+                alone = WakeWord.heard(said);
+            }
             catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
                 if (!early) cut = CUTS.length;
                 return false;
@@ -151,10 +159,11 @@ final class WakeCheck {
 
     /** The take's text without the words. `first`: what was heard in its first seconds (WakeWord.after). When neither holds
      *  them and only the name heard alone did, the text stays whole: it may have lost the name altogether, and then its start is
-     *  the request's ("Call Clara, no wait, Thomas"). What is left of the name there does not mislead the PC's model. */
+     *  the request's ("Call Clara, no wait, Thomas"). Only what the name's own second was written as too goes: "Hey all, note that
+     *  the cellar door is stuck." was read as words to a group and stayed on the phone (24.12.2026). */
     String after(String text, String first) {
         if (WakeWord.heard(text) || first != null && WakeWord.heard(first)) return WakeWord.after(text, first);
-        if (alone) return WakeWord.nameOnly(text) ? "" : text;
+        if (alone) return WakeWord.nameOnly(text) ? "" : WakeWord.afterSame(text, written);
         return bent ? WakeWord.afterNear(text) : text;
     }
 

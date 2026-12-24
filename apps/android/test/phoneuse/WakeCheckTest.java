@@ -116,6 +116,19 @@ public final class WakeCheckTest {
         for (String text : new String[] { "Hey, stop.", "Hey, call Otto.", "Hey, ruf Thomas an.", "Stop." }) check(text.equals(early.after(text, null)), "“" + text + "” is a request");
         check("Ruf Thomas an.".equals(early.after("Hey Autark, ruf Thomas an.", null)), "and a name written well goes as ever");
 
+        // the hearing wrote the same wrong words for the name twice: alone, and at the start of the take (run 4, 24.12.2026)
+        String[] twice = { "Hey all.", "Hey all dark know that." };
+        int[] cuts = new int[1];
+        WakeCheck same = new WakeCheck();
+        same.again((wav, before) -> twice[cuts[0]++]);
+        whole(same, spoken);
+        check(same.cuttable() && same.alone(false) && cuts[0] == 2, "the second cut holds the words");
+        check("Note that the cellar door is stuck.".equals(same.after("Hey all, note that the cellar door is stuck.", null)), "what the name's own second was written as goes off the start");
+        check("".equals(same.after("Hey all.", null)), "and alone it is no request yet");
+        for (String text : new String[] { "Hey Thomas, I will be late.", "Hey, all of them are ill.", "Hey all of you, come in.", "Hey call Thomas, tell him I am late.", "All, note that." }) {
+            check(text.equals(same.after(text, null)), "and nothing else does: \u201c" + text + "\u201d");
+        }
+
         // the first seconds are complete: they are heard first, what is left of the cuts behind them, the model last
         int[] heard = new int[2];
         WakeCheck behind = new WakeCheck();
