@@ -3,10 +3,11 @@
 // Owns: the member declaration. Never: behaviour.
 
 import type { CloudFiles } from '../cloud/files.ts';
+import type { FurtherMachines } from '../cloud/further.ts';
 import type { CloudJobs } from '../cloud/jobs.ts';
 import type { CloudMachines } from '../cloud/machines.ts';
 
-export interface CloudService { machines: CloudMachines; jobs: CloudJobs; files: CloudFiles }
+export interface CloudService { machines: CloudMachines; jobs: CloudJobs; further: FurtherMachines; files: CloudFiles }
 
 declare module '../contracts.ts' {
   interface RuntimeServices {

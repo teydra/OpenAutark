@@ -1,0 +1,128 @@
+// My ID in the running app (person/start.ts): off means nothing at all, a PC with no other own device takes its number by
+// itself, everybody else is asked, and two companies of one PC are one device of one person.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { MY_ID_ON } from '../../../src/shared/model/my-id.ts';
+import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, type Company, type Root } from './app.ts';
+import { until } from './homes.ts';
+import { meetingServer } from './meeting-server.ts';
+
+const METHODS: Array<[string, object]> = [['myId.get', {}], ['myId.first', {}], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
+/** Long enough for everything that would begin by itself: the rests are 60 ms here. */
+const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
+const besideFile = (dir: string) => path.join(dir, 'my-id-beside.json');
+const beside = (company: Company) => JSON.parse(readFileSync(besideFile(company.dir), 'utf8')) as unknown;
+
+test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, and every call is unavailable', async (t) => {
+  assert.equal(MY_ID_ON, false, 'joining comes first; the change that turns it on changes this line');
+  for (const start of [{ on: undefined }, { on: false }]) {
+    const server = await meetingServer(t);
+    const at = root(t);
+    const before = server.lines.length;
+    const app = open(t, at, { server, start });
+    app.bus.emit('numbers.changed', { list: 'devices', n: 1 });
+    app.wiring.wake();
+    await rest();
+    assert.deepEqual([app.s.myId, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, 0, 0, 0, 0]);
+    assert.deepEqual(shared(at), []);
+    assert.throws(() => beside(app));
+    assert.deepEqual([server.calls, server.lines.slice(before)], [[], []], 'the server hears nothing');
+    for (const [method, params] of METHODS) await assert.rejects(app.call(method, params), says('unavailable'), method);
+  }
+});
+
+test('not on a phone\'s own runtime, not without a folder for all companies', (t) => {
+  for (const host of [{ noScreen: true as const }, { app: { version: '1', packaged: false, resourcesDir: '.', dataDir: '.', executable: '' } }]) {
+    const app = open(t, root(t), { host });
+    assert.deepEqual([app.s.myId, app.seen.listeners, app.seen.tools.size], [undefined, 0, 0]);
+  }
+});
+
+test('alone: it takes its number by itself, keeps it over a restart, and a second company of the PC is the same device', { timeout: 90_000 }, async (t) => {
+  const server = await meetingServer(t);
+  const at = root(t);
+  // Another person's company on this PC counts for nothing here, whatever is beside it.
+  writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
+  writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
+  const one = open(t, at, { server });
+  const { number } = await until('the number', async () => { const now = await one.get(); return now.number && now.is === 'in' ? now : undefined; }, 40_000);
+  assert.match(number!, /^\d{9}$/);
+  assert.equal(server.records.size, 1);
+  assert.deepEqual(beside(one), { v: 1, others: 0 });
+  assert.ok(one.seen.events > 0, 'the menu heard of it');
+  assert.ok(![...one.seen.lines, ...server.lines].join().includes(number!), 'the number is in no log');
+
+  // The other company's process, while the first one speaks: the same number, and it says where the person has to go.
+  const two = open(t, at, { id: 'company-2', server });
+  const there = await until('the other window', async () => { const now = await two.get(); return now.is === 'in' && now; });
+  assert.deepEqual([there.number, there.elsewhere], [number, { company: null }]);
+  assert.equal((await one.get()).elsewhere, undefined);
+  assert.equal((await one.get()).companies, 2, 'Ben\'s company is not counted');
+  await assert.rejects(two.call('myId.remove', { key: there.devices[0]!.key, asked: [], mine: [] }), says('conflict'));
+  assert.equal((await two.call<{ number: string }>('myId.qr', { size: 'large' })).number, number);
+
+  // The first one ends: the second speaks, with the same key and number.
+  one.wiring.stop();
+  two.wiring.wake();
+  const after = await until('the hand-over', async () => { const now = await two.get(); return !now.elsewhere && now.is === 'in' && now; }, 40_000);
+  assert.deepEqual([after.number, after.devices.map(({ key }) => key)], [number, there.devices.map(({ key }) => key)]);
+  assert.equal(server.records.size, 1, 'never a second number');
+
+  // The company joins another person's local profile: that person is asked, and never sees Anna's number.
+  belongs(two.dir, BEN);
+  const was = two.s.myId;
+  await until('the other person', () => two.s.myId !== was && two.s.myId);
+  const ben = await until('asked', async () => { const now = await two.get(); return now.is === 'ask' && now; });
+  assert.deepEqual([ben.number, ben.devices], [undefined, []]);
+});
+
+test('asked instead: another own device, a company that does not say, no window', { timeout: 90_000 }, async (t) => {
+  const server = await meetingServer(t);
+  const none = { v: 1, others: 0 };
+  /** A second company on the PC that says `others`, and whose binding is `binding`. */
+  const with2 = (binding: string | undefined, others: number | undefined) => (at: Root): Company => {
+    const dir = folder(at, 'company-2');
+    if (binding) writeFileSync(path.join(dir, '.local-profile.json'), binding);
+    if (others !== undefined) writeFileSync(besideFile(dir), JSON.stringify({ v: 1, others }));
+    return open(t, at, { server });
+  };
+  const annas = JSON.stringify({ id: ANNA, storeId: ANNA });
+  const cases: Array<[string, (at: Root) => Company, unknown]> = [
+    ['a notebook of the same person', (at) => open(t, at, { server, seed: TWO }), { v: 1, others: 1 }],
+    ['a phone of the same person', (at) => open(t, at, { server, seed: { ...ONE, phones: [{ id: 'dev_phone1', name: 'Phone', pairedAt: 1 }] } }), { v: 1, others: 1 }],
+    ['another company of this person has one', with2(annas, 1), none],
+    ['another company of this person has not run since the update', with2(annas, undefined), none],
+    ['a company that does not say whose it is', with2(undefined, 0), none],
+    ['a company with what 0.3.61 to 0.3.66 wrote, which names nobody', with2('{"id":"legacy"}', 0), none],
+    ['no window, so nobody would see the number', (at) => open(t, at, { server, kind: 'node' }), none],
+  ];
+  for (const [what, begin, count] of cases) {
+    const at = root(t);
+    const app = begin(at);
+    await rest();
+    const now = await app.get();
+    assert.deepEqual([now.is, now.number, now.devices], ['ask', undefined, []], what);
+    assert.deepEqual(beside(app), count, what);
+    app.wiring.stop();
+  }
+  assert.deepEqual([server.calls, server.records.size], [[], 0]);
+});
+
+test('another person\'s company on this PC says nothing about this person, and that person has a My ID of their own', { timeout: 90_000 }, async (t) => {
+  const server = await meetingServer(t);
+  const at = root(t);
+  writeFileSync(besideFile(folder(at, 'company-2', BEN)), JSON.stringify({ v: 1, others: 3 }));
+  const anna = open(t, at, { server });
+  const number = await until('her number', async () => (await anna.get()).number);
+  const ben = open(t, at, { id: 'company-2', person: BEN, server });
+  const other = await until('his number', async () => (await ben.get()).number);
+  assert.notEqual(other, number);
+  const [hers, his] = [await anna.get(), await ben.get()];
+  assert.deepEqual([hers.devices.length, his.devices.length], [1, 1]);
+  assert.notEqual(hers.devices[0]!.key, his.devices[0]!.key);
+});

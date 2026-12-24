@@ -1,6 +1,7 @@
 // Settings › Devices on a phone and on a wide page (2.1.163, CEO 22.12.2026: "list the users and below each their devices"): one
 // device and twelve of three people – two phones of one model, a PC inside a phone, a browser of nobody. The person using the
-// page stands first, "This phone" is marked once and is the first row, each "…" stays beside its row, nothing scrolls
+// page stands first and open; everyone else is in the list "Other users", closed until it is opened and gone where there is
+// nobody else (23.12.2026). "This phone" is marked once and is the first row, each "…" stays beside its row, nothing scrolls
 // sideways; with the connection gone the same persons stay and no other device claims to be connected.
 // A test runtime has one device, so the answers for devices.list, people.list and session.info's `device` are made up on the way.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
@@ -57,6 +58,12 @@ const read = (page) => page.evaluate(() => [...document.querySelectorAll('#setti
     beside: (() => { const more = row.querySelector('.device-more'); return !more || more.getBoundingClientRect().top < row.querySelector('.set-row-hint').getBoundingClientRect().bottom; })(),
   })),
 })));
+
+/** The closed list of everyone else: its words and whether it is open. Undefined: there is none. */
+const others = (page) => page.evaluate(() => {
+  const button = document.querySelector('#settings-devices .device-others .fold-head button');
+  return button ? [button.textContent.trim(), button.getAttribute('aria-expanded')] : undefined;
+});
 
 test('Settings › Devices lists each person with their devices, the phone in the hand first', { timeout: 240_000, skip: !channel && !executablePath }, async (t) => {
   const runtime = await startRuntime();
@@ -116,7 +123,7 @@ test('Settings › Devices lists each person with their devices, the phone in th
     await page.evaluate(() => { location.hash = '#/settings/devices'; });
     await page.locator('#settings-devices .device-row').first().waitFor({ timeout: 15_000 });
     await icons();
-    return { page, context, away: async () => { gone = true; for (const ws of sockets) await ws.close().catch(() => undefined); } };
+    return { page, context, icons, away: async () => { gone = true; for (const ws of sockets) await ws.close().catch(() => undefined); } };
   };
   /** The whole list as one picture: the screen's height grows for it. */
   const shoot = async (page, size, name) => {
@@ -138,10 +145,17 @@ test('Settings › Devices lists each person with their devices, the phone in th
     const single = await open(size, one);
     const alone = await read(single.page);
     assert.deepEqual(alone.map(({ name, you, rows }) => [name, you, rows.map((row) => [row.name, row.here, row.state])]), [['Alex Example', true, [[MODEL, 'This phone', 'Connected now']]]], label);
+    assert.equal(await others(single.page), undefined, 'nobody else, no list of others');
     await shoot(single.page, size, `${label}-1`);
     await single.context.close();
 
     const many = await open(size, twelve);
+    assert.deepEqual((await read(many.page)).map((person) => [person.name, person.rows.length]), [['Alex Example', 6]], `${label}: only the person's own stand open`);
+    assert.deepEqual(await others(many.page), ['Other users6 devices', 'false']);
+    await shoot(many.page, size, `${label}-12-closed`);
+    await many.page.locator('#settings-devices .device-others .fold-head button').click();
+    assert.deepEqual(await others(many.page), ['Other users6 devices', 'true']);
+    await many.icons();
     const seen = await read(many.page);
     await shoot(many.page, size, `${label}-12`);
     assert.deepEqual(seen.map(({ name, you, face }) => [name, you, face]), [['Alex Example', true, true], ['Anna Berger', false, true], ['Noah Lindner', false, true], ['Other devices', false, false]], label);

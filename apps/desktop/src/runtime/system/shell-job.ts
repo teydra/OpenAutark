@@ -44,17 +44,19 @@ function hasShellJobRole(file: string): boolean {
   return supported.get(file) === true;
 }
 
-const running = new Set<number>();
+/** The turn that started a command. Empty: an agent of another PC or company did, so no turn here. */
+export interface ShellOwner { agentId?: string; runId?: string }
+const running = new Map<number, ShellOwner>();
 
-/** The shell tool started this process for a command; it counts until it exits. */
-export function keepShellCommand(child: ChildProcess): void {
+/** The shell tool started this process for a command of `owner`; it counts until it exits. */
+export function keepShellCommand(child: ChildProcess, owner: ShellOwner = {}): void {
   const { pid } = child;
   if (!pid) return; // it did not start
-  running.add(pid);
+  running.set(pid, owner);
   child.once('exit', () => { running.delete(pid); });
 }
 
-export const shellCommands = (): ReadonlySet<number> => running;
+export const shellCommands = (): ReadonlyMap<number, ShellOwner> => running;
 
 /**
  * Even a redirected Start-Process can inherit copies of the shell's pipes. Once the owning wrapper

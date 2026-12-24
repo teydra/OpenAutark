@@ -1,5 +1,5 @@
 // Where a person's pane lives, as this PC knows it (shared/model/pane.ts): this PC's own person ('human') on this PC and
-// its 'ceo' links (their own PCs); a colleague ('per_…') on the PCs linked here as theirs ('employee' links) – on an
+// their own other PCs; another CEO ('per_…') on theirs; a colleague ('per_…') on the PCs linked here as theirs ('employee' links) – on an
 // employee's PC the company names its colleagues' PCs (company.facts `pcs`); the CEO seen from an employee's PC
 // ('owner') on the company's PCs ('employer' links). No PC: the person's pane lives on the company's PCs
 // (space 'person:<id>'). defaultPc picks where a tab goes when nobody names a PC: the one that is already here, else
@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { PanePc, PanePerson } from '../../shared/model/pane.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { links } from '../devices/sync/home.ts';
+import { links, ownPc, pcPerson } from '../devices/sync/home.ts';
 import { employerFacts } from '../devices/company-facts.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'devices'> & Partial<Pick<RuntimeServices, 'people'>>;
@@ -27,7 +27,8 @@ export function selfPc(s: Pick<RuntimeServices, 'devices'>): PanePc {
 export function pcsOf(s: Services, person: string): PanePc[] {
   const out: PanePc[] = person === HUMAN_ID ? [selfPc(s)] : [];
   for (const { record, link } of links(s.db)) {
-    const match = person === HUMAN_ID ? link.kind === 'ceo' : person === OWNER_ALIAS ? link.kind === 'employer' : link.kind === 'employee' && link.personId === person;
+    const match = person === HUMAN_ID ? ownPc(s.db, record) : person === OWNER_ALIAS ? link.kind === 'employer'
+      : link.kind === 'employee' ? link.personId === person : link.kind === 'ceo' && pcPerson(s.db, record.id) === person;
     if (match) out.push({ id: record.id, name: record.name, online: online(s, record.id) });
   }
   if (person !== HUMAN_ID && person !== OWNER_ALIAS && !out.length) {

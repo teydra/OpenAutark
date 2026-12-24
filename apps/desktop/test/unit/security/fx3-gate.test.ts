@@ -133,6 +133,16 @@ test('2.1.82: devices.decide is closed in Secure mode with my text; in Trust AI 
   assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
 });
 
+test('5.1.18: devices.remove asks the person first in Secure mode; in Trust AI mode it goes on, both with setup', async () => {
+  const tool = realTool('devices.remove');
+  const ctx = (security: unknown) => ({ agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', services: { security, settings: { get: () => ({ profile: { name: 'Mia' } }) }, paths: { data: path.resolve('fx3-data') }, secrets: { list: () => [] } } }) as unknown as ToolContext;
+  for (const mode of ['secure', 'trust'] as const) {
+    const { security, gated } = fakeSecurity(mode);
+    assert.deepEqual(await gateToolCall(security as never, tool, { n: 2 }, { summary: 'Remove device 2 from the company', external: false }, ctx(security)), {}, mode);
+    assert.deepEqual(gated.map((one) => one.capability), ['setup'], mode);
+  }
+});
+
 test('REVIEW-2 3/6/8/13: file methods keep their path with device; computer.preview, chats.export {dir}, spaces.save', () => {
   assert.deepEqual(methodNeed('files.readPath', { device: 'dev_tower', path: 'C:\\Users\\m\\secret.docx' }), { kind: 'switch', capability: 'read', path: 'C:\\Users\\m\\secret.docx' });
   assert.deepEqual(methodNeed('files.writePath', { device: 'dev_tower', path: 'C:\\x\\SYSTEM.md', text: '' }), { kind: 'switch', capability: 'write', path: 'C:\\x\\SYSTEM.md' });

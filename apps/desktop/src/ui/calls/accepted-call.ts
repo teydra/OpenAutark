@@ -5,14 +5,18 @@
 // does not answer: there the address only opens the chat, whose incoming card has its own Accept.
 // While the page asks, the ring is taken: the call row stays 'ringing' until the voice stands, and the page must not show
 // its own ring card, line or tone over the call the person just accepted (10.12.2026).
+// The same holds for a call that starts (23.12.2026): '#/chat/<id>?call=1' always opens the chat, and its call starts only when
+// the Android app, asked {t:'call.opened'}, names this chat ({t:'call.opened', chat}, once): its own bubble opened it.
+// 'status' callOpened says that the app answers this.
 // Which PC answers (21.1.69): only the PC that rang holds the call live – its agent speaks there, its call.say reaches it – and
 // the phone's page is on whichever PC of the company its link came up on first. So the answer asks the PC that rang
 // (calls.start `there`); another PC refuses, naming it, and the app moves the page there (atRingingPc: {t:'call.pc', pc} →
 // the same with `on`: the page rides that PC now, or the app gave up).
-// Owns: that check, its two waits, the app's move and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
+// Owns: these checks, their waits, the app's move and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
 
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { RING_MS } from '../../shared/model/call.ts';
+import { isAndroidApp } from '../pwa/native.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
 /** How long the app's port and its answer may take (a cold start hands the port at page load). */
@@ -21,6 +25,8 @@ export const APP_WAIT_MS = 8000;
 export const RING_WAIT_MS = 15_000;
 /** How long the app may take to move the page to the PC that rang (it says `on: false` itself after 5 s). */
 export const MOVE_WAIT_MS = 7000;
+/** How long the app's word on a call it opened may take: as long as its bubble waits for the call (DotCall.START_MS). */
+export const OPENED_WAIT_MS = 20_000;
 
 export interface RingFacts { callId: string; state: string; until?: number }
 
@@ -36,6 +42,31 @@ export function appAccepted(callId: string, waitMs: number = APP_WAIT_MS): Promi
     const timer = setTimeout(() => finish(false), waitMs);
     offs.push(onNative('call.accepted', (msg) => finish(msg.callId === callId)));
     offs.push(onNative('port', () => { sendNative({ t: 'call.accepted' }); })); // at once when the port is here, else when it comes
+  });
+}
+
+/** The Android app opened the call of exactly this chat itself. False in a browser, a PC window and the iPhone app. */
+export function appOpenedCall(chatId: string, waitMs: number = OPENED_WAIT_MS, android: boolean = isAndroidApp()): Promise<boolean> {
+  if (!android) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let done = false;
+    const offs: Array<() => void> = [];
+    const finish = (value: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      for (const off of offs) off();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), waitMs);
+    const listen = (type: string, fn: (msg: Record<string, unknown>) => void) => {
+      if (done) return;
+      const off = onNative(type, fn);
+      if (done) off(); else offs.push(off); // a replayed message may have settled it already
+    };
+    listen('call.opened', (msg) => finish(msg.chat === chatId));
+    listen('status', (msg) => { if (msg.callOpened !== true) finish(true); });
+    listen('port', () => { sendNative({ t: 'call.opened' }); });
   });
 }
 

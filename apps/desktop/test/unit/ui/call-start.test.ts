@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALL_ENDED, TAKEN_OVER } from '../../../src/shared/model/call.ts';
 import { VOICE_LEFT } from '../../../src/shared/model/call-voice-keys.ts';
-import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { CALL_LOST, ON_OTHER_DEVICE } from '../../../src/shared/voice/conversation-parts.ts';
+import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
 
 function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { engine: string; transport: string; offer: { id: string } } } = {}) {
@@ -65,13 +65,13 @@ test('7.1.6: a live voice that ends by itself goes on in the voice conversation 
   const after = async (reason: string | undefined) => {
     const said: string[] = [];
     let end: (reason?: string) => void = () => undefined;
-    const { done, all } = deps({ live: async (_conversationId, onEnd) => { end = onEnd; }, error: (error, title) => { said.push(`${title}: ${(error as Error).message}`); } }, { voice: CODEX_LIVE });
+    const { done, all } = deps({ live: async (_conversationId, onEnd) => { end = onEnd; }, error: (error, title, stays) => { said.push(`${title}: ${(error as Error).message}${stays ? ' (stays)' : ''}`); } }, { voice: CODEX_LIVE });
     await joinCall('ch_a', 'call_x', all);
     end(reason);
     return [...said, ...done.slice(2)];
   };
   assert.deepEqual(await after('The voice is gone.'), ['Live voice ended: The voice is gone.', 'voice']);
-  assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST}`]);
+  assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST} (stays)`]);
   assert.deepEqual(await after(TAKEN_OVER), []);
   assert.deepEqual(await after(undefined), []);
   assert.deepEqual(await after(VOICE_LEFT), ['voice'], '2.1.211: the voice left a meeting by itself – nothing is shown, and this device stays in it');
@@ -119,6 +119,26 @@ test('join in a group: beside another device\'s voice it stays in the voice conv
   const beside = deps({}, { joined: true, voice: CODEX_LIVE });
   await joinCall('ch_group_of_five', 'call_x', beside.all);
   assert.deepEqual(beside.done, ['output', 'calls.start', 'voice']);
+});
+
+test('7.1.11: Call that finds another device in the call does as Join does: no word of a voice that failed, and it leaves when it cannot talk', async () => {
+  const live: TalkDeps['live'] = async () => { throw new LiveFailed('This device is in the call beside another one.', 'call_x', true); };
+  const beside = deps({ live });
+  await startCall('ch_a', undefined, beside.all);
+  assert.deepEqual(beside.done, ['output', 'voice'], 'without the id of the call: with it, it reads out what the other device says');
+  const mute = deps({ live, voice: async () => false });
+  await startCall('ch_a', undefined, mute.all);
+  assert.deepEqual(mute.done, ['output', 'calls.end']);
+});
+
+test('7.1.14: Call while the person\'s own other device has their sound opens no voice here: it says so, and this device stays in the call as it was', async () => {
+  const said: string[] = [];
+  const { done, all } = deps({
+    live: async () => { throw new LiveFailed(ON_OTHER_DEVICE, 'call_x', true, true); },
+    error: (error, title) => { said.push(`${title}: ${(error as Error).message}`); },
+  });
+  await startCall('ch_a', undefined, all);
+  assert.deepEqual([done, said], [['output'], [`Conversation could not start: ${ON_OTHER_DEVICE}`]]);
 });
 
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {

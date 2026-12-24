@@ -391,6 +391,67 @@ test('a stop of the app between message and summary posts no second message; the
   assert.match(h.posted()[0]!.body, /Written later\.$/);
 }));
 
+test('5.1.22: a recorder that stops while a turn\'s sound is being stored sends it to no model; its sound stays and the next start hears it', () => within(async (h) => {
+  const put = h.s.files.put.bind(h.s.files);
+  let go = (): void => undefined;
+  const stopping = new Promise<void>((resolve) => { go = resolve; });
+  h.s.files.put = (async (...given: Parameters<typeof put>) => { h.s.files.put = put; await stopping; h.recordings.close(); return put(...given); }) as typeof put;
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  go();
+  await h.recordings.settled();
+  assert.deepEqual([h.heard, h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [[], 0, true]);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.heard.length, 1, 'heard once, now');
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
+test('5.1.22: a turn whose hearing is refused after the recorder stopped is not marked as heard; its sound stays and the next start hears it', () => within(async (h) => {
+  const hearFile = h.s.stt.hearFile;
+  let refuse = (): void => undefined;
+  let begun = (): void => undefined;
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+  const inFlight = new Promise<void>((resolve) => { begun = resolve; });
+  h.s.stt.hearFile = (async () => { begun(); await refused; throw new WorkforceError('forbidden', 'the key is refused'); }) as typeof hearFile;
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await inFlight;
+  h.recordings.close();
+  refuse();
+  await h.recordings.settled();
+  const kept = readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8');
+  assert.deepEqual([/"heard"/.test(kept), h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [false, 0, true]);
+  h.s.stt.hearFile = hearFile;
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
+test('5.1.22: a recorder that stops while a long meeting is summed up asks for no further part; the next start writes the summary', () => within(async (h) => {
+  h.state.hear = () => 'word '.repeat(3500);
+  const { id } = await recorded(h);
+  for (const turn of [2, 3]) await h.recordings.speech(id, 'pc', part(turn, 'Ben', turn * 10_000));
+  let go = (): void => undefined;
+  const summary = h.state.summary;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('Notes of a part.'); });
+  await h.recordings.stop(id, 'pc');
+  while (!h.asked.length) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.match(h.asked[0]!.input, /Part 1 of 2/);
+  h.recordings.close();
+  h.state.summary = summary;
+  go();
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 1);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 4, 'both parts and the whole');
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+}));
+
 test('a step that fails once is tried again a minute later, in the same run: one message, its summary, and nothing left', () => within(async (h) => {
   const send = h.chats.send.bind(h.chats), putPath = h.s.files.putPath.bind(h.s.files), edit = h.chats.edit.bind(h.chats);
   const breaks: Record<string, (id: string) => void> = { // before the message, at the message, and after it

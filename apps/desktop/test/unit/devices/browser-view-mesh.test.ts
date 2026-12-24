@@ -58,7 +58,7 @@ function rig() {
 test("every link reaches the five mesh methods; a browser shared with nobody answers only the CEO's own PCs, and from one of them the call reaches this PC's browser view", async () => {
   const r = rig();
   assert.deepEqual([...r.handlers.keys()].sort(), [...BROWSER_METHODS].sort());
-  for (const method of BROWSER_METHODS) assert.deepEqual(r.kinds.get(method), ['ceo', 'employee', 'employer'], method);
+  for (const method of BROWSER_METHODS) assert.deepEqual(r.kinds.get(method), ['ceo', 'coceo', 'employee', 'employer'], method);
   const calls: Array<[string, Record<string, unknown>]> = [
     ['browser.pull', { agentId: 'ag_here' }], ['browser.pullPart', { agentId: 'ag_here', at: 1, index: 1 }],
     ['browser.input', { agentId: 'ag_here', tab: 't1', input: { kind: 'text', text: 'x' } }],

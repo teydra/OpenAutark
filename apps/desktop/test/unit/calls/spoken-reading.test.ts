@@ -1,11 +1,11 @@
 // The form a small model fills in after "Hey Autark" (runtime/calls/spoken-reading.ts) and the places it reads
 // (spoken-model.ts spokenPlaces): what it is shown, and that no answer can name anything it was not shown.
-// Also the second question, for the time of a reminder, and when the two are asked.
+// Also the questions of their own, for the time of a reminder and for an order that was taken back, and when they are asked.
 // Owns: these assertions only. Never: a real model (test/live/spoken-reading-eval.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DONE_SYSTEM, READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
+import { BACK_SYSTEM, backInput, DONE_SYSTEM, READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withBack, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
 import { spokenModel, spokenPlaces } from '../../../src/runtime/calls/spoken-model.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import type { CallTarget } from '../../../src/runtime/calls/auto-target.ts';
@@ -33,6 +33,10 @@ test('the model reads the day, the places by their keys, and the words as one qu
   assert.doesNotMatch(readingInput({ words, places, now: NOW, zone }), /just asked|but later/, 'and only there');
   assert.match(readingInput({ words, places, now: NOW, zone, amid: true }), /cut off in the middle/, 'words out of running talk');
   assert.doesNotMatch(readingInput({ words, places, now: NOW, zone }), /cut off in the middle/);
+  // a call that was only told rang (24.12.2026): the first look knows the shared text alone, a look into running talk has AMID over it
+  assert.match(READING_SYSTEM, /at the very end is meant for the phone, whatever was said before it, unless it is told\./);
+  assert.match(READING_SYSTEM, /puts a full stop before a quote.*told, not given, and never a call/);
+  assert.match(readingInput({ words, places, now: NOW, zone, amid: true }), /only told, also in a sentence of its own/);
 });
 
 test('an answer names only what stands in the list, of the kind its wish needs', () => {
@@ -65,7 +69,7 @@ test('the time that was said counts over the guess of the reading, and none that
 });
 
 /** The reader with both questions answered by `answers`; `asked` holds what was sent. */
-function reader(answers: { reading: object; time?: string | Error | 'never' }) {
+function reader(answers: { reading: object; time?: string | Error | 'never'; back?: string }) {
   const asked: LeanCall[] = [];
   const s = {
     clock: { now: () => NOW }, log: { warn: () => {} }, decisions: { available: () => false },
@@ -76,6 +80,7 @@ function reader(answers: { reading: object; time?: string | Error | 'never' }) {
   const plan = async (_s: unknown, call: LeanCall) => {
     asked.push(call);
     if (call.system === READING_SYSTEM) return { text: JSON.stringify({ to: '', second: '', at: '', sure: 0.9, ...answers.reading }) } as never;
+    if (call.system === BACK_SYSTEM) return (answers.back === undefined ? undefined : { text: answers.back }) as never;
     if (answers.time instanceof Error) throw answers.time;
     if (answers.time === 'never') return new Promise<never>((_, no) => { call.signal!.addEventListener('abort', () => no(new Error('aborted'))); });
     return (answers.time === undefined ? undefined : { text: answers.time }) as never;
@@ -104,6 +109,46 @@ test('a call waits for no time and ends that question; an answer to a question b
   const back = reader({ reading: { want: 'task' }, time: noon });
   assert.deepEqual(await back.read({ question: { text: 'Call whom?', wish: 'call' } }), { want: 'task', sure: 0.9 });
   assert.equal(back.asked.length, 1);
+});
+
+test('whether a call was taken back is asked beside the reading: a correction that only names somebody is a call, never a message', async () => {
+  const words = 'Buy milk. Call Thomas. No, wait, Mila.', back = '{"back":"name","pieces":[2,3,4,5]}';
+  const pieces = [{ at: 4, text: 'Call Thomas. ' }, { at: 3, text: 'No, ' }, { at: 2, text: 'wait, ' }, { at: 1, text: 'Mila.' }];
+  const message = reader({ reading: { want: 'tell', to: 'c2' }, time: noon, back });
+  assert.deepEqual(await message.read({ words }), { want: 'call', place: places[1], sure: 0.9, back: pieces });
+  assert.deepEqual(message.asked.map((call) => call.system).sort(), [BACK_SYSTEM, DONE_SYSTEM, READING_SYSTEM, TIME_SYSTEM].sort(), 'all at the same moment');
+  assert.deepEqual(await reader({ reading: { want: 'call', to: 'c2' }, back }).read({ words }), { want: 'call', place: places[1], sure: 0.9, back: pieces });
+  assert.deepEqual(await reader({ reading: { want: 'tell', to: 'c2' } }).read({ words }), { want: 'tell', place: places[1], sure: 0.9 }, 'without an answer it is as it was read');
+  const one = reader({ reading: { want: 'call', to: 'c1' }, back });
+  await one.read({ words: 'Call Thomas.' });
+  await one.read({ words, question: { text: 'Call whom?', wish: 'call' } });
+  assert.ok(!one.asked.some((call) => call.system === BACK_SYSTEM), 'nothing is taken back in one piece, nor in an answer to a question back');
+});
+
+test('a corrected order keeps the time it was given for: it rings nobody now', async () => {
+  const at = Date.parse('2026-12-24T11:00:00Z');
+  for (const [words, pieces] of [['Call Thomas at noon. No, wait, Mila.', [1, 2, 3, 4]], ['Call Thomas on Thursday at noon. No, Mila.', [1, 2, 3]], ['Call Thomas. No, wait, Mila, on Thursday at noon.', [1, 2, 3, 4, 5]]] as const) {
+    for (const want of ['call', 'tell']) assert.deepEqual(await reader({ reading: { want, to: 'c2' }, time: noon, back: JSON.stringify({ back: 'name', pieces }) }).read({ words }), { want: 'task', sure: 0.9, at }, words);
+  }
+  for (const words of ['Call Thomas. We meet at noon. No, wait, Mila.', 'We meet at noon. Call Thomas. No, wait, Mila.']) {
+    const read = await reader({ reading: { want: 'call', to: 'c2' }, time: noon, back: '{"back":"name","pieces":[1,2,3,4,5]}' }).read({ words });
+    assert.equal(read?.want, 'call', `${words} The time is that of something else.`);
+  }
+  for (const time of [undefined, 'noon', '{"clock":"at noon","kind":"other","at":"2026-12-24T12:00"}', '{"clock":"","kind":"own","at":""}']) {
+    assert.equal((await reader({ reading: { want: 'call', to: 'c2' }, time, back: '{"back":"name","pieces":[1,2,3,4]}' }).read({ words: 'Call Thomas at noon. No, wait, Mila.' }))?.want, 'call', String(time));
+  }
+});
+
+test('an order taken back: the pieces are numbered and quoted, and only an answer in the form changes the reading', () => {
+  const words = 'Call Thomas. No, "wait",\nadd it to the basket.';
+  assert.equal(backInput({ words }), 'The person said:\n1: "Call Thomas."\n2: "No,"\n3: "\\"wait\\","\n4: "add it to the basket."');
+  const task = { want: 'add' as const, place: places[2], sure: 0.9 }, all = [{ at: 4, text: 'Call Thomas. ' }, { at: 3, text: 'No, ' }];
+  assert.deepEqual(withBack(task, '{"back":"other","pieces":[1,2,9]}', { words }), { ...task, back: all }, 'something else is wanted: that stays, and no piece is made up');
+  assert.deepEqual(withBack(task, '{"back":"name","pieces":[1,2]}', { words }), { want: 'call', sure: 0.9, back: all }, 'a task can not be called: whom is asked');
+  const tell = { want: 'tell' as const, place: places[0], sure: 0.97 };
+  assert.deepEqual(withBack(tell, '{"back":"name","pieces":[1,2,3]}', { words: 'Tell Thomas, no wait, Clara, the tiles come on Monday.' }), tell, 'a corrected message is no call');
+  assert.equal(withBack(tell, '{"back":"name","pieces":[1,2,3]}', { words: 'Call Thomas and tell him yes. No, Clara.' }).want, 'call');
+  for (const answer of [undefined, '', 'null', '[]', '{"back":"none","pieces":[1]}', '{"back":"name"}', '{"back":"name","pieces":[]}', '{"back":"yes","pieces":[1]}']) assert.deepEqual(withBack(task, answer, { words }), task, String(answer));
 });
 
 test('what is not the form is no reading', () => {

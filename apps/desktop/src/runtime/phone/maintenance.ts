@@ -149,13 +149,15 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
   }
   // An ID pins the connection instead of following a serial to a new transport after a reconnect.
   const target = device.transport && /^\d+$/.test(device.transport) ? ['-t', device.transport] : ['-s', device.serial];
-  const run = async (args: string[], maxBytes = 256 * 1024, timeoutMs = 15_000, allowFailure = false) => {
-    await check(device.serial, device);
-    signal.throwIfAborted();
-    return driver.run([...target, ...args], { timeoutMs, maxBytes, allowFailure });
+  const admit = async () => { await check(device.serial, device); signal.throwIfAborted(); };
+  // `again`: it only reads, so it runs once more when adb's link had to be repaired under it (adb-link.ts).
+  const run = async (args: string[], maxBytes = 256 * 1024, timeoutMs = 15_000, allowFailure = false, again = true) => {
+    await admit();
+    return driver.run([...target, ...args], { timeoutMs, maxBytes, allowFailure, again, before: admit, device });
   };
   const out = async (args: string[], cap?: number) => decode((await run(args, cap)).stdout);
   const shell = (...args: string[]) => out(['shell', ...args]);
+  const change = async (...args: string[]) => decode((await run(['shell', ...args], undefined, undefined, undefined, false)).stdout);
   const result = { serial: device.serial };
 
   switch (op.kind) {
@@ -181,7 +183,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
     case 'install': {
       await check(device.serial, device);
       const apk = await driver.apkInfo(op.apk);
-      const answer = decode((await run(['install', op.apk], 64 * 1024, 120_000)).stdout);
+      const answer = decode((await run(['install', op.apk], 64 * 1024, 120_000, false, false)).stdout);
       if (!/^Success\s*$/m.test(answer)) return unavailable('ADB did not confirm the APK install.');
       return { ...result, installed: true, ...apk };
     }
@@ -193,7 +195,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
       }
       if (op.action !== 'put' || typeof op.value !== 'string' || op.value.length > 2048 || /[\u0000-\u001f\u007f]/.test(op.value)) return bad('Use get without value, or put with a value of at most 2048 characters and no control characters.');
       // ADB joins shell arguments for the device's shell. Quote data there, not on the host.
-      await shell('settings', 'put', op.namespace, op.key, shQuote(op.value));
+      await change('settings', 'put', op.namespace, op.key, shQuote(op.value));
       const saved = (await out(['shell', 'settings', 'get', op.namespace, op.key], 8192)).replace(/\r?\n$/, '');
       if (saved !== op.value) return unavailable('Android did not read back the requested setting. It may have rejected or normalized the value.');
       return { ...result, namespace: op.namespace, key: op.key, saved: true };
@@ -217,7 +219,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
       const on = await user();
       const args = op.action === 'force-stop' ? ['am', 'force-stop', '--user', on, pkg]
         : ['pm', op.action === 'disable' ? 'disable-user' : op.action, '--user', on, pkg];
-      const answer = (await shell(...args)).trim();
+      const answer = (await change(...args)).trim();
       const confirmed = op.action === 'clear' || op.action === 'uninstall' ? answer === 'Success'
         : op.action === 'force-stop' ? !answer : /^Package [A-Za-z0-9_.]+ new state:\s+\S+$/m.test(answer);
       if (!confirmed) return unavailable('Android did not confirm the app action. Check the package and try phone.apps list.');

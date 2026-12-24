@@ -19,8 +19,10 @@
 // partial wake lock (when the manifest grants WAKE_LOCK) and, for a call, the audio focus; when the voice ends it is the
 // plain service again. The to-do bubble's call is the page's call (PhoneRoutes.call), so it gets this hold through the
 // page's voice – and the app steps back behind the person's app only while the microphone is held (holdsMicrophone,
-// DotCall); the bubble's dot ends it like the notice's End (end()). With the microphone type the call keeps hearing with
-// the screen off, and where Android refuses that type, the plain type stays (foreground()). End ends it. What the page and the bubble want is kept in static fields that
+// DotCall); the bubble's dot ends it like the notice's End (end()). 7.1.13, 24.12.2026: the page's call is held from its tap on
+// (`starting`), so an End reaches the page while the start still waits for a link; the phone's sound stays as it is until the
+// voice opens (sound). With the microphone type the call keeps hearing with the screen off, and where Android refuses that type,
+// the plain type stays (foreground()). End ends it. What the page and the bubble want is kept in static fields that
 // voice() and bubbleCall() always set and the created service follows (apply), so an 'off' that comes before the
 // service exists is never lost. 28.11.2026 (task_ce8270pp, "Include phone audio"): while a dictation take hears the
 // phone's sound (phoneAudio(), from phoneuse/PhoneAudioAsk right after the person's yes, while it is in front) the
@@ -81,6 +83,8 @@ public final class KeepAlive extends Service {
     private static String pageKind;
     /** The page's voice is up, not only starting: its call's sound can be told from another app's (CallSound.connected). */
     private static boolean pageConnected;
+    /** The page's call is only on its way, no voice of it is there yet: the service holds it, its sound is not taken (sound). */
+    private static boolean pageStarting;
     /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
     /** The End of the latest shared screen (shares): while it is phoneEnd, the notice says that the screen is shared. */
@@ -93,6 +97,8 @@ public final class KeepAlive extends Service {
     private static String hears = "Listening for \u201cHey Autark\u201d";
     private boolean listening;
     private boolean live;
+    /** The call's sound is taken (sound). */
+    private boolean sounding;
     private String kind;
     /** The foreground type includes the microphone (the page's voice and the bubble's call). */
     private boolean mic;
@@ -142,6 +148,9 @@ public final class KeepAlive extends Service {
     /** A voice of the app is live or about to be, whether or not Android gave the microphone type: "Hey Autark" waits for its end. */
     public static boolean voiceLive() { return pageVoice || nativeCall || phoneEnd != null; }
 
+    /** A call of the app runs or begins, the page's or an accepted ring's. Android's call mode alone does not say so: it can go in a call's silence. */
+    public static boolean callLive() { return nativeCall || (pageVoice && "call".equals(pageKind)); }
+
     /** What voiceLive() said when "Hey Autark" was last told of it (main thread). */
     private static boolean told;
 
@@ -172,13 +181,15 @@ public final class KeepAlive extends Service {
         follow(context);
     }
 
-    /** The page's voice went live, got `connected` or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
-    static void voice(Context context, boolean on, String kind, boolean connected) {
+    /** The page's voice went live, got `connected` or ended (main thread); kind 'call' takes the audio focus, any other is a recording.
+     *  `starting`: that call has no voice yet; the page says so again without the word once it has. */
+    static void voice(Context context, boolean on, String kind, boolean connected, boolean starting) {
         pageVoice = on;
         pageKind = on ? kind : null;
         pageConnected = on && connected;
+        pageStarting = on && starting;
         follow(context);
-        if (pageConnected) CallSound.connected(); // a call that already runs; one that begins with it says so in hold()
+        if (pageConnected) CallSound.connected(); // a call that already runs; one that begins with it says so in sound()
     }
 
     /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
@@ -232,7 +243,7 @@ public final class KeepAlive extends Service {
             Runnable phone = phoneEnd;
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
-            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; pageConnected = false; } // no page to ask: the notice goes by itself
+            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; pageConnected = false; pageStarting = false; } // no page to ask: the notice goes by itself
             if (nativeCall) { if (shown != null && !pageVoice) shown.voiceStop(); CallSession.end(this); } // an accepted ring's call ends with the page's voice and Telecom's connection
             apply();
             if (!running) stopSelf();
@@ -251,7 +262,7 @@ public final class KeepAlive extends Service {
     }
 
     @Override public void onDestroy() {
-        hold(false);
+        hold(false, false);
         live = false;
         mic = false;
         listening = false;
@@ -274,10 +285,12 @@ public final class KeepAlive extends Service {
         boolean on = pageVoice || phoneEnd != null || nativeCall;
         boolean share = phoneEnd != null && phoneEnd == screenEnd;
         String what = pageVoice ? pageKind : nativeCall || share ? "call" : on ? "dictation" : null;
+        boolean heard = "call".equals(what) && (!pageStarting || nativeCall || share); // an accepted ring and a call that shares its screen have their sound already
         boolean project = phoneEnd != null;
         boolean phone = nativeCall;
         boolean listen = hotword && !on;
         boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted;
+        if (voiceSame && heard != sounding) sound(heard); // the started call's voice opened, or a call gave way to the start of another: the notice stays
         // a microphone type Android refused (from the background) is asked for again: without it the listener hears only silence
         if (voiceSame && project == projection && share == sharing && (on || hotword) == mic && listen == listening && micHeld == mic) return;
         if (on && !live) since = System.currentTimeMillis();
@@ -288,7 +301,7 @@ public final class KeepAlive extends Service {
         projection = project;
         sharing = share;
         phoneCallWanted = phone;
-        if (!voiceSame) hold(on); // the switch or a projection alone changes neither the wake lock nor a call's audio
+        if (!voiceSame) hold(on, heard); // the switch or a projection alone changes neither the wake lock nor a call's audio
         foreground();
     }
 
@@ -332,12 +345,11 @@ public final class KeepAlive extends Service {
         phoneCall = call;
     }
 
-    /** While voice is live: the CPU stays awake, and a call has the audio focus (other sound pauses). */
-    private void hold(boolean on) {
+    /** While voice is live: the CPU stays awake, and a call that can be `heard` has its sound. */
+    private void hold(boolean on, boolean heard) {
         if (awake != null && awake.isHeld()) awake.release();
         awake = null;
-        CallSound.stop();
-        if (!on || !"call".equals(kind)) CallAudioRoute.reset(this); // the call (or anything but a call) went: Android's own mode and route again
+        if (!on || !"call".equals(kind)) silent(); // the call (or anything but a call) went
         if (!on) return;
         PowerManager power = getSystemService(PowerManager.class);
         if (power != null && checkSelfPermission(Manifest.permission.WAKE_LOCK) == PackageManager.PERMISSION_GRANTED) {
@@ -345,11 +357,24 @@ public final class KeepAlive extends Service {
             awake.setReferenceCounted(false);
             awake.acquire(HOLD_MAX_MS);
         }
-        if ("call".equals(kind)) {
-            CallSound.start(this); // the audio focus, and a look at the sound for as long as the call lasts
+        if ("call".equals(kind)) sound(heard);
+    }
+
+    /** The call's sound: taken when it can be heard, which a call without a voice yet cannot. Not taken, it leaves the phone's sound alone. */
+    private void sound(boolean heard) {
+        if (heard) {
+            sounding = true;
+            CallSound.start(this); // the audio focus (other sound pauses), and a look at the sound for as long as the call lasts
             CallAudioRoute.begin(this); // call mode and a call volume that can be heard; the speaker toggle then applies
             if (pageConnected) CallSound.connected();
-        }
+        } else if (sounding) silent();
+    }
+
+    /** No call is heard: the focus goes, and Android has its own mode and route again. */
+    private void silent() {
+        sounding = false;
+        CallSound.stop();
+        CallAudioRoute.reset(this);
     }
 
     /** Android's settings screen of this notice's channel (API 26+), where it can be hidden. */
@@ -404,6 +429,7 @@ public final class KeepAlive extends Service {
         if (sharing) builder.addAction(new Notification.Action.Builder(null, "Stop sharing", PendingIntent.getService(this, ID + 3,
                 new Intent(this, KeepAlive.class).setAction(SCREEN_STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
         return builder.setContentIntent(open).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
+                .setSortKey("live") // the second screen's helper reads it (PhoneDisplay.speaks): this window is not taken over there now
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_SERVICE).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "End", end).build()).build();
     }

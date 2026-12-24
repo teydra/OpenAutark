@@ -1,7 +1,7 @@
 // Inject errors into real file operations in this isolated test process only.
 // These checks establish ordering and refusal, not survival of a power cut.
 import './synthetic-replacement.ts';
-import { assertDisabled, assertRejected, windows } from './replacement-refusal.ts';
+import { assertDisabled, windows } from './replacement-refusal.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { companyOwnership, REPLACING, RESTORE_MARKER } from '../../../src/host/company-ownership.ts';
 import { replaceDatabase } from '../../../src/runtime/db/replacement.ts';
-import { applyPendingRestore, restoreStatusOf } from '../../../src/runtime/portability/restore.ts';
+import { applyPendingRestore, restoreStatusOf, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { portabilityFixture } from '../portability/fixture.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -100,8 +100,8 @@ for (const boundary of ['carry over', 'forget bound', 'partial copy', 'agent cop
     fs.writeFileSync(skill, 'full text');
     fs.writeFileSync(settings, '{}');
     const backup = await f.portability.backup();
-    if (windows) return assertRejected(f.root, () => f.portability.restore(backup.path));
-    await f.portability.restore(backup.path);
+    if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
+    stageRestore(f.paths.data, backup.path, f.time.now());
     f.db.close();
     fs.writeFileSync(skill, 'newer');
     if (boundary === 'carry over' || boundary === 'forget bound') {

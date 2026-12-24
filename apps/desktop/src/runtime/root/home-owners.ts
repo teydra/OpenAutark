@@ -3,6 +3,8 @@
 // still says whose a home is when the account row, the company or its name is gone. Local to the PC: no backup, no sync.
 // A home or company it does not name is unknown. A damaged record throws and is never rebuilt; a lost one starts anew as
 // `lost`: who ran what before is unknown from then on, as today's names and rows would prove less than it did.
+// 23.12.2026: also the plans a person removed from themselves, by key and time, so that every company of theirs here drops them
+// (accounts/removed-logins.ts). That table is made with its first row; a version that does not know it leaves it alone.
 // Owns: that file, its marker, its schema and its transactions. Never: decides who a person is, or touches a home or a company.
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -100,6 +102,26 @@ export function withdrawUse(db: DatabaseSync, home: string, person: string): voi
 export function joinUsers(db: DatabaseSync, person: string, now: string): void {
   db.prepare('INSERT INTO users SELECT home, ?, may FROM users WHERE person = ? ON CONFLICT DO UPDATE SET may = min(may, excluded.may)').run(now, person);
   db.prepare('DELETE FROM users WHERE person = ?').run(person);
+  const removed = removedIn(db, person);
+  if (!removed.size) return;
+  keepRemoved(db, now, removed);
+  db.prepare('DELETE FROM removed WHERE person = ?').run(person);
+}
+
+const REMOVED_MAX = 200;
+
+/** The plans `person` removed from themselves: key (dismissed.ts) -> when. */
+export function removedIn(db: DatabaseSync, person: string): Map<string, number> {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'removed'").get()) return new Map();
+  return new Map(db.prepare('SELECT login, at FROM removed WHERE person = ? ORDER BY at').all(person).map((row) => [String(row.login), Number(row.at)] as const));
+}
+
+/** Adds removals; of two for one plan the later counts, and only the newest are kept. */
+export function keepRemoved(db: DatabaseSync, person: string, logins: Iterable<readonly [string, number]>): void {
+  db.exec('CREATE TABLE IF NOT EXISTS removed(person TEXT NOT NULL, login TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, login)) STRICT, WITHOUT ROWID');
+  const add = db.prepare('INSERT INTO removed VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET at = max(at, excluded.at)');
+  for (const [login, at] of logins) add.run(person, login, at);
+  db.prepare('DELETE FROM removed WHERE person = ? AND login NOT IN (SELECT login FROM removed WHERE person = ? ORDER BY at DESC, login LIMIT ?)').run(person, person, REMOVED_MAX);
 }
 
 /** `users`: everyone who ever ran it, and whether it may still be offered to them. */

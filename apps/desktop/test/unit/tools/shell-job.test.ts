@@ -20,13 +20,25 @@ test('broker discovery uses the app resource, not an installed service or cwd', 
 
 test('the shell tool\'s command is known while it runs, one that did not start never is (the memory guard reads it)', async () => {
   const signal = new AbortController().signal;
-  const child = defaultShell('exit 0', { cwd: os.tmpdir(), signal });
-  assert.deepEqual([...shellCommands()], [child.pid]);
+  const owner = { agentId: '1.1.1', runId: 'run_a' };
+  const child = defaultShell('exit 0', { cwd: os.tmpdir(), signal, owner });
+  assert.deepEqual([...shellCommands()], [[child.pid, owner]]);
   await once(child, 'exit');
   assert.equal(shellCommands().size, 0);
   const failed = defaultShell('exit 0', { cwd: path.join(os.tmpdir(), 'no such folder', 'here'), signal });
   await once(failed, 'error');
   assert.equal(shellCommands().size, 0);
+});
+
+test('a command names the turn that started it; one of an agent of another PC or company names none, its number may be one of ours', async () => {
+  const seen: unknown[] = [];
+  const shell: ShellSpawn = (_command, options) => { seen.push(options.owner); throw new Error('not here'); };
+  const services = { secrets: { redact: (text: string) => text }, runs: { item() {} } };
+  for (const from of [{}, { fromPc: 'Studio' }, { fromCompany: 'ACME' }]) {
+    const ctx = { agent: { id: '1.1.1' }, runId: 'run_a', signal: new AbortController().signal, status() {}, services, ...from } as unknown as ToolContext;
+    await runCommand(shell, ctx, { command: 'exit 0', cwd: os.tmpdir(), timeoutSeconds: 5 });
+  }
+  assert.deepEqual(seen, [{ agentId: '1.1.1', runId: 'run_a' }, {}, {}]);
 });
 
 const WIN = { skip: process.platform !== 'win32' || process.env.AUTARK_SHELL_JOB_TEST !== '1', timeout: 30_000 };

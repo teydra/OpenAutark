@@ -225,14 +225,65 @@ public final class CallRingPlanTest {
         check(route.contains("MODE_IN_COMMUNICATION") && route.contains("CallLoudness.start(context)") && loudness.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
         check(route.contains("CallLoudness.stop()") && route.indexOf("CallLoudness.stop()") < route.indexOf("MODE_NORMAL);") && loudness.contains("levels.back("), "the call's end gives the phone its own volumes back, before its normal mode");
         String again = route.substring(route.indexOf("synchronized void leaveAgain("));
-        check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) return;") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
-                && again.contains("if (over) leave(audio);") && again.indexOf("leave(audio);") < again.indexOf("CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
+        check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) { CallLoudness.owed(app); return; }") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
+                && again.contains("if (over) leave(audio);") && again.contains("if (over) leave(audio);\n            if (over) CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
         check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
+        check(loudness.contains("private static long unsettled("), "a look asks whether its output stayed (10.1.7)");
+        String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static long unsettled("));
+        String asks = "int output = CallAudioRoute.output(audio, true); long answered = SystemClock.uptimeMillis(); int stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);";
+        String unsettled = loudness.substring(loudness.indexOf("private static long unsettled("), loudness.indexOf("private static void call("));
+        check(loudness.contains("        settled = new CallAudioRouteRule.Settled();") && unsettled.contains("settled.left(output, asked, answered, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)")
+                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("SystemClock.elapsedRealtime")
+                && loudness.contains("MAIN.postAtTime(LOOK, due);"),
+                "an output counts once it stayed, on every Android, by the clock its looks come by (10.1.7)");
+        check(looks.replaceAll("\\s+", " ").contains(asks + " long left = unsettled(audio, output, now, answered); if (left > 0) { again(left, now); return; } call(audio, output, stream, level);")
+                && looks.indexOf("long now = SystemClock.uptimeMillis();") > 0 && looks.indexOf("long now = SystemClock.uptimeMillis();") < looks.indexOf("audio.getMode()")
+                && looks.indexOf("long left = unsettled(audio, output, now, answered);") < looks.indexOf("if (left > 0) { again(left, now); return; }")
+                && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);"),
+                "a volume is read and set in a call only on an output that stayed (10.1.7)");
+        String stops = loudness.substring(loudness.indexOf("static synchronized boolean stop("), loudness.indexOf("static synchronized long last(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
+        check(stops.contains("long asked = SystemClock.uptimeMillis(); ours = asked + OURS_MS;") && stops.indexOf("long asked = ") < stops.indexOf("audio.getMode()")
+                && stops.contains("int output = CallAudioRoute.output(audio, true); boolean stayed = unsettled(audio, output, asked, SystemClock.uptimeMillis()) == 0;")
+                && stops.contains("now = Build.VERSION.SDK_INT < 33 || stayed && !CallAudioRouteRule.builtIn(output); if (stayed && now) pay(audio, true); if (stayed) pay(audio, false);")
+                && stops.indexOf("owed(context);") > stops.indexOf("pay(audio, false);") && stops.contains("boolean now = true;") && stops.contains("return now;")
+                && stops.indexOf("settled = new CallAudioRouteRule.Settled();") > stops.indexOf("owed(context);"),
+                "at the hang-up the phone's own loudspeaker and earpiece wait for last: the web view is switching the sound just then (10.1.7)");
+        String resets = route.substring(route.indexOf("static synchronized void reset("), route.indexOf("private static void leave(")).replaceAll("\\s+", " ");
+        check(loudness.contains("private static CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();") && resets.contains("boolean paid = CallLoudness.stop();")
+                && resets.contains("if (paid) leave(audio); audio.setMode(AudioManager.MODE_NORMAL);"), "until then the call keeps its route; its mode goes at once (10.1.7)");
+        String last = loudness.substring(loudness.indexOf("static synchronized long last("), loudness.indexOf("private static boolean over(")).replaceAll("\\s+", " ");
+        check(last.contains("Build.VERSION.SDK_INT < 33 || app != null || owing == null ? null") && last.contains("long asked = SystemClock.uptimeMillis(), left = 0;")
+                && last.contains("if (!over(audio) || levels.toString().isEmpty()) return 0;") && last.contains("left = give(audio, asked);")
+                && last.contains("if (left == 0 && looks > 0 && levels.owes(LOUDSPEAKER) && CallAudioRoute.output(audio, true) != CallAudioRouteRule.BUILTIN_SPEAKER && CallAudioRoute.speaker(audio)) { looks--; left = SOON_MS; }")
+                && again.contains("long left = CallLoudness.last();\n            if (left > 0) { MAIN.postDelayed(leaving, left); return; }\n            if (over) leave(audio);"),
+                "the outputs get their volumes before the route is let go, and the loudspeaker is asked for again when it is owed (10.1.7)");
+        String gives = loudness.substring(loudness.indexOf("private static boolean over("), loudness.indexOf("static synchronized void owed(")).replaceAll("\\s+", " ");
+        check(gives.contains("if (!CallAudioRouteRule.free(mode) || SystemClock.uptimeMillis() >= ours) levels.theirs();") && gives.contains("long left = unsettled(audio, output, asked, SystemClock.uptimeMillis());")
+                && gives.contains("if (left == 0 && (pay(audio, true) | pay(audio, false))) left = SOON_MS; return left > 0 && looks-- > 0 ? left : 0;")
+                && loudness.contains("if (SystemClock.uptimeMillis() >= ours) levels.theirs();\n        AudioManager audio") && loudness.contains("levels.arrived(key, now);")
+                && loudness.contains("long left = over ? give(audio, asked) : 0;") && loudness.contains("        busy = false;\n        looks = LOOKS;"),
+                "a level counts as given back only when a later look finds it there; until some seconds after the call every level is the call's (10.1.7)");
+        check(number(loudness, "OURS_MS = ") > number(loudness, "PAY_MS = { 1_500, "), "the call's levels stay the call's until the last look after it (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");
-        check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
+        String sound = source(base + "CallSound.java");
+        check(sound.contains("boolean mode = keeper.gone(audio.getMode());") && sound.contains("CallAudioRoute.mode(app);\n        }\n        if (!mode && !CallAudioRouteRule.ours(focused, Build.VERSION.SDK_INT) || !keeper.strayed(CallAudioRoute.strayed(app))) return;") && sound.contains("MAIN.postDelayed(LOOK, CallAudioRouteRule.ModeKeeper.LOOK_MS);") && sound.contains("MAIN.postDelayed(SOON, CallAudioRouteRule.ModeKeeper.SOON_MS);")
+                && sound.contains("audio.registerAudioPlaybackCallback(PLAYERS, MAIN);") && sound.contains("audio.registerAudioRecordingCallback(RECORDINGS, MAIN);"), "a call mode that nobody has comes back right after each sound or recording that changes, and at every look, as often as it takes (10.1.6)");
+        check(route.contains("switched = device -> { CallSound.moved(); CallLoudness.moved(); changed.run(); };") && sound.contains("static void moved() { keep(); }")
+                && sound.contains("CallAudioRoute.look();\n        keep();") && route.contains("if (audio == null || !started || CallConnectionService.accepted() != null) return false;"),
+                "a route the web view changed goes back at once, also with the mode in order; Telecom's call and an ended one are left alone (10.1.6)");
+        String begin = route.substring(route.indexOf("static synchronized void begin("), route.indexOf("static synchronized void mend("));
+        check(begin.contains("keeper = new CallAudioRouteRule.RouteKeeper();") && begin.contains("if (chosen) keeper.sent(true, chosenAt);")
+                && begin.indexOf("keeper.sent(true, chosenAt);") > begin.indexOf("keeper = new "), "a headset chosen just before the call starts gets its time to connect: the new call's keeper knows when it was asked for (10.1.6)");
+        String mode = route.substring(route.indexOf("static synchronized void mode("), route.indexOf("static synchronized boolean strayed("));
+        check(mode.contains("audio.setMode(AudioManager.MODE_IN_COMMUNICATION);") && !mode.contains("go("), "a lost call mode comes back without asking a connecting headset again (10.1.6)");
+        String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
+        check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
+                && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");
+        check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected, starting)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
                 && keep.indexOf("if (pageConnected) CallSound.connected();\n        }") > keep.indexOf("CallAudioRoute.begin(this)") && !source(base + "CallSound.java").contains("\"connected\".equals"), "every kind of call voice says that it is up, by one way: KeepAlive (2.1.193)");
+        check(port.contains("in.optBoolean(\"starting\")") && port.contains("listener.voiceLive(on, kind, connected, starting);"), "the app hears that a call only starts: its sound waits for the voice (7.1.13; ShareEndsTest plays it through)");
         check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
                 && new java.io.File(System.getProperty("autark.android"), "app/src/debug/java/com/teydralab/autark/android/DebugRing.java").exists(), "the test hook lives in the debug source set only");
     }

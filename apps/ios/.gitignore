@@ -8,3 +8,4 @@ Autark/Widgets/Info.plist
 Autark/Share/Info.plist
 Autark/*.entitlements
 Autark/*/*.entitlements
+Inside/AutarkInside.xcodeproj/

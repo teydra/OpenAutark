@@ -51,10 +51,11 @@ export interface Capture {
 
 /** The constraints a microphone is opened with: the voice-call set, or (plain) none of the processing. On Android the processing
  *  makes the WebView record as a call (VOICE_COMMUNICATION: the phone switches to call mode and dims other apps); dictation only
- *  needs the voice. `extra` (a chosen device) comes along. Self-contained. */
-export function microphoneConstraints(plain?: boolean, extra?: Record<string, unknown>): Record<string, unknown> {
-  const on = !plain;
-  return { ...extra, echoCancellation: on, noiseSuppression: on, autoGainControl: on };
+ *  needs the voice. 'echo': only the echo canceller stays off, which takes out what the device itself plays. `extra` (a chosen
+ *  device) comes along. Self-contained. */
+export function microphoneConstraints(plain?: boolean | 'echo', extra?: Record<string, unknown>): Record<string, unknown> {
+  const on = !plain || plain === 'echo';
+  return { ...extra, echoCancellation: !plain, noiseSuppression: on, autoGainControl: on };
 }
 
 /** Opens the microphone (armed first where there is a gate); see the header. Self-contained. */

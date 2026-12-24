@@ -18,11 +18,13 @@ import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRow } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { endedLate } from './heard.ts';
 import { CompanyKeys } from './keys.ts';
-import { CompanyState, STATE_METHOD } from './state.ts';
+import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
-import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { isBack, isCeo, isCeoDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -55,7 +57,7 @@ export interface CompanyDeps {
   setUp(): boolean;
   /** The linked devices: its peer methods, calls and who is online (devices/mesh.ts). */
   mesh: {
-    register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
+    register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly LinkKind[]): void;
     call(deviceId: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
     online(deviceId: string): boolean;
     /** The device's line goes to the clients again (its person changed). */
@@ -70,7 +72,6 @@ export interface CompanyDeps {
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
 
 /** What the link to the device with this key carries today (devices/sync/home.ts linkOf, until P6). */
 export function linkKindOf(db: Db, key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined {
@@ -101,6 +102,7 @@ export class Company {
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal) => deps.removedHere?.(removal), linkKind: (key) => linkKindOf(deps.db, key),
+      now: () => deps.clock.now(), signed: (key, at) => this.signedRemoval(key, at),
     });
     const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
     this.leaves = new Leaves(own);
@@ -114,19 +116,20 @@ export class Company {
       const key = this.keyOf(from) ?? '';
       const changed = await this.state.receive(params, key);
       if (changed.key || changed.rows || changed.removed) this.changed();
-      if (changed.key) this.broadcast(); // a key that won here goes on to my other links
+      // a key that won here goes on to my other links; so does a removal: the PC it came from may have no link to them, and an older app waits for a CEO's signature
+      if (changed.key || changed.removed) this.broadcast();
       const { left, told, gone } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown }; // after the rows: a leave's signer may have come with them
       await this.takeGone(gone, key);
       for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
       return { ok: true };
-    }, EVERY);
+    }, EVERY_LINK);
     // 21.12.2026: a leave from a PC that goes now; the answer says whether this one has it (an older PC does not know this method)
     this.deps.mesh.register(LEAVE_METHOD, async (params, from) => {
       const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown };
       return { ok: true, kept: await this.takeLeave(left, this.keyOf(from) ?? '', told) };
-    }, EVERY);
+    }, EVERY_LINK);
     // 23.12.2026: a PC of the person takes the company off itself only; an older PC does not know this method and hears the goodbye LEFT
-    this.deps.mesh.register(GONE_METHOD, async (params, from) => ({ ok: true, kept: (await this.takeGone([(params as { gone?: unknown } | null)?.gone], this.keyOf(from) ?? '')) > 0 }), EVERY);
+    this.deps.mesh.register(GONE_METHOD, async (params, from) => ({ ok: true, kept: (await this.takeGone([(params as { gone?: unknown } | null)?.gone], this.keyOf(from) ?? '')) > 0 }), EVERY_LINK);
     this.offs.push(
       this.keys.onChange(() => this.changed()),
       this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),
@@ -166,7 +169,7 @@ export class Company {
     const leave = numbers ? await leaveOk(value) : undefined;
     if (!numbers || !leave) return false;
     for (const row of (Array.isArray(rows) ? rows : []).slice(0, 8) as Array<Partial<SignedRow> | null>) {
-      if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log }, [row], leave.by, row.device.ref, 'pc');
+      if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log, clock: this.deps.clock }, [row], leave.by, row.device.ref, 'pc');
     }
     return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
   }
@@ -196,7 +199,7 @@ export class Company {
   }
 
   /** Whether this row of the list was ended by its device's own goodbye, not by somebody who took it out. */
-  wentItself(row: Pick<DeviceEntry, 'ref' | 'key'>): boolean { return this.gones.itself(row, this.state.removals()); }
+  wentItself(row: Pick<DeviceEntry, 'ref' | 'key' | 'addedAt'>): boolean { return this.gones.itself(row, this.state.removals()); }
 
   /** Offers this device's own goodbye to the linked PC `deviceId`: whether it answers that this device is off its list now. */
   async offerGone(deviceId: string, gone: Gone, timeoutMs: number): Promise<boolean> {
@@ -271,23 +274,24 @@ export class Company {
     const cert = self && this.keys.has() ? this.certFor(self.device, self.user, this.selfKey) : undefined;
     const me = self && numbers ? numbers.user(self.user) : undefined;
     const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
-    const removed = new Set(this.state.removals().map((removal) => fingerprintOf(fromB64url(removal.key))));
+    const back = (removal: Removal) => numbers !== undefined && liveDevice(numbers, removal.key) !== undefined && isBack(numbers, removal.key, removal.at);
+    const removed = new Set(this.state.said().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
     // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
-    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
+    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key) && !endedLate(this.deps.db, numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 
-  /** Removes the device with key `key` everywhere: signed here (a CEO user's device only), applied, passed to every link. */
+  /** Removes the device with key `key` everywhere: signed here (any device of the company), applied, passed to every link. */
   remove(key: string): void {
     const numbers = this.deps.numbers();
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
     const device = liveDevice(numbers!, key);
-    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn)
-    const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1);
+    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn), and only a pairing after it brings a phone back; nor before the oldest of as many as are kept, which no other PC would hear of (state.ts from)
+    const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1, this.state.from(key));
     if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)
-    this.state.keepRemoval(this.signedRemoval(key, at));
+    this.state.keepOwn(numbers!, this.signedRemoval(key, at));
     this.deps.removeHere(key, at);
     this.changed();
     this.broadcast();
@@ -299,12 +303,21 @@ export class Company {
   }
 
   /**
-   * A kept removal the way its device hears it from here (removed.ts): under this device's own signature, at the time it has,
-   * where this device may remove – the removed one may not know who signed it first. A member's device passes it on as it is.
+   * A kept removal the way others hear it from here, the removed device too (removed.ts): under this device's own signature,
+   * at the time it has – they may not know who signed it first, or have that one out by now. A member's device passes on a
+   * CEO's as it is: an older app believes no other.
    */
   confirmed(removal: Removal): Removal {
     const numbers = this.deps.numbers();
-    return removal.by !== this.selfKey && numbers && !mayRemove(numbers, this.selfKey) ? this.signedRemoval(removal.key, removal.at) : removal;
+    if (!numbers || removal.by === this.selfKey || mayRemove(numbers, this.selfKey)) return removal;
+    return !isCeoDevice(numbers, this.selfKey) && isCeoDevice(numbers, removal.by) ? removal : this.signedRemoval(removal.key, removal.at);
+  }
+
+  /** The same, and – where it stays as another device signed it – this device's own signature beside it (state.ts vouched): who hears it knows this one. */
+  passedOn(removal: Removal): PassedOn {
+    const removed = this.confirmed(removal);
+    const numbers = this.deps.numbers();
+    return removed.by === this.selfKey || !numbers || mayRemove(numbers, this.selfKey) ? { removed } : { removed, vouched: this.signedRemoval(removal.key, removal.at) };
   }
 
   /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */
@@ -352,7 +365,7 @@ export class Company {
     if (!key || !this.deps.mesh.online(deviceId)) return;
     const left = this.leaves.open();
     const gone = this.gones.list();
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key), (removal) => this.passedOn(removal)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }

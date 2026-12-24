@@ -41,6 +41,7 @@ test('two voices at once stay under full scale in the bridge mix, one voice alon
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   const page = await app.firstWindow();
+  await page.waitForURL(/^data:/); // the window is there before its page: a script added too early goes with the empty one
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
   /** One second of tones that start at once at their peak level, straight into the output or through the limiter: the loudest sample, and the loudest and the mean power of the second half. */

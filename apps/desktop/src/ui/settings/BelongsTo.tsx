@@ -29,7 +29,8 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   const given = useAsync(() => rpc.call('devices.given', { id: device.id }), [device.id]);
   const owner = ownerOf(device);
   const others = deviceList.use().filter((entry) => entry.id !== device.id && entry.user === device.user && entry.status !== 'revoked' && entry.kind !== 'browser');
-  const choices = people.value.filter((person) => person.status !== 'revoked' && !person.fromEmployer && person.id !== owner?.id);
+  const refused = given.data?.refused ?? {}; // whom it cannot go to from this PC, and where it can
+  const choices = people.value.filter((person) => person.status !== 'revoked' && !person.fromEmployer && person.id !== owner?.id && !refused[person.id]);
   const target = choices.find((person) => person.id === to);
   const chosen = [device, ...others.filter((entry) => also.includes(entry.id))];
   const here = chosen.some((entry) => entry.self);
@@ -54,7 +55,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
           <ActionButton label="Give back" busy={form.busy} onClick={giveBack} />
         </Row>
       )}
-      <Row label="Person">
+      <Row label="Person" hint={Object.values(refused).join(' ') || undefined}>
         <Select label="Person" value={to} onChange={setTo} options={[{ value: '', label: 'Choose a person' }, ...choices.map((person) => ({ value: person.id, label: person.status === 'invited' ? `${person.name} (invited)` : person.name }))]} />
       </Row>
       {others.map((entry) => (

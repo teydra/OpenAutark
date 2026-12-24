@@ -1,11 +1,12 @@
 // Settings › Devices as the person reads it (2.1.163, CEO 22.12.2026: "list the users and below each their devices"): one group
 // per person – the one using this page first, then the others by name, devices of nobody known last –, each with their devices:
 // the one in the hand first, then the order of device-wake.ts shownDevices. A PC inside a phone's Autark app (caps.onPhone)
-// stands under its phone, whoever it is entered for: it is that phone.
+// stands under its phone, if both are the same person's: it says that phone itself, and it leaves with it (devices/remove.ts).
 // Whose a device is, says its user number (Device.user); its person link and its name only where a row has none. Which device this
 // page runs on, the runtime says: `self` in the PC's own window, session.info `device` for a phone or browser (the PC such a page
 // is connected to is `self` too, but not the device in the hand).
-// Owns: that grouping and its order. Never: words (connect-text.ts), rendering, or signals (callers pass what they read).
+// Of these the page shows the person using it open, the others in a closed list (apart, 23.12.2026).
+// Owns: that grouping, its order and which of them stand open. Never: words (connect-text.ts), rendering, or signals (callers pass what they read).
 
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -86,6 +87,18 @@ function owners(shown: readonly Device[], people: readonly Known[]) {
   };
 }
 
+/** Who stands open on the page and who in the closed list below: the person using it, and everyone else. Is that person not among them, all stand open. */
+export function apart(persons: readonly DevicePerson[]): { yours: DevicePerson[]; others: DevicePerson[] } {
+  const yours = persons.filter((person) => person.you);
+  return yours.length ? { yours, others: persons.filter((person) => !person.you) } : { yours: [...persons], others: [] };
+}
+
+/** How many devices these persons have, a PC inside a phone's app counted as the device it is. */
+export function countDevices(persons: readonly DevicePerson[]): number {
+  const count = (nodes: readonly DeviceNode[]): number => nodes.reduce((sum, node) => sum + 1 + count(node.inside), 0);
+  return persons.reduce((sum, person) => sum + count(person.devices), 0);
+}
+
 /** The page's persons, each with their devices; a removed device is in no list. */
 export function devicePeople(list: readonly Device[], page: DevicePage): DevicePerson[] {
   const shown = shownDevices(list);
@@ -100,16 +113,16 @@ export function devicePeople(list: readonly Device[], page: DevicePage): DeviceP
   const human = (!colleague && self && owner.key(self)) || yours;
   const names = new Map<string, number>();
   for (const { name } of shown) names.set(name, (names.get(name) ?? 0) + 1);
-  const phones = new Set(shown.filter((device) => device.kind === 'phone').map((device) => device.id));
-  const isInside = (device: Device): boolean => device.kind === 'pc' && device.caps.onPhone !== undefined && phones.has(device.caps.onPhone);
+  const phoneOf = (device: Device): Device | undefined => (device.kind === 'pc' && device.caps.onPhone !== undefined
+    ? shown.find((entry) => entry.kind === 'phone' && entry.id === device.caps.onPhone && entry.user === device.user) : undefined);
   const node = (device: Device): DeviceNode => ({
     device, here: device === here, twin: (names.get(device.name) ?? 0) > 1,
-    inside: device.kind === 'phone' ? shown.filter((entry) => isInside(entry) && entry.caps.onPhone === device.id).map(node) : [],
+    inside: device.kind === 'phone' ? shown.filter((entry) => phoneOf(entry) === device).map(node) : [],
   });
 
   const groups = new Map<string, DevicePerson>();
   for (const device of shown) {
-    if (isInside(device)) continue;
+    if (phoneOf(device)) continue;
     const key = owner.key(device);
     let group = groups.get(key);
     if (!group) {

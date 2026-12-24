@@ -95,6 +95,9 @@ export interface VoiceChat {
 /** Every live voice conversation, the listening one first; they survive navigation. */
 export const voiceSessions = signal<readonly VoiceChat[]>([]);
 
+/** Whether a call's voice (realtime or a conversation) runs on this page; boot/desktop.ts keeps it. */
+export const callVoiceHere = signal(false);
+
 /** The page conversation's state (the microphone and every chat) as the shell shows it; [] when none runs. */
 export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly VoiceSessionEntry[]): VoiceChat[] {
   if (!mic) return [];

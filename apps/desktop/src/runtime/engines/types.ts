@@ -76,7 +76,7 @@ export type EngineEvent =
   // costUsd: what the engine reports (Claude Code: the session's running total); modelCalls: the turn's model calls so far,
   // from an engine that counts them in its stream (Claude Code's message_start).
   | ({ type: 'usage'; inputTokens: number; outputTokens: number; contextTokens?: number; costUsd?: number; modelCalls?: number } & CacheTokens)
-  | { type: 'limits'; limits: AccountLimits }
+  | { type: 'limits'; limits: AccountLimits } // the account's reading, also when another turn of it caused the push (Codex): no sign that this turn lives
   | { type: 'status'; note: string } // short live status ("running tests")
   // B-080: the engine started a fresh native session for this turn (Claude Code --session-id at its system/init, Codex after
   // thread/start) – the executor binds it at once, so a kill or restart mid-turn resumes it instead of starting over.
@@ -244,10 +244,11 @@ export interface Engine {
   /** Free processes (idle kill / shutdown). */
   dispose(): Promise<void>;
   /**
-   * Wave 2 (privacy, optional): deletes one native session the app started, through the provider's
-   * official API (Codex: app-server `thread/delete`); 'missing' when the provider has it no more.
+   * Deletes one native session the app started: Codex through its app-server (`thread/delete`; with `stale` only one that runs
+   * already), Claude Code by its files (claude/stale.ts – only with `stale`). 'missing' when the provider has it no more, 'kept'
+   * when it may not go now; its mark goes with it. An error with `answered: true` is about this session alone.
    */
-  deleteSession?(account: Account, ref: string): Promise<'deleted' | 'missing'>;
+  deleteSession?(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'>;
   /**
    * 0.3.19 (managed shell, engines/managed-session.ts): whether `ref` may resume natively – this process opened or wrote it, or
    * its mark (managed_paths) still matches the native transcript exactly under a verified masker and CLI version. False: the
@@ -256,7 +257,7 @@ export interface Engine {
   managedResume?(account: Account, ref: string): Promise<boolean>;
   /** B-057 (caps.fork): a new native session holding the parent session's history; throws when it cannot (the split falls back). */
   fork?(input: EngineForkInput): Promise<EngineForkResult>;
-  /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep. Never starts a process. */
+  /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep (agents/session-sweep.ts). Never starts a process. */
   unload?(account: Account, ref: string): Promise<void>;
   /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, processes the engine keeps without work in them end; resolves to how many. Never touches a running turn or starts a process. */
   releaseIdle?(): Promise<number>;
@@ -279,6 +280,16 @@ export interface Engine {
    * login with it (voice/plan-transcribe.ts); throws when the server cannot start.
    */
   realtime?(account: Account): Promise<RealtimeLink>;
+}
+
+/** What must hold for a session nobody asked to delete (agents/session-sweep.ts), checked again right at its deletion. */
+export interface StaleSession {
+  /** Its last write lies before this time. */
+  before: number;
+  /** The folders this company's turns run in: a session of another folder stays (Claude Code keeps sessions by folder, a Codex rollout names its own). */
+  folders: readonly string[];
+  /** Still true: no thread is bound to it and no part waits to fork it. */
+  free(): boolean;
 }
 
 /** Engine.realtime: requests to the account's server and a hold against its idle shutdown. */

@@ -25,6 +25,9 @@ export const MDNS = [
   'adb-R58N123-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.30:40111',
 ].join('\n');
 
+/** Text as adb-exec.ts gives it: a plain Uint8Array. A Buffer in its place would read well where the real answer does not. */
+export const utf8 = (text: string): Uint8Array => new Uint8Array(Buffer.from(text));
+
 export type Answer = (args: string[]) => Partial<ExecResult> | undefined;
 
 /** The command as one argument list: a step's goes to the phone's shell over stdin (`shell sh`), in the frame adb.ts puts around it. */
@@ -45,12 +48,12 @@ export function fakeAdb(answers: Answer[] = []) {
       const result = answer(args);
       if (result) return { code: 0, stdout: new Uint8Array(), stderr: '', ...result };
     }
-    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
+    if (args[0] === 'devices') return { code: 0, stdout: utf8(DEVICES), stderr: '' };
     return { code: 0, stdout: new Uint8Array(), stderr: '' };
   };
   const phone = new AdbPhone({ log: new MemoryLogger(), exec, finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) } });
   return { phone, calls };
 }
 
-export const out = (text: string, code = 0): Partial<ExecResult> => ({ code, stdout: Buffer.from(text) });
+export const out = (text: string, code = 0): Partial<ExecResult> => ({ code, stdout: utf8(text) });
 

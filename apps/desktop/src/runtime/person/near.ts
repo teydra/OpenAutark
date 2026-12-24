@@ -1,0 +1,188 @@
+// The person's own devices on this network, without the internet (My ID, 23.12.2026). A small question goes to every device
+// here (UDP) and only a device of the same My ID that knows the asking one answers; then one dials the other (WebSocket), and
+// what decides is the same as over the meeting server: both prove their device keys, and each must stand in the other's list.
+// Nothing here names a person, a device or a company: question and answer hold a random value, a port and a check value over
+// both (HMAC with the long form of the My ID as its key), and the device it came from is found by trying the few it may be.
+// That check only keeps the network quiet. It is no proof: whoever knows the number can look its root up at the server.
+// It listens only where the firewall asks nobody (calls/relay/firewall.ts), and only to addresses of this network.
+// Owns: the question, the answer, the listener. Never: whom a line is kept with (links.ts), the network of a company
+// (devices/discovery.ts).
+
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createSocket } from 'node:dgram';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocket, WebSocketServer } from 'ws';
+import type { Clock } from '../contracts.ts';
+import { wrapWs, type SocketLike } from '../devices/channel.ts';
+import { broadcastAddresses, lanSource, type UdpSocket } from '../devices/discovery.ts';
+import type { Timers } from '../devices/mesh.ts';
+import { loopbackOnly } from '../root/test-network.ts';
+import type { Way } from './links.ts';
+
+export const NEAR_PORT = 47_814;
+const MAX_MESSAGE = 512;
+const MAX_FRAME = 8 * 1024 * 1024;
+const DIAL_MS = 5_000;
+/** A question can get lost, so it goes out twice. */
+const AGAIN_MS = 1_000;
+/** Lines that have not proved anything yet, and questions looked at per second: more than a home has, too few to keep a PC busy. */
+const MAX_OPEN = 32;
+const MAX_ASKED = 50;
+
+export interface NearDeps {
+  clock: Clock;
+  timers: Timers;
+  /** Whether this PC may listen without a question on its screen. */
+  may(): Promise<boolean>;
+  /** Tests: one address of this PC only, and where questions go. */
+  bind?: string;
+  targets?: () => string[];
+  port?: number;
+}
+
+export interface NearHear {
+  /** The long form of the My ID, and this device's fingerprint. */
+  long: Promise<string>;
+  self: string;
+  /** Fingerprints of the devices it keeps in touch with. */
+  known(): string[];
+  incoming(wire: SocketLike): void;
+  found(): void;
+}
+
+type Kind = 'q' | 'a';
+interface Told { t: Kind; n: string; p: number; m: string }
+
+const tagOf = (long: string, { t, n, p }: Omit<Told, 'm'>, fp: string): string => createHmac('sha256', long).update(`wf-my-id-near-v1|${t}|${n}|${p}|${fp}`).digest('base64url');
+const same = (one: string, other: string): boolean => one.length === other.length && timingSafeEqual(Buffer.from(one), Buffer.from(other));
+
+function told(message: Buffer): Told | undefined {
+  if (message.length > MAX_MESSAGE) return undefined;
+  try {
+    const value = JSON.parse(message.toString('utf8')) as Record<string, unknown> | null;
+    const { t, n, p, m, v } = value ?? {};
+    if (v !== 1 || (t !== 'q' && t !== 'a') || typeof n !== 'string' || !/^[\w-]{22}$/.test(n) || typeof m !== 'string' || !/^[\w-]{43}$/.test(m)) return undefined;
+    return Number.isInteger(p) && (p as number) >= 1024 && (p as number) <= 65_535 ? { t, n, p: p as number, m } : undefined;
+  } catch { return undefined; }
+}
+
+export class Near {
+  readonly #deps: NearDeps;
+  readonly #hear: NearHear;
+  readonly #where = new Map<string, { address: string; port: number }>();
+  #http: Server | undefined;
+  #answers: UdpSocket | undefined;
+  #asks: UdpSocket | undefined;
+  #port = 0;
+  #long = '';
+  #nonce = '';
+  #open = 0;
+  #second = 0;
+  #asked = 0;
+  #again: ReturnType<Timers['set']> | undefined;
+  #stopped = false;
+
+  constructor(deps: NearDeps, hear: NearHear) {
+    this.#deps = deps;
+    this.#hear = hear;
+    void this.#start().catch(() => this.#shut()); // no own network then: the meeting server stays
+  }
+
+  /** The way to a device that was heard here; it is forgotten when it leads nowhere. */
+  readonly way: Way = (fp) => {
+    const at = this.#where.get(fp);
+    if (!at) return undefined;
+    return new Promise<SocketLike>((resolve, reject) => {
+      const ws = new WebSocket(`ws://${at.address}:${at.port}/`, { maxPayload: MAX_FRAME, handshakeTimeout: DIAL_MS, perMessageDeflate: false, followRedirects: false });
+      ws.on('error', reject);
+      ws.once('close', () => { if (this.#where.get(fp) === at) this.#where.delete(fp); reject(new Error('closed')); });
+      ws.once('open', () => resolve(wrapWs(ws)));
+    });
+  };
+
+  /** This PC woke, or its network is another one. */
+  refresh(): void {
+    this.#where.clear();
+    this.#ask();
+  }
+
+  stop(): void { this.#stopped = true; this.#shut(); }
+
+  async #start(): Promise<void> {
+    const [may, long] = await Promise.all([this.#deps.may(), this.#hear.long]);
+    if (!may || this.#stopped) return;
+    this.#long = long;
+    const bind = this.#deps.bind ?? (loopbackOnly() ? '127.0.0.1' : undefined);
+    const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false, clientTracking: false });
+    const http = this.#http = createServer((_request, response) => { response.writeHead(404).end(); });
+    http.on('upgrade', (request, socket, head) => {
+      const from = { address: request.socket.remoteAddress ?? '', port: request.socket.remotePort ?? 0 };
+      if (request.headers.origin !== undefined || !lanSource(from) || this.#open >= MAX_OPEN) { socket.destroy(); return; } // a web page always says its origin
+      this.#open++;
+      socket.once('close', () => { this.#open--; });
+      wss.handleUpgrade(request, socket, head, (ws) => this.#hear.incoming(wrapWs(ws)));
+    });
+    http.maxConnections = MAX_OPEN * 2;
+    http.headersTimeout = DIAL_MS;
+    await new Promise<void>((resolve, reject) => { http.once('error', reject); http.listen({ port: 0, host: bind ?? '0.0.0.0' }, resolve); });
+    http.on('error', () => this.#shut());
+    if (this.#stopped) { this.#shut(); return; }
+    http.unref();
+    this.#port = (http.address() as AddressInfo).port;
+    this.#answers = this.#socket(this.#deps.port ?? NEAR_PORT, bind);
+    this.#asks = this.#socket(0, bind, () => this.#ask());
+  }
+
+  #socket(port: number, bind: string | undefined, ready?: () => void): UdpSocket {
+    const socket = createSocket({ type: 'udp4', reuseAddr: true });
+    socket.on('error', () => { try { socket.close(); } catch { /* closed */ } }); // taken or gone: what is left still works
+    socket.on('message', (message, remote) => this.#told(message, remote));
+    socket.bind(port, bind, () => { if (!bind) { try { socket.setBroadcast(true); } catch { /* one address only then */ } } ready?.(); });
+    socket.unref();
+    return socket as unknown as UdpSocket;
+  }
+
+  #ask(twice = true): void {
+    if (this.#again !== undefined) this.#deps.timers.clear(this.#again);
+    this.#again = undefined;
+    if (this.#stopped || !this.#asks || !this.#port) return;
+    if (twice) this.#nonce = randomBytes(16).toString('base64url');
+    const targets = this.#deps.targets?.() ?? (loopbackOnly() ? ['127.0.0.1'] : broadcastAddresses());
+    for (const target of targets) this.#say(this.#asks, 'q', this.#nonce, this.#deps.port ?? NEAR_PORT, target);
+    if (twice) this.#again = this.#deps.timers.set(() => this.#ask(false), AGAIN_MS);
+  }
+
+  #say(socket: UdpSocket | undefined, t: Kind, n: string, port: number, address: string): void {
+    const line = { t, n, p: this.#port };
+    try { socket?.send(Buffer.from(JSON.stringify({ v: 1, ...line, m: tagOf(this.#long, line, this.#hear.self) })), port, address, () => undefined); } catch { /* the network is gone */ }
+  }
+
+  #told(message: Buffer, remote: { address: string; port: number }): void {
+    if (this.#stopped || !lanSource(remote) || !this.#room()) return;
+    const line = told(message);
+    if (!line || (line.t === 'a' && line.n !== this.#nonce)) return;
+    const from = this.#hear.known().find((fp) => same(tagOf(this.#long, line, fp), line.m));
+    if (!from) return; // not one of this person's, or one this device does not know yet
+    if (line.t === 'q') this.#say(this.#answers, 'a', line.n, remote.port, remote.address);
+    const before = this.#where.get(from);
+    this.#where.set(from, { address: remote.address, port: line.p });
+    if (before?.address !== remote.address || before.port !== line.p) this.#hear.found();
+  }
+
+  #room(): boolean {
+    const second = Math.floor(this.#deps.clock.now() / 1_000);
+    if (second !== this.#second) { this.#second = second; this.#asked = 0; }
+    return ++this.#asked <= MAX_ASKED;
+  }
+
+  #shut(): void {
+    if (this.#again !== undefined) this.#deps.timers.clear(this.#again);
+    this.#again = undefined;
+    this.#where.clear();
+    for (const socket of [this.#answers, this.#asks]) { try { socket?.close(); } catch { /* closed */ } }
+    this.#answers = this.#asks = undefined;
+    this.#http?.close();
+    this.#http = undefined;
+  }
+}

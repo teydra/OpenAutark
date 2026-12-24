@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RecentCall } from '../../../src/shared/model/call-live.ts';
 import type { Member } from '../../../src/shared/model/chat.ts';
-import { callSections, dayTitle, missedCount, notCalledYet, recordOf, variantOf, type ListChat, roomList } from '../../../src/ui/calls/calls-list-model.ts';
+import { callSections, dayTitle, entryTrail, missedCount, notCalledYet, recordOf, variantOf, type ListChat, roomList } from '../../../src/ui/calls/calls-list-model.ts';
 import { itemLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { fakeRecent } from '../../../src/ui/calls/fake-live.ts';
 import { dayMonth } from '../../../src/ui/lib/format.ts';
@@ -128,4 +128,24 @@ test('one Join for a running meeting; its history returns after it ends', () => 
   assert.deepEqual(list(call, [room]), []);
   assert.equal(list(call, [])[0].entries[0].state, 'running', 'no card shown: keep the row');
   assert.equal(list({ ...call, endedAt: NOW, state: 'ended' }, [room])[0].entries[0].state, 'ended');
+});
+
+test('a running call while the page\'s PC does not answer: the row says Connection lost, and an ended one stays as it is (7.1.10)', () => {
+  const run: RecentCall = { callId: 'r1', conversationId: 'd1', title: 'Ava', startedAt: NOW - 60_000, state: 'running', agents: ['Ava'] };
+  const lines = (lost?: boolean) => callSections([run, CALLS[6]], (id) => CHATS.get(id), NOW, { seenAt: 0, title, lost }).flatMap((section) => section.entries.map((entry) => entry.line));
+  assert.match(lines()[0], /^On call · .+ · 1:00$/);
+  assert.match(lines(true)[0], /^Connection lost · /);
+  assert.equal(lines(true)[1], lines()[1]);
+});
+
+test('an entry\'s end: a running call nobody can join can be called again; while editing no tap there calls (7.1.10)', () => {
+  const at = { rings: false, here: false, offered: false, editing: false, deletable: false };
+  assert.equal(entryTrail('running', { ...at, here: true }), 'open', 'this device talks in it');
+  assert.equal(entryTrail('running', { ...at, offered: true }), 'join');
+  assert.equal(entryTrail('running', at), 'again', 'its PC is gone: only that PC writes the end, so the row says running until it is back');
+  assert.equal(entryTrail('running', { ...at, editing: true }), 'none');
+  assert.equal(entryTrail('running', { ...at, editing: true, offered: true }), 'join', 'Join stays while editing, as before');
+  assert.equal(entryTrail('ringing', { ...at, rings: true }), 'accept');
+  assert.equal(entryTrail('ended', at), 'again');
+  assert.equal(entryTrail('ended', { ...at, editing: true, deletable: true }), 'delete');
 });

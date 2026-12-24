@@ -88,7 +88,7 @@ test('wf terminal client against the headless runtime (fake engine)', { timeout:
     assert.match(script.stderr, /would post as the person/);
     const sent = await wf(['send', managerChat.id, 'From the terminal', '@Manager', '--as-me'], { data: dataDir });
     assert.equal(sent.code, 0, sent.stderr);
-    assert.match(sent.stdout, /^Sent to .+ \(#\d+, msg_[0-9a-z]+\)\.\n$/); // the line's seq, then its id (wf-cli/commands.ts send)
+    assert.match(sent.stdout, /^Sent to .+ \(#\d+\)\.\n$/); // the line's number only: chat and number name a line, no store id (wf-cli/commands.ts send)
     await reply;
     const read = await wf(['read', managerChat.id, '--limit', '10'], { data: dataDir });
     assert.equal(read.code, 0, read.stderr);

@@ -9,7 +9,7 @@
 // "All tasks"). Any other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log.
-// '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest);
+// '#/chat/<id>?call=1' (owner 18.11.2026, the Android app's bubble) opens the chat and notes its call (callLink);
 // '#/chat/<id>?answer=<callId>&autoAudio=1' (the Android app's Accept, 07.12.2026) answers that call (answerRequest).
 // A chat route to a task's room ('#/chat/<task id>' – a search hit, a notification tap) opens the task, its one address
 // (so the sidebar and tab stay on Tasks): as soon as the store knows the chat is a task's room (ConversationSummary.task –
@@ -98,6 +98,22 @@ export function parseRoute(hash: string): Route {
     case 'settings': return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
   }
+}
+
+const VIEWS: ReadonlySet<string> = new Set(['chat', 'chats', 'meeting', 'calls', 'tasks', 'team', 'settings']);
+
+/**
+ * An address of this app that someone else wrote (a page's wf.open) as its route; undefined when it is no address of the app
+ * at all but a website's. parseRoute opens Tasks for whatever it does not know; here that is an error, so the writer hears of it.
+ */
+export function appAddress(address: string): Route | undefined {
+  if (!address.startsWith('#')) return undefined;
+  const [, view = '', rest = ''] = /^#\/([^/?]*)(?:\/([^/?]*))?/.exec(address) ?? [];
+  let to: Route | undefined;
+  try { to = VIEWS.has(view) ? parseRoute(address) : undefined; } catch { /* a broken %-escape */ }
+  if (to?.view === 'tasks' && rest && !to.task) throw new Error(`${address} is no address in Autark: ${rest} is no task id, one looks like 1.1.56.`);
+  if (!to) throw new Error(`${address} is no address in Autark. A chat is #/chat/<id>, a task #/tasks/<id>.`);
+  return to;
 }
 
 export function formatRoute(route: Route): string {
@@ -238,6 +254,9 @@ export function closeMeetingSettings(): void {
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
 export const callRequest = signal<string | null>(null);
 
+/** The chat of an address '#/chat/<id>?call=1', until it is clear that the Android app opened it itself (calls/CallPill.tsx takeCallLink); then callRequest. */
+export const callLink = signal<string | null>(null);
+
 /** Calls rebuilt (P3 Android, 07.12.2026): a ring accepted in the phone's own call screen – the chat, the call, and whether the app already let the page play audio without a tap. */
 export interface AnswerRequest { conversationId: string; callId: string; autoAudio: boolean }
 
@@ -255,15 +274,15 @@ export function answerOfRoute(hash: string): AnswerRequest | null {
 }
 
 /**
- * '#/chat/<id>?call=1' asks for that chat's call; '#/chat/<id>?answer=<callId>&autoAudio=1' is the Android app's Accept
- * (answered only when the app confirms it, calls/accepted-call.ts). The request is noted and the address loses its query, so Back or a reload never asks again.
+ * '#/chat/<id>?call=1' is the call of the Android app's bubble; '#/chat/<id>?answer=<callId>&autoAudio=1' is its Accept
+ * (each taken only when the app confirms it, calls/accepted-call.ts). The request is noted and the address loses its query, so Back or a reload never asks again.
  */
 export function takeCallRoute(hash: string): void {
   const next = parseRoute(hash);
   if (next.view !== 'chat') return;
   const answer = answerOfRoute(hash);
   if (answer) answerRequest.value = answer;
-  else if (/[?&]call=1(&|$)/.test(hash)) callRequest.value = next.id;
+  else if (/[?&]call=1(&|$)/.test(hash)) callLink.value = next.id;
   else return;
   history.replaceState(history.state, '', formatRoute(next));
 }

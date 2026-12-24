@@ -1,7 +1,7 @@
 // Owns: company leases, replacement policy and persistent interruption markers.
 // SQLite drops process locks on exit. The separate intent file survives both exit
 // and renaming the entire profile. Never unlink the lock database on release.
-import { lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { persistChanges } from './replacement-durability.ts';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,6 +24,7 @@ export function requireReplacement(): void {
 }
 
 export const RESTORE_MARKER = 'restore-from.json';
+export const RESTORE_FORMAT = 'workforce-restore';
 export const SIDECARS = ['-wal', '-shm', '-journal'];
 const COMPANY_FILES = ['workforce.db', ...SIDECARS.map(suffix => 'workforce.db' + suffix)];
 export const REPLACING = '.workforce-replacing';
@@ -41,13 +42,27 @@ function canonical(folder: string): string {
     : path.join(realpathSync.native(path.dirname(absolute)), path.basename(absolute));
 }
 
+/**
+ * The staged marker opens a backup in a folder made for it (portability/new-company.ts). That replaces nothing, so it does
+ * not need the policy above; that the folder holds no database is checked there, under the exclusive lease, when the data
+ * goes in. Any other marker, an unreadable one too, is a replacement.
+ */
+export function opensNewCompany(dataDir: string): boolean {
+  try {
+    const marker = JSON.parse(readFileSync(path.join(dataDir, RESTORE_MARKER), 'utf8')) as { format?: unknown; version?: unknown; into?: unknown } | null;
+    return marker?.format === RESTORE_FORMAT && marker.version === 1 && marker.into === 'new';
+  } catch {
+    return false;
+  }
+}
+
 // A first run may need the parent, but must take ownership before creating
 // even the folder itself (e.g. generating a headless key between renames).
 export function startupOwnership(dataDir: string) {
   mkdirSync(path.dirname(path.resolve(dataDir)), { recursive: true, mode: 0o700 });
   const lease = companyOwnership(dataDir, 'shared');
   try {
-    if (privateFile(path.join(dataDir, RESTORE_MARKER))) requireReplacement();
+    if (privateFile(path.join(dataDir, RESTORE_MARKER)) && !opensNewCompany(dataDir)) requireReplacement();
     return lease;
   } catch (error) {
     lease.close();

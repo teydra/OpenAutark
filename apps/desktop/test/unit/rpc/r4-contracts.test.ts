@@ -28,7 +28,7 @@ function fixture() {
     media: { list: record('media.list', [MEDIA]), describe: record('media.describe', MEDIA), get: record('media.get', MEDIA) },
     portability: {
       backup: record('backup', Promise.resolve({ path: '/b', bytes: 1 })),
-      restore: record('restore', Promise.resolve({ ok: true, restartRequired: true })),
+      restore: record('restore', Promise.resolve({ ok: true, id: 'company-2' })),
     },
   } as unknown as RpcExtras;
   const table = createHandlerTable();
@@ -106,7 +106,7 @@ test('backup and restore take absolute paths only', async () => {
   await call('system.backup', { dir });
   assert.deepEqual(last()?.args, [dir]);
   await rejectsParam(call('system.backup', { dir: 'relative/dir' }), 'dir');
-  assert.deepEqual(await call('system.restore', { path: path.join(dir, 'b.zip') }), { ok: true, restartRequired: true });
+  assert.deepEqual(await call('system.restore', { path: path.join(dir, 'b.zip') }), { ok: true, id: 'company-2' });
   await rejectsParam(call('system.restore', { path: 'b.zip' }), 'path');
   await rejectsParam(call('system.restore', {}), 'path');
 });

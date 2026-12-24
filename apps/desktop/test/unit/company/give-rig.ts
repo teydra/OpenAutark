@@ -41,6 +41,12 @@ export const idOf = (pc: Pc, name: string) => pc.numbers.devices({ withRemoved: 
 /** Device name → the record id of its user. */
 export const whose = (pc: Pc) => Object.fromEntries(pc.numbers.devices().map((entry) => [entry.name, pc.numbers.user(entry.user)?.ref]));
 
+/** Every device the person `ref` still has leaves the company. */
+export function lost(pc: Pc, ref = 'human'): void {
+  const user = pc.numbers.userOf(ref)!.n;
+  for (const entry of pc.numbers.devices()) if (entry.user === user) pc.numbers.put({ list: 'devices', entry: { ...entry, removedAt: T + 1 } });
+}
+
 /** `pc` is off: nobody reaches it and it reaches nobody. */
 export function off(world: World, pc: Pc): void {
   world.devices.delete(pc.id);

@@ -146,6 +146,12 @@ stubs = {
         public static void end(String device) {}
         public static void stopped() {}
     """,
+    package + ".code.AgentCode": """
+        public static void request(Object context, String device, Object params, Object reply) { throw new AssertionError(); }
+        public static void finished(String device, String job) {}
+        public static void end(String device) {}
+        public static void stopped() {}
+    """,
     package + ".phoneuse.EnablePrompt": "static void show(Object context) {}",
     package + ".phoneuse.RecordSession": 'static boolean busy() { return false; } static String ALREADY_OPEN = "";',
     package + ".phoneuse.KeptLogins": "static Object of(Object context) { return null; }",

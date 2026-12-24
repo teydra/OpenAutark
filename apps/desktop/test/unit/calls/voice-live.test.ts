@@ -20,7 +20,8 @@ import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, Li
 import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { voiceFailed } from '../../../src/runtime/calls/voice/voice-failures.ts';
+import { CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -109,6 +110,22 @@ test('createLiveCall: an answer without SDP or call id is no call; a network err
   await assert.rejects(createLiveCall(codexRoute(), OFFER, {}, failing), (error: Error) => !error.message.includes(TOKEN));
 });
 
+test('8.1.22: a voice service that gives no answer is told as the way there, never as a missing account; a stopped call is not', async () => {
+  const { connect } = fakeConnect();
+  const login = () => ({ token: TOKEN, accountId: LOGIN_ID });
+  const lost: LiveFetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }); };
+  const engine = new CodexLive({ provider: 'codex', home: 'h' }, { fetch: lost, connect }, login);
+  const error = await engine.open(config(), recorder().events, { offer: OFFER }).then(() => undefined, (caught: unknown) => caught);
+  const logged: Array<Record<string, unknown>> = [];
+  const s = { log: { info: (_event: string, data: Record<string, unknown>) => { logged.push(data); } }, clock: { now: () => 1 } } as unknown as RuntimeServices;
+  const why = voiceFailed(s, 'call voice engine failed', { callId: '', conversationId: 'c1' }, 'codex-live', error);
+  assert.equal(fallbackLine('codex-live', undefined, why), 'ChatGPT Live didn\'t connect: the call\'s PC can\'t reach ChatGPT; check its internet connection – no voice available.');
+  assert.match(String(logged[0]?.cause), /fetch failed ENOTFOUND/, 'the PC log keeps the raw reason');
+  const stop = new AbortController();
+  const cut: LiveFetch = async () => { stop.abort(); throw new Error('aborted'); };
+  await assert.rejects(new CodexLive({ provider: 'codex', home: 'h' }, { fetch: cut, connect }, login).open(config(), recorder().events, { offer: OFFER }, stop.signal), (caught: Error) => !/internet/.test(caught.message));
+});
+
 function files(content: Record<string, string>): TokenFiles {
   return { size: (file) => { if (!(file in content)) throw new Error('ENOENT'); return content[file].length; }, read: (file) => Buffer.from(content[file]) };
 }
@@ -158,7 +175,7 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
   assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
-  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – no voice available; connect an account to call.');
+  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – no voice available; try again in a moment.');
 });
 
 test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {
@@ -186,6 +203,25 @@ function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}
   const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: all, connect, instructions: 'You are Ava.', later, ...extra });
   return { session, socket: last(), sockets, log, timers, on: all };
 }
+
+test('sideband: of the person\'s own sound that comes back only its loudness is told; an empty or broken piece is silence', () => {
+  const peaks: number[] = [];
+  const { session, socket, log } = sideband({}, { micLevel: (peak) => peaks.push(peak) });
+  socket.emit('open');
+  const piece = (...samples: number[]) => { const pcm = Buffer.alloc(samples.length * 2); samples.forEach((one, at) => pcm.writeInt16LE(one, at * 2)); return pcm.toString('base64'); };
+  socket.message({ type: 'session.input_audio.append', audio: piece(12, -23_568, 4_000) });
+  socket.message({ type: 'session.input_audio.append', delta: piece(0, 17) });
+  socket.message({ type: 'session.input_audio.append', audio: piece(-32_768) });
+  for (const audio of ['', 'AA==', '%%%', 7, null, undefined]) socket.message({ type: 'session.input_audio.append', audio });
+  assert.deepEqual(peaks, [23_568, 17, 32_768, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(log, []);
+  session.close();
+  const without = sideband(); // nobody asks for it
+  without.socket.emit('open');
+  without.socket.message({ type: 'session.input_audio.append', audio: piece(9_000) });
+  assert.deepEqual(without.log, []);
+  without.session.close();
+});
 
 test('sideband: codex events become one heard line and one said line, in order; a delegation hands the ask to the agent', () => {
   const { session, socket, log } = sideband();
@@ -707,12 +743,12 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
   logged.length = 0;
   voice.cut(callId, true);
   const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
-  const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', words: 'never logged' };
-  voice.relayed(callId, device.key, [still, null, 'x', phone]);
+  const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', mends: 4, words: 'never logged' };
+  voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
     ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
-    ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', view: '' }],
+    ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', view: '', mends: '4' }],
   ]);
   assert.deepEqual(fed, [still]);
   voice.stop();

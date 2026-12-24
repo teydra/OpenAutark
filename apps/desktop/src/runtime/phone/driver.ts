@@ -10,8 +10,26 @@ import type { PromptInput } from './prompt-input.ts';
 import type { RawRecording } from '../secrets/input-sequence.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
- *  the person instead of on the agent's second screen (second-screen.ts). */
-export interface PhoneOpenTarget { url?: string; package?: string; app?: string; screen?: 'main' }
+ *  the person instead of on the agent's second screen (second-screen.ts). `shortcut`: an entry of the phone's own list (shortcuts.ts), alone. */
+export interface PhoneOpenTarget { url?: string; package?: string; app?: string; shortcut?: PhoneEntry; screen?: 'main' }
+
+/** One thing the phone listed that can be opened in one step; only shortcuts.ts makes one, out of `PhoneEntries`. `intent`: a shortcut's
+ *  own, as the Autark app read it. `page`: the app that shows a settings page. `way`: only ADB listed it, so the Autark app cannot open it. */
+export type PhoneEntry = { way?: 'adb' } & (
+  | { kind: 'app'; package: string; activity: string }
+  | { kind: 'settings'; action: string; page: string; package?: string }
+  | { kind: 'shortcut'; package: string; id: string; intent?: string }
+  | { kind: 'place'; place: 'home' | 'notifications' | 'quick_settings' });
+
+/** What a phone has to open. A settings page's `package` is the app that shows it; its `app`: it is about one app and needs that app's
+ *  package, or takes one. A shortcut's `opens`: the other app it leads to. `cut`: the app shortcuts are not complete. `cached`: read a short while ago (drivers.ts). */
+export interface PhoneEntries {
+  apps: Array<{ package: string; activity: string; label?: string; way?: 'adb' }>;
+  settings: Array<{ action: string; package: string; activity?: string; label?: string; app?: 'needs' | 'takes'; way?: 'adb' }>;
+  shortcuts: Array<{ package: string; id: string; label: string; intent?: string; opens?: string; way?: 'adb' }>;
+  cut?: true;
+  cached?: true;
+}
 
 export interface PhoneStepOptions {
   /** Ends the step before its next command (a cancelled run). */
@@ -69,12 +87,14 @@ export type PhoneTouched = { woke?: boolean } | void;
 export type PhonePressed = string | { key: string; dark?: boolean; already?: boolean; noCode?: boolean; open?: boolean; here?: boolean };
 
 /** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
- *  screen was tried; `why`: why it is not there but in front of the person. */
-export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; screen?: 'second' | 'main'; why?: string };
+ *  screen was tried; `why`: why it is not there but in front of the person. `front`: the app that is in front instead, one it led on to or, where it closed itself, the one from before. */
+export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;
   devices(): Promise<PhoneDevice[]>;
+  /** Why adb does not work on this PC although Autark repaired it (adb-repair.ts); undefined: nothing is wrong. */
+  adbTrouble?(): string | undefined;
   state(serial?: string, step?: PhoneStepOptions, aside?: boolean): Promise<PhoneState>;
   /** The app a step would act in: the one in front, or the one `open` names. undefined: not known (locked, screen off, an older app). */
   appFor?(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined>;
@@ -89,6 +109,8 @@ export interface PhoneDriver {
   key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed>;
   /** A link, an app by its package, or (the Autark app) an app by the name under its icon. */
   open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened>;
+  /** What the phone has to open: its apps, its settings pages and its apps' own shortcuts. `fresh`: read again now. */
+  entries?(serial: string | undefined, step?: PhoneStepOptions, fresh?: boolean): Promise<PhoneEntries>;
   /** My line in the phone's bubble; with `buttons` a question the person answers with one of them or ✕ (waits for it;
    *  ✓ among them answers 'yes'). */
   say(serial: string | undefined, text: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid>;

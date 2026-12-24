@@ -5,6 +5,7 @@
 // behind the voice seam (voice-engines.ts) and attached to the hub (voice-calls.ts).
 // Owns: that wiring and its lookups. Never: provider protocol, tokens, another package's wiring.
 
+import type { CallDevice, CallRecord } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { liveHubOf } from '../live/live-wiring.ts';
@@ -13,10 +14,12 @@ import { wsConnect } from '../wiring.ts';
 import { stickyVoiceEngine } from '../../../shared/model/voice-choice.ts';
 import { TRANSPORT } from './engine-choice.ts';
 import type { LiveFetch } from './live-webrtc.ts';
+import { refuseUnreached } from './reach.ts';
 import { VoiceCalls } from './voice-calls.ts';
 
 const voices = new WeakMap<object, VoiceCalls>();
 const unwatch = new WeakMap<object, () => void>();
+const ways = new WeakMap<object, LiveFetch>();
 
 const realFetch: LiveFetch = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<LiveFetch>;
 
@@ -31,8 +34,9 @@ export function keepVoiceChoice(s: Pick<RuntimeServices, 'settings' | 'accounts'
 
 /** Starts the voice engines for this runtime. */
 export function wireVoice(services: object, calls: CallParts, options: { fetch?: LiveFetch } = {}): void {
-  const s = services as RuntimeServices;
-  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services) }));
+  const s = services as RuntimeServices, fetch = options.fetch ?? realFetch;
+  ways.set(services, fetch);
+  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch, connect: wsConnect, hub: () => liveHubOf(services) }));
   keepVoiceChoice(s);
   unwatch.set(services, s.bus.on('account.upserted', () => keepVoiceChoice(s)));
 }
@@ -47,6 +51,12 @@ export function stopVoice(services: object): void {
 
 /** The runtime's voice calls, or undefined (tests, headless setups). */
 export const voiceCallsOf = (services: object): VoiceCalls | undefined => voices.get(services);
+
+/** Before this device's Join takes a call from another PC: refuses it while no live voice can be reached from here (reach.ts). */
+export async function voiceReached(services: RuntimeServices, record: CallRecord | undefined, device: CallDevice): Promise<void> {
+  const voice = voices.get(services), fetch = ways.get(services);
+  if (voice && fetch) await refuseUnreached(services, record, device, voice.candidates(), fetch);
+}
 
 /** The engine a call in this chat runs on and what the device connects to; undefined: no voice calls in this runtime. */
 export function voiceOffer(services: object, wish?: VoiceEngineId): { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } | undefined {

@@ -129,9 +129,13 @@ export class DevicesRepo {
     return this.get(id);
   }
 
-  /** A device that left: ended here. The time it left is `at` (a signed removal), else what its row already says, else now. */
+  /**
+   * A device that left: ended here. The time it left is `at` (a signed removal), else what its row already says, else now –
+   * never before it was added, also when this clock is behind: such an end is taken for an earlier pairing's (sync/access.ts endOfEarlier).
+   */
   end(id: string, at: number | undefined, now: number): DeviceRecord | undefined {
-    return this.patch(id, { status: 'revoked', revokedAt: at ?? this.get(id)?.revokedAt ?? now });
+    const added = Number(this.db.get<{ added_at: number | null }>('SELECT added_at FROM devices WHERE id = ?', [id])?.added_at ?? 0);
+    return this.patch(id, { status: 'revoked', revokedAt: at ?? this.get(id)?.revokedAt ?? Math.max(now, added) });
   }
 
   patch(id: string, patch: Partial<Omit<DeviceRecord, 'id'>>): DeviceRecord | undefined {

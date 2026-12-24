@@ -3,9 +3,7 @@
 // chose.
 
 export interface RestoreStatus {
-  /** A restore waits for the next start (system.restore staged it). */
-  staged?: { path: string; stagedAt: number };
-  /** The last restore a start of this installation applied – or refused, with the reason. */
+  /** The backup this company was opened from (portability/new-company.ts); in older data a restore that was applied or refused. */
   last?: {
     ok: boolean;
     at: number;

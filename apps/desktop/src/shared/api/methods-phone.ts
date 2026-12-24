@@ -58,10 +58,21 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * it. 'read' `{stream, seq, waitMs}` answers `{data}` as soon as there is some, `{data: ''}` after waitMs, `{end: true}` when the stream is
  * over; several wait at once and are filled strictly in the order of their seq, whichever arrives first. 'close' `{stream}` answers `{}`.
  * A call that fails ends the stream; nothing is sent twice. An older app answers "Unknown step shell.".
+ * 'code' (args `{code, seconds}`, 24.12.2026): the agent's own JavaScript inside the app, one at a time. It ran: `{ok: true, result, log, ms}`; it
+ * failed by its own mistake: `{ok: false, error: {message, line?}, log, ms}`; `cut: true` when the phone shortened the answer to 256 KB.
+ * 'off' while the person has the app's own switch for it off, 'unavailable' in an edition without it, 'conflict' while another code
+ * runs. The person's time at a permission (75 s at most) does not count. Never sent to an iPhone. An older app: "Unknown step code.".
  * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
  * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
+ * What the phone can open (phone.shortcuts; read-only, no bubble): 'shortcuts' (args `{actions}`, the settings pages the PC knows) answers
+ * `{apps: [{package, activity, label}], settings: [{action, package, activity, label, app?}], shortcuts: [{package, id, label, intent?}],
+ * cut?}` – only what the app may start. `app`: the page is about one app and 'needs' its package, or 'takes' one; a page without it refuses
+ * one. `intent`: what the app shortcut starts, as Android's intent: text. `cut`: the time was over before the last apps' shortcuts. An
+ * older app answers "Unknown step shortcuts.". 'open' takes one of them as `{shortcut}` with nothing beside it: `{kind: 'app', package,
+ * activity}`, `{kind: 'settings', action, package?}` or `{kind: 'shortcut', package, id}`, and answers `front` too when the page led on to
+ * another app; an older app answers bad_request and opens nothing.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

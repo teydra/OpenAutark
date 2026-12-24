@@ -62,11 +62,11 @@ function appServer(options: { hold?: string[]; onTurn?: (child: FakeChild, msg: 
 }
 
 const engine = (spawn: any) => new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir });
-const answered = (text: string) => (child: FakeChild, msg: any, turnId: string) => {
+const answered = (text: string, ends = true) => (child: FakeChild, msg: any, turnId: string) => {
   const params = { threadId: msg.params.threadId, turnId };
   child.send({ method: 'item/agentMessage/delta', params: { ...params, itemId: `m_${turnId}`, delta: text } });
   child.send({ method: 'item/completed', params: { ...params, item: { id: `m_${turnId}`, type: 'agentMessage', phase: 'final_answer', text } } });
-  child.send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: turnId, status: 'completed' } } });
+  if (ends) child.send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: turnId, status: 'completed' } } });
 };
 
 /** What recordAccountFailure does to the account: [failure, cooled]. */
@@ -107,7 +107,8 @@ test('a turn/start Codex answers 5 min late runs: done with its text, never "cou
 });
 
 test('the signal ends a pending turn/start: interrupted; the turn Codex starts afterwards is interrupted at once and reaches nobody', async () => {
-  const fake = appServer({ hold: ['turn/start'], onTurn: answered('Nobody hears this.') });
+  // The late turn writes and still runs: one already over needs no interrupt (codex-early-stop.test.ts).
+  const fake = appServer({ hold: ['turn/start'], onTurn: answered('Nobody hears this.', false) });
   const e = engine(fake.spawn);
   const controller = new AbortController();
   const { input, events } = turnInput({ signal: controller.signal });

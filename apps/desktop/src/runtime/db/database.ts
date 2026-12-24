@@ -15,6 +15,8 @@ export class Db {
   readonly raw: DatabaseSync;
   private cache = new Map<string, StatementSync>();
   private depth = 0;
+  /** What waits for the open transaction to be kept (afterCommit). */
+  private later: Array<() => void> = [];
 
   constructor(path: string, options: { readonly?: boolean } = {}) {
     if (path !== ':memory:') {
@@ -82,18 +84,33 @@ export class Db {
   tx<T>(fn: () => T): T {
     const outer = this.depth === 0;
     const name = `sp${this.depth}`;
+    const before = this.later.length;
     this.raw.exec(outer ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${name}`);
     this.depth++;
+    let result: T;
     try {
-      const result = fn();
+      result = fn();
       this.raw.exec(outer ? 'COMMIT' : `RELEASE ${name}`);
-      return result;
     } catch (error) {
+      this.later.length = before; // what was undone is not acted on
       try { this.raw.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${name}; RELEASE ${name}`); } catch { /* already rolled back by SQLite */ }
       throw error;
     } finally {
       this.depth--;
     }
+    // The rows are kept: nothing a caller waiting for them does may turn that into an error, or keep the next one from its turn.
+    if (outer) for (const act of this.later.splice(0)) try { act(); } catch (error) { console.error('[db] after a commit', error); }
+    return result;
+  }
+
+  /**
+   * Runs `act` once the rows written up to here are kept: at once without an open transaction, else right after the outer
+   * COMMIT, in the order asked. A rollback, also of the nested tx() it was asked in, drops it. For whatever leaves the
+   * database because of a row (a run that starts, an event): begun before the COMMIT, it stays when the row does not.
+   */
+  afterCommit(act: () => void): void {
+    if (this.depth === 0) act();
+    else this.later.push(act);
   }
 
   close(): void {

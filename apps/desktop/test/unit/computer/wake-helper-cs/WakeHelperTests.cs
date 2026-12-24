@@ -1,8 +1,9 @@
 // Unit tests for the pure parts of resources/broker/WakeHelper.cs (the slim wake helper): JSON, Ed25519/X25519/HKDF/AES-GCM against
 // the RFC and NIST vectors, the wake file, the wake check (signature, freshness, replay, wrong session), the throttle, the helper's
 // decision for every frame it can get (a real wake is taken and answered, everything else is dropped WITHOUT an answer), and the
-// small life rules. Compiled in memory by test/unit/computer/wake-helper.test.ts through run.ps1. Prints "PASS <name>" or
-// "FAIL <name>: <why>" per case and exits 1 on any failure. Never opens a socket, starts a process or touches a file.
+// small life rules, among them when a closed company is needed, and the meeting server's last address. Compiled in memory by
+// test/unit/computer/wake-helper.test.ts through run.ps1. Prints "PASS <name>" or "FAIL <name>: <why>" per case and exits 1 on any
+// failure. Never opens a socket (two name lookups are the only thing asked of the network), starts a process or touches a file.
 
 using System;
 using System.Collections.Generic;
@@ -47,6 +48,55 @@ namespace AutarkWakeTests
             byte[] data = new byte[32];
             using (System.Security.Cryptography.RandomNumberGenerator rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(data);
             return data;
+        }
+
+        // ---- when the company is needed ------------------------------------------------------------------------------------------
+        static string Work(string open, long? next = null, long at = Now - 62 * 60000) { return "{\"v\":1,\"at\":" + at + ",\"open\":" + open + ",\"next\":" + (next == null ? "null" : next.ToString()) + "}"; }
+        static string Run(string state, string by, long at, string more = "") { return "{\"state\":\"" + state + "\",\"at\":" + at + (by == null ? ",\"pid\":7" : ",\"by\":\"" + by + "\"") + more + "}"; }
+
+        static Need NeedOf(string work, double? nextDue, string run, long now, long since)
+        {
+            return Life.NeedOf(work == null ? null : MiniJson.Parse(work) as Dictionary<string, object>, nextDue, RunStateFile.Parse(run), now, since);
+        }
+
+        static string Shown(Need need) { return need == null ? "closed" : need.Why + " " + need.At.ToString("R", CultureInfo.InvariantCulture); }
+
+        static string Needs(string work, long? nextDue, string run, string why, long at, string what)
+        {
+            return Expect(Shown(NeedOf(work, nextDue, run, Now, Now - 2 * 60000)), why == null ? "closed" : why + " " + at, what);
+        }
+
+        // ---- the meeting server's last address -----------------------------------------------------------------------------------
+        static Dictionary<string, object> FileOf(string text) { try { return MiniJson.Parse(text) as Dictionary<string, object>; } catch (Exception) { return null; } }
+        static string KeptOf(string file) { return string.Join(" ", RelayAddress.Kept(FileOf(file), "a.example").ToArray()); }
+
+        static string Updated(string file, string remote, string found)
+        {
+            List<string> list = RelayAddress.Update(FileOf(file), "a.example", remote, new List<string>(found.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)), Now);
+            return list == null ? null : string.Join(" ", list.ToArray());
+        }
+
+        static string Chosen(List<string> kept, int waitMs, System.Threading.WaitHandle stop, Func<string, List<string>> lookup)
+        {
+            List<string> found;
+            bool cut;
+            List<string> ways = RelayAddress.Choose("a.example", kept, waitMs, stop, lookup, out found, out cut);
+            return string.Join(" ", ways.ToArray()) + " | " + string.Join(" ", found.ToArray()) + (cut ? " cut" : "");
+        }
+
+        /// The same inputs against both twins: each line is [work-state.json, next-due.json's at, run-state.json, now, since, what needOf in
+        /// shared/model/company-need.ts answered]; wake-helper.test.ts writes them and run.ps1 hands them in.
+        public static int Twins(string[] lines)
+        {
+            int differ = 0;
+            foreach (string line in lines)
+            {
+                List<object> row = (List<object>)MiniJson.Parse(line);
+                string got = Shown(NeedOf((string)row[0], (double?)row[1], (string)row[2], (long)(double)row[3], (long)(double)row[4]));
+                if (got != (string)row[5] && ++differ <= 5) Console.WriteLine("FAIL twins: " + line + " but C# says " + got);
+            }
+            Console.WriteLine("TWINS " + lines.Length + " cases, " + differ + " differ");
+            return differ == 0 ? 0 : 1;
         }
 
         static readonly byte[] Pkcs8Prefix = H("302e020100300506032b657004220420");
@@ -545,21 +595,47 @@ namespace AutarkWakeTests
             });
             Case("life: another helper only counts when it lives and is not this process", () =>
                 Ok(!Life.OtherHelper(null, 1, p => true), "no mark") ?? Ok(!Life.OtherHelper(5, 5, p => true), "own mark") ?? Ok(!Life.OtherHelper(6, 5, p => false), "dead") ?? Ok(Life.OtherHelper(6, 5, p => true), "live"));
-            Case("life: due work – a future time waits at least 5 min after the start, a quit by the person keeps its settle time, a Task Manager kill recovers a due time", () =>
+            // ---- when the company is needed: the cases of test/unit/shared/company-need.test.ts, in its order ------------------------
+            const long Min = 60000, Boot = Now - 2 * Min; // the PC started two minutes ago
+            string killedLong = Run("running", null, Boot - 600 * Min), offLong = Run("quit", "system", Boot - 600 * Min), quitNow = Run("quit", "person", Now - Min);
+            Case("need: a company with nothing to do stays closed", () =>
+                Needs(null, null, null, null, 0, "no files") ?? Needs(Work("false"), null, Run("running", null, Boot - 60 * Min), null, 0, "killed")
+                    ?? Needs(Work("false"), null, Run("quit", "system", Boot - Min), null, 0, "off") ?? Needs(Work("false"), null, Run("quit", "person", Boot - Min), null, 0, "quit"));
+            Case("need: open work starts it at once after a restart, a power cut, a kill – and after a quit from before the restart", () =>
+                Needs(Work("true"), null, Run("quit", "system", Boot - Min), "open", Now, "restart") ?? Needs(Work("true"), null, killedLong, "open", Now, "power cut")
+                    ?? Needs(Work("true"), null, Run("quit", "person", Boot - 60 * Min), "open", Now, "a quit before the restart") ?? Needs(Work("true"), null, Run("running", null, Now - Min), "open", Now, "kill"));
+            Case("need: closing has to close – after the person's quit open work waits, a due time comes after the settle time", () =>
+                Needs(Work("true"), null, quitNow, null, 0, "open work waits") ?? Needs(Work("true", Now + Min), null, quitNow, "due", Now - Min + Life.PersonSettleMs, "soon")
+                    ?? Needs(Work("false", Now + 60 * Min), null, quitNow, "due", Now + 60 * Min, "later"));
+            Case("need: a time that passed while the PC was off starts it now; one the running app already had does not", () =>
+                Needs(Work("false", Now - 300 * Min), null, offLong, "due", Now, "five hours late") ?? Needs(Work("false", Boot - 601 * Min), null, offLong, null, 0, "before the quit")
+                    ?? Needs(Work("false", Now - Min), null, null, null, 0, "no run state"));
+            Case("need: a time the app never got to, because it ended while it was starting for it, is still to come – until its runtime wrote a later word", () =>
             {
-                long start = Now;
-                if (Life.DueStartAt(null, start, null) != null) return "no time";
-                if (Life.DueStartAt(start - 1000.0, start, null) != null) return "past without state";
-                if (Life.DueStartAt(start + 1000.0, start, null) != start + 300000.0) return "soon is pushed to the settle time";
-                if (Life.DueStartAt(start + 3600000.0, start, null) != start + 3600000.0) return "far";
-                RunStateFile quit = RunStateFile.Parse("{\"state\":\"quit\",\"by\":\"person\",\"at\":" + (start - 60000) + "}");
-                if (Life.DueStartAt(start - 30000.0, start, quit) != (start - 60000) + 300000.0) return "a time between quit and start: " + Life.DueStartAt(start - 30000.0, start, quit);
-                RunStateFile killed = RunStateFile.Parse("{\"state\":\"running\",\"at\":" + (start - 600000) + ",\"pid\":9}");
-                if (Life.DueStartAt(start - 60000.0, start, killed) != start) return "recovery after a kill: " + Life.DueStartAt(start - 60000.0, start, killed);
-                if (Life.DueStartAt(start - 300000.0, start, killed) != null) return "too old for the recovery window";
-                if (Life.DueStartAt(start - 700000.0, start, killed) != null) return "before the run-state";
-                return Expect(Life.DueDelay(start + 3600000.0, start), 900000L, "the longest single timer") ?? Expect(Life.DueDelay(start - 5.0, start), 0L, "never negative");
+                long due = Now - 10000, start = due + 2000;
+                string missed = Work("false", due), thirdEnd = Run("running", null, start, ",\"fails\":2");
+                return Needs(missed, null, Run("running", null, start), "due", Now, "killed") ?? Needs(missed, null, thirdEnd, "due", start + Life.CrashWindowMs, "held, not lost")
+                    ?? Expect(Shown(NeedOf(missed, null, thirdEnd, Now, start + 1)), "due " + Now, "the PC restarted meanwhile")
+                    ?? Needs(missed, null, Run("quit", "system", start), "due", Now, "off") ?? Needs(missed, null, Run("quit", "person", start), "due", start + Life.PersonSettleMs, "quit")
+                    ?? Needs(Work("false", due, due + 1), null, Run("running", null, start), null, 0, "its runtime was up") ?? Needs("{\"open\":false,\"next\":" + due + "}", null, Run("running", null, start), null, 0, "a word without its time");
             });
+            Case("need: without a work state next-due.json of an older version counts; with one it does not", () =>
+                Needs(null, Now + 9 * Min, offLong, "due", Now + 9 * Min, "older version") ?? Needs(null, null, offLong, null, 0, "no time") ?? Needs(Work("false"), Now + 9 * Min, offLong, null, 0, "a work state"));
+            Case("need: an update keeps its time, then open work goes on", () => Needs(Work("true"), null, Run("quit", "update", Now - Min), "open", Now - Min + Life.UpdateGraceMs, "update"));
+            Case("need: from the third unexpected end in a row every start waits – 30 minutes, then twice as long each time, at most 8 hours", () =>
+            {
+                Func<int, string> fails = n => Run("running", null, Now - Min, ",\"fails\":" + n);
+                return Needs(Work("true"), null, fails(1), "open", Now, "two ends") ?? Needs(Work("true"), null, fails(2), "open", Now - Min + 30 * Min, "three") ?? Needs(Work("true"), null, fails(3), "open", Now - Min + 60 * Min, "four")
+                    ?? Needs(Work("true"), null, fails(6), "open", Now - Min + 480 * Min, "seven") ?? Needs(Work("true"), null, fails(40), "open", Now - Min + 480 * Min, "at most") ?? Needs(Work("false", Now + Min), null, fails(2), "due", Now - Min + Life.CrashWindowMs, "a due time too")
+                    ?? Needs(Work("true"), null, Run("quit", "launcher", Now - Min, ",\"capped\":" + (Now - Min)), "open", Now - Min + Life.CrashWindowMs, "capped")
+                    ?? Needs(Work("true"), null, Run("running", null, Boot - Min, ",\"fails\":9"), "open", Now, "a restart of the PC begins anew");
+            });
+            Case("need: damaged values start nothing by mistake", () => Needs("{\"open\":\"yes\",\"next\":\"soon\"}", null, null, null, 0, "damaged"));
+            Case("need: a clock set back – the person's quit still holds open work; a mark more than a day ahead holds nothing", () =>
+                Needs(Work("true"), null, Run("quit", "person", Now + 60 * Min), null, 0, "an hour ahead") ?? Needs(Work("true", Now + 9 * Min), null, Run("quit", "person", Now + 60 * Min), "due", Now + 9 * Min, "a due time")
+                    ?? Needs(Work("true"), null, Run("quit", "person", Now + Life.ClockSlipMs), "open", Now, "a day ahead"));
+            Case("life: one timer runs at most a minute, so a time that came while the PC slept starts the app soon after", () =>
+                Expect(Life.DueDelay(Now + 3600000.0, Now), 60000L, "the longest single timer") ?? Expect(Life.DueDelay(Now + 10000.0, Now), 10000L, "exact") ?? Expect(Life.DueDelay(Now - 5.0, Now), 0L, "never negative"));
             Case("life: command-line quoting follows CommandLineToArgvW", () =>
                 Expect(Life.Quote("--company=company-2"), "--company=company-2", "plain") ?? Expect(Life.Quote("a b"), "\"a b\"", "space") ?? Expect(Life.Quote("a\"b"), "\"a\\\"b\"", "quote")
                     ?? Expect(Life.Quote("a b\\"), "\"a b\\\\\"", "trailing backslash") ?? Expect(Life.Quote(""), "\"\"", "empty"));
@@ -575,6 +651,51 @@ namespace AutarkWakeTests
                     ?? Ok(Life.CompanyGone(data, "wake.json", folder, files(new[] { wake, mark })), "marked removed")
                     ?? Ok(Life.CompanyGone("", "wake.json", folder, files(new[] { wake })), "no folder at all");
             });
+            // ---- the meeting server's last address: the cases of test/unit/devices/relay-address.test.ts ------------------------------
+            Case("address: only the addresses kept for this host count; a missing, broken or other host's file is none", () =>
+                Expect(KeptOf("{\"v\":1,\"host\":\"a.example\",\"addresses\":[\"192.0.2.7\",\"2001:db8::7\"],\"at\":1}"), "192.0.2.7 2001:db8::7", "kept")
+                    ?? Expect(KeptOf("{\"v\":1,\"host\":\"b.example\",\"addresses\":[\"192.0.2.7\"],\"at\":1}"), "", "another host") ?? Expect(KeptOf(null), "", "missing")
+                    ?? Expect(KeptOf("{\"v\":1,\"host\":\"a.exa"), "", "cut off") ?? Expect(KeptOf("[]"), "", "a list") ?? Expect(KeptOf("null"), "", "null")
+                    ?? Expect(KeptOf("{\"v\":2,\"host\":\"a.example\",\"addresses\":[\"192.0.2.7\"]}"), "", "another version") ?? Expect(KeptOf("{\"v\":1,\"host\":\"a.example\",\"addresses\":\"192.0.2.7\"}"), "", "no list")
+                    ?? Expect(KeptOf("{\"v\":1,\"host\":\"a.example\",\"addresses\":[7,null,\"\",\"a.example\",\"192.0.2.7:443\",\"fe80::1%eth0\",\"1.2.3\",\"192.0.2.8\"]}"), "192.0.2.8", "only addresses")
+                    ?? Expect(KeptOf("{\"v\":1,\"host\":\"a.example\",\"addresses\":[\"192.0.2.1\",\"192.0.2.2\",\"192.0.2.3\",\"192.0.2.4\",\"192.0.2.5\",\"192.0.2.6\",\"192.0.2.7\",\"192.0.2.8\",\"192.0.2.9\"]}").Split(' ').Length, 8, "eight at most")
+                    ?? Expect(RelayAddress.Kept(null, "").Count, 0, "no host"));
+            Case("address: the lookup fails or hangs: the kept ones; it answers, or nothing is kept: the name", () =>
+            {
+                List<string> kept = new List<string>(new[] { "192.0.2.7", "192.0.2.8" }), none = new List<string>();
+                System.Threading.ManualResetEvent never = new System.Threading.ManualResetEvent(false), stop = new System.Threading.ManualResetEvent(true);
+                Func<string, List<string>> hangs = host => { never.WaitOne(20000); return kept; };
+                System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                string first = Expect(Chosen(kept, 5000, null, host => { throw new Exception("no such host"); }), "192.0.2.7 192.0.2.8 | ", "it throws")
+                    ?? Expect(Chosen(kept, 5000, null, host => none), "192.0.2.7 192.0.2.8 | ", "it finds nothing") ?? Ok(clock.ElapsedMilliseconds < 3000, "a failed lookup is not waited for");
+                clock.Restart();
+                string second = Expect(Chosen(kept, 300, null, hangs), "192.0.2.7 192.0.2.8 |  cut", "it hangs") ?? Ok(clock.ElapsedMilliseconds >= 280 && clock.ElapsedMilliseconds < 3000, "after its time: " + clock.ElapsedMilliseconds);
+                clock.Restart();
+                string third = Expect(Chosen(kept, 9000, stop, hangs), " | ", "the helper ends") ?? Ok(clock.ElapsedMilliseconds < 3000, "the end does not wait for a lookup");
+                never.Set();
+                return first ?? second ?? third ?? Expect(Chosen(kept, 5000, null, host => new List<string>(new[] { host == "a.example" ? "192.0.2.9" : "?" })), " | 192.0.2.9", "it answers")
+                    ?? Expect(Chosen(none, 0, null, host => { throw new Exception("not asked"); }), " | ", "nothing kept: as before, by the name");
+            });
+            Case("address: what is kept after a connection that worked, and when it is written again", () =>
+            {
+                string file = "{\"v\":1,\"host\":\"a.example\",\"addresses\":[\"192.0.2.7\",\"192.0.2.8\"],\"at\":" + (Now - 60000) + "}", old = file.Replace((Now - 60000).ToString(), (Now - 25 * 3600000L).ToString());
+                return Expect(Updated(null, "192.0.2.7", ""), "192.0.2.7", "the first") ?? Expect(Updated(null, "192.0.2.8", "192.0.2.7 192.0.2.8"), "192.0.2.8 192.0.2.7", "the one that connected first")
+                    ?? Expect(Updated(file, "192.0.2.8", ""), null, "known") ?? Expect(Updated(file, "192.0.2.8", "192.0.2.8 192.0.2.7"), null, "the same ones")
+                    ?? Expect(Updated(file, "192.0.2.9", ""), "192.0.2.9", "moved") ?? Expect(Updated(file, "192.0.2.7", "192.0.2.7"), "192.0.2.7", "one is gone")
+                    ?? Expect(Updated(old, "192.0.2.8", ""), "192.0.2.7 192.0.2.8", "older than a day: its time again") ?? Expect(Updated(file.Replace("a.example", "b.example"), "192.0.2.7", ""), "192.0.2.7", "another host's")
+                    ?? Expect(Updated("junk", "192.0.2.7", ""), "192.0.2.7", "a broken file") ?? Expect(Updated(old, null, ""), null, "Windows did not tell the address") ?? Expect(Updated(old, "fe80::1%4", ""), null, "a local one")
+                    ?? Expect(RelayAddress.Json("a.example", new List<string>(new[] { "192.0.2.7", "2001:db8::7" }), Now), "{\"v\":1,\"host\":\"a.example\",\"addresses\":[\"192.0.2.7\",\"2001:db8::7\"],\"at\":1800000000000}\n", "the file");
+            });
+            Case("address: read from what Windows tells of a connection and of a lookup", () =>
+            {
+                return Expect(RelayAddress.Text(H("0200" + "01bb" + "c0000207" + "00000000000000000000000000000000"), 0), "192.0.2.7", "IPv4")
+                    ?? Expect(RelayAddress.Text(H("ffff" + "1700" + "01bb" + "00000000" + "20010db8000000000000000000000007" + "00000000"), 2), "2001:db8::7", "IPv6, at its place")
+                    ?? Expect(RelayAddress.Text(H("1700" + "01bb" + "00000000" + "00000000000000000000ffffc0000207" + "00000000"), 0), "192.0.2.7", "IPv4 inside IPv6")
+                    ?? Expect(RelayAddress.Text(new byte[64], 0), null, "nothing told") ?? Expect(RelayAddress.Text(H("0200"), 0), null, "too short")
+                    ?? Ok(RelayAddress.Lookup("localhost").Contains("127.0.0.1"), "localhost") ?? Expect(RelayAddress.Lookup("autark-relay.invalid").Count, 0, "a name that does not exist");
+            });
+            Case("address: the host of the wake file's address", () =>
+                Expect(WsClient.HostOf("wss://Relay.Example:8443/autark"), "relay.example", "name") ?? Expect(WsClient.HostOf("wss://[2001:DB8::7]/autark"), "2001:db8::7", "IPv6") ?? Expect(WsClient.HostOf("ws://192.0.2.7:80"), "192.0.2.7", "IPv4"));
 
             Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
             return failed == 0 ? 0 : 1;

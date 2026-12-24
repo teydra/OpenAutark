@@ -7,7 +7,9 @@
 // Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callHolder, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { callHolder, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { soundLeg } from '../../shared/model/call-audio.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
 export type AttachKind = 'answer' | 'join' | 'take';
@@ -18,6 +20,10 @@ export interface Taken { callId: string; holder: string; answered: boolean; reco
 /** What attach() did: its kind, how the call names the device, and – answer or take – the take. */
 export interface Attached { kind: AttachKind; callId: string; holder: string; taken?: Taken }
 
+/** Whether the device's proven person holds the running call, on this device or another of theirs; one who left (holderOut) holds it no more. */
+const ownCall = (record: Pick<CallRecord, 'personId' | 'holderOut'>, device: Pick<CallDevice, 'personId'>): boolean =>
+  device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
+
 /**
  * Answer: the call rings – a ring is one agent calling the person (a 1:1 leg), so only a leg that is a proven person
  * answers it. Take: the call runs and the device's proven person is the holder's – a holder without one (an older row,
@@ -26,8 +32,24 @@ export interface Attached { kind: AttachKind; callId: string; holder: string; ta
 export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, state: CallState, device: Pick<CallDevice, 'personId'>): AttachKind | undefined {
   if (state === 'ringing') return device.personId ? 'answer' : undefined;
   if (state !== 'running') return undefined;
-  const mine = device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
-  return mine ? 'take' : 'join';
+  return ownCall(record, device) ? 'take' : 'join';
+}
+
+/**
+ * Whether Call on `device` (`who` in the call) means the Join of its person's own call: it sits quiet in it, and the PC that
+ * holds it is out of reach (`seen`), so the call stands in no list (ring.ts goesOn) and Join is offered nowhere. While that
+ * PC is seen, a start without the call's id never takes the sound back.
+ */
+export const callMeansJoin = (record: CallRecord | undefined, now: number, device: Pick<CallDevice, 'personId'>, who: string, seen: (pc: string) => boolean): boolean =>
+  record?.pc !== undefined && !seen(record.pc) && callHolder(record) !== who && attachKind(record, callState(record, now), device) === 'take';
+
+/**
+ * 7.1.14: whether Call on `device` (`who` in the call) finds its person's own call with their sound on another device of theirs:
+ * then it opens no microphone beside that one. A phone the call names on the PC it was on before is this phone (same-phone.ts).
+ */
+export function soundOnOther(record: CallRecord, device: Pick<CallDevice, 'key' | 'personId'>, who: string): boolean {
+  const has = ownCall(record, device) ? soundLeg(record, device.personId!) : undefined;
+  return has !== undefined && has !== who && !samePhone({ participant: has.slice(has.indexOf('/') + 1) }, { participant: `device:${device.key}` });
 }
 
 /**
@@ -54,10 +76,10 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
   return out;
 }
 
-/** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. */
+/** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. `quiet` tells its page that this was a take: its voice ends there, while a device that comes back beside the new holder talks on. */
 export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId' | 'signs'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
-  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
+  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}), quiet: true };
 }
 
 /** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */

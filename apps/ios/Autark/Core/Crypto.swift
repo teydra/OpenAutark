@@ -1,5 +1,5 @@
 // Owns: the exact primitives Autark's PCs use for the meeting server and the peer channel (Ed25519 device keys,
-// X25519, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
+// X25519, SHA-512, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
 // the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal) – ported from
 // apps/android/.../relay/Crypto.java – and the two codes of identity-sync P5 (shared/company/codes.ts: the Company ID and a
 // user's Personal ID, 9 digits with a Luhn check digit; vectors: Tests/CoreTests/CompanyVectors.swift). Never: stores keys or logs them.
@@ -68,6 +68,8 @@ public enum Crypto {
     }
 
     public static func sha256(_ data: Bytes) -> Bytes { Bytes(SHA256.hash(data: data)) }
+
+    static func sha512(_ data: Bytes) -> Bytes { Bytes(SHA512.hash(data: data)) }
 
     public static func hex(_ data: Bytes) -> String {
         let digits = Array("0123456789abcdef")

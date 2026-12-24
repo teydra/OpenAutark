@@ -3,7 +3,9 @@
 // Owns: param checks and scope rules. `pwa.pushSubscribe`, `pwa.pushConfig` and `pwa.pushUnsubscribe` are open to every authenticated
 // device and bound to the caller's scope; computer.activity/agentInput/stop/resume to every paired device;
 // B-084 (D6): devices.list/rename/revoke/commOnly also to the owner's phone on a secure transport (as remote.*) –
-// Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
+// 23.12.2026: devices.list and devices.revoke to every person of the company there too, for this company's devices (devices/remove.ts);
+// the PC that answers has itself removed by another one (company/remove-self.ts), for a person alone, never for an agent;
+// Sicher-Runde 19.11.2026 devices.wake too (Start on a PC whose app is closed, wake.ts), devices.waiting asks before it; devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
 // devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window, and a local agent in Trust AI mode; no phone of theirs (atThisDevice).
@@ -12,6 +14,7 @@
 // Never: implements mesh/PWA behaviour.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import type { Device } from '../../../shared/model/devices.ts';
 import type { Settings } from '../../../shared/model/system.ts';
 import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
 import { computerActivityOf } from '../../computer/activity.ts';
@@ -23,6 +26,7 @@ import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { foldersOf } from '../../devices/folders/service.ts';
+import { ofCompany, removeDevice } from '../../devices/remove.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { recordShutdownRuns } from '../../runs/journal.ts';
@@ -64,7 +68,7 @@ export const pushHandlers = {
 };
 
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
-const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake'>>;
+const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake' | 'waiting'>>;
 
 /**
  * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC).
@@ -89,16 +93,21 @@ function atThisDevice(ctx: HandlerContext): void {
   if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
 }
 
+/** A device of this company (never a PC of another one) as another person's phone sees it: without the wake key, its addresses and network cards, and the phones on its cable. */
+function forPerson(device: Device): Device {
+  const { macs: _macs, adbPhones: _adbPhones, ...caps } = wakeSafeCaps(device.caps);
+  return { ...device, addresses: [], caps };
+}
+
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', { agent: 'open', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+  table.add('devices.list', { agent: 'open', secure: true, person: 'member', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const { scope } = ctx;
     if (scope?.kind === 'owner' && scope.agentId) {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
     const devices = ctx.services.devices.list();
-    // Another CEO's phone sees this company's devices, without the key and without a PC of another company.
-    if (scope?.kind === 'person') return devices.filter((device) => device.n !== undefined && device.joinedAs !== 'employee').map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
+    if (scope?.kind === 'person') return devices.filter(ofCompany).map(forPerson);
     // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
     return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
   });
@@ -110,25 +119,23 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return ctx.extras.mesh.rename(id(o), text(o, 'name', { max: 60 }));
   });
-  table.add('devices.revoke', { agent: 'setup', secure: true, params: {
+  table.add('devices.revoke', { agent: 'setup', secure: true, person: 'member', personSecure: true, params: {
     type: 'object',
-    description: 'Removes a device from the company everywhere (identity-sync P5: on a CEO\'s device only – signed, it reaches every linked device and the meeting server; its links end at once). A browser without a key: its token ends here.',
+    description: 'Removes a device from the company everywhere, whoever it belongs to: signed, it reaches every linked device and the meeting server, and its links end at once. Every person of the company may. The PC that answers is removed by another PC of the company, which has to be online, and only when a person asks. A browser without a key: its token ends here.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, async (params, ctx) => {
     const deviceId = id(input(params));
-    const device = ctx.services.devices.list().find((entry) => entry.id === deviceId);
-    if (!device) throw new WorkforceError('not_found', 'Device not found.');
-    // identity-sync P5: a device with a key leaves the company everywhere – the company's signed removal (a CEO's device
-    // only), which also ends a phone's tokens here; a browser without a key only loses its token here.
-    // 22.12.2026: with a phone goes the PC inside its app (caps.onPhone) – a lost phone holds both. That PC says it of itself,
-    // so it counts only for a PC of the phone's own person: the claim can cost nobody but the device that makes it.
-    const inside = device.kind === 'phone' ? ctx.services.devices.list().filter((entry) => entry.kind === 'pc' && !entry.self && entry.status !== 'revoked' && entry.caps?.onPhone === deviceId && entry.user === device.user) : [];
-    for (const entry of [...inside, device]) {
-      const key = ctx.extras.company.keyOf(entry.id);
-      if (key) ctx.extras.company.remove(key);
-      else if (entry.kind === 'phone' || entry.kind === 'browser') await ctx.extras.pwa.revoke(entry.id);
-      else ctx.extras.mesh.revoke(entry.id);
+    const list = () => ctx.services.devices.list();
+    const device = list().find((entry) => entry.id === deviceId);
+    // a person removes what devices.list shows them: a PC of another company linked here is none of theirs
+    if (!device || (ctx.scope?.kind === 'person' && !ofCompany(device))) throw new WorkforceError('not_found', 'Device not found.');
+    const { company, pwa, mesh } = ctx.extras;
+    if (device.self) {
+      if (!isPersonScope(ctx.scope) && ctx.scope?.kind !== 'person') throw new WorkforceError('forbidden', 'Only a person removes the PC that answers, in Settings › Devices.');
+      await company.removeSelf();
+      return { ok: true };
     }
+    await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
     return { ok: true };
   });
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {
@@ -187,7 +194,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.given', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'What devices.giveBack would do for this device; empty when there is nothing to give back.',
+    description: 'What devices.giveBack would do for this device, and the people it cannot be given to from here, with the reason; empty when there is neither.',
     properties: { id: { type: 'string', maxLength: 128 } },
     required: ['id'],
     additionalProperties: false,
@@ -208,9 +215,21 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const wake = meshOf(ctx).wake;
-    if (!wake) throw new WorkforceError('unavailable', 'Waking PCs is not available on this PC.');
-    const answer: { packet?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
-    return { ok: true, ...(answer?.packet ? { packet: true } : {}) }; // packet: a Wake-on-LAN packet went too (wol.ts)
+    if (!wake) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
+    const answer: { packet?: boolean; helper?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
+    // packet: a Wake-on-LAN packet went too; helper: its wake helper took the start (wol.ts)
+    return { ok: true, ...(answer?.packet ? { packet: true } : {}), ...(answer?.helper ? { helper: true } : {}) };
+  });
+  table.add('devices.waiting', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Is my own linked PC on, with only its Autark closed? True while its wake helper waits at the meeting server (runtime/devices/wake.ts); it starts nothing. An error means nobody can tell.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const waiting = meshOf(ctx).waiting;
+    if (!waiting) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
+    return { waiting: await waiting.call(ctx.extras.mesh, id(o)) };
   });
 
   // ---------------------------------------------------------------- synced folders

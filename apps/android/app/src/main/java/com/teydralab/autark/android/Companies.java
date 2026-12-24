@@ -7,6 +7,8 @@
 // pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record; the list the
 // page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // 2.1.118: a pairing withdraws the kept wish to leave that company (LeaveWishes); while one is kept, the company never comes along with another.
+// 23.12.2026: on a screen an agent works on (AgentScreen) only the company this screen is for is here – current, listed, to
+// switch to –, or none when this phone does not know it; what the person chose last (`current`) stays as it is.
 // Never: depends on Android (the activity hands it two string stores), connects, or deletes web storage.
 package com.teydralab.autark.android;
 
@@ -40,6 +42,8 @@ final class Companies {
     private final Store store;
     private final List<Map<String, Object>> list = new ArrayList<>();
     private String current;
+    /** The sign of the company the screen the app is on is for ("" when it names none); null: the person's own screen. Never stored. */
+    private String screen;
     private int next;
     /** Keys of companies forgotten on this phone: none comes back by itself (addLater), only by a pairing. */
     private final List<String> forgotten = new ArrayList<>();
@@ -75,13 +79,35 @@ final class Companies {
         for (String key : OLD_KEYS) pairing.put(key, null);
     }
 
-    String currentId() { return current; }
+    String currentId() { return screen == null ? current : bySign(screen); }
 
     /** The current company's pairing, or null when the phone is paired with none. */
-    PhoneConnection.Paired current() { return paired(byId(current)); }
+    PhoneConnection.Paired current() { return paired(byId(currentId())); }
+
+    String screen() { return screen; }
+    void screen(String sign) { screen = sign; }
+
+    /** Company `id` may be shown and changed on the screen the app is on: every one on the person's, else only that screen's. */
+    boolean shows(String id) { return screen == null || id != null && id.equals(currentId()); }
+
+    /** A company's sign in the name of its agents' screens, as the PC makes it (phone/second-screen.ts companySign). */
+    static String signOf(String companyPub) { return Crypto.hex(Crypto.sha256(Crypto.utf8("autark-second-screen|" + companyPub))).substring(0, 16); }
+
+    /** The sign in the name of a display that is not the phone's own: "" for an agents' screen that names no company, null for any other display. */
+    static String signIn(String display) {
+        return display == null || !display.equals("Autark") && !display.startsWith("Autark ") ? null : display.substring("Autark".length()).trim();
+    }
+
+    private String bySign(String sign) {
+        for (Map<String, Object> row : list) {
+            PhoneConnection.Paired kept = paired(row);
+            if (kept != null && kept.company != null && signOf(kept.company.companyPub).equals(sign)) return (String) row.get("id");
+        }
+        return null;
+    }
 
     /** The current company's local port (its own origin). */
-    int port() { Map<String, Object> row = byId(current); return row == null ? FIRST_PORT : (int) num(row.get("port"), FIRST_PORT); }
+    int port() { Map<String, Object> row = byId(currentId()); return row == null ? FIRST_PORT : (int) num(row.get("port"), FIRST_PORT); }
 
     /** One company's local port (its own origin), or -1 when the phone is not paired with it. */
     int portOf(String id) { Map<String, Object> row = byId(id); return row == null ? -1 : (int) num(row.get("port"), FIRST_PORT); }
@@ -121,7 +147,7 @@ final class Companies {
     /** The companies behind the one on screen, each with its pairing (LeaveLook). */
     Map<String, PhoneConnection.Paired> behind() {
         Map<String, PhoneConnection.Paired> out = new java.util.LinkedHashMap<>();
-        for (Map<String, Object> row : list) if (!row.get("id").equals(current) && paired(row) != null) out.put((String) row.get("id"), paired(row));
+        for (Map<String, Object> row : list) if (!row.get("id").equals(currentId()) && paired(row) != null) out.put((String) row.get("id"), paired(row));
         return out;
     }
 
@@ -234,10 +260,17 @@ final class Companies {
     }
 
     boolean setCurrent(String id) {
-        if (byId(id) == null) return false;
+        if (byId(id) == null || !shows(id)) return false;
+        if (screen == null) choose(id);
+        return true;
+    }
+
+    /** The company the person chose last, whatever screen the app is on. */
+    String chosen() { return current; }
+    void choose(String id) {
+        if (byId(id) == null) return;
         current = id;
         save();
-        return true;
     }
 
     /** The PC list grew or changed (phoneUse.attach); id is the company whose connection reported it. */
@@ -268,7 +301,7 @@ final class Companies {
 
     /** The current page supplies its company and person, each with a small local picture. */
     void setCard(String name, String avatar, String person, String logo) {
-        Map<String, Object> row = byId(current);
+        Map<String, Object> row = byId(currentId());
         if (row == null) return;
         row.put("name", label(name));
         row.put("person", label(person));
@@ -296,14 +329,16 @@ final class Companies {
     /** What the page shows: [{id, name, avatar?, person?, logo?, current, pc?}] – pc (the PC tunnelled to) only on the current one. */
     String listJson(String pcName) {
         List<Object> out = new ArrayList<>();
+        String shown = currentId();
         for (Map<String, Object> row : list) {
             String id = (String) row.get("id");
+            if (!shows(id)) continue;
             Map<String, Object> item = Json.map("id", id, "name", shownName(row));
             for (String field : new String[] {"avatar", "person", "logo"}) {
                 if (row.get(field) instanceof String) item.put(field, row.get(field));
             }
-            item.put("current", id.equals(current));
-            if (id.equals(current) && pcName != null && !pcName.isEmpty()) item.put("pc", pcName);
+            item.put("current", id.equals(shown));
+            if (id.equals(shown) && pcName != null && !pcName.isEmpty()) item.put("pc", pcName);
             out.add(item);
         }
         return Json.write(out);

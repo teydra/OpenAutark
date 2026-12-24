@@ -59,7 +59,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
     'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'use its screen and apps', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [

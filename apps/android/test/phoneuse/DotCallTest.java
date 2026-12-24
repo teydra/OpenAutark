@@ -170,7 +170,7 @@ public final class DotCallTest {
         String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");
         check(asked.indexOf("DotCall.PHONE.ask(") < asked.indexOf("UnlockThen.open(service, intent)"), "before the app opens");
-        check(asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
+        check(asked.contains("callPanel = look == Look.PANEL && (!wakePanel || callAhead);") && button.contains("callAhead = before != null && !dark;") && asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
@@ -192,7 +192,7 @@ public final class DotCallTest {
         check(!taken.contains("startActivity") && !taken.contains("moveTask"), "nothing comes up for it");
         int seen = taken.indexOf("dispatchWindowVisibilityChanged(View.VISIBLE)");
         check(seen >= 0 && seen < taken.indexOf("evaluateJavascript("), "a page asleep since minutes counts as seen before it is asked, else it never answers");
-        check(taken.contains("here.keys.postDelayed(here.asleep, DotCall.START_MS)") && main.contains("asleep = this::sleepBehind") && method(main, "public void voiceLive(boolean on, String kind, boolean connected)").contains("if (call && connected) sleepBehind();")
+        check(taken.contains("here.keys.postDelayed(here.asleep, DotCall.START_MS)") && main.contains("asleep = this::sleepBehind") && method(main, "public void voiceLive(boolean on, String kind, boolean connected, boolean starting)").contains("if (call && connected) sleepBehind();")
                 && method(main, "private void sleepBehind()").contains("stoppedAt >= 0"), "and is out of sight again once the call stands or none came, never under the person's eyes");
         check(main.contains("DotCall.PHONE.left()"), "leaving the app forgets the step back");
         check(main.contains("step == DotCall.Step.STOP) { voiceStop(); callHome(); }") && method(main, "public static void callHome()").contains("!here.paused && DotCall.PHONE.goesHome()"), "a call hung up on the dot takes the app that came up for it along, never an app that is behind already");

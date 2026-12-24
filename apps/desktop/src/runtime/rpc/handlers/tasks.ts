@@ -17,6 +17,7 @@ import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
 import { askerOf } from '../../tasks/answer-receipt.ts';
 import { undoTask } from '../../files/undo.ts';
+import { answered } from '../../security/answer-relay.ts';
 
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
@@ -72,7 +73,7 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
     const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };
     const view = await answerWithSecrets(ctx.services, { taskId }, typed, { secure: secureScope(ctx.scope) },
-      (answer) => tasks.answer({ taskId, answer, by: HUMAN_ID, clientId, readOn: readerDevice(ctx) }));
+      (answer) => answered(ctx.services, tasks.answer({ taskId, answer, by: HUMAN_ID, clientId, readOn: readerDevice(ctx) })));
     return view ?? taskOrThrow(ctx.services, taskId);
   }
   return tasks.finish(taskId, {
@@ -199,11 +200,11 @@ export function register(table: HandlerTable): void {
       clientId: { type: ['string', 'null'], maxLength: 100 },
     },
     additionalProperties: false,
-  } }, (params, ctx) => {
+  } }, async (params, ctx) => {
     const o = input(params);
     const taskId = taskOrThrow(ctx.services, id(o)).id;
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
-    const view = ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true, readOn: readerDevice(ctx) });
+    const view = await answered(ctx.services, ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true, readOn: readerDevice(ctx) }));
     return view ?? taskOrThrow(ctx.services, taskId);
   });
   table.add('todos.remove', { agent: 'open', params: {

@@ -74,7 +74,8 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - `phone.act` `type` types ASCII into the focused field (I tap the field first); newlines press Enter.
 - `phone.act` `press`: back, home, recents, enter, delete, tab, escape, arrows, page up/down, wakeup.
 - Several of them go in one call as `steps`.
-- `phone.open` opens an http/https link, a `tel:` link or an installed app by package name (com.whatsapp).
+- `phone.open` opens an http/https link, a `tel:` link, an installed app by package name (com.whatsapp) or, as `shortcut`, an id
+  `phone.shortcuts` found on this phone: a settings page, an app's own shortcut, the home screen.
   `tel:` only fills the dialer with the number or code (`#` as `%23` or raw); the person taps Call.
 - After every action I read `phone.ui_tree` again and see the expected change before the next step.
 - When the screen changed in a way I did not cause, the human is using the phone: I wait and look again.

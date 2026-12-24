@@ -74,7 +74,7 @@ export const isSibling = (app: App, folder: string): boolean => siblings(app)?.o
 /**
  * The linked PC `record` as the devices list has it: this company's own person's PC, listed, not removed or revoked, with
  * its name there and that person's (it may be empty). The list alone proves nothing (a member's PC can add an entry to it):
- * what tells of the person's other companies also needs a proof kept here (proven; for their plans plan-offers.ts).
+ * what tells of the person's other companies, their plans among it, also needs a proof kept here (proven).
  */
 export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked): { pub: string; name: string; person: string } | undefined {
   const user = numbers?.self()?.user;

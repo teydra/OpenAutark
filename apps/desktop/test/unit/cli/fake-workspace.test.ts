@@ -17,8 +17,8 @@ const source = (file: string) => readFileSync(new URL(file, root), 'utf8');
 
 test('--fake without a workspace option: the agents\' files are <data>/workspace', () => {
   const cli = source('src/runtime/cli.ts');
-  const fallback = /\?\? \(fake \? path\.join\(dataDir, '([^']+)'\) : undefined\)/.exec(cli);
-  assert.ok(fallback, 'cli.ts falls back to a folder in the data dir with --fake');
+  const fallback = /\?\? \(fake \|\| inside \? path\.join\(dataDir, '([^']+)'\) : undefined\)/.exec(cli);
+  assert.ok(fallback, 'cli.ts falls back to a folder in the data dir with --fake (and with --inside)');
   assert.equal(fallback[1], 'workspace');
 });
 

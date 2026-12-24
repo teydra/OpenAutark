@@ -8,6 +8,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
+import { removedHere, whileHere } from '../devices/removed-here.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
 import { alreadyLine } from './live/delta-render.ts';
 import { flat, isSilence, untagged } from './voice-text.ts';
@@ -46,10 +47,12 @@ const claims = new WeakMap<object, Set<string>>();
 /** The verdict `say` gives, and what follows from it. */
 async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: string) => Promise<{ text: string }>): Promise<void> {
   const { conversationId, callId, agents } = end;
+  const here = whileHere(s.db);
   const verdict = await say(voiceEndAsk(agents)).catch((error: unknown) => {
     s.log.info('call voice gave no end verdict', { conversationId, error: String(error) });
     return undefined;
   });
+  if (here.aborted) return; // removed while it was asked: nobody works here any more
   // The form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
   const read = verdict ? actsOn(verdict.text, agents) : undefined;
@@ -76,10 +79,10 @@ export function summaryText(verdict: string): string | undefined {
   return line ? flat(line, SUMMARY_CHARS) : undefined;
 }
 
-/** A live voice's call: a small model on the helper lane reads its lines and gives the same verdict. */
+/** A live voice's call: a small model on the helper lane reads its lines and gives the same verdict. None on a device that was removed from the company: its lines go to no model and no agent works here. */
 export async function liveCallEnd(s: RuntimeServices, open: ChatOpener, end: CallEnd): Promise<void> {
   const claimed = claims.get(s) ?? new Set<string>();
-  if (claimed.has(end.callId)) return; // taken already: no session for nothing
+  if (claimed.has(end.callId) || removedHere(s.db)) return; // taken already, or removed: no session for nothing
   const chat = open({ purpose: 'call end', system: END_SYSTEM, effort: 'low', label: 'call end' });
   claims.set(s, claimed.add(end.callId));
   const have = end.have.length ? `Every line reached these while the call ran, so a "yes" for them only for what they were not yet told to do: ${end.have.join(', ')}.` : '';

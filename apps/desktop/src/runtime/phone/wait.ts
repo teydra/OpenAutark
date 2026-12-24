@@ -45,7 +45,9 @@ export function phoneProbe(driver: Reader, serial: string | undefined, wait: Pho
       if (!sample.front) return undefined;
       const tree = await driver.uiTree(serial, { ...step, signal, passive: true });
       // A failed, empty, changed or truncated read is not proof that something disappeared.
-      if (tree.nodes[0]?.pkg !== sample.front.pkg) return undefined;
+      // Any window's root counts, not only the topmost: a video's small window can lie above the app in front (second screen).
+      const front = sample.front.pkg;
+      if (!tree.nodes.some((node) => node.parent < 0 && node.pkg === front)) return undefined;
       const found = tree.nodes.some((node) => !node.password && [node.text, node.desc].some((value) => value !== undefined && fold(value).includes(needle)));
       return (wait.for === 'text' ? found : !found && !tree.truncated) ? '' : undefined;
     },

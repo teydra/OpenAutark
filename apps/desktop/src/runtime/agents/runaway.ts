@@ -4,7 +4,8 @@
 // Windows then refuses allocations and every program dies, the turn with it, so the command goes instead:
 // - a command is what the shell tool runs (system/shell-job.ts) or a shell below an engine that carries a turn. An App's server,
 //   a sign-in and any other process of the runtime is none, also behind `cmd /c` or npx, nor is anything below it;
-// - first the turn it belongs to hears it and can end or shrink it itself;
+// - first the turn it belongs to hears it and can end or shrink it itself; of a background command that outlived its turn, what
+//   runs of the same agent now. Nobody else: until 24.12.2026 every turn at work read that a command of its own took the memory;
 // - a later measurement that finds the same command still that big and memory still critical ends it, GRACE_MS to WARNING_MS
 //   after the warning. An older warning has expired – the turn may have answered it long ago – and it is warned anew;
 // - once Windows' commit is nearly gone (SPENT_BYTES) there is no grace: the biggest one ends at the first measurement and its turn
@@ -14,6 +15,7 @@
 // No job limit and no pause: a limit fails the program at once, without that warning; a paused one gives no memory back.
 // Owns: that decision and its words. Never: ends an engine, a turn, an App or a browser (pc-usage.ts leaves browsers out).
 
+import type { ShellOwner } from '../system/shell-job.ts';
 import { commandsOf, processesOf, type HeavyCommand, type UsageRow } from '../system/pc-usage.ts';
 import { appText, type MemoryReadings } from '../system/memory-reading.ts';
 import { heavyFrom } from '../system/pc-memory.ts';
@@ -50,8 +52,8 @@ export interface RunawayDeps {
   spent: () => boolean;
   /** The runtime's child processes; owner "claude:run_…", `turn`: an engine that carries one. */
   leases: () => ReadonlyArray<{ pid?: number; owner: string; turn?: boolean }>;
-  /** The shell tool's commands that run now, by the process the runtime started. */
-  shells: () => ReadonlySet<number>;
+  /** The shell tool's commands that run now, by the process the runtime started, and whose each is. */
+  shells: () => ReadonlyMap<number, ShellOwner>;
   /** The turns here; `queued`: it has not started yet. */
   runs: () => ReadonlyArray<{ agentId: string; runId: string; queued?: unknown }>;
   tell: (agentId: string, runId: string, text: string) => Promise<unknown>;
@@ -62,6 +64,7 @@ export interface RunawayDeps {
   warn: (message: string, data: Record<string, unknown>) => void;
 }
 
+type Turn = ReturnType<RunawayDeps['runs']>[number];
 const same = (a: Pick<HeavyCommand, 'pid' | 'created'>, b: Pick<HeavyCommand, 'pid' | 'created'>) => a.pid === b.pid && a.created === b.created;
 
 export class RunawayGuard {
@@ -87,7 +90,7 @@ export class RunawayGuard {
     if (!command) return;
     this.told = { pid: command.pid, created: command.created, at: this.deps.now() };
     this.deps.warn('a command takes the memory of this PC', { ...command });
-    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started holds a lot of it: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
+    await this.tell(this.turnsOf(command), `This PC is almost out of memory, and a command a turn of mine started holds a lot of it: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
   }
 
   private async end(seen: HeavyCommand, budget: number): Promise<void> {
@@ -98,10 +101,11 @@ export class RunawayGuard {
       this.told = undefined;
       const command = this.heavy(commandsOf(list, this.deps.runtime), budget).find((one) => same(one, seen));
       if (!command) { this.deps.warn('a heavy command is not ended: it is gone, smaller or memory is back', { ...seen }); return; }
+      const turns = this.turnsOf(command); // once it has ended nobody knows whose it was
       const count = await this.deps.end(processesOf(list, command.pid));
       if (!count) { this.deps.warn('a heavy command could not be ended', { ...command }); return; }
       this.deps.warn('command ended: it took the memory of this PC', { ...command, processes: count });
-      await this.tell(command, `Autark ended a command because this PC was out of memory: ${nameOf(command)}. If it was mine, I run it again in smaller pieces (fewer workers, part of the files), and check first what it had already written.`);
+      await this.tell(turns, `Autark ended a command because this PC was out of memory: ${nameOf(command)}. If it was mine, I run it again in smaller pieces (fewer workers, part of the files), and check first what it had already written.`);
     } finally { this.ending = false; }
   }
 
@@ -114,12 +118,18 @@ export class RunawayGuard {
     return big.filter((one) => shells.has(one.root) || (engines.has(one.root) && one.pid !== one.root)).sort((a, b) => b.bytes - a.bytes);
   }
 
-  /** The turn whose engine runs the command, else every turn at work (the shell tool's commands name none). */
-  private async tell(command: HeavyCommand, text: string): Promise<void> {
-    const owner = this.deps.leases().find((lease) => lease.pid === command.root)?.owner;
+  /** The turns that hear of it: the one that started it, else what runs of its agent. An engine that carries several turns
+   *  (Codex) does not tell whose it is: every turn at work. */
+  private turnsOf(command: HeavyCommand): Turn[] {
     const atWork = this.deps.runs().filter((run) => !run.queued);
-    const own = atWork.filter((run) => owner?.endsWith(`:${run.runId}`));
-    await Promise.all((own.length ? own : atWork).map((run) => this.deps.tell(run.agentId, run.runId, text).catch(() => undefined)));
+    const shell = this.deps.shells().get(command.root);
+    const engine = this.deps.leases().find((lease) => lease.pid === command.root)?.owner;
+    const own = atWork.filter((run) => (shell ? run.runId === shell.runId : engine?.endsWith(`:${run.runId}`)));
+    return own.length ? own : shell ? atWork.filter((run) => run.agentId === shell.agentId) : atWork;
+  }
+
+  private async tell(turns: readonly Turn[], text: string): Promise<void> {
+    await Promise.all(turns.map((run) => this.deps.tell(run.agentId, run.runId, text).catch(() => undefined)));
   }
 }
 

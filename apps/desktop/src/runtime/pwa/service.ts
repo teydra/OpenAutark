@@ -165,8 +165,9 @@ export class PwaService {
    * person, its number goes to that user (devices/repo.ts upsert). An earlier pairing of the same key here ends, so one
    * phone never holds two accesses. `old`: the earlier rows it takes the place of – they still stand, and whoever accepted
    * it ends them for the whole company once the phone has its grant (remote/accept.ts, devices/removals.ts endEverywhere).
+   * `after`: when this phone left or was taken out; its new pairing is dated later, also where this clock is behind.
    */
-  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; person?: string; old: string[] } {
+  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean; after?: number }): { deviceId: string; person?: string; old: string[] } {
     const key = fromB64url(input.publicKey);
     if (key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
     const fingerprint = fingerprintOf(key);
@@ -182,7 +183,7 @@ export class PwaService {
     const old = input.replace ? oldTwins(this.devices.list({ kinds: ['phone'] }), name, person?.id, now, id).map((row) => row.id).filter((row) => row !== earlier?.id) : [];
     const record = this.devices.upsert({
       id, name, kind: 'phone', role: 'client', fingerprint, publicKey: input.publicKey,
-      addresses: [], caps: {}, status: 'online', self: false, pairedAt: now, lastSeenAt: now, ...(person ? { personId: person.id } : {}),
+      addresses: [], caps: {}, status: 'online', self: false, pairedAt: Math.max(now, (input.after ?? 0) + 1), lastSeenAt: now, ...(person ? { personId: person.id } : {}),
       ...(input.user !== undefined ? { user: input.user } : {}),
     });
     // after the new row is stored: the key is in use by it, so nobody hears that this key left (devices/removals.ts)

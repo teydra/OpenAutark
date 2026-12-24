@@ -4,33 +4,47 @@
 // It reads the helper's file, ends at once when the app is running already (run-state.json 'running' with a live pid,
 // sleeper-life.ts) or another helper holds this data folder (sleeper.json), and otherwise runs the helper (sleeper.ts)
 // until a wake starts the app, the app starts by itself (run-state.json turns 'running': a directory watch, no polling)
-// or another helper takes its key over. 0.3.19 (23.11.2026): it also starts the app for scheduled work – next-due.json,
-// keeps a short grace for work due around a forced exit (sleeper-life.ts dueStartAt) – in the background.
+// or another helper takes its key over. 12.1.3 (23.12.2026): it also starts the app when its company is needed – AI work was
+// still open or a due time came, also one that passed while the PC was off (work-state.json, next-due.json of an older version;
+// the rule: shared/model/company-need.ts). It looks at its start and when work-state.json or run-state.json changes, and arms one
+// timer. Every start is one in the background (--background): no window jumps up on a PC someone works on.
 // Its few lines go to <data>/logs/sleeper.log (never a key); <data>/sleeper.json carries its pid while it runs.
 // 21.12.2026: helpers that outlived "Remove company" made its folder again (logs\sleeper.log only) – it now ends quietly (0) once its
 // company is gone (sleeper-life.ts companyGone: at the start, on a change of the wake file or the mark, before each connection and
 // at each server ping), never starts the app then, and a log line makes logs/ only inside a data folder that exists.
+// 12.1.8 (23.12.2026): when the meeting server's name lookup fails or hangs, it connects to the server's last address that worked
+// (relay-address.json, relay-address.ts); only for a wss:// one, and not with a proxy from the environment.
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
-// Never: loads the runtime, the database or a window, or starts the app for anything but a wake or work that came due.
+// Never: loads the runtime, the database or a window, or starts the app for anything but a wake, open work or work that came due.
 
 import { spawnDesktopApp } from '../../host/child-process.ts';
+import { sessionStart, windowsSignedInAt } from '../../host/session-start.ts';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { REMOVED_FILE } from '../../shared/model/companies.ts';
-import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, type RunState, type SleeperMark } from '../../shared/model/launch.ts';
+import { needOf } from '../../shared/model/company-need.ts';
+import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type NextDue, type RunState, type SleeperMark, type WorkState } from '../../shared/model/launch.ts';
+import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
-import { appRunning, companyGone, dueDelay, dueStartAt, launchOnce, otherHelper } from './sleeper-life.ts';
+import { appRunning, companyGone, dueDelay, launchOnce, otherHelper } from './sleeper-life.ts';
 import { parseWakeFile } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
 
 const [file = '', ...rest] = process.argv.slice(2);
-const appArgs = rest[0] === '--' ? rest.slice(1) : rest;
+const backgroundArgs = [...(rest[0] === '--' ? rest.slice(1) : rest), '--background']; // every start by the helper: no window
 const dir = path.dirname(path.resolve(file || '.'));
 const wakeName = path.basename(file);
 const startedAt = Date.now();
 const read = (target: string) => { try { return readFileSync(target, 'utf8'); } catch { return ''; } };
-const json = <T>(name: string): Partial<T> | undefined => { try { return JSON.parse(read(path.join(dir, name))) as Partial<T>; } catch { return undefined; } };
+/** A file of <data>; one that is missing, broken or holds no object is no file. */
+const json = <T>(name: string): Partial<T> | undefined => {
+  try {
+    const value: unknown = JSON.parse(read(path.join(dir, name)));
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Partial<T> : undefined;
+  } catch { return undefined; }
+};
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException)?.code === 'EPERM'; } };
 const runState = () => json<RunState>(RUN_STATE_FILE);
 const running = () => appRunning(runState(), alive);
@@ -44,16 +58,17 @@ const log = (line: string) => {
     appendFileSync(path.join(logs, 'sleeper.log'), `${new Date().toISOString()} ${line}\n`);
   } catch { /* no log */ }
 };
+/** A file of <data> written whole: a reader sees the old one or the new one. */
+const write = (name: string, text: string) => {
+  const temp = path.join(dir, `${name}.${process.pid}.tmp`);
+  try { writeFileSync(temp, text, 'utf8'); renameSync(temp, path.join(dir, name)); } catch (error) { rmSync(temp, { force: true }); throw error; }
+};
 const markFile = path.join(dir, SLEEPER_FILE);
 const unmark = () => { if (json<SleeperMark>(SLEEPER_FILE)?.pid === process.pid) { try { rmSync(markFile, { force: true }); } catch { /* gone */ } } };
 
 const wake = file ? parseWakeFile(read(file)) : undefined;
 if (!wake || gone() || running() || otherHelper(json<SleeperMark>(SLEEPER_FILE), process.pid, alive)) process.exit(0);
-try {
-  const temp = `${markFile}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ pid: process.pid, at: startedAt } satisfies SleeperMark)}\n`, 'utf8');
-  renameSync(temp, markFile);
-} catch { /* no mark: the broker may start a second helper, which the meeting server's key handover (4009) ends */ }
+try { write(SLEEPER_FILE, `${JSON.stringify({ pid: process.pid, at: startedAt } satisfies SleeperMark)}\n`); } catch { /* no mark: the broker may start a second helper, which the meeting server's key handover (4009) ends */ }
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // the app starts as the app
@@ -62,33 +77,72 @@ const startApp = launchOnce(() => running() || gone(), (args: string[]) => { // 
   child.on('error', (error) => log(`app launch failed: ${error.name}`));
   child.unref();
 });
+const addresses = new RelayAddresses({
+  read: () => read(path.join(dir, RELAY_ADDRESS_FILE)),
+  write: (text) => { try { if (!gone()) write(RELAY_ADDRESS_FILE, text); } catch { /* not kept: the next connection tries again */ } },
+  log,
+});
+let remote: string | undefined; // the open connection's address, when its name was looked up here
 const sleeper = new Sleeper({
   file: wake!,
-  socket: (url) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, ...proxied(url, (line) => log(line)) }), // 2.1.87: a proxy from the environment
-  startApp: () => startApp(appArgs),
+  socket: (url) => {
+    const proxy = proxied(url, (line) => log(line)); // 2.1.87: a proxy from the environment – it looks the name up itself
+    const kept = !proxy.agent && url.startsWith('wss:'); // a plain ws:// has no certificate that would refuse an address that is someone else's by now
+    const ws = new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, ...(kept ? { lookup: addresses.lookup } : proxy) });
+    remote = undefined;
+    if (kept) ws.on('upgrade', (response) => { remote = response.socket.remoteAddress; });
+    return ws;
+  },
+  ready: () => addresses.worked(wake!.relay, remote),
+  startApp: () => startApp(backgroundArgs),
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,
   log,
 });
 
-// Scheduled work: next-due.json is the runtime's last word (it does not change while the app is closed)
-const dueAt = dueStartAt(json<{ at: number | null }>(NEXT_DUE_FILE)?.at, startedAt, runState());
-const armDue = () => {
-  if (dueAt === undefined) return;
-  setTimeout(() => {
-    if (Date.now() < dueAt) { armDue(); return; }
-    if (!running()) { log('scheduled work is due: starting the app'); startApp(['--background', ...appArgs]); }
-    setTimeout(() => sleeper.end(), 1_000);
-  }, dueDelay(dueAt, Date.now()));
-};
-if (dueAt !== undefined) log(`scheduled work starts the app at ${new Date(dueAt).toISOString()}`);
-armDue();
+// When the company is needed (needOf): one look, one timer
+const session = sessionStart(startedAt - os.uptime() * 1_000, process.platform === 'win32' ? windowsSignedInAt : () => undefined); // when this PC started or the person signed in
+const CHANGED_MS = 200; // one change of a file comes as several events
+let armed: { at: number; what: string } | undefined;
+let planned = '';
+let needed = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+const iso = (at: number) => (Math.abs(at) <= 8.64e15 ? new Date(at).toISOString() : String(at));
+const lookIn = (ms: number) => { clearTimeout(timer); timer = setTimeout(look, ms); };
+function look(): void {
+  if (needed) return;
+  if (running() || gone()) { sleeper.end(); return; }
+  const now = Date.now();
+  // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
+  if (!armed || now < armed.at) {
+    const work = json<WorkState>(WORK_STATE_FILE);
+    const nextDue = json<NextDue>(NEXT_DUE_FILE)?.at;
+    const run = runState();
+    const need = needOf({ work, nextDue, run, now, since: session(run?.at) });
+    armed = need && { at: need.at, what: need.why === 'open' ? 'open work' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
+  }
+  if (!armed) return;
+  if (now < armed.at) {
+    const plan = `${armed.what} starts the app at ${iso(armed.at)}`;
+    if (plan !== planned) log(plan);
+    planned = plan;
+    lookIn(dueDelay(armed.at, now));
+    return;
+  }
+  needed = true;
+  log(`${armed.what}: starting the app`);
+  startApp(backgroundArgs);
+  setTimeout(() => sleeper.end(), 1_000);
+}
 
 try {
   watch(dir, (_event, name) => {
-    if (name === RUN_STATE_FILE) { if (running()) sleeper.end(); } else if ((name === wakeName || name === REMOVED_FILE) && gone()) sleeper.end();
+    if (name === RUN_STATE_FILE && running()) sleeper.end();
+    else if (name === RUN_STATE_FILE || name === WORK_STATE_FILE) lookIn(CHANGED_MS);
+    else if ((name === wakeName || name === REMOVED_FILE) && gone()) sleeper.end();
   }).on('error', () => { if (gone()) sleeper.end(); }); // the folder itself went (Windows: EPERM) – never an uncaught crash
-} catch { /* no watch: the helper waits on; a wake while the app runs only shows its window (single instance) */ }
+} catch { /* no watch: the helper waits on; a wake while the app runs changes nothing (single instance, in the background) */ }
 process.on('exit', unmark);
 log(`started (pid ${process.pid})`);
-sleeper.start();
+look();
+if (!needed) sleeper.start();

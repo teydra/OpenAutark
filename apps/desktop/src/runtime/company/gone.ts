@@ -60,7 +60,7 @@ export class Gones {
       return by === 'pc' && row.removedAt === gone.at && this.keep(numbers, gone) ? 'ended' : 'known';
     }
     // a clock that is far off dates it now: the row then says when this company heard of it
-    const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : this.deps.now();
+    const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : Math.max(this.deps.now(), row.addedAt);
     const fresh = this.keep(numbers, gone);
     this.deps.removeHere(gone.key, at, by === 'itself');
     return fresh || numbers.deviceByRef(gone.ref)?.removedAt !== undefined ? 'ended' : 'known';
@@ -88,7 +88,7 @@ export class Gones {
   }
 
   /** Whether this removed row went by its device's own goodbye, not because somebody took it out. */
-  itself(row: Pick<DeviceEntry, 'ref' | 'key'>, removals: readonly Removal[]): boolean {
-    return !removals.some((removal) => removal.key === row.key) && this.list().some((gone) => gone.ref === row.ref && gone.key === row.key);
+  itself(row: Pick<DeviceEntry, 'ref' | 'key' | 'addedAt'>, removals: readonly Removal[]): boolean {
+    return !removals.some((removal) => removal.key === row.key && removal.at >= row.addedAt) && this.list().some((gone) => gone.ref === row.ref && gone.key === row.key);
   }
 }

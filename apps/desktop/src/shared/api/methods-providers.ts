@@ -36,10 +36,10 @@ declare module '../api/methods.ts' {
     'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean; planAccountId?: string; returns?: boolean }; result: Account & { signInUrl?: string } & AwaySignIn }; // planAccountId: the plan account a key is shown under (display only); apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
     'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
     /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone, a `wf` by hand) – in Trust AI mode an agent too (providers.ts personOnly). */
-    'accounts.useFound': { params: { key: string }; result: Account };
+    'accounts.useFound': { params: { key: string; everyone?: boolean }; result: Account }; // everyone: the others in the company get it too (Account.thisPcOnly off); else it is its user's alone
     /** "Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). The person – in Trust AI mode an agent too. */
     'accounts.declineFound': { params: { key: string }; result: { ok: true } };
-    /** 22.12.2026 (2.1.164): the person's word whether a PC in their devices is theirs (DetectionReport.planPcs.asks); only then it hears of the plans they signed in to here. Never an agent. */
+    /** 22.12.2026 (2.1.164): the person's word whether a PC in their devices is theirs: "not mine" (DetectionReport.notMine) hears of none of the plans they signed in to here. Never an agent. */
     'accounts.planPc': { params: { device: string; mine: boolean }; result: { ok: true } };
     /** 23.11.2026: "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits (one open per plan). Only the person. */
     'accounts.login': { params: { id: string; returns?: boolean }; result: { started: boolean; url?: string } & AwaySignIn }; // returns (also add): the asking phone app can take the page's answer itself
@@ -50,7 +50,7 @@ declare module '../api/methods.ts' {
     /** 2.1.110: the sign-in this phone started that still waits for the person – its page after a reload. */
     'accounts.pendingLogin': { params: void; result: ({ id: string; url: string } & AwaySignIn) | null };
     'accounts.logout': { params: { id: string }; result: { ok: true } };
-    'accounts.remove': { params: { id: string }; result: { ok: true } };
+    'accounts.remove': { params: { id: string; everywhere?: boolean }; result: { ok: true } };
     'accounts.install': { params: { provider: InstallableCli }; result: { ok: true } };
     /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
      *  money is only checked for free (paid use is off). */

@@ -11,6 +11,9 @@
 // (companies.ts wakeWhenUp, wakeCompanies).
 // 16.11.2026: a company taken off this PC never starts again, and with the first one gone a plain start opens the next.
 // 22.12.2026: with none left a plain start opens a new one; one put back from the recycle bin counts again (company-remove.ts).
+// 23.12.2026 (12.1.3): with "Keep agents running" off, "Wake while closed" lets a launcher start open a company that is needed, else
+// it leaves the wake helper waiting; a minute after its own start a company does so for the closed ones beside it (launcher-companies.ts).
+// A start nobody pressed that fails ends without its box: it would hold an unattended PC closed until somebody clicks it away.
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
 // Linux (3.1.102): at a start and at a second one, a .deb installed over the terminal install gets the app menu (linux-package.ts).
 // 01.12.2026: the elevated start for the desktop broker (broker-elevated.ts) is no app start: it runs that one job
@@ -34,14 +37,17 @@ import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-n
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
-import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
-import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
+import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
+import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies } from './launcher-companies.ts';
+import { sessionStart } from '../host/session-start.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
+import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));
 
+const flags = launchFlags(process.argv);
 const testData = process.env.WORKFORCE_TEST_DATA ? path.resolve(process.env.WORKFORCE_TEST_DATA) : null;
 if (testData) app.setPath('userData', testData); // isolated profile; also disables the network updater
 const firstData = app.getPath('userData');
@@ -57,13 +63,13 @@ let profileFailed = false;
 if (picked !== undefined) {
   try {
     // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
-    if (picked === null && !testData && isRemoved(firstData)) picked = launchFlags(process.argv).launcher ? undefined : newCompanyFolder(here.dir);
+    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher ? undefined : newCompanyFolder(here.dir);
     if (picked) app.setPath('userData', companyDir(firstData, picked));
     startupOwnership(app.getPath('userData')).close();
   } catch (error) {
     // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
     profileFailed = true;
-    reportStartFailure(error);
+    reportStartFailure(error, flags.background || flags.launcher);
   }
 }
 const company = picked ?? null;
@@ -72,15 +78,19 @@ const companies = testData ? null : here;
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
 
-const flags = launchFlags(process.argv);
 const now = Date.now();
 const bootAt = now - os.uptime() * 1000;
 const windowsTask = flags.launcher && process.platform === 'win32' && app.isPackaged;
+const session = windowsTask ? sessionStart(bootAt) : bootAt; // the task: a quit before the last sign-in is no quit of this session
+/** The wake helper of a company on this PC; nothing happens without its wake.json. */
+const startHelper = (dataDir: string, args: readonly string[]) =>
+  startSleeper({ exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
 let notice: Notification | null = null; // kept until the next one: a collected Notification loses its click handler
 
 /** One quiet system notice of the launcher (no sound; a click opens the window when there is one). */
 function launchNotice(kind: LaunchNotice, onClick?: () => void): void {
   if (!Notification.isSupported()) return;
+  if (process.platform === 'win32') app.setAppUserModelId('com.teydralab.workforce');
   notice = new Notification({ ...NOTICES[kind], silent: true });
   if (onClick) notice.on('click', onClick);
   notice.show();
@@ -105,11 +115,11 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
 const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
-const allowLauncher = !profileFailed && !holdOff && (!flags.launcher || (windowsTask
-  ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt, peer: process.argv.includes(LAUNCHER_PEER_FLAG) })
-  : !testData));
-const launch = allowLauncher && picked !== undefined && app.requestSingleInstanceLock()
-  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), now, bootAt, pid: process.pid })
+const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? 'login' : windowsTask
+  ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
+  : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
+const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()
+  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, byHand: !flags.background && !flags.launcher })
   : null;
 
 if (!launch) {
@@ -120,17 +130,14 @@ if (!launch) {
   // A launcher start with nothing to do quits at once; the crash-loop cap says so once first. The lock
   // goes now: a start by the person while this one ends (or the notice shows) goes on as usual.
   app.releaseSingleInstanceLock();
+  // 19.11.2026: it stays closed – the wake helper waits at the meeting server so an own PC or phone can start it (main/sleeper.ts)
+  if (sleeperAtLaunch(launch, launchSource(process.platform, flags.launcher), existsSync(path.join(app.getPath('userData'), WAKE_FILE)))) startHelper(app.getPath('userData'), companyArgs(company));
   if (launch.notice) {
     void app.whenReady().then(() => {
-      if (process.platform === 'win32') app.setAppUserModelId('com.teydralab.workforce');
       launchNotice(launch.notice!);
       setTimeout(() => app.quit(), 5000);
     });
   } else {
-    // 19.11.2026: the person had quit – the wake helper waits at the meeting server so an own PC or phone can start it (main/sleeper.ts)
-    if (sleeperAtLaunch(launch, launchSource(process.platform, flags.launcher), existsSync(path.join(app.getPath('userData'), WAKE_FILE)))) {
-      startSleeper({ exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir: app.getPath('userData'), args: companyArgs(company) });
-    }
     app.quit();
   }
 } else {
@@ -238,6 +245,7 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
 
   app.whenReady()
     .then(async () => {
+      if (launch.notice === 'failing') launchNotice('failing', show); // before the start: one more crash in it would take the notice along
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
@@ -246,14 +254,19 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
         const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installHoldOff(installLockTime(), Date.now())) listener(); }); };
         wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
       }
+      if (companies && app.isPackaged) setTimeout(() => { if (!installHoldOff(installLockTime(), Date.now())) helpClosedCompanies(companies, company, bootAt, startHelper); }, 60_000).unref();
       if (showWhenStarted) desktop.show();
-      if (restarted) launchNotice(restarted, show);
+      setTimeout(() => clearFails(app.getPath('userData'), process.pid), CRASH_WINDOW_MS).unref(); // it runs: earlier crashes are over
+      if (restarted && restarted !== 'failing') launchNotice(restarted, show);
     })
-    .catch(reportStartFailure);
+    .catch((error) => reportStartFailure(error, flags.background && !showWhenStarted));
 }
 
-function reportStartFailure(error: unknown): void {
+/** `unattended`: nobody pressed this start. It ends like a crash, and the next start waits by the same rule (company-need.ts);
+ *  before its launch began nothing is counted, there the desktop broker's own pauses hold the next one (Waker.cs). */
+function reportStartFailure(error: unknown, unattended: boolean): void {
   const message = error instanceof Error ? error.message : 'Unknown error.';
   console.error('Could not start:', message);
+  if (unattended) { app.exit(1); return; }
   void failStart({ ...inWindows(), exit: code => app.exit(code), onQuit: listener => { app.on('before-quit', listener); } }, 'Could not start', message);
 }

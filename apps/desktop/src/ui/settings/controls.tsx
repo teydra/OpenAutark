@@ -42,7 +42,7 @@ export interface Ask { title: string; body?: string; yes: string; calm?: boolean
 /**
  * A row's own state, the one way a settings row asks and reports – no dialog, no toast: while it asks, the hint line holds
  * the question and the control area Cancel and the yes; a failed step leaves its error in the hint line until the next one.
- * `run` keeps the row busy and returns the result, or undefined when it failed; its `done` text ("Waking …") shows there too.
+ * `run` keeps the row busy and returns the result, or undefined when it failed; its `done` text ("Syncing …") shows there too.
  */
 export interface Inline {
   ask: (question: Ask) => void;

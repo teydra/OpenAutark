@@ -42,6 +42,23 @@ test('chats.markRead by a line\'s id: the read mark moves onto that line here; a
   assert.equal(f.chats.summary(f.chat.id).unread, 0);
 });
 
+test('14.1.8: a chat an agent has open in the app on its own screen stays unread for the person', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const before = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  await f.phone.call('chats.markRead', { id: before.id, seq: 0 });
+  const kept = () => f.db.get<{ value: string }>(`SELECT value FROM kv WHERE value LIKE ?`, [`%${before.id}%`]);
+  assert.ok(kept(), 'the chat the person had open last');
+  const aside = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', aside: true }); // PHONE's own scope, from the agent's screen
+  for (const mark of [{ messageId: f.lines[4].id }, { seq: f.lines[4].seq }]) {
+    assert.deepEqual(await aside.call('chats.markRead', { id: f.chat.id, ...mark }), { ok: true }, 'no error: the page would send its mark again and again');
+    assert.equal(f.chats.summary(f.chat.id).unread, 5, 'the person read none of it');
+  }
+  assert.ok(kept(), 'and their last chat is still theirs');
+  await f.phone.call('chats.markRead', { id: f.chat.id, messageId: f.lines[4].id });
+  assert.equal(f.chats.summary(f.chat.id).unread, 0, 'on their own screen it counts');
+});
+
 test('migration 150: a read records its device – the phone\'s own, this PC for its window, none for a plain launch token', async (t) => {
   const f = setup();
   t.after(f.cleanup);

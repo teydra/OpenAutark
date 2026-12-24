@@ -1,8 +1,8 @@
 // End-to-end (T01): own tasks and lead-less team tasks are picked up, over the real headless
 // runtime (built app/runtime-cli.mjs) with the deterministic fake engine and real WebSocket RPC.
 // Covers: an agent's own task (tasks.add, default for me) gets a turn of its own after
-// the creating turn; a chat-free task given to "team" lands on one owner at once (tasks/give.ts pickOwner – the
-// responsible manager here), who gets a turn on it, and opens no chat.
+// the creating turn; a chat-free task given to "team" stands at once as a "team" row and lands on one owner a moment
+// later (tasks/give.ts giveToTeam, pickOwner – the responsible manager here), who gets a turn on it, and opens no chat.
 // Run: npm run build && node --test test/e2e/runtime-self-tasks.test.mjs
 
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ test('own tasks and lead-less team tasks get a turn', { timeout: 240_000 }, asyn
     assert.equal(task.assigneeKind, 'agent');
     assert.equal(task.assigneeId, manager.id, 'tasks.add defaults to me, the creating agent');
     await client.waitFor('task.upserted', (item) => item.id === task.id && item.running === true, 90_000);
-    // The fake engine only echoes, so the task would keep continuing (paced); stop it here.
+    // The fake engine only echoes, so Autark would remind its owner and then pause it (tasks/ownership.ts); stop it here.
     await client.call('tasks.finish', { id: task.id, status: 'dropped' });
   });
 
@@ -38,7 +38,9 @@ test('own tasks and lead-less team tasks get a turn', { timeout: 240_000 }, asyn
     const before = (await client.call('chats.list', { includeHidden: true })).length;
     const task = await client.call('tasks.create', { title: 'Find three venues for the meetup', to: 'team' });
     assert.equal(task.conversationId, undefined, 'the task needs no chat');
-    assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', manager.id], '"team" picks one owner now: the responsible manager (one agent, no decider)');
+    assert.deepEqual([task.assigneeKind, task.assigneeId], ['team', undefined], 'the task stands at once, before any pick');
+    const placed = await client.waitFor('task.upserted', (item) => item.id === task.id && item.assigneeKind === 'agent', 30_000);
+    assert.equal(placed.assigneeId, manager.id, '"team" picks one owner: the responsible manager (one agent, no decider)');
     const run = await client.waitFor('run.upserted', (item) => item.agentId === manager.id && item.taskId === task.id, 90_000);
     assert.ok(run, 'the manager runs a turn on it');
     const current = await client.call('tasks.get', { id: task.id });

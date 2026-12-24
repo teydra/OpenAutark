@@ -1,12 +1,10 @@
 // 16.11.2026 a company out and in again (src/runtime/portability/company.ts): the export is a new folder "<name> <time>"
 // inside the chosen one with the backup and secrets.csv (values readable), never inside the data folder; imported into a
-// new folder, the restore leaves secrets.csv out and drops the backup's PC-bound rows (identity, VAPID key, self device,
-// push subscriptions) so that start makes its own, while everything else comes along; companies.import stages it in the
-// next free company folder and lets main open it.
+// new folder, its first start leaves secrets.csv out and drops the backup's PC-bound rows (identity, VAPID key, self device,
+// push subscriptions, secret values) so that start makes its own, while everything else comes along; companies.import stages it
+// in the next free company folder and lets main open it. The whole way, on every OS: new-company.test.ts.
 // Owns: these assertions only. Never: starts a company or touches the real data folders.
 
-import '../db/synthetic-replacement.ts';
-import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -14,7 +12,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { exportCompany, importCompany } from '../../../src/runtime/portability/company.ts';
-import { applyPendingRestore, stagedRestore } from '../../../src/runtime/portability/restore.ts';
+import { newCompanyPending, openAsNewCompany } from '../../../src/runtime/portability/new-company.ts';
 import { MemoryLogger } from '../fakes.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
 import { portabilityFixture } from './fixture.ts';
@@ -65,29 +63,23 @@ test('import into a new folder: secrets.csv stays out, the PC-bound rows go (tha
     mkdirSync(path.join(dir, 'company-2'), { recursive: true });
     const opened: unknown[] = [];
     const host = { app: { dataDir: first, companies: { first, dir } }, openCompany: async (input: unknown) => { opened.push(input); return { ok: true, id: 'company-3' }; } };
-    const request = () => importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(done.path, 'manifest.json'));
+    const imported = () => importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(done.path, 'manifest.json'));
     await assert.rejects(importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(f.root, 'exports')), (error: WorkforceError) => error.code === 'bad_request', 'not a backup');
     await assert.rejects(importCompany({ host: { app: { dataDir: first } }, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, done.path), (error: WorkforceError) => error.code === 'unavailable', 'headless');
-    if (windows) {
-      await assertRejected(f.root, request);
-      assert.deepEqual(opened, []);
-      assert.deepEqual(readdirSync(dir), ['company-2']);
-      return;
-    }
-    const imported = await request();
-    assert.deepEqual(imported, { ok: true, id: 'company-3' }, 'the next free company folder');
+    assert.deepEqual(readdirSync(dir), ['company-2'], 'a refusal makes no folder');
+    assert.deepEqual(await imported(), { ok: true, id: 'company-3' }, 'the next free company folder');
     assert.deepEqual(opened, [{ id: 'company-3' }], 'main opens it');
     const target = path.join(dir, 'company-3');
-    assert.equal(stagedRestore(target)?.path, done.path, 'its first start puts the data in');
-    assert.equal(applyPendingRestore(target, new MemoryLogger(), { workspace: path.join(target, 'workspace') }), true);
+    assert.equal(newCompanyPending(target), true, 'its first start puts the data in');
+    assert.equal(openAsNewCompany(target, new MemoryLogger(), { workspace: path.join(target, 'workspace') }), true);
     assert.ok(!existsSync(path.join(target, 'secrets.csv')), 'readable secrets never go into a data folder');
     const db = new DatabaseSync(path.join(target, 'workforce.db'));
     try {
       assert.deepEqual(db.prepare("SELECT ns, key FROM kv WHERE ns IN ('device', 'pwa')").all(), [], 'no identity or VAPID key of the folder it came from');
-      assert.deepEqual(db.prepare('SELECT id FROM devices ORDER BY id').all().map((row) => (row as { id: string }).id), ['dev_peer'], 'the self row goes, the linked PCs stay');
+      assert.deepEqual(db.prepare('SELECT id, status FROM devices ORDER BY id').all().map((row) => ({ ...row })), [{ id: 'dev_peer', status: 'revoked' }], 'the self row goes, a linked PC stays only as a removed one');
       assert.deepEqual(db.prepare('SELECT id FROM push_subscriptions').all(), []);
       assert.equal((db.prepare('SELECT COUNT(*) AS n FROM agents').get() as { n: number }).n > 0, true, 'the team comes along');
-      assert.equal((db.prepare("SELECT label FROM secrets WHERE id = 'sec_api'").get() as { label: string }).label, 'Shop API key');
+      assert.deepEqual({ ...db.prepare("SELECT label, cipher FROM secrets WHERE id = 'sec_api'").get() }, { label: 'Shop API key', cipher: null }, 'the entry stays, to be filled in again');
     } finally { db.close(); }
   } finally { f.cleanup(); }
 });

@@ -11,10 +11,10 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
-import { MediaLeg, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { MediaLeg, METER_MS, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import type { LegAudio, LegChannel, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
 import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
@@ -833,6 +833,67 @@ test('playback: on a phone its app takes the sound back when the voice connected
   assert.deepEqual(asked, ['connected', 'still'], 'heard again: nothing to take back');
   s.leg.stop();
   assert.equal(say, undefined);
+});
+
+// ------------------------------------------------------------------ somebody speaks into the microphone (mic-voice.ts)
+
+/** A connected leg; `hears`: what the microphone reads, every METER_MS, the voice at `voice`. `told`: how often the PC heard of it. */
+async function withMic() {
+  const s = await withSound();
+  s.h.levels.voice = 0;
+  const hears = (ms: number, mic: number, voice = 0) => {
+    s.h.levels.mic = mic; s.h.levels.voice = voice;
+    for (let at = 0; at < ms; at += METER_MS) { s.h.clock.now += METER_MS; s.h.tick(); }
+  };
+  return { ...s, hears, told: () => s.told().filter((one) => one.type === MIC_LOUD).length };
+}
+
+test('microphone: the PC hears at the first reading that somebody speaks, and again each second while they go on', async () => {
+  const s = await withMic();
+  s.hears(3_000, 0.05);
+  assert.equal(s.told(), 0);
+  s.hears(METER_MS, 0.6);
+  assert.deepEqual(s.told(), 1, 'at once');
+  s.hears(900, 0.6);
+  assert.equal(s.told(), 1);
+  s.hears(2_000, 0.6);
+  assert.equal(s.told(), 3);
+  s.hears(5_000, 0.1);
+  assert.equal(s.told(), 3);
+  s.leg.stop();
+});
+
+test('microphone: a quiet room, breath, a fan that is there all the time and a muted microphone tell nothing', async () => {
+  const s = await withMic();
+  s.hears(4_000, 0);
+  s.hears(4_000, 0.25);
+  assert.equal(s.told(), 0);
+  callMuted.value = true;
+  s.hears(4_000, 0.9);
+  callMuted.value = false; // a fan runs in the room, and the muted time before says nothing about it
+  s.hears(4_000, 0.5);
+  s.hears(2_000, 0.62);
+  assert.equal(s.told(), 0);
+  s.hears(METER_MS, 0.8);
+  assert.equal(s.told(), 1, 'and over the fan somebody speaks');
+  s.leg.stop();
+});
+
+test('microphone: while the voice is heard here a loud microphone may be its echo; whoever spoke into its end is told right after it', async () => {
+  const s = await withMic();
+  s.hears(3_000, 0.05);
+  s.hears(3_000, 0.5, 0.7);
+  s.hears(150, 0.5);
+  s.hears(2_000, 0.05);
+  assert.equal(s.told(), 0, 'its echo ends just after it');
+  s.hears(1_000, 0.6, 0.7);
+  assert.equal(s.told(), 0);
+  s.hears(200, 0.6);
+  assert.equal(s.told(), 1);
+  s.leg.hangUp();
+  s.hears(2_000, 0.6);
+  assert.equal(s.told(), 1, 'hung up: nothing more');
+  s.leg.stop();
 });
 
 test('arrival: a leg that counts what arrives offers to say so once, and says how long ago the voice\'s sound last came', async () => {

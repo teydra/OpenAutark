@@ -1,7 +1,9 @@
-// What a link between two PCs carries and where an agent runs. Link kinds: 'ceo' – one of the CEO's own PCs (full
+// What a link between two PCs carries and where an agent runs. Link kinds: 'ceo' – a PC of a CEO of this company (full
 // sync both ways, turns follow the home); 'employee' – the other PC joined this one as an employee (it gets that
 // person's chats and tasks; only their own lines and task changes come back, employee.ts); 'employer' – this PC joined
-// the other one as an employee. An agent runs on one PC at a time: the device its row names (none = the PC that made
+// the other one as an employee. A company can have several CEOs, so a 'ceo' link has two questions: isCeoPc – a PC of a CEO
+// of this company: the company's data, agents and turns –, and ownPc – this PC's own person's: files, commands, screen,
+// browser, updates, security answers, a second PC of mine. pcPerson names the other CEO. An agent runs on one PC at a time: the device its row names (none = the PC that made
 // it); it moves only when moved (agents.update device). homesOf: the PCs it is at home on – the ones its row names,
 // none named = all of the person's own PCs, never a communication-only device (comm-only.ts). turnOf: when this PC does a
 // piece of work any own PC may do.
@@ -9,10 +11,17 @@
 
 import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../../contracts.ts';
+import type { Message } from '../../../shared/model/chat.ts';
 import type { Device } from '../../../shared/model/devices.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
 import { commOnlyDevice } from '../comm-only.ts';
+import { severalCeos } from '../../company/rules.ts';
+import { userEntries } from '../../numbers/entries.ts';
+import { deviceRow, selfNumbers, userByNumber } from '../../numbers/store.ts';
+
+/** The linked device a chat line came from by the sync (tables.ts messages); a line written here has none. It travels beside the line, which never says it itself. */
+export const syncedFrom = new WeakMap<Message, string>();
 
 export type Link = { kind: 'ceo' } | { kind: 'employee'; personId: string } | { kind: 'employer' };
 
@@ -36,9 +45,40 @@ export function isSeat(db: RuntimeServices['db'], scope: 'linked' | 'ever' = 'li
   return links(db).some(({ link }) => link.kind === 'employer');
 }
 
-/** Whether `id` is one of the CEO's own PCs linked here (the one CEO check). */
+/** Whether `id` is a PC of a CEO of this company, linked here: mine or another CEO's (the one CEO check). */
 export function isCeoPc(db: RuntimeServices['db'], id: string): boolean {
   return linkOf(new DevicesRepo(db).get(id))?.kind === 'ceo';
+}
+
+/**
+ * Whether device `id` belongs to this PC's own user – asked at every call, so a corrected row counts from the next one on.
+ * With one CEO a row of a CEO's is theirs, as it stands; with several, one that does not say whose it is is nobody's.
+ */
+export function ownRow(db: RuntimeServices['db'], id: string): boolean {
+  const self = selfNumbers(db)?.user;
+  const user = deviceRow(db, 'id', id)?.user;
+  return (self !== undefined && user === self) || !severalCeos({ users: () => userEntries(db, undefined, self) });
+}
+
+/** Whether `record` is another PC of this PC's own person, linked here (the one check for what only my own PCs may do). */
+export function ownPc(db: RuntimeServices['db'], record: Device | undefined): record is Device {
+  return linkOf(record)?.kind === 'ceo' && ownRow(db, record!.id);
+}
+
+/** ownPc of the device with this id. */
+export function isOwnPc(db: RuntimeServices['db'], id: string): boolean {
+  return ownPc(db, new DevicesRepo(db).get(id));
+}
+
+/** The other CEO whose PC `id` is: their record id; undefined for a PC of mine, a member's, and a row that says no user. */
+export function pcPerson(db: RuntimeServices['db'], id: string): string | undefined {
+  return !isCeoPc(db, id) || isOwnPc(db, id) ? undefined : rowPerson(db, id);
+}
+
+/** The record id of the person whose device `id` is, as its row says, linked here or not. */
+export function rowPerson(db: RuntimeServices['db'], id: string): string | undefined {
+  const user = deviceRow(db, 'id', id)?.user;
+  return user === undefined ? undefined : userByNumber(db, user)?.ref;
 }
 
 /**

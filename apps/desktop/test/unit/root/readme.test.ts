@@ -38,7 +38,7 @@ test('the root map names every entry, the app-managed ones, the workspace and ho
   assert.match(text, /What the company wants differently goes into company-how\.md; nothing else here needs a file\./);
   assert.match(text, /Autark's "# How I work" is no part of the file, the prompt reads it fresh from the app/);
   assert.match(text, /runtime\.json \(port and owner token of the running app\)/);
-  assert.match(text, /boot\.json .*run-state\.json, next-due\.json and launcher\.json/);
+  assert.match(text, /boot\.json .*run-state\.json, work-state\.json, next-due\.json and launcher\.json/);
   for (const name of ['git-no-hooks/', 'window-state.json', 'before-restore-<time>/', 'restore-result.json', 'keyring-name']) assert.ok(text.includes(name), name);
   assert.match(text, /avatar\.png or avatar\.jpg \(a copy of its picture\)/);
   assert.match(text, /\| security\/ \| The texts the team reads about security, one file per topic: trust\/<topic>\.md [^|]*\| In Trust AI mode [^|]*In Secure mode the app puts an edit of these files back/); // 19.11.2026

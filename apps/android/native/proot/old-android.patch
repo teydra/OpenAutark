@@ -1,0 +1,33 @@
+Autark's one change to PRoot, applied by build.sh; as a part of PRoot it is under the GNU GPL, version 2 or any later version.
+
+What Android allows an app on x86_64 leaves out two old calls that musl makes there (bionic's SECCOMP_*.TXT): readlink before
+Android 10, mknod in every version looked at (8 to 16). PRoot turns other stopped calls into their newer forms, but answered these
+two with "Function not implemented": without readlink Node could not resolve a path, so no agent could start (Android 8.0 emulator,
+23 Dec 2026), and without mknod there is no named pipe. ARM64 has neither call.
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -519,6 +519,24 @@ static int handle_seccomp_event_common(Tracee *tracee)
+ 		restart_syscall_after_seccomp(tracee);
+ 		break;
+ 
++	case PR_readlink:
++		set_sysnum(tracee, PR_readlinkat);
++		poke_reg(tracee, SYSARG_4, peek_reg(tracee, CURRENT, SYSARG_3));
++		poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_2));
++		poke_reg(tracee, SYSARG_2, peek_reg(tracee, CURRENT, SYSARG_1));
++		poke_reg(tracee, SYSARG_1, AT_FDCWD);
++		restart_syscall_after_seccomp(tracee);
++		break;
++
++	case PR_mknod:
++		set_sysnum(tracee, PR_mknodat);
++		poke_reg(tracee, SYSARG_4, peek_reg(tracee, CURRENT, SYSARG_3));
++		poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_2));
++		poke_reg(tracee, SYSARG_2, peek_reg(tracee, CURRENT, SYSARG_1));
++		poke_reg(tracee, SYSARG_1, AT_FDCWD);
++		restart_syscall_after_seccomp(tracee);
++		break;
++
+ 	case PR_access:
+ 		set_sysnum(tracee, PR_faccessat);
+ 		poke_reg(tracee, SYSARG_4, 0);

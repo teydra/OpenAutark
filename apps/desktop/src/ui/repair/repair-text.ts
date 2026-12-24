@@ -16,6 +16,8 @@ export function problemText(problem: StartProblem, linux = false): ProblemText {
   switch (problem.code) {
     case 'backup_failed':
       return { title: 'Autark needs more free disk space', body: ['Autark copies your data before it updates it, and there is not enough room for that copy. Your data was not changed.', `Free some disk space. ${AGAIN}`] };
+    case 'backup_not_opened':
+      return { title: 'Autark could not open this backup', body: ['Your other companies and the backup were not changed.', 'Check that the backup folder is still there and that there is enough free disk space, then close Autark and open this company again. Or import another backup.'] };
     case 'device_key_unavailable':
       return {
         title: 'Autark could not open this device’s identity key',

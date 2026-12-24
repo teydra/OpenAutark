@@ -15,6 +15,7 @@ import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { device, quiet, rowsOf, World, type Device } from '../devices/switch-rig.ts';
 import { company, first, second, SEED, T } from '../numbers/rig.ts';
+import { lost } from './give-rig.ts';
 
 const ANNA = 'per_anna0001';
 type Pc = Device & { deps: GiveDeps };
@@ -123,6 +124,7 @@ test('all or nothing: a failure at the second device leaves every table as it wa
   assert.deepEqual(everything(pc.h.db), before);
   assert.notEqual(told.at(-1), 'ceo', 'the last word is the role that holds');
   give(pc.deps, { devices, to: ANNA, ceo: true, name: 'Kim' });
+  lost(pc);
   before = everything(pc.h.db);
   assert.throws(() => giveBack({ ...pc.deps, numbers: failing(pc.numbers, 2) }, first), /disk full/);
   assert.deepEqual(everything(pc.h.db), before);
@@ -136,10 +138,12 @@ test('the reverse: devices, name, role, manager and rights as before, once', (t)
   const galaxy = idOf(pc, 'Galaxy');
   assert.deepEqual(givenWith(pc.deps, first), {});
   give(pc.deps, { devices: [first, galaxy], to: ANNA, ceo: true, name: 'Kim' });
+  lost(pc);
   const { back } = givenWith(pc.deps, galaxy);
   assert.deepEqual({ to: back?.to, devices: back?.devices, member: back?.member }, { to: 'Kim', devices: ['Tower', 'Galaxy'], member: true });
+  const there = Object.keys(whose(pc));
   giveBack(pc.deps, galaxy);
-  assert.deepEqual(lists(), before);
+  assert.deepEqual(lists(), { ...before, whose: Object.fromEntries(Object.entries(before.whose).filter(([name]) => there.includes(name))) });
   const after = pc.deps.people.get(ANNA)!;
   assert.deepEqual({ role: after.role, managerId: after.managerId, scopes: after.scopes }, { role: person.role, managerId: person.managerId, scopes: person.scopes });
   assert.deepEqual(givenWith(pc.deps, first), {});
@@ -149,29 +153,30 @@ test('the reverse: devices, name, role, manager and rights as before, once', (t)
 test('the reverse keeps a name changed since and refuses once one of the devices went on', (t) => {
   const pc = one(t);
   const galaxy = idOf(pc, 'Galaxy');
-  give(pc.deps, { devices: [first, galaxy], to: ANNA, ceo: true, name: 'Kim' });
-  pc.numbers.put({ list: 'users', entry: { ...pc.numbers.userOf('human')!, name: 'Kim Berg' } });
-  giveBack(pc.deps, first);
-  assert.equal(pc.h.db.all<{ name: string }>("SELECT json_extract(facts, '$.name') AS name FROM users WHERE ref = 'human'")[0]?.name, 'Kim Berg');
   give(pc.deps, { devices: [second, galaxy], to: ANNA });
   give(pc.deps, { devices: [galaxy], to: 'human' });
   assert.throws(() => giveBack(pc.deps, second), { code: 'conflict' });
+  give(pc.deps, { devices: [first, galaxy], to: ANNA, ceo: true, name: 'Kim' });
+  pc.numbers.put({ list: 'users', entry: { ...pc.numbers.userOf('human')!, name: 'Kim Berg' } });
+  lost(pc);
+  giveBack(pc.deps, first);
+  assert.equal(pc.h.db.all<{ name: string }>("SELECT json_extract(facts, '$.name') AS name FROM users WHERE ref = 'human'")[0]?.name, 'Kim Berg');
 });
 
 test('the reverse gives back the spaces from before; one archived since is left out, not a reason to refuse', (t) => {
   const pc = one(t);
   for (const id of ['spc_sales001', 'spc_old00001']) pc.h.db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES (?, ?, 'team', ?)`, [id, id, T]);
   pc.deps.people.save({ id: ANNA, scopes: { ...pc.deps.people.get(ANNA)!.scopes, spaces: ['spc_sales001', 'spc_old00001'] } });
-  give(pc.deps, { devices: [first], to: ANNA, ceo: true, name: 'Kim' });
+  give(pc.deps, { devices: [second], to: ANNA, ceo: true });
   pc.h.db.run(`UPDATE spaces SET archived_at = ? WHERE id = 'spc_old00001'`, [T + 1]);
-  giveBack(pc.deps, first);
+  giveBack(pc.deps, second);
   const after = pc.deps.people.get(ANNA)!;
   assert.notEqual(after.role, 'ceo');
   assert.deepEqual(after.scopes.spaces, ['spc_sales001']);
-  assert.equal(whose(pc).Tower, 'human');
+  assert.equal(whose(pc).Notebook, 'human');
 });
 
-test('the move and its reverse reach the company\'s other device', async (t) => {
+test('the move reaches the company\'s other device; a PC that is another CEO\'s since goes back once they are no CEO, not on that PC', async (t) => {
   const world = new World();
   const tower = start(world, first);
   const notebook = start(world, second);
@@ -185,8 +190,11 @@ test('the move and its reverse reach the company\'s other device', async (t) => 
   assert.deepEqual(whose(notebook), whose(tower));
   assert.equal(whose(notebook).Tower, ANNA);
   assert.equal(notebook.numbers.userOf(ANNA)?.role, 'ceo');
-  giveBack(tower.deps, first);
+  assert.throws(() => giveBack(tower.deps, first), { code: 'conflict', message: /is a CEO and adds their own devices/ });
+  const back = () => give(notebook.deps, { devices: [first, idOf(tower, 'Galaxy')], to: 'human' });
+  assert.throws(back, { code: 'conflict', message: /^Tower belongs to .+, who is a CEO: remove it from the company on one of .+'s PCs; then it joins with .+'s My ID\.$/ });
+  notebook.deps.people.save({ id: ANNA, role: 'member' }, 'human');
+  back();
   await quiet(world);
-  assert.deepEqual(whose(notebook), before);
-  assert.notEqual(notebook.numbers.userOf(ANNA)?.role, 'ceo');
+  for (const pc of [tower, notebook]) assert.deepEqual(whose(pc), before);
 });

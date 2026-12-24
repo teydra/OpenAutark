@@ -1,7 +1,7 @@
 // The connection's quiet state (src/ui/shell/connection-line.ts, Sicher-Runde 19.11.2026 D3–D5, owner 27.11.2026): one
 // calm line while the PC is away – the same through the retries' connecting/closed flips, after a short grace –, "as of"
-// the time the shown data is from, with no button at all (the page reconnects by itself; every online PC is linked, there
-// is nothing to pick); in an open chat the chat header's sub line says it instead, so nothing lies over the chat. A PC
+// the time the shown data is from, with no button (the page reconnects by itself; every online PC is linked, there is
+// nothing to pick) but one: on a phone that can start Autark on that PC itself, Start (23.12.2026); in an open chat the chat header's sub line says it instead, so nothing lies over the chat. A PC
 // that does not know (4404) or no longer accepts (4401) this phone is a line with Pair again in the phone apps, never a
 // pairing screen and never Forget; the desktop names its engine.
 // Owns: these assertions only. Never: a real socket, window or phone.
@@ -9,9 +9,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
-import { COLD_GRACE_MS, DOWN_GRACE_MS, awayText, connectionLine, down, downSince, graceMs, unloadedText, watchConnection } from '../../../src/ui/shell/connection-line.ts';
+import { COLD_GRACE_MS, DOWN_GRACE_MS, awayPc, awayText, connectionLine, down, downSince, graceMs, headerAway, startOffered, unloadedText, watchConnection } from '../../../src/ui/shell/connection-line.ts';
 import type { ConnectionFacts } from '../../../src/ui/shell/connection-line.ts';
 import type { ConnectionStatus } from '../../../src/ui/lib/rpc.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 
 const NOW = new Date(2026, 10, 19, 14, 30).getTime();
@@ -52,6 +53,68 @@ test('the PC away: no button at all – no Try now, no Choose PC – in every ap
   for (const extra of [{}, { phoneApp: true }, { desktop: true }, { desktop: true, loaded: false }, { status: 'connecting' as const }]) {
     assert.deepEqual(labels(extra), [], `no button (${JSON.stringify(extra)})`);
   }
+});
+
+test('a phone that can start Autark on that PC: Start on the line; the start under way without a button; why it brought nothing, with Start again', () => {
+  const pressed: string[] = [];
+  const may = { ...act, start: () => pressed.push('start') };
+  const line = (extra: Partial<ConnectionFacts>) => connectionLine(facts({ phoneApp: true, start: { busy: false }, ...extra }), may);
+  assert.equal(line({})?.text, text({}), 'the same calm words: nobody knows from here whether the PC is on');
+  assert.deepEqual(line({})?.actions?.map((action) => action.label), ['Start']);
+  line({})?.actions?.[0].run();
+  assert.deepEqual(pressed, ['start']);
+
+  assert.equal(line({ start: { busy: true } })?.text, 'Starting Autark on Office-PC…');
+  assert.deepEqual(line({ start: { busy: true } })?.actions, [], 'never a second start');
+  assert.equal(line({ start: { busy: true }, pc: '' })?.text, 'Starting Autark on your PC…');
+  const why = 'Office-PC does not answer: it is off, asleep or offline, or Autark was not closed normally there.';
+  assert.equal(line({ start: { busy: false, error: why } })?.text, why);
+  assert.deepEqual(line({ start: { busy: false, error: why } })?.actions?.map((action) => action.label), ['Start']);
+
+  assert.equal(line({ chatOpen: true }), null, 'an open chat\'s header says it');
+  assert.equal(headerAway(facts({ start: { busy: true }, chatOpen: true })), 'Starting Autark on Office-PC…');
+});
+
+test('a start that brought nothing in an open chat: the whole reason on the line with Start and a way to close it, the header stays calm', () => {
+  const pressed: string[] = [];
+  const may = { ...act, start: () => pressed.push('start'), letGo: () => { pressed.push('let go'); } };
+  const why = 'Office-PC does not answer: it is off, asleep or offline, or Autark was not closed normally there.';
+  const failed = facts({ phoneApp: true, chatOpen: true, start: { busy: false, error: why } });
+  const line = connectionLine(failed, may);
+  assert.equal(line?.text, why, 'a phone\'s chat header would show one word of it');
+  assert.deepEqual(line?.actions?.map((action) => action.label), ['Start']);
+  line?.onDismiss?.();
+  assert.deepEqual(pressed, ['let go']);
+  assert.equal(headerAway(failed), `Office-PC not reachable · reconnecting by itself · as of ${time(AT)}`);
+  assert.equal(connectionLine({ ...failed, chatOpen: false }, may)?.onDismiss, undefined, 'elsewhere the line is the only place that says it');
+  assert.equal(connectionLine({ ...failed, start: { busy: true } }, may), null, 'pressed again: the header says "Starting…"');
+  assert.equal(connectionLine({ ...failed, status: 'open' }, may), null, 'the PC is back');
+});
+
+test('no Start where a start is not the answer', () => {
+  const none = (extra: Partial<ConnectionFacts>, why: string) => assert.equal(startOffered(facts({ start: { busy: false }, ...extra })), null, why);
+  none({ start: null }, 'a browser, an older phone app, an employee\'s PC');
+  none({ start: undefined }, 'nothing known');
+  none({ down: false }, 'within the grace');
+  none({ status: 'open' }, 'connected');
+  none({ desktop: true }, 'the desktop window ships with its engine');
+  none({ refused: 4404 }, 'the PC answered: it does not know this phone');
+  none({ outdated: 'Laptop' }, 'it runs, and is too old');
+  none({ floor: { side: 'pc', pc: 'Laptop' } as ConnectionFacts['floor'] }, 'the same, said by the phone app');
+  none({ limit: NOW + 1 }, 'the meeting server takes nothing today');
+  assert.deepEqual(startOffered(facts({ start: { busy: false }, limit: NOW - 1 })), { busy: false }, 'a limit that ended');
+  assert.deepEqual(connectionLine(facts({ start: { busy: false } }), act)?.actions, [], 'no way to press it: no button');
+});
+
+test('the PC the line speaks of: by the name the phone knows, else the one that answered last', () => {
+  const pc = (id: string, extra: Partial<Device> = {}): Device => ({ id, name: id, kind: 'pc', role: 'home', fingerprint: id, addresses: [], caps: {}, status: 'online', self: false, ...extra });
+  const list = [pc('Laptop', { self: true }), pc('Tower'), { ...pc('Tower'), id: 'phone', kind: 'phone' as const }];
+  assert.equal(awayPc(list, 'Tower')?.id, 'Tower');
+  assert.equal(awayPc(list, 'Renamed')?.id, 'Laptop');
+  assert.equal(awayPc(list, '')?.id, 'Laptop');
+  assert.deepEqual([awayPc(list, '')?.self, awayPc(list, '')?.status], [false, 'offline'], 'none is its own or online from here');
+  assert.equal(awayPc([pc('Tower')], ''), undefined);
+  assert.equal(awayPc(undefined, 'Tower'), undefined, 'no list kept');
 });
 
 test('an open chat: its header says the away state (awayText), nothing lies over the chat; it is gone once open', () => {

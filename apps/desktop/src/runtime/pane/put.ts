@@ -13,7 +13,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { personSpace, shareKey, type PanePc } from '../../shared/model/pane.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { homeElsewhere, links } from '../devices/sync/home.ts';
+import { homeElsewhere, isOwnPc, links } from '../devices/sync/home.ts';
 import { removeHere, showHere } from './place.ts';
 import { readSideTabs, sideTabsFile } from '../root/side-tabs.ts';
 import { callPc } from './relay.ts';
@@ -103,7 +103,7 @@ export function placeFor(s: PaneServices, person: string, pc: string | undefined
 
 /** Whether PC `pc` is this one or another of my own (a page that runs there is mine to share). */
 export function minePc(s: PaneServices, pc: string): boolean {
-  return pc === selfId(s) || links(s.db).some(({ record, link }) => record.id === pc && link.kind === 'ceo');
+  return pc === selfId(s) || isOwnPc(s.db, pc);
 }
 
 /** Puts `entry` on `pc` of `person` (default: see placeFor) and shows it there; where it went and its id there. */

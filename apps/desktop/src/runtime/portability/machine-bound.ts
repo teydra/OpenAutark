@@ -5,10 +5,12 @@
 // Owns: carrying the running PC's own rows into a freshly restored database (so a restore on the same PC keeps
 // working secrets and pairings and a restore on a new PC keeps the new PC's identity), and (16.11.2026) dropping them
 // where nothing was live before – a company imported into a new folder (portability/company.ts) makes its own at its
-// start, as a new PC does: each folder has a key of its own, so the backup's identity could not be read there.
+// start, as a new PC does: each folder has a key of its own, so the backup's identity could not be read there. A backup opened
+// beside its original (24.12.2026, portability/new-company.ts) also loses what would let it act as that one: detachCopy.
 // Never: decrypts anything or touches account homes.
 
 import type { DatabaseSync } from 'node:sqlite';
+import type { RestoreStatus } from '../../shared/model/restore.ts';
 
 /** kv rows with a ciphertext of the OS key (devices/identity.ts, pwa/vapid.ts), and the signature (security/full-autark.ts). */
 export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
@@ -23,7 +25,7 @@ export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
  * kv namespaces of this PC alone: the person's word for each of their PCs and what those offered (remote/plan-offers.ts), and
  * their Accepts here for devices of their own (remote/profile-pc.ts).
  */
-export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard', 'profile-pc', 'profile-phone'];
+export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard', 'plan-pc.told', 'profile-pc', 'profile-phone'];
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
 
@@ -110,6 +112,60 @@ export function forgetBound(restored: DatabaseSync): void {
     restored.exec('DELETE FROM devices WHERE self = 1');
     restored.exec('DELETE FROM push_subscriptions');
     restored.exec('COMMIT');
+  } catch (error) {
+    restored.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * kv namespaces that make a company this very one to others: its key and membership, its links to PCs, phones and shared
+ * folders with their transport state, and work that runs elsewhere under its name (cloud jobs, background commands, split
+ * worktrees). sync.own and sync.origin stay: they only say which rows are another company's.
+ */
+const LINK_NAMESPACES: readonly string[] = [
+  'company', 'company.employer', 'member-welcome', 'remote.invites', 'device', 'device-marks', 'pane.shares', 'calls', 'http',
+  'folders.link', 'folders.member', 'folders.note', 'folders.state', 'folders.again', 'move.note', 'move.handover',
+  'cloud.jobs', 'cloud.jobs.owed', 'cloud.machines', 'shell.background', 'split.command', 'split_worktrees',
+  'sync.browser', 'sync.feed', 'sync.files', 'sync.has', 'sync.home', 'sync.home.folder', 'sync.home.word', 'sync.home.told',
+  'sync.homes', 'sync.pos', 'sync.push', 'sync.vapid', 'sync.roster', 'sync.sent', 'sync.tabs',
+];
+/** Tables whose rows belong to the original's connections: its tokens, shared folders, CLI sessions and the paths it manages. */
+const LINK_TABLES: readonly string[] = ['tokens', 'push_subscriptions', 'folder_files', 'engine_sessions', 'managed_paths'];
+/** Columns that name a device; NULL = "this PC". */
+const DEVICE_REFERENCES: ReadonlyArray<readonly [table: string, column: string]> = [
+  ['agents', 'device_id'], ['accounts', 'device_id'], ['runs', 'device_id'], ['calendar_sources', 'pc_device_id'],
+];
+
+/**
+ * A backup opened as a company of its own while the original may still run (portability/new-company.ts): beside forgetBound
+ * it drops every secret value (they were encrypted for the original's folder; the entries stay, to be filled in again) and
+ * every link, so the copy never syncs into the original or answers for it. Linked devices stay as removed rows, because
+ * their numbers are part of row ids (numbers/) and must not be given out twice. An older backup may lack a table or column.
+ * Returns how much of that the person sets up again (the entries' count, never a value).
+ */
+export function detachCopy(restored: DatabaseSync, now: number): NonNullable<NonNullable<RestoreStatus['last']>['reentry']> {
+  const columns = (table: string) => new Set((restored.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map(({ name }) => name));
+  const count = (sql: string) => Number((restored.prepare(sql).get() as { n: number | null }).n ?? 0);
+  const homes = columns('agents').has('homes');
+  const reentry = {
+    accounts: 0, // the CLIs' sign-ins belong to the PC, a key is a secret
+    secrets: count('SELECT COUNT(*) AS n FROM secrets WHERE cipher IS NOT NULL'),
+    devices: count("SELECT COUNT(*) AS n FROM devices WHERE self = 0 AND status <> 'revoked'"),
+    homes: homes ? count('SELECT SUM(json_array_length(homes)) AS n FROM agents') : 0,
+  };
+  forgetBound(restored);
+  restored.exec('BEGIN IMMEDIATE');
+  try {
+    restored.exec('UPDATE secrets SET cipher = NULL');
+    const drop = restored.prepare('DELETE FROM kv WHERE ns = ?');
+    for (const ns of LINK_NAMESPACES) drop.run(ns);
+    for (const table of LINK_TABLES) if (columns(table).size) restored.exec(`DELETE FROM ${table}`);
+    for (const [table, column] of DEVICE_REFERENCES) if (columns(table).has(column)) restored.exec(`UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL`);
+    if (homes) restored.exec("UPDATE agents SET homes = '[]'");
+    restored.prepare("UPDATE devices SET status = 'revoked', addresses = '[]', revoked_at = COALESCE(revoked_at, ?)").run(now);
+    restored.exec('COMMIT');
+    return reentry;
   } catch (error) {
     restored.exec('ROLLBACK');
     throw error;

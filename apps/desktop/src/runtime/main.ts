@@ -43,8 +43,10 @@ import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
 import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
+import { startMyId, type MyIdStart } from './person/start.ts'; // 23.12.2026: the person's own My ID
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { startRouteAnswers } from './agents/route-ask.ts';
+import { afterFirstStart } from './agents/work-stop.ts';
 import { startContextAnswers } from './context/context-ask.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
@@ -70,6 +72,8 @@ export interface RuntimeOptions {
   personToken?: string;
   version: string;
   fakeEngine?: boolean;
+  /** Tests: My ID on, against their own server (person/start.ts). */
+  myId?: MyIdStart;
   port?: number;
   consoleLog?: boolean;
   /** Peer listener mode for this process (CLI `--peer lan|tailscale|self|off`; 'self' is no setting); default settings.devices.peer. */
@@ -105,12 +109,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       if (shell && shell.gitBash !== 'ok') log.info('bash on this PC', { kind: shell.kind, gitBash: shell.gitBash, distro: shell.distro });
     });
   }
-  // A restore staged by system.restore replaces the data now – before createCore opens the
-  // database; a v2 backup's skills go back into the workspace (MM8).
+  // A new company made from a backup gets its data now – before createCore opens the database; the
+  // backup's skills go into its workspace (MM8).
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // what a crash left of a browser login import
-  clearBodies(paths.temp, paths.data); // … and of Claude Code's request bodies, which can hold unmasked secrets
+  clearBodies(paths.temp, paths.data); // … and of Claude Code's and Codex's recorded requests, which can hold unmasked secrets
 
   let port = 0;
   const coreAt = Date.now(); // 20.12.2026: 'runtime ready' says where a slow start went (the database, the core, the reconciliation)
@@ -200,14 +204,14 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   writeRuntimeInfo(paths.data, port, options.launchToken);
 
   // ---- start the event-driven parts
-  core.scheduler.start();
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
-  watches.start();
+  const offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); // a company opened from a backup waits for its Start
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   core.accountMonitor.start(firstPulled(s, sync.core));
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
+  const myId = startMyId(s, { demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   core.catalog.start();
@@ -236,7 +240,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   });
 
   const powerOff = options.host.onPower((event) => afterPower(event, {
-    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(),
+    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(), myId,
   }));
 
   let closing: Promise<void> | undefined;
@@ -256,6 +260,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offDirects();
       offClaims?.();
       offPeerOpened();
+      myId.stop();
       sync.stop();
       offTones();
       offBackWake();
@@ -265,6 +270,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();
+      offHeld();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
@@ -273,6 +279,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   core.dispatcher.start();
+  core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
@@ -290,10 +297,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
  * the links and the plan readings. Suspend and lock change nothing here.
  */
 export function afterPower(event: PowerEvent, parts: {
-  scheduler: Pick<RuntimeServices['scheduler'], 'arm'>; mesh: Pick<Core['mesh'], 'reconnect'>; monitor: Pick<Core['accountMonitor'], 'resume'>; refreshPeer(): void;
+  scheduler: Pick<RuntimeServices['scheduler'], 'arm'>; mesh: Pick<Core['mesh'], 'reconnect'>; monitor: Pick<Core['accountMonitor'], 'resume'>; refreshPeer(): void; myId?: { wake(): void };
 }): void {
-  if (event === 'resume' || event === 'unlock') { parts.scheduler.arm(); parts.mesh.reconnect(); parts.refreshPeer(); parts.monitor.resume(); }
-  if (event === 'online') { parts.mesh.reconnect(); parts.monitor.resume(); }
+  if (event === 'resume' || event === 'unlock') { parts.scheduler.arm(); parts.mesh.reconnect(); parts.refreshPeer(); parts.monitor.resume(); parts.myId?.wake(); }
+  if (event === 'online') { parts.mesh.reconnect(); parts.monitor.resume(); parts.myId?.wake(); }
 }
 
 /** Local discovery for the CLI/tests (owner token, loopback port). 0600, inside the data dir. */

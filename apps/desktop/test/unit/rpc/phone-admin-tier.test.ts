@@ -2,6 +2,7 @@
 // voice.pullLocal) are open to the owner's phone on a secure transport (`secure`: its app tunnel, HTTPS or the tailnet)
 // and to nobody else – a plain LAN browser gets 'insecure', a person of the organisation gets 'scope'; the UI's note on
 // LAN says HTTPS (from session.info's `insecure`); the device events reach only a device on a secure transport.
+// 23.12.2026: two of them are every person's of the company, on a secure transport too: devices.list and devices.revoke.
 // Owns: these assertions only. Never: the DOM, the transport or the people service itself.
 
 import { test } from 'node:test';
@@ -17,6 +18,8 @@ import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-t
 
 const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId', 'remote.invite', 'remote.invites', 'remote.revokeInvite',
   'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'folders.list', 'folders.settle', 'folders.end', 'voice.pullLocal'] as const;
+/** What each person of the company may as well, over a secure transport. */
+const EVERYONE: readonly string[] = ['devices.list', 'devices.revoke'];
 const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted'] as const;
 
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
@@ -28,17 +31,15 @@ const table = createHandlerTable();
 test('the device administration methods: a secure transport, like accounts.*', () => {
   for (const method of ADMIN) {
     const rule = table.get(method)!.rule;
-    // A method with a CEO person variant: the method's HTTPS rule holds for a CEO too.
-    const ceoVariant = rule.person === 'ceo';
     assert.equal(rule.secure, true, method);
-    if (ceoVariant) {
-      assert.equal(scopeDenial(rule, { ...PERSON, role: 'ceo', secure: false } as ClientScope), 'insecure', `${method}: a CEO never over plain LAN http`);
-      assert.equal(scopeDenial(rule, { ...PERSON, role: 'ceo', secure: true } as ClientScope), undefined, `${method}: a CEO on HTTPS`);
+    for (const role of ['member', 'ceo']) {
+      const open = EVERYONE.includes(method);
+      assert.equal(scopeDenial(rule, { ...PERSON, role, secure: true } as ClientScope), open ? undefined : 'scope', `${method}: a ${role} on HTTPS`);
+      assert.equal(scopeDenial(rule, { ...PERSON, role, secure: false } as ClientScope), open ? 'insecure' : 'scope', `${method}: a ${role} never over plain LAN http`);
     }
     assert.ok(allowedScope(rule, { kind: 'owner' }), `${method}: the owner`);
     assert.ok(allowedScope(rule, PHONE), `${method}: my phone on its tunnel`);
     assert.equal(scopeDenial(rule, LAN), 'insecure', `${method}: never over plain LAN http`);
-    assert.equal(scopeDenial(rule, PERSON), 'scope', `${method}: never a person of the organisation`);
   }
   assert.equal(scopeDenial(table.get('pwa.enable')!.rule, PHONE), undefined, 'phone access itself: the owner\'s phone too (Einfach-Runde 2), over a secure transport');
   assert.equal(scopeDenial(table.get('pwa.enable')!.rule, LAN), 'insecure');

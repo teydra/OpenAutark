@@ -95,7 +95,7 @@ export function place(services: RuntimeServices, tool: ToolDef, args: Record<str
 
 function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): Placed {
   if (!tool.remote) return { input: args };
-  if (tool.onPhone) return placePhone(services, args, ctx);
+  if (tool.onPhone) return placePhone(services, args, ctx, tool.onPc);
   const { [DEVICE_ARG]: wanted, ...input } = args;
   return placeOnPc(services, wanted, input, ctx);
 }
@@ -105,8 +105,9 @@ type Home = Pick<ToolContext, 'deviceId'>;
 /**
  * A phone tool's call: the phone it names goes to the tool as `serial`, and the call runs on the PC that holds that phone.
  * A PC's number as `device`, or beside `serial`, picks the PC; `serial` alone stays on the agent's home PC – both as before.
+ * A tool with `onPc` refuses a PC's number in its own words.
  */
-export function placePhone(services: RuntimeServices, args: Record<string, unknown>, ctx: Home): Placed {
+export function placePhone(services: RuntimeServices, args: Record<string, unknown>, ctx: Home, onPc?: ToolDef['onPc']): Placed {
   const { [DEVICE_ARG]: device, serial, phone, ...input } = args;
   if (serial !== undefined && phone !== undefined) return { error: `Name the phone once, as ${DEVICE_ARG}.` };
   const beside = serial ?? phone;
@@ -119,8 +120,10 @@ export function placePhone(services: RuntimeServices, args: Record<string, unkno
     const holder = pc === undefined && serial === undefined ? holdingPc(services, String(named), homeOf(services, ctx)) : undefined;
     return holder ? placeAt(holder, withPhone, ctx) : placeOnPc(services, pc, withPhone, ctx);
   }
-  const listed = safe(() => services.devices.list())?.find((entry) => entry.n === n);
+  const devices = safe(() => services.devices.list());
+  const listed = devices?.find((entry) => entry.n === n);
   if (beside !== undefined && listed?.kind === 'pc') return { error: `${n} ${listed.name} is a PC, not a phone: phone.status lists the phones.` };
+  if (onPc && listed?.kind === 'pc' && listed.status !== 'revoked') return { error: onPc(listed, devices ?? []) };
   if (listed?.kind !== 'phone' || listed.status === 'revoked') return placeOnPc(services, n, input, ctx); // a PC's number, or why it names none
   const withPhone = { ...input, serial: listed.id };
   if (pc !== undefined) return placeOnPc(services, pc, withPhone, ctx);

@@ -16,6 +16,10 @@
 // last lines go to a file, and the window closes by itself when they hold what was wanted. Windows reads the console's own
 // buffer afterwards, macOS and Linux run it under `script`. Those lines hold what the person typed there too, as the
 // console showed it: whoever asks for them takes what it needs and deletes the file (cloud/claude/channel.ts).
+// A window nobody asked for just now (`quiet`: a further cloud machine that an agent starts, 6.1.12) stays minimised on
+// Windows, and comes to the front by itself, without taking the keyboard, when the program in it has not ended after a few
+// seconds or ended without what was wanted: then somebody has to look. Where Windows cannot be asked for that, and on macOS
+// and Linux, it opens in sight like any other.
 // Owns: building and starting the launch (a light supervisor lease that ends when the window
 // closes – on macOS and gnome-terminal when the launcher returns). Never: reads or keeps
 // a console without `keep`, logs the command or its environment, or builds a shell string from unquoted input.
@@ -40,6 +44,10 @@ export interface TerminalRequest {
   cwd?: string;
   /** Write the end of what the program showed to `file` once it ended (macOS and Linux: an empty one when the window was closed first); no wait for Enter when `done` (a pattern .NET and grep -E read alike) is in it. */
   keep?: { file: string; done: string };
+  /** Windows: stay minimised while the program needs nobody; it has this long (ms) until the window comes to the front. */
+  quiet?: number;
+  /** Called right before the window opens, with no wait in between; when it throws, none opens. */
+  before?: () => void;
 }
 
 export interface TerminalLaunch { command: string; args: string[]; env: NodeJS.ProcessEnv }
@@ -63,13 +71,39 @@ export const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`
 /** Rows of the console kept (TerminalRequest.keep): the program's last words, not its whole screen. */
 const KEPT_ROWS = 40;
 
+/** Windows' own calls for a quiet window. Loaded by the launcher first: only where that works is the window minimised. */
+const NATIVE = `Add-Type -Namespace Autark -Name Window -MemberDefinition '${[
+  '[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();',
+  '[DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr window, uint which);',
+  '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);',
+  '[DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint how);',
+  '[DllImport("user32.dll")] public static extern bool FlashWindow(System.IntPtr window, bool on);',
+].join(' ')}'`;
+/** Above the other windows, but not active: what the person types elsewhere must never answer a question here. The root owner is the window of Windows Terminal, where that draws the console. */
+const SHOW_SCRIPT = [
+  'function Show-Quiet {',
+  '  if (-not $env:WORKFORCE_TERMINAL_QUIET) { return }',
+  '  try {',
+  `    ${NATIVE}`,
+  '    $mine = [Autark.Window]::GetAncestor([Autark.Window]::GetConsoleWindow(), 3)',
+  '    [Autark.Window]::ShowWindow($mine, 4) | Out-Null', // SW_SHOWNOACTIVATE
+  '    foreach ($place in -1, -2) { [Autark.Window]::SetWindowPos($mine, [IntPtr]$place, 0, 0, 0, 0, 0x13) | Out-Null }', // topmost and back; no move, no size, not active
+  '    [Autark.Window]::FlashWindow($mine, $true) | Out-Null',
+  '  } catch { }',
+  '  $env:WORKFORCE_TERMINAL_QUIET = $null',
+  '}',
+];
+
 /** The visible window: runs the CLI with the command line from the environment, keeps its last lines when asked to, then waits for Enter. */
 const WINDOW_SCRIPT = [
+  ...SHOW_SCRIPT,
   '$Host.UI.RawUI.WindowTitle = $env:WORKFORCE_TERMINAL_TITLE',
   '$cli = New-Object Diagnostics.ProcessStartInfo $env:WORKFORCE_TERMINAL_EXE',
   '$cli.Arguments = $env:WORKFORCE_TERMINAL_ARGS',
   '$cli.UseShellExecute = $false', // same window, same console mode
-  '[Diagnostics.Process]::Start($cli).WaitForExit()',
+  '$run = [Diagnostics.Process]::Start($cli)',
+  'if ($env:WORKFORCE_TERMINAL_QUIET -and -not $run.WaitForExit([int]$env:WORKFORCE_TERMINAL_QUIET)) { Show-Quiet }',
+  '$run.WaitForExit()',
   'if ($env:WORKFORCE_TERMINAL_KEEP) {',
   '  $ui = $Host.UI.RawUI; $width = $ui.BufferSize.Width; $last = $ui.CursorPosition.Y',
   `  $cells = $ui.GetBufferContents((New-Object Management.Automation.Host.Rectangle 0, ([Math]::Max(0, $last - ${KEPT_ROWS})), ($width - 1), $last))`,
@@ -82,6 +116,7 @@ const WINDOW_SCRIPT = [
   '  Move-Item -LiteralPath "$env:WORKFORCE_TERMINAL_KEEP.tmp" -Destination $env:WORKFORCE_TERMINAL_KEEP -Force',
   '  if ($text -match $env:WORKFORCE_TERMINAL_DONE) { exit }',
   '}',
+  'Show-Quiet',
   "Write-Host ''",
   `Read-Host '${CLOSE_PROMPT}' | Out-Null`,
 ].join('\n');
@@ -93,7 +128,11 @@ const WINDOW_SCRIPT = [
  * browser closes.
  */
 const LAUNCH_SCRIPT = [
-  `$window = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile','-EncodedCommand','${encodePowerShell(WINDOW_SCRIPT)}' -WindowStyle Normal -PassThru`,
+  "$shell = Join-Path $PSHOME 'powershell.exe'",
+  `$call = '-NoProfile','-EncodedCommand','${encodePowerShell(WINDOW_SCRIPT)}'`, // once: a command line holds 32,767 characters
+  // 7: minimised and not active. Start-Process -WindowStyle Minimized gives the small window the keyboard (tried on 23.12.2026).
+  `if ($env:WORKFORCE_TERMINAL_QUIET) { try { ${NATIVE}; [void](New-Object -ComObject WScript.Shell).Run("""$shell"" $call", 7, $true); exit } catch { } }`,
+  '$window = Start-Process -FilePath $shell -ArgumentList $call -WindowStyle Normal -PassThru',
   '$window.WaitForExit()',
 ].join('\n');
 
@@ -119,7 +158,7 @@ export function terminalLaunch(platform: NodeJS.Platform, request: TerminalReque
     return {
       command: path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
       args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(LAUNCH_SCRIPT)],
-      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: argv.map(quoteArg).join(' '), WORKFORCE_TERMINAL_TITLE: request.title, ...(request.keep ? { WORKFORCE_TERMINAL_KEEP: request.keep.file, WORKFORCE_TERMINAL_DONE: request.keep.done } : {}) },
+      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: argv.map(quoteArg).join(' '), WORKFORCE_TERMINAL_TITLE: request.title, ...(request.keep ? { WORKFORCE_TERMINAL_KEEP: request.keep.file, WORKFORCE_TERMINAL_DONE: request.keep.done } : {}), ...(request.quiet ? { WORKFORCE_TERMINAL_QUIET: String(request.quiet) } : {}) },
     };
   }
   const program = ['env', ...Object.entries(request.extra).map(([key, value]) => `${key}=${value}`), request.exe.command, ...argv];
@@ -159,6 +198,7 @@ export async function openTerminal(deps: Pick<TerminalDeps, 'supervisor'> & Part
   const platform = deps.platform ?? process.platform;
   const access = deps.access ?? ((file: string) => fsp.access(file, fsConstants.X_OK));
   const terminal = platform === 'win32' || platform === 'darwin' ? undefined : await findTerminal(request.env, access);
+  request.before?.();
   const launch = terminalLaunch(platform, request, terminal);
   return deps.supervisor.spawn({ command: launch.command, args: launch.args, owner, kind: 'light', cwd: request.cwd, env: launch.env, stdio: ['ignore', 'ignore', 'ignore'] });
 }

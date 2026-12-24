@@ -23,7 +23,7 @@ test('the companies come from companies.list, only in the desktop window', () =>
   const lists = readFileSync(path.join(UI, 'settings', 'settings-lists.ts'), 'utf8');
   assert.match(lists, /companyList = liveList<'companies\.list', CompanyEntry>\(\{ method: 'companies\.list', params: \(\) => \(\{ facts: true \}\)/, '20.11.2026: with the facts of each company (Leave or Delete in its ⋯); Einfach-Runde 2: one list with Settings');
   assert.match(source, /companyList\.use\(platform === 'desktop'\)/, 'held while the bubble shows; the PWA and phones never ask');
-  assert.match(source, /onClick=\{\(\) => \{ if \(open\) \{ close\(\); return; \} loadCompanies\(\); setOpen\(true\); \}\}/, 'and again on each opening');
+  assert.match(source, /onClick=\{\(\) => \{ if \(open\) \{ close\(\); return; \} loadCompanies\(\); my\.begin\(\); setOpen\(true\); \}\}/, 'and again on each opening');
   assert.match(source, /const companies = companyList\.items;/, 'kept between openings: the menu opens at its full height');
 });
 
@@ -46,7 +46,7 @@ test('one section: the companies (the current one ticked), then Settings; B-078:
   assert.doesNotMatch(source.match(/<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*/)![0], /class=/, 'the app\'s standard menu look');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
   assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing\) : companyItems\(companies\.value, setActing\);/, 'only where the companies come from differs');
-  assert.match(source, /sections=\{\[\.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\), settingsSection\(\)\]\}/, 'no list (a test profile) and nothing on another device: no section; Settings stays last');
+  assert.match(source, /sections=\{\[\.\.\.\(my\.request \? \[\{ above: my\.request, items: \[\] \}\] : \[\]\), \.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\), \.\.\.my\.sections, settingsSection\(\)\]\}/, 'no list (a test profile) and nothing on another device: no section; Settings stays last; what My ID adds is there only while it is on (test/ui/my-id-menu.test.mjs)');
   assert.match(source, /items: \[\{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \}\]/);
   assert.doesNotMatch(source, /Forget this phone'/, 'B-084: Forget moved to Settings › Devices');
   assert.doesNotMatch(source, /forgetThisPhone/);

@@ -21,8 +21,10 @@ never 'hidden names and links are not' '_display_name=\(\.\|out\|link\)' "$list"
 # 328: create in it 8, rename 64, move 256. Delete would be 4, and Android offers "Cut" only with it.
 must 'a repository is offered neither for deleting nor for moving away' 'flags=328' "$(ask content query --uri "$at/document/work%2Ftrain")"
 must "the agent's file opens" '^from the agent$' "$(ask content read --uri "$at/document/work%2Ftrain%2Fnote.txt")"
-adb shell "echo 'from the person' | content write --uri $at/document/work%2Ftrain%2Fnote.txt"
-must 'and takes what the person writes' '^from the person$' "$(ask content read --uri "$at/document/work%2Ftrain%2Fnote.txt")"
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 28 ]; then
+  adb shell "echo 'from the person' | content write --uri $at/document/work%2Ftrain%2Fnote.txt"
+  must 'and takes what the person writes' '^from the person$' "$(ask content read --uri "$at/document/work%2Ftrain%2Fnote.txt")"
+else echo "    not tried: writing into it, which Android's own content command cannot do before Android 9"; fi
 for no in work%2Ftrain%2F.env work%2Ftrain%2Flink.txt work%2Ftrain%2Fout%2Fbeside.txt work%2F..%2Fbeside.txt ..%2Fbeside.txt; do
   got="$(ask content read --uri "$at/document/$no")"
   never "$no gives nothing" 'hidden-word' "$got"

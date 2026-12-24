@@ -35,7 +35,7 @@ const tool = (shell: ReturnType<typeof fakeShell>['shell']) => fileTools({ shell
 function context(wakes: WakeRequest[], data: string, extra: Partial<ToolContext> = {}) {
   return {
     agent: { id: 'ag_r18' }, runId: 'run_1', taskId: 'task_r18', mode: 'manager',
-    services: { paths: { workspace: process.cwd(), data }, secrets: { redact: (text: string) => text.replaceAll('hunter2', '[secret]') }, wakes: { wake: (request: WakeRequest) => wakes.push(request) } },
+    services: { paths: { workspace: process.cwd(), data }, secrets: { redact: (text: string) => text.replaceAll('hunter2', '[secret]'), unfinished: () => 0 }, wakes: { wake: (request: WakeRequest) => wakes.push(request) } },
     signal: new AbortController().signal, status: () => {}, ...extra,
   } as unknown as ToolContext;
 }

@@ -144,8 +144,9 @@ export function deviceRows(db: Db, options: { numbered?: boolean } = {}): Device
   return db.all<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices ${where} ORDER BY n`).map(device);
 }
 
+/** Of a phone paired again under its key the entry that counts: in use before one that left, then the one added last (as lists.ts current). */
 export function deviceRow(db: Db, where: 'id' | 'n' | 'public_key', value: string | number): DeviceRow | undefined {
-  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL, n DESC LIMIT 1`, [value]);
+  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL, added_at DESC, n DESC LIMIT 1`, [value]);
   return row ? device(row) : undefined;
 }
 
@@ -156,12 +157,15 @@ export function nextDeviceNumber(db: Db): number {
 
 /**
  * Gives the device row `id` its number when it has none, is not removed and is no employer's PC: the next free one, its
- * user, who accepted it and when. Returns its number (undefined: no such row, removed before it had one, an employer's).
+ * user, who accepted it and when – after every earlier row of its key, whatever the clock says: that is how the other PCs
+ * know a phone paired again (lists.ts). Returns its number (undefined: no such row, removed before it had one, an employer's).
  */
 export function numberDevice(db: Db, id: string, fields: { user: number; addedAt: number; addedBy?: number }): number | undefined {
-  db.run(`UPDATE devices SET n = (SELECT COALESCE(MAX(n), 0) + 1 FROM devices), user_n = ?, added_at = ?, added_by = ?
+  db.run(`UPDATE devices SET n = (SELECT COALESCE(MAX(n), 0) + 1 FROM devices), user_n = ?, added_by = ?,
+            added_at = MAX(?, COALESCE((SELECT MAX(MAX(COALESCE(earlier.added_at, 0), COALESCE(earlier.revoked_at, 0)) + 1) FROM devices earlier
+              WHERE earlier.public_key = devices.public_key AND earlier.id <> devices.id), 0))
           WHERE id = ? AND n IS NULL AND revoked_at IS NULL AND COALESCE(json_extract(allow, '$.joinedAs'), '') <> 'employee'`,
-  [fields.user, fields.addedAt, fields.addedBy ?? null, id]);
+  [fields.user, fields.addedBy ?? null, fields.addedAt, id]);
   return deviceRow(db, 'id', id)?.n;
 }
 

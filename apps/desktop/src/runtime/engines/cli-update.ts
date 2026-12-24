@@ -6,6 +6,9 @@
 // process runs it, else Autark puts its own current copy beside it (engines/cli-own.ts, accounts/programs.ts) and the next
 // sessions start from that one. A copy another app manages is never touched; when it is older than npm's latest, Autark's
 // own copy of that latest is used instead. ACP CLIs keep their own updaters, only while none of their processes runs.
+// 24.12.2026 (no Opus 5.6 on a PC whose Claude Code follows its "stable" channel): `claude update` ends well there and leaves
+// 2.1.352 while npm's latest is 2.1.358. An updater that ended well twice and is still behind gets an own copy beside it too;
+// the person's copy and its channel stay as they are.
 // Owns: the periodic plan-CLI update check and when the engines relist. Never: installs a missing CLI, touches another app's
 // copy or a CLI's sign-in.
 
@@ -60,15 +63,17 @@ export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unu
 
 /**
  * What one CLI's checks remember between them: the copy last started, what was last logged, the own install that failed
- * last, npm's leftovers beside the PC's copy as first seen (cli-own.ts pruneLeftovers: their own time says nothing).
+ * last, npm's leftovers beside the PC's copy as first seen (cli-own.ts pruneLeftovers: their own time says nothing), and the
+ * CLIs whose own updater ended well at the last look and still left them behind npm's latest.
  */
 export interface CliWatch {
   seen: Map<UpdatedCli, { path: string; version?: string }>;
   logged: Map<UpdatedCli, { key: string; at: number }>;
   ownFailed: Map<OwnCli, { version: string; at: number }>;
   leftovers: LeftoversSeen;
+  behind: Set<OwnCli>;
 }
-export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map(), leftovers: new Map() });
+export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map(), leftovers: new Map(), behind: new Set() });
 
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
 const VERSION_TIMEOUT_MS = 30_000;
@@ -247,8 +252,11 @@ async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, 
   const latest = await latestOf(cli, npm, deps, env);
   const data: Record<string, unknown> = { version: otherVersion ?? null, latest: latest ?? null };
   let outcome: CliUpdateOutcome = 'current';
-  /** Why the PC's copy does not do: inside an app, running (Codex), no updater or a failed one, or Autark's own copy is in use. */
-  let why: 'app' | 'busy' | 'failed' | 'own' | undefined = ownNow.length ? 'own' : undefined;
+  /**
+   * Why the PC's copy does not do: inside an app, running (Codex), no updater or a failed one, one that ends well and stays
+   * behind (Claude Code's stable channel), or Autark's own copy is in use.
+   */
+  let why: 'app' | 'busy' | 'failed' | 'behind' | 'own' | undefined = ownNow.length ? 'own' : undefined;
   let installed = otherVersion;
   const lock = <T>(work: () => Promise<T>) => (own ? withLock(own, cli, work) : work());
 
@@ -275,9 +283,17 @@ async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, 
         report(cli, 'failed', { code: ran.result?.code ?? null, timedOut: ran.result?.timedOut ?? false, version: otherVersion ?? null }, deps, watch);
         outcome = 'failed';
         why = 'failed';
-      } else installed = await versionOf(cli, other, deps, env);
+      } else {
+        installed = await versionOf(cli, other, deps, env);
+        // Not at the first look: right after a release the download behind the updater can come minutes later than npm's, and
+        // an own copy is a few hundred MB. A copy that names no version now says nothing about its channel.
+        if (latest && installed && older(installed, latest)) {
+          if (watch.behind.has(cli)) why ??= 'behind';
+          watch.behind.add(cli);
+        } else if (installed) watch.behind.delete(cli);
+      }
     }
-  }
+  } else if (other) watch.behind.delete(cli); // current: the next release gets its first look again
 
   // Autark's own copy, when the PC's does not do and is behind npm's latest; the finder takes the newest usable one.
   const best = [installed, ...ownNow.map((one) => one.version)].filter((one): one is string => Boolean(one)).sort((a, b) => compareVersions(b, a))[0];

@@ -13,22 +13,25 @@
 //  - Only the agent moves them there: phone.open with screen "main", or the key wake on a locked phone, whose lock screen it wants to see.
 //  - The person ended it from its notification: this run keeps off the phone.
 //  - Their switches (agents off, phone use off) are asked before each step here as before any other.
-//  - Autark's own app never runs there: its touch guard tells the AI's fingers from the person's on their own screen only, so an agent
-//    could answer its own request.
+//  - Only in Trust AI (Full Autark is that too). In Secure mode, or when the mode cannot be read, an agent has no second screen: on their own
+//    screen the person sees it and can stop it (owner, 23.12.2026). The mode is the company's whose agent works, asked again at every step.
+//  - Autark's own app runs there as any other. The display's name says whose agent it is (companySign): the app shows that company only.
 // Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
 
+import { createHash } from 'node:crypto';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { finite } from '../computer/geometry.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { AdbPhone } from './adb.ts';
-import { keycode } from './adb-args.ts';
-import type { PhoneApp, PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
 import type { PhoneAdbLink } from './drivers.ts';
 import { phoneLink } from './link.ts';
+import { OWN_APP } from './old-app.ts';
+import { openEntry, type EntryOpened } from './second-screen-entry.ts';
 import { helperFile, PhoneDisplay } from './second-screen-helper.ts';
+import { keyThere, PHONE_KEYS, point } from './second-screen-input.ts';
 import { parseDump, renderDump, screenOf } from './uiautomator.ts';
 
 /** Android 14: the first that can leave the person's screen on top and in focus (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the same
@@ -44,23 +47,19 @@ const SHOT_EDGE = 1600;
 const SHOT_EDGE_FAR = 1120;
 /** Ended screens whose reason nobody has read yet. */
 const KEPT = 100;
-/** Android's names of the app's two builds (tools.ts OWN_APP). */
-export const KEEP_OUT: readonly string[] = ['com.teydralab.autark.android', 'com.teydralab.autark.android.preview'];
-
-/** What a second screen takes, as Android's key numbers. Everything else (home, recents, volume, power, camera …) acts on the phone. */
-const KEY_CODES: Record<string, number> = {
-  KEYCODE_BACK: 4, KEYCODE_ENTER: 66, KEYCODE_DEL: 67, KEYCODE_FORWARD_DEL: 112, KEYCODE_TAB: 61, KEYCODE_ESCAPE: 111, KEYCODE_SPACE: 62,
-  KEYCODE_DPAD_UP: 19, KEYCODE_DPAD_DOWN: 20, KEYCODE_DPAD_LEFT: 21, KEYCODE_DPAD_RIGHT: 22, KEYCODE_DPAD_CENTER: 23,
-  KEYCODE_PAGE_UP: 92, KEYCODE_PAGE_DOWN: 93, KEYCODE_MOVE_HOME: 122, KEYCODE_MOVE_END: 123, KEYCODE_SEARCH: 84,
-};
 
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
-/** Keys for the phone itself: its light and its lock. */
-const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock']);
+const SECURE = 'In Secure mode an agent works only on the screen the person holds, where they see it and can stop it.';
+const SECURE_NOW = 'The second screen was closed: the company is in Secure mode now, and there an agent works only on the screen the person holds.';
+const OLD_APP = 'The Autark app on this phone needs its update first: from then on it runs on a second screen too.';
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
 const NO_ADB = 'A second screen needs ADB to this phone. The person switches on Full access in the settings of the Autark app on the phone, once; then it works from anywhere. This PC has no certain ADB link of its own to it either (USB or wireless debugging).';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
+
+/** What a second screen's name says of the company whose agent works there: a hash of its own of the company key's public half. The Autark app
+ *  knows its companies by it (Companies.java bySign; second-screen.test.ts and CompaniesTest.java hold the same example). */
+export const companySign = (pub: string): string => createHash('sha256').update(`autark-second-screen|${pub}`).digest('hex').slice(0, 16);
 
 type Phones = PhoneDriver & { adbLink?(serial?: string, open?: boolean): Promise<PhoneAdbLink> };
 type Over = { reason: string; dismissed: boolean; job?: string };
@@ -83,11 +82,15 @@ interface Seat {
 
 export interface SecondScreenDeps<P extends Phones> {
   phones: P;
-  adb: Pick<AdbPhone, 'startDisplay'>;
+  adb: Pick<AdbPhone, 'startDisplay' | 'startEntry'>;
   /** The helper's file, outside the app archive: adb reads it. */
   jar: string;
   log: Logger;
   bus: Pick<Bus, 'on'>;
+  /** The company of these agents is in Trust AI. False in Secure mode and when the mode cannot be read. */
+  trust(): boolean;
+  /** Its companySign; undefined while its key is not read yet: Autark's own app stays on the person's screen then. */
+  sign(): string | undefined;
   timers?: Timers;
   now?: () => number;
 }
@@ -156,6 +159,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     const seat = await find(serial, step);
     if (!seat) return { serial };
     if (seat.opening) await seat.opening.catch(() => undefined); // called beside its phone.open: this step belongs on the screen that is coming
+    if (seat.display && !deps.trust()) end(seat, SECURE_NOW);
     // The person's switches, asked again now. This throws where any step on that phone would be refused.
     if (!seat.over && !seat.main) {
       const link = await linkOf(nameOf(seat));
@@ -207,9 +211,9 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     }, {
       // The phone shows the person who works there and lets them end it, as the bubble does on their own screen (Android's texts are English).
       notice: { title: `${step?.by ?? 'An agent'} works on a second screen`, text: 'Your own screen stays yours. Tap here to end it.', channel: 'Second screen' },
-      keepOut: KEEP_OUT,
+      sign: deps.sign(),
     });
-    if (stopped || !display.open) { display.close(); throw new WorkforceError('unavailable', 'The second screen ended right after its start.'); }
+    if (stopped || !display.open || !deps.trust()) { display.close(); throw new WorkforceError('unavailable', 'The second screen ended right after its start.'); }
     seat.display = display;
     seat.over = undefined;
     seat.main = false;
@@ -237,6 +241,10 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       else if (known && !known.opening) drop(known);
       return why === undefined ? opened : { ...(typeof opened === 'string' ? { opened } : opened), screen: 'main', why };
     };
+    if (!deps.trust()) {
+      if (known?.display) end(known, SECURE_NOW);
+      return onMain(asked === 'main' ? undefined : SECURE);
+    }
     if (asked === 'main') return onMain();
     // The phone has one microphone and one speaker: a call is never made behind the person's back.
     if (what.url !== undefined && /^\s*tel:/i.test(what.url)) return onMain('A call belongs on the screen the person holds.');
@@ -249,8 +257,15 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     const no = refused.get(adb);
     if (no && now() < no.until) return onMain(no.why);
 
-    let item: { url: string } | { package: string };
-    if (what.url !== undefined) item = { url: phoneLink(what.url) };
+    let item: { url: string } | { package: string } | { entry: PhoneEntry };
+    if (what.shortcut) {
+      const entry = what.shortcut;
+      if (entry.kind === 'place' && entry.place !== 'home') return onMain('Notifications and quick settings belong to the phone\'s own screen.');
+      const own = (entry.kind === 'app' || entry.kind === 'shortcut') && OWN_APP.test(entry.package);
+      if (own && entry.kind === 'shortcut') return onMain('Autark\'s own shortcuts open on the person\'s screen only.');
+      // By its package: the helper then sees whether that app is new enough to run there. A start over ADB would go past that look.
+      item = own && entry.kind === 'app' ? { package: entry.package } : { entry };
+    } else if (what.url !== undefined) item = { url: phoneLink(what.url) };
     else {
       const pkg = what.package?.trim() || (what.app?.trim() ? await packageOf(to, what.app.trim(), step) : undefined);
       if (pkg === undefined && what.app?.trim()) {
@@ -261,7 +276,6 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
         return onMain(`The phone did not say which package "${what.app.trim()}" is; opened by its package (phone.apps lists them) it runs on a second screen.`);
       }
       if (!pkg) return phones.open(to, what, step); // nothing named: the driver says what is missing
-      if (KEEP_OUT.includes(pkg)) return onMain('Autark\'s own app runs on the person\'s screen only.');
       item = { package: pkg };
     }
 
@@ -275,6 +289,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       } catch (error) {
         if (!seat.over && !seat.display) drop(seat);
         if (step.signal?.aborted || stopped) throw error;
+        if (!deps.trust()) return onMain(SECURE); // switched while it started: nothing of the phone's doing, so it rests for nothing
         const { unsupported, sdk } = (error instanceof WorkforceError && error.details as { unsupported?: boolean; sdk?: number } | undefined) || {};
         const why = unsupported ? (error as Error).message : `The second screen did not start (${error instanceof Error ? error.message : 'no reason given'}).`;
         // Its Android stays too old; everything else may be different in a while.
@@ -284,14 +299,23 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     }
     /** Nothing of this open is on the second screen: one that was made for it goes again. */
     const undo = () => { if (fresh && seat.display) end(seat); };
-    let told: { opened?: string; busy?: string; elsewhere?: string; nothing?: string };
+    let told: EntryOpened & { busy?: string; update?: string };
     try {
-      told = await use(seat, 'act', (display) => display.call('open', item, { signal: step.signal }));
+      told = await use(seat, 'act', (display) => ('entry' in item
+        ? openEntry(item.entry, { display, start: (...args) => deps.adb.startEntry(...args), adb: seat.adb, state: () => phones.state(to, step, true), timers, step })
+        : display.call('open', item, { signal: step.signal })));
     } catch (error) { undo(); throw error; }
+    if (told.refused) {
+      undo();
+      // An agent's own home screen is no reason to send the person to theirs.
+      if (what.shortcut?.kind === 'place') throw new WorkforceError('unavailable', `${told.refused} phone.open with screen "main" shows the person's own.`);
+      return onMain(told.refused);
+    }
     if (told.busy) {
       undo();
       throw new WorkforceError('conflict', `${told.busy} is open in front of the person right now and has only one window, so it stays with them. I wait until they are done with it, or open it on their screen with screen "main" when they agree.`);
     }
+    if (told.update) { undo(); return onMain(OLD_APP); }
     if (told.elsewhere) {
       seat.main = true;
       undo();
@@ -302,24 +326,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       throw new WorkforceError('unavailable', `${told.nothing ?? 'The app'} opened no window on the second screen. phone.open with screen "main" opens it in front of the person.`);
     }
     seat.main = false;
-    return { opened: told.opened, screen: 'second' };
-  }
-
-  /** Whole pixels inside the second screen. */
-  function point(display: PhoneDisplay, x: number, y: number): [number, number] {
-    const at: [number, number] = [Math.round(finite(x, 'x')), Math.round(finite(y, 'y'))];
-    if (at[0] < 0 || at[1] < 0 || at[0] >= display.width || at[1] >= display.height) {
-      throw new WorkforceError('bad_request', `(${at[0]}, ${at[1]}) is outside the second screen (${display.width}×${display.height}). Use coordinates from phone.ui_tree.`);
-    }
-    return at;
-  }
-
-  function code(name: string): { name: string; code: number } {
-    const key = keycode(name);
-    const plain = /^KEYCODE_([A-Z0-9])$/.exec(key)?.[1];
-    const number = plain === undefined ? KEY_CODES[key] : /\d/.test(plain) ? 7 + Number(plain) : 29 + plain.charCodeAt(0) - 65;
-    if (number === undefined) throw new WorkforceError('bad_request', `The key "${name}" acts on the person's own screen, not on the second one, and was not pressed. There: back, enter, delete, tab, arrows and the like; phone.open opens another app.`);
-    return { name: key, code: number };
+    return { opened: told.opened, ...(told.front ? { front: told.front } : {}), ...(told.stateUnknown ? { stateUnknown: true } : {}), screen: 'second' };
   }
 
   const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
@@ -395,7 +402,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       }
       const { seat, serial: to } = await turn(serial, step, 'act');
       if (!seat) return phones.key(to, name, step);
-      const key = code(name);
+      const key = keyThere(name);
       await use(seat, 'act', (display) => display.call('key', { code: key.code }, { signal: step?.signal }));
       return key.name;
     },
@@ -409,12 +416,18 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     if (run?.status !== 'failed' && run?.status !== 'interrupted') return;
     for (const seat of seats) if (seat.job === run.id && seat.display) end(seat, 'The second screen was closed when my last turn was stopped.');
   });
+  // Switched to Secure mode: closed at once, not at the next step.
+  const offMode = deps.bus.on('settings.updated', () => {
+    if (!seats.some((seat) => seat.display) || deps.trust()) return;
+    for (const seat of [...seats]) if (seat.display) end(seat, SECURE_NOW);
+  });
 
   return {
     phone: { ...phones, ...layer },
     stop() {
       stopped = true;
       off();
+      offMode();
       for (const seat of [...seats]) end(seat);
     },
   };

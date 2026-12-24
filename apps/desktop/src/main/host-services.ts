@@ -119,12 +119,16 @@ function text(value: unknown, name: string, max: number): string {
   return value.slice(0, max);
 }
 
-/** Where a notification click leads: explicit ids, else the tag (task id or chat id). */
+/** The tag of the one notice that a new device asks to join My ID; it carries no id and no name. */
+const MY_ID_TAG = 'my-id';
+
+/** Where a notification click leads: explicit ids, else the tag (task id or chat id, or the request in the profile menu). */
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
   if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
   if (!request.conversationId && !request.taskId) {
+    if (args.tag === MY_ID_TAG) return { view: 'my-id' };
     if (isId(args.tag, 'task')) request.taskId = args.tag;
     else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // a bare stamp stays a chat id: a task's room opened as a chat opens its task (ui/lib/router.ts roomOpensTask)
   }

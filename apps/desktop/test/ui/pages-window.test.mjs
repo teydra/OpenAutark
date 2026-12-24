@@ -190,6 +190,34 @@ await wf.ready; line.textContent = 'tock ' + (await wf.rpc('system.info')).versi
   await page.waitForFunction((host) => document.querySelector('.browser-address-form .browser-address-view')?.title.includes(host), new URL(api).host, { timeout: 15_000 });
   await shot('04d-wf-open');
 
+  // ---- a page's button leads to a chat or a task in the main window, out of full view too; what is not there says so
+  const [first] = await rpc.call('agents.list');
+  const talk = await rpc.call('chats.create', { title: 'Where I answer', agentIds: [first.id] });
+  await strip().locator('.browser-strip-tab', { hasText: 'example' }).click();
+  await frame().locator('#list li').first().waitFor();
+  const press = (call, id) => frame().locator('body').evaluate(async (_body, [name, value]) => {
+    try { await wf[name](value); return 'opened'; } catch (error) { return error.message; }
+  }, [call, id]);
+  const address = () => page.evaluate(() => location.hash);
+  assert.equal(await press('openChat', talk.id), 'opened');
+  assert.equal(await address(), `#/chat/${talk.id}`);
+  await page.locator('.main-slot', { hasText: 'Where I answer' }).waitFor();
+  await shot('04c2-page-opens-chat');
+  await page.locator('.app-frame.with-pane').waitFor(); // the page stays open beside it
+  await page.locator('.global-pane').getByRole('button', { name: 'Browser menu' }).click();
+  await page.getByRole('menuitem', { name: 'Full view' }).click();
+  await page.locator('.app-frame.pane-full').waitFor();
+  assert.match(await press('openChat', 'ch_nothing'), /There is no chat ch_nothing/);
+  await page.locator('.app-frame.pane-full').waitFor(); // nothing to show, nothing moves
+  assert.equal(await press('openTask', copy.id), 'opened');
+  await page.waitForFunction(() => !document.querySelector('.app-frame.pane-full'));
+  assert.equal(await address(), `#/tasks/${copy.id}`);
+  assert.match(await press('openTask', '9.9.99999'), /There is no task 9\.9\.99999/);
+  assert.match(await press('open', '#/nowhere'), /no address in Autark/);
+  assert.match(await press('open', '#/calls/ch_nothing'), /There is no chat ch_nothing/);
+  assert.match(await press('openTask', 'abc'), /abc is no task id/);
+  assert.equal(await address(), `#/tasks/${copy.id}`, 'a refused address leaves the window where it was');
+
   // ---- a right click on its row opens the file in a file tab
   await newTab();
   await row('board').click({ button: 'right' });

@@ -25,6 +25,8 @@ export interface ClaudeScript {
   /** Runde "Halb": the CLI version a turn's system/init names (default none) and what `claude --help` prints (default: no --autocompact). */
   version?: string;
   help?: string;
+  /** The next `claude --help` never answers ('hangs') or prints its text and ends with code 1 ('breaks'). */
+  firstHelp?: 'hangs' | 'breaks';
 }
 
 /** Only the probe runs in safe mode (helper turns also pass --no-session-persistence, X08). */
@@ -52,6 +54,12 @@ export function claudeCli(script: ClaudeScript = {}) {
           response: payload && payload !== 'error' ? { subtype: 'success', request_id: message.request_id, response: payload } : { subtype: 'error', request_id: message.request_id, error: 'Unsupported request' },
         });
       };
+      return;
+    }
+    if (kind === 'help' && script.firstHelp) {
+      const how = script.firstHelp;
+      delete script.firstHelp;
+      if (how === 'breaks') setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(1)); });
       return;
     }
     if (kind === 'help') { setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(0)); }); return; }
@@ -85,7 +93,7 @@ export const claudeAccount = (patch: Record<string, unknown> = {}) => {
 };
 
 /** Engine over the scripted CLI with in-memory files; `clock` drives the probe throttle. */
-export function claudeSetup(script: ClaudeScript = {}, options: { installed?: boolean; security?: ConstructorParameters<typeof ClaudeEngine>[0]['security']; lifecycle?: ConstructorParameters<typeof ClaudeEngine>[0]['lifecycle']; onPhone?: boolean; lateLineMs?: number } = {}) {
+export function claudeSetup(script: ClaudeScript = {}, options: { installed?: boolean; security?: ConstructorParameters<typeof ClaudeEngine>[0]['security']; lifecycle?: ConstructorParameters<typeof ClaudeEngine>[0]['lifecycle']; onPhone?: boolean; lateLineMs?: number; tries?: ConstructorParameters<typeof ClaudeEngine>[0]['tries']; managed?: ConstructorParameters<typeof ClaudeEngine>[0]['managed'] } = {}) {
   const cli = claudeCli(script);
   const memory = memoryFiles();
   const clock = { now: 1_800_000_000_000 };
@@ -96,7 +104,7 @@ export function claudeSetup(script: ClaudeScript = {}, options: { installed?: bo
     uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     ...(options.security ? { security: options.security } : {}), // Sicher-Runde 19.11.2026
     ...(options.onPhone ? { onPhone: true } : {}), // 2.1.101
-    lateLineMs: options.lateLineMs,
+    lateLineMs: options.lateLineMs, tries: options.tries, managed: options.managed,
   });
   return { engine, cli, clock, ...memory };
 }

@@ -12,7 +12,7 @@ test('while two PCs disagree whose they are, only what every link or an old PC r
   add('tools.call');
   add('feed.pull', EVERY_LINK);
   add('device.bye', ['ceo', 'employer'], { floor: true });
-  const call = async (name: string) => methods.resolve(name, 'ceo', false, () => new Error('too old'))!({}, 'dev_other', new AbortController().signal);
+  const call = async (name: string) => methods.resolve(name, () => 'ceo', false, () => new Error('too old'))!({}, 'dev_other', new AbortController().signal);
 
   let agreed = false;
   methods.agree = async (from) => { assert.equal(from, 'dev_other'); if (!agreed) throw new Error('not agreed'); };

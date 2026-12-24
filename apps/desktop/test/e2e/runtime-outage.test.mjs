@@ -40,7 +40,13 @@ test('an outage pauses a task without blocking it; the end of the outage resumes
   const resumed = await client.waitFor('run.upserted', (run) => run.taskId === task.id && run.status === 'done' && (run.startedAt ?? 0) >= enabledAt, 50_000);
   assert.ok(Date.now() - enabledAt < 50_000, 'handed back by the event, not by a timer');
   assert.equal(resumed.agentId, manager.id);
-  assert.equal((await client.call('tasks.get', { id: task.id })).status, 'open');
-  // The fake engine only echoes, so the task would keep continuing (paced); stop it here.
+  // Read from the frames up to the end of the resumed turn, not from the task as it stands now: the fake engine only
+  // echoes, so the done check reminds the agent at once and the brake pauses the task after three such turns
+  // (tasks/ownership.ts, 16.12.2026).
+  const until = client.events.findIndex((frame) => frame.data === resumed);
+  const states = client.events.slice(0, until).filter((frame) => frame.event === 'task.upserted' && frame.data.id === task.id).map((frame) => frame.data.status);
+  assert.ok(until > 0 && states.length > 0, 'the task was seen before the resumed turn ended');
+  assert.deepEqual(states.filter((status) => status !== 'open'), [], 'not paused or blocked from its start to the end of the resumed turn');
+  // It would be reminded on; stop it here.
   await client.call('tasks.finish', { id: task.id, status: 'dropped' });
 });

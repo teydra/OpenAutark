@@ -25,7 +25,7 @@ async function start(state: PhonePcState): Promise<void> {
 }
 
 /** `allowed`: the switch above it. While that is off this row is only here to remove what is on the phone. */
-export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
+export function PhonePcRow(props: { allowed: boolean }) {
   const state = usePhonePc();
   const inline = useInline();
   const listed = deviceList.use();
@@ -35,7 +35,7 @@ export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
   const known = can('devices.list') && deviceList.loaded.value && rpc.status.value === 'open' ? listed : undefined;
   const gone = !own && removedElsewhere(state, known);
   const entry = phonePcDevice(state, known ?? []);
-  const revokes = props.ceo && can('devices.revoke');
+  const revokes = can('devices.revoke');
   const joins = state.joined || can('remote.invite');
   const usable = allowed && state.available && state.here && !gone && joins && state.phase !== 'removing';
 
@@ -45,7 +45,7 @@ export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
     inline.ask({ ...phonePcQuestion(state), yes: 'Turn on', calm: true, run: () => start(state) });
   };
   const remove = () => inline.ask({
-    // running, it says goodbye to the company itself; otherwise only a CEO's device can take it off the list
+    // running, it says goodbye to the company itself; otherwise this page takes it off the list, where it may
     ...phonePcGoodbye(Boolean(entry) && state.phase !== 'on' && !revokes), yes: 'Remove',
     run: async () => {
       // the phone's side goes whether or not the company can be told now: its keys are what must not stay

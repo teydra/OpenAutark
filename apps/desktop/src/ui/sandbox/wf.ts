@@ -195,9 +195,24 @@ const wf = {
     await callTool(APP_TOOLS.listen, { event });
     return off;
   },
-  /** Opens a link through the host: in a view of <data>/pages a tab of the pane, in a chat's mini-tool after the person said Open. */
-  open(url: string): Promise<unknown> {
-    return request('ui/open-link', { url });
+  /**
+   * Opens a link through the host: in a view of <data>/pages a tab of the pane, in a chat's mini-tool after the person said Open.
+   * A view also opens the app's own addresses ('#/chat/<id>', '#/tasks/<id>') in the main window. Rejects with the host's reason;
+   * a person who said no in a chat gives none, and that resolves.
+   */
+  async open(url: string): Promise<unknown> {
+    const result = (await request('ui/open-link', { url })) as { isError?: boolean; content?: Array<{ text?: string }> } | undefined;
+    const reason = result?.isError ? result.content?.[0]?.text : undefined;
+    if (reason) throw new Error(reason);
+    return result;
+  },
+  /** A view in <data>/pages: shows this chat in the main window. */
+  openChat(id: string): Promise<unknown> {
+    return wf.open(`#/chat/${encodeURIComponent(id)}`);
+  },
+  /** A view in <data>/pages: shows this task in the main window. */
+  openTask(id: string): Promise<unknown> {
+    return wf.open(`#/tasks/${encodeURIComponent(id)}`);
   },
   /** Post a user-turn text into the chat, labelled "via mini-app". */
   prompt(text: string): Promise<unknown> {

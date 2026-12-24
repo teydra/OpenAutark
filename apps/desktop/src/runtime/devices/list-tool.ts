@@ -11,7 +11,7 @@
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
-import { CLOUD_TEXT, whyText } from '../../shared/text/cloud-text.ts';
+import { CLOUD_TEXT, planOffText, whyText } from '../../shared/text/cloud-text.ts';
 import '../contracts/cloud.ts';
 import { json, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
@@ -113,7 +113,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       }));
       // 2.1.107: no device and no number – listed apart, so that no tool's `device` is pointed at it
       const cloud = ctx.services.cloud;
-      const machines = (cloud?.machines.views(cloud.jobs.open()) ?? []).map((machine) => ({ name: machine.name, state: machine.state, ...(machine.why ? { why: whyText(machine) } : {}), ...(machine.jobs.length ? { jobs: machine.jobs.map((job) => job.name) } : {}) }));
+      const machines = (cloud?.jobs.line.views(cloud.jobs.open()) ?? []).map((machine) => ({ name: machine.name, state: machine.state, ...(machine.why ? { why: whyText(machine) } : machine.off === undefined ? {} : { why: planOffText() }), ...(machine.jobs.length ? { jobs: machine.jobs.map((job) => job.name) } : {}) }));
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
         ...(link ? { ...link.remote.ids(), ...meetingOf(link), ...invitesOf(link) } : {}),

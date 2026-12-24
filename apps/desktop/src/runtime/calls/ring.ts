@@ -26,7 +26,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
 import { ownerSubs, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
-import { isSeat, links } from '../devices/sync/home.ts';
+import { NO_CALLS_HERE, removedHere, whileHere } from '../devices/removed-here.ts';
+import { isSeat, links, ownPc } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
@@ -102,9 +103,10 @@ export class Rings {
 
   private get s(): RuntimeServices { return this.deps.services(); }
 
-  /** Rings the person in a chat: the row born ringing, one push to each of their phones. */
+  /** Rings the person in a chat: the row born ringing, one push to each of their phones. Refused (forbidden) on a device that was removed from the company. */
   async ring(request: RingRequest): Promise<Rung> {
     const s = this.s;
+    if (removedHere(s.db)) throw new WorkforceError('forbidden', NO_CALLS_HERE, { details: { conversationId: request.conversationId } });
     const now = s.clock.now();
     const id = syncedId(s.db, 'call', now, request.agentId); // 3.1.91: a stamp, like the chat's
     const name = this.nameOf(request.agentId);
@@ -128,7 +130,9 @@ export class Rings {
     if (chosen) this.alerts.set(id, chosen);
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
     keepOpenRow(this.s, row.id, true); // a stop while it rings: the next start ends it (missed)
-    const all = await ownerSubs(s).catch(() => [] as HeldSub[]);
+    const here = whileHere(s.db);
+    const subs = await ownerSubs(s).catch(() => [] as HeldSub[]);
+    const all = here.aborted ? [] : subs; // removed meanwhile: endHere ended the ring, no phone is pushed after it
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
     const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
@@ -136,9 +140,9 @@ export class Rings {
     for (const alert of ['sound', 'display'] as const) {
       const group = phones.filter((sub) => loudness(sub) === alert);
       const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
-      void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
+      void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch, signal: here }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
-    const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
+    const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer }) => ownPc(s.db, peer) && s.devices.online(peer.id)).length, 0);
     return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };
   }
 
@@ -252,6 +256,19 @@ export class Rings {
     return out;
   }
 
+  /** This PC was removed from its company (end-here.ts): nothing rings here any more and no queued ring begins. Its own ring ends as missed; another PC's goes on there. */
+  endHere(): void {
+    const now = this.s.clock.now(), pc = thisPc(this.s);
+    this.waiting = [];
+    for (const [callId, entry] of [...this.entries]) {
+      if (callState(entry.record, now) !== 'ringing') continue;
+      if (entry.record.pc === pc) { quiet(() => writeCallRow(this.s, entry.rowId, (record) => (callState(record, now) === 'ringing' ? { ...record, endedAt: now } : record)), undefined); continue; }
+      this.unlist(callId);
+      this.silence(entry.conversationId, entry.record); // not ended(): its real end, heard once this PC is in a company again, still counts
+    }
+    this.emit();
+  }
+
   stop(): void {
     for (const off of this.off.splice(0)) off();
     for (const entry of this.entries.values()) if (entry.timer !== undefined) this.deps.timers.clear(entry.timer);
@@ -277,6 +294,11 @@ export class Rings {
       writeCallRow(s, message.id, (current) => (callState(current, now) === 'missed' && current.endedAt === undefined ? { ...current, endedAt: current.ring?.until ?? now } : current));
       return; // the written end comes back here through the bus
     }
+    if (state === 'ringing' && record.pc !== pc && removedHere(s.db)) { // another PC's ring: a removed PC does not list it, nor after a restart
+      this.unlist(record.id);
+      this.emit();
+      return;
+    }
     if (state === 'ringing' || state === 'running') {
       const entry: Entry = { rowId: message.id, conversationId: message.conversationId, record, timer: before?.timer };
       this.entries.set(record.id, entry);
@@ -291,10 +313,7 @@ export class Rings {
       }
       if (state === 'running' && entry.timer !== undefined) { this.deps.timers.clear(entry.timer); entry.timer = undefined; }
       if (state === 'running' && before?.record.ring && before.record.ring.answeredAt === undefined && record.pc !== pc) keepOpenRow(this.s, message.id, false); // another PC took the ring
-    } else if (before) {
-      if (before.timer !== undefined) this.deps.timers.clear(before.timer);
-      this.entries.delete(record.id);
-    }
+    } else this.unlist(record.id);
     if (record.ring && state !== 'ringing') this.ended(message, record, state, pc, now);
     this.emit();
   }
@@ -309,21 +328,34 @@ export class Rings {
     this.emit();
   }
 
+  /** A call leaves the list with its timer. */
+  private unlist(callId: string): void {
+    const entry = this.entries.get(callId);
+    if (entry?.timer !== undefined) this.deps.timers.clear(entry.timer);
+    this.entries.delete(callId);
+  }
+
+  /** Every device hears that the ring is over: the app phone's notice stops. 0 is past on every clock: a phone whose clock is behind stops too. */
+  private silence(conversationId: string, record: CallRecord): void {
+    const ring = record.ring!;
+    quiet(() => this.s.bus.emit('notify', { kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false, call: { id: record.id, until: 0 } }), undefined);
+  }
+
   /** Once per ring: every device hears that the ring is over (the app phone's notice); on the PC holding the row the phones' ring notices close and a decline or a missed ring wakes the agent. */
-  private ended(message: Message, record: CallRecord, state: string, pc: string | undefined, now: number): void {
+  private ended(message: Pick<Message, 'conversationId'>, record: CallRecord, state: string, pc: string | undefined, now: number): void {
     const ring = record.ring!;
     const at = ring.answeredAt ?? ring.declined?.at ?? record.endedAt ?? ring.until;
     if (this.done.includes(record.id) || now - at > FRESH_MS) return;
     this.done = [...this.done, record.id].slice(-100);
     const s = this.s;
-    quiet(() => s.bus.emit('notify', { kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId: message.conversationId, toast: false, call: { id: record.id, until: 0 } }), undefined); // 0 is past on every clock: a phone whose clock is behind stops too
+    this.silence(message.conversationId, record);
     if (record.pc !== pc) return; // the rest is the holding PC's: the web-push notices and the agent's wake
     const { url } = pushTarget({ kind: 'important', conversationId: message.conversationId });
     void clearNotice(s, `call:${record.id}`, this.deps.fetch, { id: record.id, title: `${this.nameOf(ring.by)} calls`, body: ring.why, url })
       .catch((error: unknown) => s.log.debug('ring notices not cleared', { error: String(error) }));
     this.alerts.delete(record.id);
     for (const retry of this.waiting.splice(0)) queueMicrotask(() => { void Promise.resolve().then(retry).catch((error: unknown) => s.log.warn('queued ring failed', { error: String(error) })); }); // RingPolicy decides again: ring, or knock when they picked up
-    if (state === 'running' || state === 'ended') return; // answered
+    if (state === 'running' || state === 'ended' || removedHere(s.db)) return; // answered, or no agent works here any more
     const about = ring.why.replace(/"/g, "'");
     const note = state === 'declined' ? declinedNote(about, ring.declined?.name) : missedNote(about);
     // the one who rang and every agent that joined hear the same end

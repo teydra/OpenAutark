@@ -155,7 +155,7 @@ test('phone app: a file that cannot be played or loaded says why and how to get 
 
   await page.getByRole('button', { name: /^broken\.mp4/ }).first().tap({ timeout: 5_000 });
   const note = page.locator('.b-media-note');
-  await note.waitFor({ timeout: 60_000 });
+  await note.filter({ hasText: /can't be played here/ }).waitFor({ timeout: 60_000 }); // first it says "Loading video…"
   assert.match(await note.innerText(), /can't be played here.*Save it to your phone/s);
   await page.getByRole('button', { name: 'Save to phone' }).waitFor({ timeout: 5_000 });
   await shot('4-cant-play');

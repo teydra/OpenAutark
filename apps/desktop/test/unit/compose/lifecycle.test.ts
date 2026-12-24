@@ -1,11 +1,11 @@
 // The runtime's start and stop steps (runtime/compose/lifecycle.ts) exactly as main.ts runs
 // them: the restore at start gives the host more time and brings a backup's workspace skills back
-// (MM8); the stop runs every step in order, each awaited, past failures – the restart pause first (16.11.2026), the
-// sign-ins (PR4), the connectors and the device connections (before the peer listener) included – and the database closes last.
+// (MM8); the stop runs every step in order, each awaited, past failures – the work state's last word (12.1.3) and the
+// restart pause (16.11.2026) first, the sign-ins (PR4), the connectors and the device connections (before the peer listener) included – and the database closes last.
 // Owns: these assertions only. Never: a whole runtime, network, real CLIs or timers.
 
 import '../db/synthetic-replacement.ts';
-import { assertRejected, windows } from '../db/replacement-refusal.ts';
+import { assertDisabled, assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,8 @@ import { AccountServiceImpl } from '../../../src/runtime/accounts/service.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
 import type { Core } from '../../../src/runtime/compose/services.ts';
-import { RESTORE_MARKER } from '../../../src/runtime/portability/restore.ts';
+import { stageNewCompany } from '../../../src/runtime/portability/new-company.ts';
+import { RESTORE_MARKER, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { portabilityFixture } from '../portability/fixture.ts';
 
@@ -34,12 +35,12 @@ test('restore at start: the host waits longer, and a backup brings the workspace
     const backup = await f.portability.backup();
     rmSync(path.dirname(voice), { recursive: true, force: true });
     if (windows) {
-      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
       assert.equal(await restoreAtStart(f.paths, new MemoryLogger(), {}), false);
       assert.equal(existsSync(voice), false);
       return;
     }
-    await f.portability.restore(backup.path);
+    stageRestore(f.paths.data, backup.path, f.time.now());
     await assert.rejects(restoreAtStart(f.paths, new MemoryLogger(), {}), { code: 'conflict' });
     assert.ok(existsSync(path.join(f.paths.data, RESTORE_MARKER)));
     f.db.close(); // the runtime restores before createCore opens the database
@@ -56,6 +57,26 @@ test('restore at start: the host waits longer, and a backup brings the workspace
 
     assert.equal(await restoreAtStart(f.paths, log, host), false, 'applied once only');
     assert.deepEqual(reasons, ['restore'], 'no restore waits: the host is not asked again');
+  } finally { f.cleanup(); }
+});
+
+test('restore at start: a backup opens as a new company, on every OS; the host waits longer and the skills go into its own workspace', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    put(path.join(f.paths.workspace, 'skills', 'house-voice', 'SKILL.md'), skillMd('house-voice', 'Short and warm.'));
+    const backup = await f.portability.backup(path.join(f.root, 'backup'));
+    const data = path.join(f.root, 'companies', 'company-2');
+    mkdirSync(data, { recursive: true });
+    stageNewCompany(data, backup.path, f.time.now());
+    const paths = { data, workspace: path.join(data, 'workspace') };
+    const reasons: string[] = [];
+    const host = { extendBoot: async (reason: 'restore') => { reasons.push(reason); } };
+    assert.equal(await restoreAtStart(paths, new MemoryLogger(), host), true);
+    assert.deepEqual(reasons, ['restore']);
+    assert.ok(existsSync(path.join(data, 'workforce.db')));
+    assert.equal(readFileSync(path.join(paths.workspace, 'skills', 'house-voice', 'SKILL.md'), 'utf8'), skillMd('house-voice', 'Short and warm.'));
+    assert.equal(await restoreAtStart(paths, new MemoryLogger(), host), false, 'once only');
+    assert.deepEqual(reasons, ['restore']);
   } finally { f.cleanup(); }
 });
 
@@ -96,6 +117,7 @@ function parts(fail: ReadonlySet<string> = new Set()) {
       paths: { temp: path.join(import.meta.dirname, 'no-such-tmp') }, accounts: { dispose: later('accounts.dispose') }, apps: { stop: later('apps.stop') }, db: { close: sync('db.close') },
       dataLifecycle: { stop: sync('dataLifecycle.stop') }, rootWatcher: { stop: sync('rootWatcher.stop') },
     },
+    workState: { stop: later('workState.stop') },
     dispatcher: { stop: later('dispatcher.stop') },
     accountMonitor: { stop: sync('accountMonitor.stop') },
     mcp: { close: sync('mcp.close') },
@@ -118,7 +140,7 @@ function parts(fail: ReadonlySet<string> = new Set()) {
 }
 
 const ORDER = [
-  'restartPause.close', 'dispatcher.stop', 'accountMonitor.stop', 'accounts.dispose', 'apps.stop', 'mcp.close', 'scheduler.stop', 'catalog.stop',
+  'workState.stop', 'restartPause.close', 'dispatcher.stop', 'accountMonitor.stop', 'accounts.dispose', 'apps.stop', 'mcp.close', 'scheduler.stop', 'catalog.stop',
   'browser.close', 'computer.dispose', 'rpc.close', 'devices.stop', 'peer.close', 'http.close',
   'mesh.close', 'engines.dispose', 'supervisor.killAll', 'dataLifecycle.stop', 'rootWatcher.stop', 'db.close',
 ];

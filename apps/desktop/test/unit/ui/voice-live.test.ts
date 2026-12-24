@@ -1,7 +1,7 @@
 // Owner 19.11.2026 ("wenn ich transkribiere anfange und dann zu einer anderen App switche, dass dann das Transkribieren
 // weitergeht"): the page's "voice live" (ui/boot/voice-live.ts) – live while a dictation take, a conversation or a
 // realtime call holds the microphone; the bubble's call is the realtime chat, else the listening one; both are reported
-// on change only; the Android app hears {t:'voice.live', on, kind, connected} on change, when a port arrives and when the page
+// on change only; the Android app hears {t:'voice.live', on, kind, connected, starting, held} on change, when a port arrives and when the page
 // shows again; a new call is never connected by the last call's phase. Every Dictation reports its take in `dictationLive` (ui/lib/dictation.ts). A phone page ends its talk when hidden
 // only without the Android app's port (pwa-conversation.ts hideEndsTalk). A recording counts itself (recorder.ts
 // recordingLive, whatever its live words do) and the app's End stops it like Stop – the take is kept.
@@ -84,6 +84,10 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
   assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }), true);
   assert.equal(callConnected({ dictation: false, chats: [{ conversationId: 'a' }], realtime: null }), true);
   assert.equal(callConnected({ dictation: true, chats: [], realtime: null }), false);
+  const talks = (...phases: string[]) => callConnected({ dictation: false, chats: phases.map((phase, i) => ({ conversationId: `c${i}`, phase })), realtime: null });
+  assert.equal(talks('starting'), false, '7.1.13: the PC has not answered the start yet, the app stays in front');
+  assert.equal(talks('listening'), true);
+  assert.equal(talks('starting', 'speaking'), true, 'a second chat starts beside the one that runs');
   const chats = signal<readonly TalkingChat[]>([]);
   const realtime = signal<string | null>(null);
   const phase = signal<'connecting' | 'listening' | 'speaking'>('listening'); // left by the call before
@@ -100,6 +104,58 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
     { t: 'voice.live', on: true, kind: 'call', connected: true },
     { t: 'voice.live', on: false },
   ]);
+  stop();
+});
+
+test('7.1.13: a call that starts is a call for the app before any voice, not connected; the desktop window and the bubble wait for the voice', () => {
+  const starting = signal<string | null>(null);
+  const dictation = signal(false);
+  const voice = voiceSignals({ dictation, chats: signal<readonly TalkingChat[]>([]), realtime: signal<string | null>(null), phase: signal('listening' as const), starting, title: () => 'Call' });
+  const now = () => [voice.kind.value, voice.connected.value, voice.held.value, voice.live.value, voice.call.value];
+  assert.deepEqual(now(), [null, false, null, false, 'null']);
+  starting.value = 'a';
+  assert.deepEqual(now(), ['call', false, null, false, 'null']);
+  dictation.value = true;
+  assert.equal(voice.kind.value, 'call', 'before a dictation');
+  starting.value = null;
+  assert.equal(voice.kind.value, 'dictation');
+});
+
+test('7.1.13: a call without a voice yet is told as starting, until its voice opens or the start failed: the phone keeps its sound that long', () => {
+  const starting = signal<string | null>(null);
+  const dictation = signal(false);
+  const chats = signal<readonly TalkingChat[]>([]);
+  const realtime = signal<string | null>(null);
+  const phase = signal<'connecting' | 'listening' | 'speaking'>('connecting');
+  const voice = voiceSignals({ dictation, chats, realtime, phase, starting, title: () => 'Call' });
+  let sent: unknown[] = [];
+  const told = () => { const now = sent; sent = []; return now; };
+  const again: Array<() => void> = [];
+  const stop = reportToApp(voice.kind, { send: (msg) => { sent.push(msg); return true; }, onPort: (fn) => { again.push(fn); return () => undefined; } }, voice.connected, voice.held, voice.starting);
+  const call = { t: 'voice.live', on: true, kind: 'call' };
+  starting.value = 'a';
+  again[0]!(); // a new port during the start hears the same
+  assert.deepEqual(told(), [{ ...call, starting: true }, { ...call, starting: true }]);
+  realtime.value = 'a'; // its voice opens, the start is not over yet
+  assert.deepEqual(told(), [{ ...call, held: 'a' }], 'one message, without the word');
+  phase.value = 'listening';
+  starting.value = null;
+  assert.deepEqual(told(), [{ ...call, connected: true, held: 'a' }], 'the end of the start is no news');
+  starting.value = 'b'; // another chat's call, asked for while this voice still runs
+  assert.deepEqual(told(), []);
+  realtime.value = null;
+  assert.deepEqual(told(), [{ ...call, starting: true }], 'this voice went, the other one is not there yet');
+  starting.value = null;
+  assert.deepEqual(told(), [liveMessage(null)], 'a start that failed: off');
+  dictation.value = true;
+  starting.value = 'c';
+  chats.value = [{ conversationId: 'c' }]; // a voice conversation is a voice too
+  assert.deepEqual(told(), [liveMessage('dictation'), { ...call, starting: true }, { ...call, connected: true }]);
+  chats.value = [];
+  assert.deepEqual(told(), [{ ...call, starting: true }]);
+  chats.value = [{ conversationId: 'c', phase: 'starting' }]; // it holds the microphone, the PC has not answered yet
+  assert.deepEqual(told(), [call], 'only the word goes: told all the same');
+  assert.deepEqual(liveMessage('dictation', false, null, true), liveMessage('dictation'), 'only a call starts');
   stop();
 });
 

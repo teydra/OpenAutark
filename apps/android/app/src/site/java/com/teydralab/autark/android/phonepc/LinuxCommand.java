@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The command line that runs a program in the phone's Linux: proot from the APK, the unpacked Linux as "/", the phone's /dev, /proc
@@ -42,14 +44,29 @@ final class LinuxCommand {
      * is for proot one file kept aside and two links that name its place on the phone. Kept beside the first name, as proot does by
      * itself, that place was lost as soon as a folder moved or the Linux was rebuilt, and with it the objects of a cloned repository
      * (22.12.2026). So all of them lie in one folder that never moves and that is shown inside under its own path (argv).
+     * `kernel` is the phone's own, as uname names it ("4.9.186-…").
      */
-    static Map<String, String> environment(File nativeLibraries, File links, File temp) {
+    static Map<String, String> environment(File nativeLibraries, File links, File temp, String kernel) {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("PROOT_LOADER", new File(nativeLibraries, "libproot-loader.so").getPath());
         env.put("PROOT_TMP_DIR", temp.getPath());
         env.put("PROOT_L2S_DIR", links.getPath());
+        if (filterComesFirst(kernel)) env.put("PROOT_NO_SECCOMP", "1");
         env.put("PATH", "/system/bin");
         return env;
+    }
+
+    /**
+     * proot has the kernel stop a program only at the system calls it must change (seccomp). Before Linux 4.8 the kernel asks that filter
+     * before it reports the call, since then after it. proot 5.1.107.105 follows both orders, but in the old one it ended itself with
+     * everything in it as soon as Node asked for the network's interfaces (Android 8.0, kernel 3.18: "IS_IN_SYSENTER(tracee)", 23.12.2026).
+     * There it goes without the filter and stops at every call: slower, and the same on every kernel. A name nobody can read changes nothing.
+     */
+    static boolean filterComesFirst(String kernel) {
+        Matcher version = Pattern.compile("^(\\d{1,4})\\.(\\d{1,4})").matcher(kernel == null ? "" : kernel);
+        if (!version.find()) return false;
+        int major = Integer.parseInt(version.group(1));
+        return major < 4 || major == 4 && Integer.parseInt(version.group(2)) < 8;
     }
 
     private LinuxCommand() { }

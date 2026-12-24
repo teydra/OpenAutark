@@ -1,8 +1,10 @@
 // The calls whose voice cannot say who spoke (GPT-Live over WebRTC), each with its turn-speakers.ts: made when the
 // voice that hears attaches, told of the microphone's turns by the window that holds it (calls.micTurn), ended with the
 // call. The voices are asked about on the ChatGPT plan only (voice/plan-hear.ts); without one the call runs as before.
+// A call that ends because this PC was removed from the company asks about its open turns no more.
 // Owns: which call has one, and its ways to the chat's rows and to the model. Never: whose turn it is (turn-speakers.ts).
 
+import { whileHere } from '../../devices/removed-here.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { planVoices } from '../../voice/plan-hear.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
@@ -26,10 +28,12 @@ export function micTurns(hub: CallLive, entry: LiveEntry, write: (text: string, 
   found?.turns.free();
   const s = hub.services();
   const test = tests.get(hub);
+  const here = whileHere(s.db);
+  const ask: TurnSpeakersDeps['ask'] = test?.ask ?? ((one, signal) => planVoices(s, one, signal));
   const turns = new TurnSpeakers({
     now: () => hub.nowMs(),
     timers: test?.timers ?? realTimers,
-    ask: test?.ask ?? ((ask, signal) => planVoices(s, ask, signal)),
+    ask: (one, signal) => (here.aborted ? Promise.resolve('none') : ask(one, AbortSignal.any([signal, here]))),
     write: (text, line) => {
       if (line.speaker) labelLine(s, callId, undefined, line.speaker);
       return write(text, line);

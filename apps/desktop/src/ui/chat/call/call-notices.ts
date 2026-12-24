@@ -5,6 +5,7 @@
 //   and opens the call's chat first, so its call card shows; the person's own join brings the call's voice here
 //   (runtime/calls/call-attach.ts) and the device it left shows this line again.
 //   another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
+// While the page's PC does not answer, no running call of a chat is offered (offeredCalls); a meeting keeps its card.
 // While a call rings here the person's ring tone plays (ring-tone.ts, notifications.ringtone) for the ring's remaining time,
 // whatever the chat's notification level says; it stops when the ring leaves the list or this device talks in that chat.
 // The one timer is armed for the ring's end, so the line goes even before the runtime's next list.
@@ -12,7 +13,7 @@
 // Owns: that signal, the provider, when the tone plays. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
 import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -21,6 +22,7 @@ import { conversationMap, settings, shownConversationId } from '../../lib/store.
 import { toastError } from '../../lib/toasts.ts';
 import { isTaken, takeRing } from '../../calls/accepted-call.ts';
 import { onNative } from '../../pwa/native-port.ts';
+import { callLinkLost } from './call-link.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { playRing, stopRing } from './ring-tone.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -28,6 +30,11 @@ import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from 
 /** The ringing and running calls of the person (empty until the runtime answered): a liveList (lib/use-load.ts) – the 'calls.live' event carries the whole list. */
 const callList = liveList<'calls.live', LiveCall>({ method: 'calls.live', read: (answer) => answer.calls, replace: ['calls.live'] });
 export const liveCalls = callList.items;
+/**
+ * 7.1.10: the calls to offer the person. While the page's PC does not answer, the list is only its last answer and a running
+ * call in it may be gone with that PC: none is offered to join until the link is back. The call itself is left as it is.
+ */
+export const offeredCalls = computed(() => callLinkLost.value ? liveCalls.value.filter((call) => call.state !== 'running') : liveCalls.value);
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
@@ -125,6 +132,6 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   return registerNotice(() => {
     void ringClock.value;
     const at = route.value;
-    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
+    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
   });
 }

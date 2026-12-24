@@ -120,6 +120,13 @@ test('an OpenAI Responses request: developer lines are system text, calls and ou
   assert.deepEqual(small.map((block) => [block.kind, block.head, block.body]), [['system', 'instructions:', 'I am Anton.'], ['user', 'input:', 'Hi']]);
 });
 
+test('a Codex request: the tools stand in the first item of its input and read as tools, the developer lines after them as system text', () => {
+  const tools = [{ type: 'namespace', name: 'functions', description: '', tools: [{ type: 'custom', name: 'exec', description: 'Runs JavaScript' }] }];
+  const blocks = read({ model: 'gpt', input: [{ type: 'additional_tools', role: 'developer', tools }, RESPONSES.input[0], RESPONSES.input[1], { type: 'function_call', call_id: 'c1', name: 'exec', arguments: '{"tools":1}' }] });
+  assert.deepEqual(blocks.map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), ['undefined/plain', 'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call function_call']);
+  assert.match(blocks[1]!.line!, /functions.*exec.*Runs JavaScript/);
+});
+
 test('a Chat Completions request: system message, calls and tool messages', () => {
   assert.deepEqual(read(COMPLETIONS).map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), [
     'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call tool_calls', 'chat/call tool_calls', 'chat/result tool', 'chat/result tool', 'chat/agent',

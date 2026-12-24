@@ -11,6 +11,7 @@ import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock } from '../lib/store.ts';
 import { finishedTasks, taskViews } from '../lib/task-map.ts';
 import { Icon } from '../lib/ui.tsx';
+import { notLoaded } from '../shell/connection-line.ts';
 import { Calendar } from './Calendar.tsx';
 import { EventPane } from './EventPane.tsx';
 import { useCalendar, watchFinished } from './page-data.ts';
@@ -51,7 +52,7 @@ export function TasksPage(props: { scope?: PageScope }) {
         <section class="tasks-list" aria-label="To-dos">
           <TaskInput scope={scope} />
           {rows(todo, 'To do')}
-          {!todo.length && <p class="tasks-empty">Nothing to do.</p>}
+          {!todo.length && <p class="tasks-empty">{notLoaded.value ?? 'Nothing to do.'}</p>}
           {later.length > 0 && <><h3 class="tasks-sec">Later</h3>{rows(later, 'Later')}</>}
           {done.length > 0 && (
             <>

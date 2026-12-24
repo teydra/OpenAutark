@@ -6,6 +6,7 @@ import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
 import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
+import type { RemovedLogin } from '../accounts/removed-logins.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type {
@@ -124,16 +125,19 @@ export interface AccountService {
   add(input: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string }): Promise<Account>;
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account;
   /** 17.11.2026: a plan login on offer (DetectionReport.found) becomes an account here only by the person's word (accounts/adoption.ts); optional so simple fakes stay valid. */
-  useFound?(key: string): Promise<Account>;
+  useFound?(key: string, everyone?: boolean): Promise<Account>;
   declineFound?(key: string): Promise<void>;
   /** 22.12.2026 (2.1.164): the offers between the person's own PCs (remote/plan-offers.ts), and the person's word that a PC is theirs. */
   ownOffers?(): Promise<HomeOffer[]>;
   setOtherPcs?(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void;
+  /** 23.12.2026: the plans this person removed from all their companies and PCs (accounts/removed-logins.ts), told and heard. */
+  removedPlans?(): RemovedLogin[];
+  takeRemoved?(logins: readonly RemovedLogin[]): Promise<boolean>;
   planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
-  /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
-  remove(id: string, options?: { synced?: boolean }): Promise<void>;
+  /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. `everywhere`: the person's Remove of their plan. */
+  remove(id: string, options?: { synced?: boolean; everywhere?: boolean }): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
   /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */
@@ -155,8 +159,8 @@ export interface AccountService {
   checkNow?(id: string): Promise<void>;
   /** Its state and limits are being read now, or next in the monitor's queue: routing waits a moment for it (optional so simple fakes stay valid). */
   reading?(id: string): boolean;
-  /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written (optional so simple fakes stay valid). */
-  forSignIn?(id: string): Promise<Account>;
+  /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written. `other`: the one it has holds another plan's login – it moves to `home`, else to a new one (optional so simple fakes stay valid). */
+  forSignIn?(id: string, other?: { home?: string }): Promise<Account>;
 }
 
 export interface EngineRegistry {

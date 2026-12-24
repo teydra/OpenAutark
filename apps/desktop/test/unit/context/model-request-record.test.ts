@@ -32,7 +32,7 @@ const acp = (text: string) => ({ method: 'session/prompt', params: { sessionId: 
 test('Claude Code, Codex and an ACP agent: each row has the offered tools, the prompt and the input, and says what stays unknown', () => {
   const cases = [
     ['claude', claude('Hi'), ['Read', 'Edit'], 'mcp__workforce__chat__send', /^This Claude Code doesn't hand out its request, so from here on this is Autark's own record/],
-    ['codex', codex('Hi'), undefined, 'chat__send', /^Codex doesn't hand out its request, so from here on this is Autark's own record/],
+    ['codex', codex('Hi'), undefined, 'chat__send', /^This Codex doesn't hand out its request, so from here on this is Autark's own record/],
     ['gemini', acp('<my-instructions>\nI am Vic.\n</my-instructions>\n\nHi'), undefined, 'chat.send', /^This engine doesn't hand out its request, so from here on this is Autark's own record/],
   ] as const;
   for (const [engine, body, builtIn, name, unknown] of cases) {

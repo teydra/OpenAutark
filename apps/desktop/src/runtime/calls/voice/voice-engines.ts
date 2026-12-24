@@ -12,7 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
 import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
-import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
+import { PERSON_CAN_ACT, noWay } from '../../../shared/model/voice-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
 import type { EngineCandidate } from './engine-choice.ts';
@@ -51,7 +51,7 @@ export interface LiveEngineDeps {
 /** The sideband session of an opened call (calls.voiceEvents feeds it too). */
 export type OpenedLive = { session: LiveVoiceSession & { feed(event: Record<string, unknown> | undefined): void }; answer: string };
 
-/** Creates the call and its sideband; onRefused turns a failed creation into the engine's own sentence. */
+/** Creates the call and its sideband; onRefused turns a refused creation into the engine's own sentence. */
 export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events: LiveVoiceEvents, offer: string | undefined, deps: LiveEngineDeps, signal: StopSignal | undefined, onRefused: (status: number, message: string) => Error, hangup?: (callId: string) => void): Promise<OpenedLive> {
   if (!offer) throw new WorkforceError('bad_request', 'A Live call needs the media leg\'s SDP offer.');
   if (signal?.aborted) throw new WorkforceError('conflict', 'The call ended before its voice opened.');
@@ -60,6 +60,7 @@ export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events
   signal?.addEventListener('abort', stop, { once: true });
   try {
     const created = await createLiveCall(route, offer, liveSession(route, config), deps.fetch, abort.signal).catch((error: unknown) => {
+      if (error instanceof LiveCallError && error.status === 0 && !signal?.aborted) throw new WorkforceError('unavailable', noWay(route.engine), { details: PERSON_CAN_ACT, cause: error }); // no answer at all: not the login, the way there
       if (error instanceof LiveCallError) throw onRefused(error.status, error.message);
       throw error;
     });

@@ -20,6 +20,7 @@ import android.os.Build;
 import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Entrance;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -69,6 +70,9 @@ final class CompanyLink {
 
     /** The pair link that waits for a newer WebView. */
     static WaitingLink waitingLink(Context context) { return new WaitingLink(store(context.getSharedPreferences("pairing", Context.MODE_PRIVATE))); }
+
+    /** Which companies let this phone go, next to the company list (RemovedMark). */
+    static RemovedMark removedMark(Context context) { return new RemovedMark(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
 
     /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
      *  this phone into both, before 23.12.2026), else null. */
@@ -120,14 +124,17 @@ final class CompanyLink {
         connection.onLeft(heard -> events.left(app, company, heard));
         connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
-        String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
-        live = connection;
+        connection.onLetGo(() -> removedMark(app).set(company, connection.paired().deviceId)); // the PC closes next: that status shows it
+        connection.onServed(() -> removedMark(app).clear(company));
+        String origin = Entrance.originOf(port); // known before the entrance opens: everything here listens before the first channel, which may say 'removed'
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
         }, connection.pageLink(), connection::probe, connection::usedPc); // P8: the app's calls share the page's link
         connection.onRemoved(() -> use.hearing().removed()); // the company removed this phone: its login goes
         connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc)); // it was off then: the PC that gave the login ends each handshake
+        connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
+        live = connection;
         use.start();
         NetworkWake.register(app, connection);
         return new CompanyLink(company, origin, connection, use);
