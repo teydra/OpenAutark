@@ -2508,8 +2508,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
-  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
-  the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
+  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links
+  the same two ways: straight to a stored address when one answers, else through the meeting server's tunnel. A page left on the
+  tunnel tries the direct way again after 30 s, 1, 2 and then every 5 minutes, and at once after a resume or another network
+  (`Core/DirectAgain.swift`). A device without an address (another phone that holds Autark) it asks for a port: `direct.open
+  {nets}` with its own Wi-Fi, cable and hotspot networks → `{addresses, forMs}`; it dials only addresses inside those networks and
+  keeps none (`Core/Door.swift`). `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
   `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2703,8 +2707,8 @@ running work never changes an agent: a step travels in `agent.activity` only (th
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner
 addendum, "only if simple").
-Not live-checked: the whole device area, the sync between two real PCs (live work, request mirror included), the direct
-phone path, the employee push and the HTTPS route via `tailscale serve`.
+Not live-checked: the whole device area, the sync between two real PCs (live work, request mirror included), the
+iPhone's direct way and its question for a port (Android's direct way is in daily use), the employee push and the HTTPS route via `tailscale serve`.
 
 ## 9. Voice, media, calls
 
