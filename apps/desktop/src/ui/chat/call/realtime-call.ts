@@ -13,7 +13,7 @@
 
 import { effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
-import { REALTIME_RATE } from '../../../shared/model/call.ts';
+import { REALTIME_RATE, TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
@@ -27,7 +27,8 @@ import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { heldElsewhere, leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
@@ -254,13 +255,15 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
 /** The engines whose voice a device carries over WebRTC (shared/model/call-live.ts TRANSPORT 'webrtc'). */
 const WEBRTC: readonly VoiceEngineId[] = ['codex-live', 'gpt-live'];
 
-/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). */
+/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). `beside`: no voice was tried – another device holds the call, this one is in it beside that one. */
 export class LiveFailed extends Error {
   readonly callId: string;
-  constructor(message: string, callId: string) {
+  readonly beside: boolean;
+  constructor(message: string, callId: string, beside = false) {
     super(message);
     this.name = 'LiveFailed';
     this.callId = callId;
+    this.beside = beside;
   }
 }
 
@@ -305,7 +308,7 @@ let opening = 0;
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */
 export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
   return {
-    call: rpc.call,
+    call: staying(rpc.call),
     on: rpc.on,
     peer: () => new RTCPeerConnection({ bundlePolicy: 'max-bundle' }) as unknown as LegPeer,
     // the app's one door to the microphone (lib/microphone.ts arms the desktop gate first); the leg stops the stream's tracks
@@ -345,8 +348,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
     opening++;
     try { started = await open(); } finally { opening--; }
     if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
+    if (started.joined) throw new LiveFailed('This device is in the call beside another one.', started.callId, true);
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
-    if (started.joined) throw failed('This device is in the call beside another one.');
   } catch (error) {
     clearBefore();
     throw error;
@@ -370,9 +373,11 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
       },
     });
   } catch (error) {
+    const elsewhere = !ended && await heldElsewhere(deps.call, started.callId, started.holder); // shown as connecting until the PC said so
     release();
     if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
     ended = true;
+    if (elsewhere) { discardRealtimeOutput(output); onEnd(TAKEN_OVER); return; } // no other voice may take it back
     throw failed((error as Error)?.message || 'The live voice did not connect.');
   }
 }
