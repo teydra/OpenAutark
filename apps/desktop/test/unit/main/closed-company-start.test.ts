@@ -167,11 +167,11 @@ test('the sign-in entry on Linux doesn\'t open a company this PC was taken out o
   const signIn = launchFlags(/^Exec="[^"]+" (.+)$/m.exec(entry)![1]!.split(' ')), byHand = launchFlags(['--company=company-2']);
   assert.equal(signIn.launcher, false, 'so companyLaunchMode is not asked');
   const out = company(path.join(tmp, 'entry-out'), { openAtLogin: true, run, work: { open: false, next: null, removed: true } });
-  assert.equal(ordinaryLaunchMode(out, () => signIn.signIn), 'off');
-  assert.equal(ordinaryLaunchMode(out, () => byHand.signIn), 'login');
+  assert.equal(ordinaryLaunchMode(out, signIn.signIn), 'off');
+  assert.equal(ordinaryLaunchMode(out, byHand.signIn), 'login');
   const member = company(path.join(tmp, 'entry-in'), { openAtLogin: true, run });
-  assert.equal(ordinaryLaunchMode(member, () => signIn.signIn), 'login');
-  assert.equal(ordinaryLaunchMode(path.join(tmp, 'entry-new'), () => signIn.signIn), 'login', 'nothing written yet');
+  assert.equal(ordinaryLaunchMode(member, signIn.signIn), 'login');
+  assert.equal(ordinaryLaunchMode(path.join(tmp, 'entry-new'), signIn.signIn), 'login', 'nothing written yet');
 });
 
 test('a company with a mark from this session is left to its own quit or crash; one last seen before the sign-in is looked after (Fast Startup)', () => {

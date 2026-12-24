@@ -115,8 +115,7 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
 const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
-const atSignIn = () => flags.signIn || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
-const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), atSignIn) : windowsTask
+const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), flags.signIn) : windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
   : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
 const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()

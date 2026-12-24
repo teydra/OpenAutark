@@ -7,7 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.9
-- On Linux, a company this PC was removed from no longer opens at sign-in, also with "Keep agents running" on (12.1.13). Windows already did this since 0.3.76-beta.8. The sign-in entry in `~/.config/autostart` now starts Autark with `--sign-in`; each company rewrites its own at its next start with this version. On a Mac the same rule asks macOS whether the start came from the sign-in; that is not tried on a real Mac yet. Opening it by hand works as before. Check: the entry's `Exec` line contains `--sign-in`. Fix: open the company once by hand.
+- On Linux, a company this PC was removed from no longer opens at sign-in, also with "Keep agents running" on (12.1.13). Windows already did this since 0.3.76-beta.8. The sign-in entry in `~/.config/autostart` now starts Autark with `--sign-in`; each company rewrites its own at its next start with this version. On a Mac the sign-in can still open it: there Autark learns too late that the start came from the sign-in. Opening it by hand works as before. Check: the entry's `Exec` line contains `--sign-in`. Fix: open the company once by hand.
 - A PC whose name lookup fails tries the meeting server's saved addresses in turn (12.1.17): an address that belonged to someone else by now was refused, rightly, but it was then tried first again each time, so the ones behind it never got their turn. Now each new attempt begins with the next one. Nothing to repair.
 
 ## 0.3.76-beta.8
