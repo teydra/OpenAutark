@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker } = await import('../src/config.mjs');
+const { SUMS_PATH } = await import('../src/file-links.mjs');
 const { BASE } = await import('../src/layout.mjs');
 const { platformPages } = await import('../src/platform.mjs');
 const { installSteps } = await import('../src/data/install.mjs');
@@ -72,7 +73,7 @@ test('one page per platform with a canonical address, one h1, a big button and v
     const p = platforms.find((x) => `download/${x.id}` === slug);
     assert.ok(html.includes(`<link rel="canonical" href="${site.url}/${slug}/">`), slug);
     assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, slug);
-    if (p.file) assert.ok(html.includes(`href="${site.url}/get/${p.id}" data-dl="${p.id}"`), `${slug} button is the site's own /get/${p.id} address (a worker answers it with the newest file; no file name in the page)`);
+    if (p.file) assert.ok(html.includes(`href="${site.url}/get/${p.id}" data-dl="${p.id}"`), `${slug} button is the site's own /get/${p.id} address (it redirects to the reviewed file; no file name in the page)`);
     else assert.ok(!html.includes('.apk"') && html.includes('href="#steps"'), 'iPhone has no file, only the way to set it up');
     const graph = ldOf(html).flatMap((g) => g['@graph']);
     assert.ok(graph.some((n) => n['@type'] === 'HowTo' && n.step.length >= 2), `${slug} HowTo`);
@@ -264,7 +265,7 @@ test('download overview lists every platform page', () => {
 
 // 18.11.2026 (a mail gateway marked mails with a link to the site as suspicious – a direct link to an installer): no address
 // 24.11.2026 (owner): the platform pages' big button downloads in one click. It points at /get/<id>, an address without a file name;
-// the Cloudflare worker (worker/worker.mjs) answers it with a redirect to the newest release file. The pages still name no file,
+// dist/_redirects (src/file-links.mjs) sends it to the reviewed file on GitHub. The pages still name no file,
 // and mails and posts keep linking to the platform page, not to /get/.
 const FILE_LINK = /(?:https?:)?\/\/[^"'\s<>)]*\.(?:exe|apk|dmg|AppImage|zip|msi)|releases\/(?:latest\/)?download\/(?!SHA256SUMS\.txt)[^"'\s<>)]*/i;
 test('no page links to an installer file; the buttons lead to a page here or to the release page', async () => {
@@ -273,12 +274,12 @@ test('no page links to an installer file; the buttons lead to a page here or to 
   assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
   assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
-    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.page || d.id}/`;
+    const target = d.id === 'checksums' ? `${site.url}/${SUMS_PATH}` : `${site.url}/download/${d.page || d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
   }
 });
 
-test('every download page the built files and facts name is a page that was built', () => {
+test('every download page the built files and facts name was built, and so was the checksums file', () => {
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
   const ids = new Set();
@@ -287,7 +288,7 @@ test('every download page the built files and facts name is a page that was buil
     for (const m of readFileSync(f, 'utf8').matchAll(/\/download\/([a-z0-9-]+)\//g)) ids.add(`/download/${m[1]}/`);
   }
   assert.ok(ids.size >= 3, 'found the download pages');
-  for (const path of ids) assert.ok(existsSync(join(siteDir, path, 'index.html')), `${path} is built`);
+  for (const path of ids) assert.ok(existsSync(join(siteDir, path, path.endsWith('/') ? 'index.html' : '')), `${path} is built`);
   assert.ok(!/download\/linux-deb\/|download\/mac-zip\//.test(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8')), 'no link to a page that does not exist');
 });
 
@@ -353,7 +354,7 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
   }
 });
 
-test('platform download buttons point to the site worker, not a GitHub file', () => {
+test('platform download buttons point to the /get/ address of the site, not a GitHub file', () => {
   const pages = Object.fromEntries(platformPages(rel).map((p) => [p.slug, p.html]));
   for (const id of ['windows', 'mac', 'linux', 'android']) {
     assert.ok(pages['download/' + id].includes(`href="${site.url}/get/${id}" data-dl="${id}"`), id);

@@ -12,6 +12,7 @@ import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
 import { brandFiles } from './src/brand.mjs';
 import { guestAssets, guestModule } from './src/guest-assets.mjs';
 import { validateRelease } from './src/release-check.mjs';
+import { SUMS_PATH, sumsText, redirectsFile, headersFile } from './src/file-links.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, 'dist');
@@ -24,7 +25,7 @@ const siteDir = join(dist, sub);
 const out = (rel, data) => write(join(siteDir, rel), data);
 const outRoot = (rel, data) => write(join(dist, rel), data);
 // ── 1. current release facts ──
-// The download snapshot is reviewed with the R2 map, not fetched from GitHub at build time.
+// The download snapshot is reviewed with the release map, not fetched from GitHub at build time.
 const rel = {
   ...structuredClone(release.fallback),
   sums: JSON.parse(await readFile(join(root, 'src/data/release-sums.json'), 'utf8')),
@@ -79,10 +80,12 @@ listed.splice(listed.indexOf('privacy') + 1, 0, 'terms');
 console.log('pages', built.map((s) => `/${s}`).join(' '));
 
 // ── 3. stable file links ──
-// /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
-// on Vercel; these small pages do the same on any other host.
-// 24.11.2026: on openautark.com the Cloudflare worker (worker/worker.mjs) answers /get/<id> with a redirect to the newest file, and the\n// platform pages' buttons point there. These pages are what any other static host serves: /get/<id> leads to that platform's page.
-const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.page || d.id}/`);
+// On openautark.com _redirects sends /get/<id> straight to the reviewed file on GitHub (src/file-links.mjs) and wins over
+// the small pages below. Those, and vercel.json, are for any other host: there /get/<id> leads to that platform's page.
+await out(SUMS_PATH, sumsText(rel.sums));
+await outRoot('_redirects', redirectsFile(undefined, BASE));
+await outRoot('_headers', headersFile(BASE));
+const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/${SUMS_PATH}` : `${site.url}/download/${d.page || d.id}/`);
 const fileRedirect = (d) => {
   const target = fileTarget(d);
   return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Downloading ${site.name} · ${d.os}</title><meta http-equiv="refresh" content="0;url=${target}"><link rel="canonical" href="${site.url}/download/"><p>Taking you to the page for it. If not, <a href="${target}">click here</a>.</p><script>location.replace(${JSON.stringify(target)})</script>`;
@@ -111,7 +114,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-10', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-24', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';

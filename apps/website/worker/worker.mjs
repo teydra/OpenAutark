@@ -1,11 +1,10 @@
-// Owns: /get/<id> serves exactly the R2 object that release-map.mjs names for that id; everything else is the static site.
-// A release changes only release-map.mjs: uploading an object never changes what visitors get (no "newest file" and no
-// fallback by existence, as the 29.11. worker does for the Mac DMG). Never: page copy, versions in text, GitHub.
+// Owns: the two answers the static site cannot give by itself: the model rating feed and the pinned installer URLs.
+// Never: the download buttons. /get/<id> leads to GitHub by dist/_redirects (src/file-links.mjs), before this Worker, so a
+// download needs no Worker call. Everything else is the static site.
 // 08.12.2026: /model-priors.json – the model rating every Autark app reads (apps/desktop/src/runtime/models/priors-feed.ts)
 // – is the object FEED_KEY of the FEEDS bucket, which .github/workflows/model-priors.yml replaces every three hours; served only
 // when it is a dated model list the app takes, else the static site answers (404: the app keeps its stored or shipped copy).
-// 20.12.2026: /get/<id>/v<version> serves a pinned object of pinned-map.mjs (immutable; the Microsoft Store package URL).
-import MAP from './release-map.mjs';
+// 20.12.2026: /get/<id>/v<version> serves a pinned R2 object of pinned-map.mjs (immutable; the Microsoft Store package URL).
 import PINNED from './pinned-map.mjs';
 
 export const FEED_PATH = '/model-priors.json';
@@ -46,8 +45,10 @@ const unavailable = () => new Response('This download is temporarily not availab
 // A version nobody pinned: a plain 404 that no cache keeps, so a version pinned later is served at once.
 const unknownVersion = () => new Response('This version is not available here: https://openautark.com/download/\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
-/** Serves one reviewed R2 object ({ key, name, bytes }) with the given Cache-Control. */
-async function serve(request, env, { key, name, bytes }, cacheControl) {
+export const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/** Serves one pinned R2 object ({ key, name, bytes }): the same file for good. */
+async function serve(request, env, { key, name, bytes }) {
   const head = await env.DOWNLOADS.head(key);
   // A missing object, or one that no longer has the reviewed size (overwritten), is never served.
   if (!head || head.size !== bytes) return unavailable();
@@ -57,12 +58,12 @@ async function serve(request, env, { key, name, bytes }, cacheControl) {
     'Content-Length': String(head.size),
     'Accept-Ranges': 'bytes',
     ETag: head.httpEtag,
-    'Cache-Control': cacheControl,
+    'Cache-Control': IMMUTABLE,
     'X-Robots-Tag': 'noindex',
     'Referrer-Policy': 'no-referrer',
   });
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
-  // If-Range: a download resumed across a release switch must restart, not splice two versions together.
+  // If-Range: a download resumed with another validator must restart, not splice two files together.
   const ifRange = request.headers.get('If-Range');
   const range = !ifRange || ifRange === head.httpEtag ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '') : null;
   if (range && (range[1] || range[2])) {
@@ -80,22 +81,18 @@ async function serve(request, env, { key, name, bytes }, cacheControl) {
   return new Response(obj.body, { status: 200, headers });
 }
 
-export const IMMUTABLE = 'public, max-age=31536000, immutable';
-
-export function handler(map, pinned = {}) {
+export function handler(pinned) {
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
       if (url.pathname === FEED_PATH && (request.method === 'GET' || request.method === 'HEAD')) return feed(request, env);
-      const m = /^\/get\/([a-z-]+)(?:\/v(\d+\.\d+\.\d+))?\/?$/.exec(url.pathname);
+      const m = /^\/get\/([a-z-]+)\/v(\d+\.\d+\.\d+)\/?$/.exec(url.pathname);
       if (!m || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
       const [, id, version] = m;
-      // /get/<id>/v<version>: only a pinned entry (pinned-map.mjs), the same file for good – never the current release.
-      if (version) return Object.hasOwn(pinned, id) && Object.hasOwn(pinned[id], version) ? serve(request, env, pinned[id][version], IMMUTABLE) : unknownVersion();
-      if (!Object.hasOwn(map, id)) return env.ASSETS.fetch(request);
-      return serve(request, env, map[id], 'no-store');
+      // Only a pinned entry (pinned-map.mjs), never the current release.
+      return Object.hasOwn(pinned, id) && Object.hasOwn(pinned[id], version) ? serve(request, env, pinned[id][version]) : unknownVersion();
     },
   };
 }
 
-export default handler(MAP, PINNED);
+export default handler(PINNED);

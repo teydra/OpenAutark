@@ -44,9 +44,7 @@ These links point to the latest downloads and setup instructions.
 | Android phone | `autark-android-lite.apk` | [Download for Android](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) |
 | iPhone | Web app | [Add to Home Screen](https://openautark.com/download/iphone/) |
 
-- [Checksums (SHA-256)](https://github.com/teydra/OpenAutark/releases/latest/download/SHA256SUMS.txt) for every file of
-  the release, and [release.json](https://github.com/teydra/OpenAutark/releases/latest/download/release.json) with what
-  was checked for it and what was not.
+- [Checksums (SHA-256)](https://openautark.com/get/checksums) for the files of the release the website offers.
 - [All releases and their notes](https://github.com/teydra/OpenAutark/releases).
 
 Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerShell), on Mac and Linux with
