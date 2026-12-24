@@ -35,18 +35,19 @@ test('true messages without end: the line ends, the wait is always the short one
   const { clock, patience } = rig();
   let ends = 0;
   for (let i = 0; i < 1_000; i++) {
-    if (patience.left('busy', false) > 0) { assert.ok(patience.left('busy', false) <= FIRST_MS); clock.at += patience.left('busy', false); }
-    if (!patience.spend('busy', false, { how: 'fine' })) ends++;
+    if (patience.spend('busy', false, { how: 'fine' })) continue;
+    ends++;
+    assert.equal(patience.left('busy', false), FIRST_MS, `end ${ends}`);
+    clock.at += FIRST_MS;
+    assert.equal(patience.left('busy', false), 0, `end ${ends}`);
   }
   assert.ok(ends > 5, `it was cut ${ends} times`);
-  clock.at += FIRST_MS;
-  assert.equal(patience.left('busy', false), 0);
 });
 
 test('messages that are nothing never make the wait longer, however often the line ends', () => {
   const { clock, patience } = rig();
   for (let round = 0; round < 50; round++) {
-    while (patience.spend('odd', false, {})); // until the line ends
+    for (let sent = 1; patience.spend('odd', false, {}); sent++) assert.ok(sent < CALM, 'the line never ends');
     assert.equal(patience.left('odd', false), FIRST_MS, `round ${round}`);
     clock.at += FIRST_MS;
     assert.equal(patience.left('odd', false), 0, `round ${round}`);
@@ -74,7 +75,7 @@ test('wrong signatures: the wait doubles up to an hour, and a list without fault
 test('a few wrong ones in each list end nothing at first; then the shared account is empty and the same wait begins', () => {
   const { clock, patience, list } = rig();
   let lists = 0;
-  while (list('stolen', 10) === true) { lists++; clock.at += (OPENING + 1) * BACK_MS; } // slow enough for its own account
+  while (lists < 20 && list('stolen', 10) === true) { lists++; clock.at += (OPENING + 1) * BACK_MS; } // slow enough for its own account
   assert.ok(lists >= 3 && lists <= 12, `${lists} lists`);
   assert.ok(patience.left('stolen', false) >= FIRST_MS);
 });
