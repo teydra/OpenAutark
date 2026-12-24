@@ -90,7 +90,8 @@ test('5.1.22: a call that ends with the removal of its PC goes to no model and w
     await s.flush();
     await s.flush();
     assert.deepEqual([asked, s.executor.calls.length], want, `removal: ${removal}`);
-    assert.equal(callRecord(s.chats.message(row.id)!)?.summary !== undefined, removal === 'none', `a verdict on the row, removal: ${removal}`);
+    const summary = callRecord(s.chats.message(row.id)!)?.summary; // who was in it stands there after every end (live/roster.ts); what a model made of the call only after an ordinary one
+    assert.deepEqual([summary?.in, summary?.verdicts], [['Ava'], removal === 'none' ? { Ava: 'book the venue for Friday' } : undefined], `the row, removal: ${removal}`);
   }
 });
 

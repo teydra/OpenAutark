@@ -322,6 +322,7 @@ export class Recordings {
     const file = await this.s.files.put(pcm16Wav([pcm], RATE), `${rec.start.id}-${turn.turn}.wav`, 'audio/wav');
     let text = '';
     try {
+      if (this.stopped) return ''; // stopped, or removed from the company, while its sound was read and stored: nobody hears it, and hear() leaves the turn for the next start
       text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000);
       return text;
     } finally {

@@ -391,6 +391,23 @@ test('a stop of the app between message and summary posts no second message; the
   assert.match(h.posted()[0]!.body, /Written later\.$/);
 }));
 
+test('5.1.22: a recorder that stops while a turn\'s sound is being stored sends it to no model; its sound stays and the next start hears it', () => within(async (h) => {
+  const put = h.s.files.put.bind(h.s.files);
+  let go = (): void => undefined;
+  const stopping = new Promise<void>((resolve) => { go = resolve; });
+  h.s.files.put = (async (...given: Parameters<typeof put>) => { h.s.files.put = put; await stopping; h.recordings.close(); return put(...given); }) as typeof put;
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  go();
+  await h.recordings.settled();
+  assert.deepEqual([h.heard, h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [[], 0, true]);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.heard.length, 1, 'heard once, now');
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
 test('5.1.22: a recorder that stops while a long meeting is summed up asks for no further part; the next start writes the summary', () => within(async (h) => {
   h.state.hear = () => 'word '.repeat(3500);
   const { id } = await recorded(h);

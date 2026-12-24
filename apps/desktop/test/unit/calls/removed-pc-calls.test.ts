@@ -23,7 +23,7 @@ import { UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
 import { endCallsHere } from '../../../src/runtime/calls/end-here.ts';
 import { callLogOf, createCalls, finishRecordings, realtimeOf, recordingsOf, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { outsideSeatsOf } from '../../../src/runtime/calls/outside/wiring.ts';
-import { engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
+import { TRANSPORT, engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { voiceCallsOf } from '../../../src/runtime/calls/voice/wiring.ts';
 import { NO_CALLS_HERE, REMOVED_REASON, clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
@@ -40,7 +40,10 @@ const PC = { key: 'device:pc', name: 'desk', kind: 'pc' } as never;
 const LINE = { answer: true, agentId: 'ag_alex', language: 'en', provider: 'twilio', routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: `AC${'0'.repeat(31)}1`, receivingNumber: '+12025550100', authTokenRef: 'secret://sec_twilio' } as const;
 const TOKEN = 'test-auth-token-not-real';
 
-/** One PC with a voice of its own that has last words to wait for (`drain`), as a live voice does. */
+/**
+ * One PC with voices of its own, each as the real ones are: a live voice (WebRTC) has last words to wait for (`drain`), a device's
+ * realtime session (a socket, realtime/open-socket.ts) has none and closes once, however often it is told.
+ */
 function setup(t: { after: (fn: () => void) => void }) {
   const table = s1Table();
   calls(table);
@@ -69,7 +72,10 @@ function setup(t: { after: (fn: () => void) => void }) {
   (voices as unknown as { deps: VoiceCallsDeps }).deps.engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (_config, events) => {
     await opening;
     sinks.push(events);
-    const session = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, drain: async () => { heard.push('last words'); return spoken; }, close() { heard.push('closed'); } } as unknown as LiveVoiceSession;
+    const transport = TRANSPORT[candidate.offer.id];
+    let open = true;
+    const own = transport === 'socket' ? { close() { if (open) heard.push('closed'); open = false; } } : { drain: async () => { heard.push('last words'); return spoken; }, close() { heard.push('closed'); } };
+    const session = { transport, interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, ...own } as unknown as LiveVoiceSession;
     return { session, answer: OFFER };
   } });
   const offered = engineCandidates({ accounts: [account as never], realtime: 'auto', mayBill: () => true, liveOn: () => 0 }).filter((one) => one.offer.id === 'gpt-live');
@@ -207,13 +213,27 @@ test('5.1.22: a removal while another device takes the call over ends both voice
 });
 
 test('a take-over the provider refuses leaves the call to the voice that ran: it still talks and still reports', async (t) => {
-  const { voices, heard, sinks, log, pulled, callId, go, phone } = await takingOver(t);
+  const { f, chat, voices, heard, sinks, log, pulled, callId, go, phone } = await takingOver(t);
   go(new Error('The provider refused.'));
   await phone;
   assert.deepEqual([heard, log.here(), voices.sessionOf(callId) !== undefined], [[], [callId], true]);
-  sinks[0].heard('Still here', 'person-mic');
+  sinks[0].heard('Still here', 'person-mic'); // a line of the chat
+  sinks[0].answerStarted(); // news for the laptop
+  assert.equal(f.chats.messages(chat.id, { limit: 50 }).filter((message) => message.body === 'Still here').length, 1);
   const news = await pulled;
-  assert.deepEqual([news.events.length > 0, news.closed], [true, undefined]);
+  assert.deepEqual([news.events.map((event) => event.type), news.closed], [['speaking'], undefined]);
+});
+
+test('a take-over the provider refuses does not bring back a voice that ended meanwhile (paid use went off)', async (t) => {
+  const { s, voices, heard, log, pulled, callId, go, phone } = await takingOver(t);
+  const settings = s.settings.get();
+  Object.assign(s.settings, { get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: false } }) });
+  s.bus.emit('settings.updated', s.settings.get());
+  assert.deepEqual(heard, ['closed']);
+  go(new Error('The provider refused.'));
+  await phone;
+  assert.deepEqual([heard, log.here(), voices.withVoice()], [['closed'], [callId], []], 'the call goes on without a voice');
+  assert.ok((await pulled).closed);
 });
 
 /** The real engines from now on, up to the provider's door: the login's key is on its way until `go`. `out`: what then goes to a provider. */
