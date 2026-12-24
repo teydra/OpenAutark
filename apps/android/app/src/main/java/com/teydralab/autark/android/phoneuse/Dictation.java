@@ -64,7 +64,7 @@ final class Dictation {
         return thread;
     });
     private final TakeSound take = new TakeSound(this::keep, SpokenAudio.samples(TAKE_MAX_MS));
-    private volatile long spokeAt;
+    private volatile long spokeAt, softTo;
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
     private boolean called;
@@ -132,6 +132,9 @@ final class Dictation {
 
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
+
+    /** Until when a softer voice may still be the person's (VoiceEar.soft; the same clock). */
+    long softTo() { return softTo; }
 
     /** How loud it is now, 0 to 1 (the recording's waves). */
     float level() { return level; }
@@ -340,6 +343,7 @@ final class Dictation {
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
         if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
+        if (ear != null) softTo = now + ear.soft();
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);

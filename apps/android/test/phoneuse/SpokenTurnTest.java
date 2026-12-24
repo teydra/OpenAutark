@@ -83,6 +83,29 @@ public final class SpokenTurnTest {
         f.turn.spoken(f.now, false);
         return f;
     }
+    /** He says "Call Thomas" and pauses; the PC has read it when the ear has just heard 1.2 s without him. `soft`: how long from there
+     *  on a softer voice may still be his. */
+    private static Fake pausedFor(long soft, Object said) {
+        Fake f = new Fake(false, false);
+        f.speak(1_600).quiet(1_000).told();
+        f.answer(said);
+        check(f.told().isEmpty(), "an answer from before the pause was long enough waits");
+        f.turn.soft(f.now + 200 + soft);
+        return f.quiet(200);
+    }
+    /** The pause was only 0.7 s, for the ear 1.2: the last word's end and the next one's beginning are soft. Nobody may be called in it. */
+    private static void softly() {
+        Fake f = pausedFor(300, thomas());
+        check(f.told().isEmpty(), "a soft voice just began: nobody is called yet");
+        check(f.speak(400).told().isEmpty(), "it was the person: the order from before that calls nobody");
+        check(f.speak(600).quiet(600).told().equals("look") && f.answer(said("stop")).quiet(600).told().equals("say Stopped."), "all of it is read, and he took it back");
+        check(pausedFor(300, thomas()).quiet(400).told().equals("say Calling Thomas. | call c1"), "it was nobody: it calls a moment later");
+        check(pausedFor(0, thomas()).told().equals("say Calling Thomas. | call c1"), "no soft voice: it calls as soon as ever");
+        f = pausedFor(60_000, thomas());
+        check(f.told().isEmpty() && f.quiet(SpokenTurn.SOFT_MAX_MS).told().equals("say Calling Thomas. | call c1"), "a television goes on softly: it calls all the same");
+        check(pausedFor(300, said("join", "conversationId", "c1", "name", "Team")).told().isEmpty() && pausedFor(300, said("send", "text", "Build it")).told().isEmpty(), "a meeting and the end word wait too");
+        check(pausedFor(300, said("stop")).told().equals("say Stopped."), "a stop does not");
+    }
     private static Map<String, Object> to(String kind, String id, String name, boolean people) {
         Map<String, Object> out = said(kind, "id", id, "name", name);
         if (people) out.put("people", true);
@@ -452,6 +475,7 @@ public final class SpokenTurnTest {
         locksMeanwhile();
         neverBack();
         olderPc();
+        softly();
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
     }
 
