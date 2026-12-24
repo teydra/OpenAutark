@@ -1,0 +1,257 @@
+# THROWAWAY: runs every job of second.py against a pretended phone with a pretended clock: does each nap have time to begin before its
+# call, how long does a job take, and does the table say WRONG for a phone that fails and void for a rig that does? python -I second_test.py
+import importlib.util, os, re, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+OUT = tempfile.mkdtemp()
+TICK = 0.02
+EXPECTED = {k: int(v) for k, v in re.findall(r'^(HOLD|AFTER_HOLD|TRIAL) = (\d+)', open(HERE + '/nap.py', encoding='utf-8').read(), re.M)}
+HOLD, AFTER_HOLD, TRIAL = (EXPECTED[k] for k in ('HOLD', 'AFTER_HOLD', 'TRIAL'))
+FULL, NAP, TAKE, GONE = 'full', 'nap', 'take', 'gone'
+
+
+class Phone:
+    """As the first proof measured it: looks of 1.27 s every 5 s, a heard call 0.5 s after its end, 14 s until it listens again."""
+
+    def __init__(self, **ill):
+        self.t, self.log, self.recs, self.sounds, self.later, self.ill = 1000.0, [], [], [], [], ill
+        self.state, self.soon, self.other, self.op, self.wakes, self.faults, self.pc = GONE, False, False, 'foreground', True, [], False
+        self.lock, self.quiet, self.poor, self.first, self.holds = 1000.0, 1000.0, False, True, []
+
+    def say(self, text):
+        self.log.append((self.t, 'autark', text))
+
+    def shut(self):
+        if self.recs and self.recs[-1][1] is None:
+            self.recs[-1][1] = self.t
+
+    def open(self):
+        self.shut(); self.recs.append([self.t, None])
+
+    def listen(self):
+        self.state, self.quiet = FULL, self.t; self.open()
+
+    def then(self, after, what):
+        self.later.append((self.t + after, what))
+
+    def over(self, why):
+        if self.state == NAP:
+            self.say(f'Hey Autark: nap over ({why}): n looks'); self.state, self.quiet = FULL, self.t
+            if self.recs[-1][1] is not None:  # a look that hears something stays open
+                self.open()
+
+    def held(self, t):
+        return any(a <= t < b for a, b in self.holds)
+
+    def hold(self):
+        self.holds.append((self.t, self.t + (15 if self.soon else HOLD)))
+
+    def locked(self):
+        self.holds = [(a, min(b, self.t)) for a, b in self.holds]; self.hold()
+        self.shut(); self.lock, self.poor, self.wakes, self.first = self.t, False, False, True; self.listen()
+
+    def tick(self):
+        self.t = round(self.t + TICK, 3)
+        due = [w for w in self.later if w[0] <= self.t]
+        self.later = [w for w in self.later if w[0] > self.t]
+        for _, what in due:
+            what()
+        if self.state != GONE and int(self.t * 50) % 25 == 0 and any(a <= self.t <= b for a, b in self.ill.get('faults', ())):
+            self.faults.append((self.t, 'error'))
+        if self.state == FULL and not self.poor and not self.wakes and not self.other:
+            wants = (max(33, self.soon) if self.first else self.soon) if self.soon else AFTER_HOLD if self.first else 120
+            if self.t - (self.quiet if self.ill.get('old_nap') else max(self.quiet, *(b for _, b in self.holds))) >= wants:
+                self.state, self.free, self.first, self.next = NAP, self.lock if self.ill.get('old_trial') else self.t, False, self.t + 5; self.shut()
+        elif self.state == NAP:
+            if self.t >= self.next:
+                self.next += 5
+                if self.other:
+                    return self.over('the phone is not alone')
+                if self.t - self.free >= TRIAL:
+                    self.poor = True
+                    return self.over('this phone does not sleep between the looks, so it naps no more')
+                if self.recs[-1][1] is not None:
+                    self.open(); self.look = self.t + 1.27
+            if self.recs[-1][1] is None and self.t >= self.look:
+                if any(a < self.t and b > self.recs[-1][0] + 0.2 for a, b, _ in self.sounds[-3:]):
+                    self.over('a sound')
+                else:
+                    self.shut()
+        for one in self.sounds[-3:]:
+            if one[2] == 'new' and self.t >= one[1]:
+                one[2] = 'judged'
+                mic = self.recs[-1]
+                if mic[1] is None and mic[0] <= one[0] + 0.05 and self.state in (FULL, NAP) and self.op == 'foreground' and not self.other and not self.ill.get('deaf', lambda p: False)(self):
+                    self.then(0.5, self.heard)
+
+    def heard(self):
+        self.say('Hey Autark: the words were heard; the net ran'); self.state = TAKE
+        self.then(2, self.shut)
+
+        def back():
+            self.listen(); self.say('Hey Autark: listening, and what is said is kept')
+        self.then(14, back)
+
+
+def run(job, **ill):
+    sys.modules.pop('rig', None)  # its table begins empty
+    spec = importlib.util.spec_from_file_location('second_' + job, HERE + '/second.py')
+    s = importlib.util.module_from_spec(spec); spec.loader.exec_module(s)
+    p = Phone(**ill); s.HAL = p.faults
+
+    def pause(seconds):
+        end = p.t + max(seconds, TICK)
+        while p.t < end - 1e-6:
+            p.tick()
+
+    def logged(pattern, since, until=1e12):
+        return [(a, x) for a, _, x in p.log if since <= a <= until and re.search(pattern, x)]
+
+    def wait(pattern, since, seconds, nap=0.05):
+        end = p.t + seconds
+        while True:
+            hits = logged(pattern, since)
+            if hits or p.t > end:
+                return hits[0] if hits else None
+            pause(nap)
+
+    def renewed():
+        p.shut(); p.state = GONE; p.later.clear(); pause(12)
+        if p.soon:
+            p.say(f'TestNap: naps after {p.soon} s')
+        if p.pc:
+            p.say('TestLink: the PC is there')
+        pause(4); p.locked(); at = p.t; pause(2.5)
+        return at
+
+    def recordings(since=0):
+        return [list(r) for r in p.recs[-400:] if r[1] is None or r[1] >= since]
+
+    def rested(name, since, seconds=450):
+        end = p.t + seconds
+        while p.t < end:  # nap.py's nap(): two looks have to be over
+            rows = recordings(since)
+            for i in range(len(rows) - 2):
+                f = rows[i + 1:i + 3]
+                if all(r[1] for r in rows[i:i + 3]) and all(r[1] - r[0] < 3.5 for r in f) and all(3 < b[0] - a[1] < 9 for a, b in zip(rows[i:], f)) and not logged('nap over', rows[i][1]):
+                    return rows[i][1]
+            pause(3)
+        return None
+
+    def next_look():
+        at = [r[0] for r in recordings(p.t - 45) if (r[1] or p.t) - r[0] < 8][-1]
+        while at < p.t + 3:
+            at += 5
+        return at, 5
+
+    def play(path, at=None):
+        if at is not None:
+            pause(max(0, at - 0.1 - p.t))
+        pause(0.1); began = p.t; p.sounds.append([began, began + 1.0, 'new']); pause(1.3)
+        return began, began + 1.0
+
+    def lines_of(name):
+        if name == 'bridge.txt':
+            return [f'x phone {t:.3f} {word}' for a, b in p.recs for t, word in ((a, 'OPEN'), (b, 'SHUT')) if t]
+        if name == 'handed.txt':
+            return [] if p.ill.get('starved') else [f'blocks 1 {a + i * 0.02 + 0.01:.3f}' for a, b, _ in p.sounds for i in range(-5, 60)]
+        out, t = [], p.lock
+        while t < p.t:
+            out += [f'S {t:.3f}'] + (["PARTIAL_WAKE_LOCK 'autark:phone-use'"] if p.held(t) else []) + [f'M {t:.3f}', f'E {t:.3f}']; t += 0.6
+        return out
+
+    def sh(command):
+        if '> files/soon' in command:
+            p.soon = int(re.search(r"printf '%(\d+)s'", command)[1])
+        if 'rm -f files/soon' in command:
+            p.soon = False
+        if 'appops get' in command:
+            return f'Uid mode: RECORD_AUDIO: {p.op}\nRECORD_AUDIO: allow'
+        if 'appops set' in command and not p.ill.get('no_appops'):
+            p.op = command.split('RECORD_AUDIO ')[1].split()[0]
+            if p.op == 'ignore':
+                p.then(6, lambda: p.over('a sound'))
+        pause(0.1)
+        return ''
+
+    def woken(way):
+        if way != 'tilt':
+            p.say('Waking up from Asleep')
+        if not p.ill.get('sleeps_on'):
+            p.wakes = True; p.then(0.1 if way != 'tilt' else 0.3, lambda: p.over('the phone is not alone'))
+
+    def emu(*args):
+        pause(0.1); woken('tilt')
+        return 'OK'
+
+    def recorder():
+        p.other = True
+
+        def stop():
+            p.other = False; p.ill['stopped'] = p.t
+        return stop, lambda: True
+
+    def step(what):
+        if what['op'] == 'ui_tree':
+            p.hold() if not p.ill.get('no_renewal') else None; p.then(1, lambda: p.say('TestStep ui_tree: done {}'))
+        if what['op'] == 'key':
+            p.say('TestStep key: begins'); p.then(1, lambda: p.say('TestStep key: done {}')); p.then(p.ill.get('agent_after', 2), lambda: p.over('the phone is not alone'))
+
+    said = []
+    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=lambda **k: None, sh=sh, emu=emu, poll=lambda: pause(0.1),
+                 recordings=recordings, logged=logged, wait=wait, ours=lambda *a: [], monitor=lambda: ['com.android.shell records'], rested=rested, renewed=renewed,
+                 words=lambda take: ('x', 1.0), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
+                 sounded=lambda a, b: True, lines_of=lines_of, lines_at=lines_of, clock=lambda: 0.0, sampler=lambda name: lambda: None, recorder=recorder, step=step,
+                 press=lambda key: p.then(0.5, lambda: woken('key')), quickly=lambda a, b, c: wait(a, b, c, TICK))
+    s.load(tools); s.END[0] = 1000 + s.LIMIT
+    pause(4); renewed(); pause(6); s.run(job)
+    rows = s.rules.ROWS
+    return rows, {w: sum(r[4] == w for r in rows) for w in ('right', 'WRONG', 'void')}, (p.t - 1000) / 60, said
+
+
+FAILED = 0
+
+
+def check(name, good, rows, said):
+    global FAILED
+    print('ok    ' if good else 'FAILED', name, flush=True)
+    FAILED += not good
+    if not good or '-v' in sys.argv:
+        print('\n'.join('        ' + ' | '.join(str(c)[:170] for c in r) for r in rows))
+    if not good:
+        print('\n'.join(said[-12:]))
+
+
+def of(rows, point, word):
+    return any(r[0].startswith(point) and r[4] == word for r in rows)
+
+
+for job in ('E1', 'E2', 'E3', 'E4'):
+    rows, n, minutes, said = run(job)
+    check(f'{job}, a phone and a rig without fault: {n}, {minutes:.1f} min', not n['WRONG'] and not n['void'] and minutes < 55, rows, said)
+    rows, n, minutes, said = run(job, faults=[(a, a + 12) for a in range(1300, 5000, 407)])
+    check(f'{job}, the microphone fails for 12 s about every 7 min: {n}, {minutes:.1f} min', not n['WRONG'] and minutes < 61, rows, said)
+rows, n, m, said = run('E1', old_nap=True)
+check(f'E1, the old rule (it naps while Autark holds the processor): {n}', of(rows, '1b', 'WRONG'), rows, said)
+rows, n, m, said = run('E1', old_trial=True)
+check(f'E1, a trial that runs from the lock on: {n}', of(rows, '1', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', old_nap=True)
+check(f'E2, the old rule: {n}', of(rows, '7b', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', old_trial=True)
+check(f'E2, a trial that runs under the renewed hold: {n}', of(rows, '7', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', no_renewal=True)
+check(f'E2, a step does not renew the hold: {n}', of(rows, '7a', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', deaf=lambda p: 'stopped' in p.ill and p.t < p.ill['stopped'] + 60)
+check(f'E2, deaf after the other app: {n}', of(rows, '3', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', agent_after=9)
+check(f'E2, the nap goes on for 9 s under an agent: {n}', of(rows, '5', 'WRONG'), rows, said)
+rows, n, m, said = run('E2', no_appops=True)
+check(f'E2, Android does not take the refusal: {n}', of(rows, '6', 'void') and not n['WRONG'], rows, said)
+rows, n, m, said = run('E4', sleeps_on=True)
+check(f'E4, the nap goes on although somebody woke the phone: {n}, {m:.1f} min', n['WRONG'] > 6, rows, said)
+rows, n, m, said = run('E3', starved=True)
+check(f'E3, the bridge hands in nothing: {n}', not n['WRONG'] and n['void'], rows, said)
+print('failed:', FAILED)
+sys.exit(bool(FAILED))

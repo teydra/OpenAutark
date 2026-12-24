@@ -51,6 +51,8 @@ final class WakeDoze implements WakeRhythm.Phone {
         this.kept = kept;
         this.bubble = bubble;
         this.habit = new WakeHabit(kept.getString(HOURS, null));
+        WakeNap.soon = 1_000 * new java.io.File(context.getFilesDir(), "soon").length(); // THROWAWAY: as many bytes, as many seconds; no file: 0
+        if (WakeNap.soon > 0) log("TestNap: naps after " + WakeNap.soon / 1_000 + " s"); // THROWAWAY
         this.held = context.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:nap");
         this.held.setReferenceCounted(false);
         long ago = System.currentTimeMillis() - kept.getLong(POOR, 0);

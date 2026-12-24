@@ -15,6 +15,9 @@ final class WakeNap {
     /** WakeHabit.need up to which hardly anybody was there, and from which on somebody calls: a call keeps its hour awake for two weeks. */
     static final float RARE = 0.2f, OFTEN = 0.55f;
 
+    /** THROWAWAY (ci/nap-proof-*): files/soon makes a phone nap after so long, for the points of the proof that do not ask when it naps; 0: as built. */
+    static volatile long soon;
+
     private long since;
     private boolean naps, passing;
 
@@ -54,6 +57,7 @@ final class WakeNap {
     private long quiet(float need, boolean dim) {
         boolean rare = need >= 0 && need <= RARE;
         if (need >= OFTEN || !rare && !dim) return NEVER;
+        if (soon > 0) return soon; // THROWAWAY
         return passing ? AGAIN_MS : rare ? SURE_MS : UNSURE_MS;
     }
 }

@@ -25,7 +25,7 @@ boot() {
   adb shell locksettings set-pin 1234; adb shell settings put secure lock_screen_lock_after_timeout 0
   adb push probe/mic.sh /data/local/tmp/mic.sh
   echo real > /tmp/bridge-mode
-  nohup ~/v/bin/python probe/bridge.py > "$OUT/bridge.txt" 2>&1 &
+  nohup ~/v/bin/python probe/bridge.py "$OUT/handed.txt" > "$OUT/bridge.txt" 2>&1 &
   sleep 5; head -60 "$OUT/bridge.txt"
 }
 

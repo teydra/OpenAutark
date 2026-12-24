@@ -1,7 +1,8 @@
 # THROWAWAY: lets a locked emulator lie still until "Hey Autark" naps, and writes down what the phone itself says about it.
-# nap.py <A|B1|B2|C1|C2|D1|D2> <voice folder> <out>. Sound goes into the host's null sink 'room';
+# nap.py <A|B1|B2|C1|C2|D1|D2|E1|E2|E3|E4> <voice folder> <out>; E1 to E4 are the second proof (second.py). Sound goes into the host's null sink 'room';
 # bridge.py carries the room to the phone's microphone.
 import calendar, json, os, re, subprocess, sys, threading, time
+import second
 import numpy as np
 from scipy.signal import resample_poly
 
@@ -9,6 +10,10 @@ JOB, VOICE, OUT = sys.argv[1:4]
 PKG = 'com.teydralab.autark.android.preview'
 RATE = 16000
 LEVEL = 60 if JOB == 'B1' else 12
+# What the app is expected to do, in seconds; E1 and E2 plan and judge by these alone (second_test.py reads them here too).
+HOLD = 600        # Autark's own hold (autark:phone-use) after the screen went off, and anew after each step of the PC (AwakeRule.REACH_MS)
+AFTER_HOLD = 300  # from the end of that hold to the first nap; 0 if the rest may run beside the hold (WakeNap.SURE_MS)
+TRIAL = 600       # from the beginning of a nap until a phone that never slept in it gives it up (WakeRhythm.TRIAL_MS)
 os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
 RESULT = {'job': JOB, 'noise': LEVEL}
@@ -727,7 +732,7 @@ def lost_microphone():
         keep(lost=out)
 
 
-CALLS = []
+CALLS, LINKS = [], []
 
 
 def pc():
@@ -735,7 +740,7 @@ def pc():
     import socket
 
     def talk(one):
-        one.sendall(b'{}\n')
+        one.sendall(b'{}\n'); LINKS.append(one)
         for line in one.makefile('r', encoding='utf-8'):
             ask = json.loads(line)
             method = ask['method']
@@ -827,16 +832,92 @@ def kept_words():
     keep(kept=out); note(json.dumps(out)); note('\n'.join(ours(lit)))
 
 
+# ---------------------------------------------------------------- what second.py (E1 to E4) needs of the host
+def follow_hal():
+    """Every line in which the emulator's own microphone fails (rig.py: such a call does not count)."""
+    since = '1'
+    while True:
+        run = subprocess.Popen(['adb', 'logcat', '-v', 'epoch', '-T', since, '-e', 'pcm_readi'], stdout=subprocess.PIPE, text=True, errors='replace')
+        for line in run.stdout:
+            hit = second.rules.hal(line)
+            if hit:
+                second.HAL.append(hit); since = f'{hit[0] + 0.001:.3f}'
+                with open(OUT + '/hal.txt', 'a') as file:
+                    file.write(line)
+        time.sleep(0.5)
+
+
+def sounded(began, ended):
+    return any(rms > 300 for t, rms in HEARD[-1500:] if began - 0.05 <= t <= ended + 0.05)
+
+
+def lines_at(path):
+    try:
+        return open(OUT + '/' + path, errors='replace').read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def quickly(pattern, since, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        hits = [(at, text) for at, tag, text in LOG[-40:] if at >= since and re.search(pattern, text)]
+        if hits:
+            return hits[0]
+        time.sleep(0.004)
+    return None
+
+
+def press(key):
+    subprocess.Popen(['adb', 'shell', f'input keyevent {key}'])
+
+
+def sampler(name):
+    """Android's list of held locks and recordings, about twice a second, into `name`; returns how to stop it."""
+    file = open(OUT + '/' + name, 'w')
+    run = subprocess.Popen(['adb', 'shell', 'sh /data/local/tmp/s.sh'], stdout=file)
+
+    def stop():
+        run.terminate(); sh('pkill -f s.sh'); file.close()
+    return stop
+
+
+def recorder():
+    """Another app that records (scrcpy's helper on the phone); returns how to stop it, and whether it still runs."""
+    log = open(OUT + '/scrcpy.txt', 'a')
+    run = subprocess.Popen(['/tmp/scrcpy/scrcpy', '--no-video', '--no-window', '--no-control', '--no-playback', '--audio-source=mic-voice-communication', f'--record=/tmp/other{time.time():.0f}.mkv'], stdout=log, stderr=log)
+    return run.terminate, lambda: run.poll() is None
+
+
+def step(what):
+    """An agent's step, as the PC would send it (TestLink)."""
+    if LINKS:
+        LINKS[-1].sendall((json.dumps(dict(step=what)) + '\n').encode())
+
+
+def second_proof():
+    second.load(dict(globals(), pause=time.sleep, lines_of=lines_at, clock=lambda: OFF))
+    second.END[0] = T0 + OFF + second.LIMIT
+    second.run(JOB)
+    drift = offset(); note(f'the clocks moved by {1000 * (drift[1] - OFF):+.0f} ms against each other')
+    there = sum('pcm_readi' in line for line in subprocess.run(['adb', 'logcat', '-d', '-v', 'epoch', '-e', 'pcm_readi'], capture_output=True, text=True, errors='replace').stdout.splitlines())
+    note(f'lines of a failing microphone: {len(second.HAL)} read on the way, {there} still in the phone\'s log')
+
+
 try:
     note(f'phone {sh("getprop ro.build.fingerprint").strip()}, clock {OFF:+.3f} s (trip {TRIP * 1000:.0f} ms), zone {ZONE}')
     endless(LEVEL)
-    for job in (follow_log, poller, ear):
+    for job in (follow_log, follow_hal, poller, ear):
         threading.Thread(target=job, daemon=True).start()
     open('/tmp/s.sh', 'w').write(SAMPLER); subprocess.run(['adb', 'push', '/tmp/s.sh', '/data/local/tmp/s.sh'], capture_output=True)
     sh('dumpsys battery unplug'); sh('dumpsys battery set status 3')
     note('light ' + emu('sensor', 'set', 'light', '0') + ' ' + emu('sensor', 'get', 'light'))
     note('battery ' + ' '.join(sh('dumpsys battery | grep -E "powered|status|level"').split()))
-    time.sleep(2); rig()
+    time.sleep(2)
+    if JOB[0] == 'E':
+        MODES.pop(0); feed('gate')  # the one way by which every phone of the first proof heard
+    else:
+        rig()
     still = fresh()
     time.sleep(6)
     text = poll()
@@ -845,7 +926,7 @@ try:
     if JOB in ('B1', 'B2'):
         control([0, 1, 2, 3, 4]); still = renewed()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
-     'D1': lost_microphone, 'D2': kept_words,
+     'D1': lost_microphone, 'D2': kept_words, **{f'E{i}': second_proof for i in range(1, 5)},
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:
     sh('dumpsys battery reset')

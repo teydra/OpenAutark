@@ -72,6 +72,11 @@ final class TestLink {
     private static void heard(String line) {
         try {
             Map<?, ?> said = (Map<?, ?>) Json.parse(line);
+            if (said.get("step") instanceof Map) { // the PC's side calls: an agent's step on this phone
+                @SuppressWarnings("unchecked") Map<String, Object> step = (Map<String, Object>) said.get("step");
+                UseLink.testStep(step);
+                return;
+            }
             UseLink.Answer answer = WAITING.remove(String.valueOf(said.get("id")));
             if (answer == null) return;
             if (said.get("error") != null) answer.error(String.valueOf(said.get("error")));

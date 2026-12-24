@@ -25,11 +25,11 @@ jobs:
         with: { name: apk, path: app.apk, retention-days: 3, if-no-files-found: ignore }
   nap:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        job: [D1, D2]
+        job: [E1, E2, E3, E4]
     env:
       API: '36'
     steps:
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'early-${{ matrix.job }}', path: out, retention-days: 3 }
       - name: Nap to its end
-        timeout-minutes: 55
+        timeout-minutes: 58
         run: |
           while kill -0 "$(cat nap.pid)" 2>/dev/null; do sleep 5; done
           cat nap.log; grep -q '^.*RESULT ' nap.log
@@ -89,6 +89,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 60 adb logcat -d -v epoch > out/logcat.txt || true
           cp emulator.log nap.log out/ || true
+          cat out/table.md >> "$GITHUB_STEP_SUMMARY" || true; cat out/table.md || true
           grep -E 'autark|AndroidRuntime' out/logcat.txt | tail -60 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

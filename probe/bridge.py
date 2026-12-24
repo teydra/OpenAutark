@@ -4,6 +4,7 @@
 #         second half of one and everything after it is garbled, so the stream is cut one byte before the end of a sample.
 # gate    the blocking mode, a stream of its own for each time the phone's microphone is open (mic.sh on the phone says when)
 # always  the blocking mode all the time: only to tell a deaf rig from a deaf gate, for it queues what nobody records
+# Each block handed in is written to the file given as argument with the host's time at which the room gave it: nap.py counts them (rig.py).
 import collections, glob, os, re, subprocess, sys, tempfile, threading, time
 
 RATE, STEP = 16000, 640
@@ -15,6 +16,7 @@ import grpc, emulator_controller_pb2 as pb, emulator_controller_pb2_grpc as rpc
 
 BLOCKS, COUNT, NEW = collections.deque(maxlen=100), 0, threading.Condition()  # the last 2 s of the room
 OPEN = threading.Event()
+HANDED = open(sys.argv[1], 'w') if len(sys.argv) > 1 else open(os.devnull, 'w')
 
 
 def say(*what):
@@ -34,7 +36,7 @@ def ear():
         run = subprocess.Popen(['parec', '--raw', '--device=room.monitor', f'--rate={RATE}', '--channels=1', '--format=s16le', '--latency-msec=20'], stdout=subprocess.PIPE)
         while len(block := run.stdout.read(STEP)) == STEP:
             with NEW:
-                BLOCKS.append(block); COUNT += 1; NEW.notify_all()
+                BLOCKS.append((time.time(), block)); COUNT += 1; NEW.notify_all()
         say('the ear ended'); time.sleep(0.5)
 
 
@@ -62,18 +64,19 @@ def blocks(back, on):
         yield from fresh
 
 
-def inject(kind, back, on, tally):
+def inject(number, kind, back, on, tally):
     real = {'mode': pb.AudioFormat.MODE_REAL_TIME} if kind == 'real' else {}
     form = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16, **real)
 
     def packets():
         rest = b''
-        for block in blocks(back, on):
+        for at, block in blocks(back, on):
             rest += block
             cut = len(rest) - 1 if kind == 'real' else len(rest)
             tally[0] += cut
             yield pb.AudioPacket(format=form, audio=rest[:cut])
             rest = rest[cut:]
+            print('blocks', number, f'{at:.3f}', file=HANDED, flush=True)  # only now: the stub came back for more, so this one went out
     return STUB.injectAudio.future(packets())
 
 
@@ -83,17 +86,21 @@ for job in (ear, microphone):
 while COUNT < 10:
     time.sleep(0.05)
 say('begins', mode())
+number = 0
 while True:
     kind = mode()
     if kind == 'gate' and not OPEN.wait(0.5):
         continue
     began, tally = time.time(), [0]
     on = (lambda: OPEN.is_set() and mode() == 'gate') if kind == 'gate' else (lambda: mode() == kind)
-    live = inject(kind, 6, on, tally)
+    number += 1
+    live = inject(number, kind, 6, on, tally)
     while on() and not live.done():
         time.sleep(0.005)
     if live.done():
         wrong = live.exception()
+        if time.time() - began < 0.5:
+            print('refused', number, file=HANDED, flush=True)
         say(kind, 'not taken' if time.time() - began < 0.5 else 'broke off', str(wrong and wrong.details())[:160])
         time.sleep(0.02 if kind == 'gate' else 0.5)
     else:

@@ -1,0 +1,534 @@
+# THROWAWAY: the jobs E1 to E4 of the second nap proof. nap.py lends its tools (load); rig.py says which calls count and keeps the table.
+# A file of its own with the clock lent as well (now, pause), so that second_test.py can run every job on a PC without an emulator.
+import json
+import rig as rules
+
+LIMIT = 55 * 60    # seconds after the start of nap.py from which on nothing new begins
+ANSWER = 2.4       # so long after the words' end the app may still say that it heard them
+HAL = []           # (phone time, kind) of each line in which the emulator's microphone fails
+SOON = 'files/soon'
+END = [1e12]
+
+
+def load(tools):
+    """nap.py's names (or the test's) become ours; the job's time runs from here."""
+    globals().update({k: v for k, v in tools.items() if not k.startswith('__') and k not in globals()})
+
+
+def fits(seconds):
+    return now() + seconds < END[0]
+
+
+def at_(t, zero):
+    return f'{t - zero:+.1f} s'
+
+
+def row(point, planned, happened, line, verdict):
+    rules.row(point, planned, happened, line, verdict)
+    note(f'ROW {verdict} | {point} | {happened}')
+    with open(OUT + '/table.md', 'w', encoding='utf-8') as file:  # after each row: a job cut off keeps what it has
+        file.write(rules.table(JOB))
+
+
+def show(line, chars=170):
+    return f'{line[0]:.3f} {line[1][:chars]}' if line else ''
+
+
+# ---------------------------------------------------------------- one call, and whether it counts
+CLIPS = {}
+
+
+def clip_of(take):
+    """The same sound file each time: the one the control call proved is the one that is played later."""
+    if take not in CLIPS:
+        CLIPS[take] = words(take)
+    return CLIPS[take]
+
+
+def call(take, at=None):
+    path, long = clip_of(take)
+    began, ended = play(path, at)
+    return dict(take=take, began=began, ended=ended, loud=sounded(began, ended))
+
+
+def judge(*calls):
+    """Leaves the phone alone until nothing can change any more, then: heard or not, and does it count?"""
+    while now() < calls[-1]['ended'] + rules.AROUND + 0.6:
+        pause(0.1)
+    poll()
+    mic, blocks = rules.opened(lines_of('bridge.txt')), rules.handed(lines_of('handed.txt'), clock())
+    for i, c in enumerate(calls):
+        until = calls[i + 1]['began'] if i + 1 < len(calls) else 1e12
+        hits = logged('the words were heard', c['began'], min(c['ended'] + ANSWER, until + 0.2))
+        c['line'] = hits[0] if hits else None
+        c['share'] = rules.share(c['began'], c['ended'], mic, blocks)
+        c['void'] = 'the room heard nothing of it' if not c['loud'] else rules.fault(list(HAL), c['began'], c['ended']) or rules.short(*c['share'])
+        note(f'call, voice {c["take"]}: {c["began"]:.3f}-{c["ended"]:.3f}, ' + (f'HEARD {c["line"][0] - c["ended"]:+.2f} s after its end' if c['line'] else 'not heard')
+             + f', blocks {c["share"][0]} of {c["share"][1]}' + (f', VOID: {c["void"]}' if c['void'] else ''))
+    return calls[-1]
+
+
+def outcome(c):
+    text = f'heard {c["line"][0] - c["ended"]:+.2f} s after its end' if c['line'] else 'not heard'
+    return f'{text}; does not count: {c["void"]}' if c['void'] else text
+
+
+def verdict(c):
+    return 'void' if c['void'] else 'right' if c['line'] else 'WRONG'
+
+
+def again(c):
+    """After a call that was heard a take runs; the listener is back about 14 s later."""
+    if c['line']:
+        wait('Hey Autark: listening', c['line'][0] + 1, 60); pause(8)
+
+
+def calm(seconds=8, limit=60):
+    """Waits until the emulator's microphone has not failed for some seconds."""
+    end = now() + limit
+    while now() < end and any(kind == 'error' and t > now() - seconds for t, kind in list(HAL)):
+        pause(0.5)
+
+
+def control_calls(takes):
+    """The voices to a phone that listens all the time; only those heard here are used later. A void call is said again."""
+    pause(45)  # the emulator's microphone, closed and opened within half a second at the lock, gives 30 s of silence; then the app opens it anew
+    out = {}
+    for take in takes:
+        for _ in range(3):
+            calm(); c = call(take); judge(c); again(c)
+            out[take] = 'void' if c['void'] else bool(c['line'])
+            if not c['void']:
+                break
+    keep(control=out)
+    SURE.extend(take for take in takes if out[take] is True)
+    if not SURE:
+        note('\n'.join(ours(0)[-20:])); note('\n'.join(monitor()))
+        raise RuntimeError(f'the rig is deaf: a phone that listens all the time heard none of the voices ({out})')
+
+
+def checked(point, planned, tries=4):
+    """A call that has to be heard now, by itself; a void one is said again without anything else being touched."""
+    for i in range(tries):
+        calm(); c = call(SURE[i % len(SURE)]); judge(c)
+        row(point, planned if not i else f'{planned} (again, the one before did not count)', outcome(c), show(c['line']), verdict(c))
+        again(c)
+        if not c['void']:
+            break
+    return c
+
+
+def ready(begin):
+    """17 s into the nap; whether it still naps."""
+    while now() < begin + 17:
+        pause(0.2)
+    return not logged('nap over', begin)
+
+
+def spoiled(t):
+    """Why an end of a nap at `t` says nothing about the app."""
+    return rules.fault(list(HAL), t - 3, t)
+
+
+# ---------------------------------------------------------------- E1, point 1: no nap while Autark holds the processor; the trial begins with the nap
+MORE = 'does not sleep between the looks, so it naps no more'
+LIMIT_SLACK = 2 * 60  # it is one long wait: it may end 2 minutes later than anything else may begin
+
+
+def course():
+    """How long point 1 lies silent."""
+    return HOLD + AFTER_HOLD + TRIAL + 150
+
+
+def last_hold(path, since, what='autark:phone-use'):
+    """The last sample that shows it held and the first one after it (phone time), from SAMPLER's file."""
+    rows, current = [], None
+    for text in lines_at(path):
+        text = text.strip()
+        if text[:2] == 'S ':
+            current = [float(text[2:]), False]
+        elif current and text[:2] == 'M ':
+            rows.append(current); current = None
+        elif current and what + "'" in text:
+            current[1] = True
+    rows = [r for r in rows if r[0] >= since]
+    held_at = [t for t, has in rows if has]
+    if not held_at:
+        return None, None
+    return held_at[-1], next((t for t, _ in rows if t > held_at[-1]), None)
+
+
+def hold_row(point, planned, samples, still, due):
+    """Whether the hold ended when it had to; returns since when it was gone."""
+    last, free = last_hold(samples, still)
+    row(point, planned, f'autark:phone-use last seen {at_(last, still)}, gone {at_(free, still)} from the lock' if last and free else f'last seen {last}, gone {free}',
+        f'dumpsys power, {samples}', 'right' if last and free and due - 30 <= last - still <= due + 60 else 'WRONG')
+    return free
+
+
+def nap_row(point, begin, free, still):
+    """Whether the first nap began so long after the hold as nap.py expects."""
+    since = begin - free if free else None
+    good = since is not None and AFTER_HOLD - 10 <= since <= AFTER_HOLD + 45
+    reason = None if good or since is None or since < AFTER_HOLD else rules.fault(list(HAL), begin - since, begin)
+    row(point, f'{AFTER_HOLD} s after the hold was gone (10 s less to 45 s more), never before', f'{at_(begin, free)} from there, {at_(begin, still)} from the lock' if free else f'{at_(begin, still)} from the lock; no end of the hold seen',
+        'recordings of 1.3 s every 5 s from then on (events.txt)' + (f'; {reason}' if reason else ''), 'right' if good else 'void' if reason else 'WRONG')
+
+
+def trial_rule():
+    control_calls([0, 1, 2])
+    for attempt in (1, 2):
+        if attempt == 2 and not fits(course() + 90 - LIMIT_SLACK):
+            row('1 first nap and trial', 'the whole course once more', 'no time left for it', '', 'void'); return
+        if trial_once(renewed(), f'samples{attempt}.txt'):
+            return
+
+
+def trial_once(still, samples):
+    """Whether the course came to its end, right or wrong; False: the rig spoiled it."""
+    stop = sampler(samples)
+    begin = rested('nap', still, HOLD + AFTER_HOLD + 150)
+    if not begin:
+        stop(); reason = rules.fault(list(HAL), still, now())
+        row('1 first nap and trial', f'a nap begins about {(HOLD + AFTER_HOLD) / 60:.0f} min after the lock', f'none within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG')
+        return not reason
+    over = None
+    while now() < still + course():
+        over = over or next(iter(logged('nap over', begin)), None)
+        if over and MORE not in over[1]:
+            break
+        pause(1)
+    stop(); poll()
+    if over and MORE not in over[1]:
+        reason = spoiled(over[0])
+        row('1 first nap and trial', 'the nap goes on undisturbed until the phone gives it up', f'it ended {at_(over[0], still)} from the lock{"; " + reason if reason else ""}', show(over), 'void' if reason else 'WRONG')
+        return False
+    free = hold_row('1a Autark lets the processor go', f'{HOLD} s after the lock (30 s less to 60 s more)', samples, still, HOLD)
+    keep(lock=still, nap=begin, hold_gone=free, over=over)
+    nap_row('1b the first nap begins', begin, free, still)
+    planned = f'{TRIAL} s after the nap began (10 s less to 20 s more): the emulator never sleeps'
+    if not over:
+        row('1c it gives the nap up', planned, f'no such line within {course() / 60:.0f} min', '', 'WRONG')
+    else:
+        row('1c it gives the nap up', planned, f'{over[0] - begin:.0f} s after the nap began, {(over[0] - still) / 60:.1f} min after the lock', show(over), 'right' if TRIAL - 10 <= over[0] - begin <= TRIAL + 20 else 'WRONG')
+        since = recordings(over[0] + 5)
+        whole = len(since) == 1 and since[0][1] is None and since[0][0] <= over[0] + 5 and len(logged('nap over', begin)) == 1
+        reason = None if whole else rules.fault(list(HAL), over[0], now())
+        row('1d full listening from then on', f'one recording, open without a break until minute {course() / 60:.0f}', f'{len(since)} recording(s) after it, open now: {bool(since) and since[-1][1] is None}{"; " + reason if reason else ""}', json.dumps(since[:4]),
+            'right' if whole else 'void' if reason else 'WRONG')
+    for take in list(SURE)[:3]:
+        for _ in range(3):
+            calm(); c = call(take); judge(c)
+            row('1e words after it', f'voice {take}, said in full listening: heard', outcome(c), show(c['line']), verdict(c)); again(c)
+            if not c['void']:
+                break
+    return True
+
+
+# ---------------------------------------------------------------- E2, point 7: the hold renewed by steps of the PC
+STEPS_AT = (180, 360, 540)  # after the lock; each begins the hold anew
+STAYS = 120                 # so long the nap after it is watched
+
+
+def renewed_hold():
+    point = '7 a hold renewed'
+    whole = STEPS_AT[-1] + HOLD + AFTER_HOLD + STAYS
+    if not fits(whole + 60):
+        row(point, 'planned', 'no time left for it', '', 'void'); return True
+    linked(); pace(0)
+    began = now(); still = renewed()
+    if not wait('TestLink: the PC is there', began, 30):
+        row(point, 'the stand-in for the PC is there', 'the app did not reach it', '', 'void'); return False
+    stop = sampler('samples7.txt'); told = []
+    for due in STEPS_AT:
+        while now() < still + due:
+            pause(0.5)
+        at = now(); step(dict(op='ui_tree', args={}, job='probe'))
+        told.append((at, wait('TestStep ui_tree: (done|refused|no link)', at, 15)))
+        step(dict(op='done', job='probe', args=dict(over=True)))
+    begin = rested('nap after the renewed hold', still, whole - (now() - still) + 60)
+    if begin:
+        while now() < max(begin + STAYS, told[-1][0] + HOLD + 30):  # a nap that came too early: the end of the hold is still to be seen
+            pause(1)
+    stop(); poll(); note('\n'.join(ours(still)))
+    if any(line is None or 'no link' in line[1] for _, line in told):
+        row(point, f'three steps, {STEPS_AT} s after the lock', 'the app did not take each of them', '; '.join(show(line, 60) or 'nothing' for _, line in told), 'void'); return False
+    free = hold_row('7a the hold goes on', f'steps {", ".join(at_(a, still) for a, _ in told)} from the lock: held until {HOLD} s after the last one', 'samples7.txt', still, told[-1][0] - still + HOLD)
+    if not begin:
+        reason = rules.fault(list(HAL), still, now())
+        row('7b then it naps', f'{AFTER_HOLD} s after the hold was gone', f'no nap within {(now() - still) / 60:.1f} min{"; " + reason if reason else ""}', show(next(iter(logged('nap over', still)), None)), 'void' if reason else 'WRONG'); return not reason
+    nap_row('7b no nap before, one after the last hold', begin, free, still)
+    over = logged('nap over', still)
+    early = [o for o in over if o[0] < begin]
+    reason = spoiled(over[0][0]) if over and MORE not in over[0][1] else None
+    row('7c no trial ran meanwhile', f'no nap ended before, and the nap still goes on after {STAYS} s', f'{len(early)} ended before it; ' + (f'the nap ended {over[-1][0] - begin:.0f} s after it began' if len(over) > len(early) else f'still napping after {now() - begin:.0f} s'),
+        show(over[0]) if over else f'no "nap over" from {still:.3f} to {now():.3f}', 'right' if not over else 'void' if reason else 'WRONG')
+    return True
+
+
+# ---------------------------------------------------------------- E2, points 3, 6 and 5: they ask what a nap does, so it begins soon (pace)
+def other_app():
+    point = '3 another app has the microphone'
+    begin = rested('nap before the other app', renewed())
+    if not begin or not ready(begin):
+        return missing(point, begin)
+    at = now()
+    stop, runs = recorder()
+    pause(25)
+    who = [line for line in monitor() if 'com.android.shell' in line]
+    alive = runs()
+    over = logged('nap over', at)
+    stop(); gone = now()
+    if not who or not alive:
+        row(point, 'a recorder runs for 25 s from 17 s into the nap', f'Android lists no recording of it (still running: {alive})', '; '.join(monitor()[:3]), 'void'); return False
+    row(point, 'a recorder runs for 25 s from 17 s into the nap', f'it recorded; the nap ended {at_(over[0][0], at)} from its start' if over else 'it recorded; the nap went on', show(over[0]) if over else who[0][:150], 'right')
+    while now() < gone + 8:
+        pause(0.1)
+    c = checked(point, 'called 8 s after it stopped, the screen untouched: heard')
+    if not c['void']:
+        checked(point + ', control call', 'said once more: heard')
+    note('\n'.join(ours(at)[-40:])); deaf_or_not('after the other app', gone)
+    return not c['void']
+
+
+def missing(point, begin):
+    over = logged('nap over', begin)[:1] if begin else []
+    row(point, 'the phone naps for 17 s', f'the nap ended before: {spoiled(over[0][0]) or "no failure of the rig near it"}' if over else 'no nap began', show(over[0]) if over else '', 'void')
+    return False
+
+
+def refused():
+    point = '6 refused microphone'
+    begin = rested('nap before the refusal', renewed())
+    if not begin or not ready(begin):
+        return missing(point, begin)
+
+    def mode():
+        text = sh(f'appops get {PKG} RECORD_AUDIO'); note('appops: ' + ' '.join(text.split()))
+        uid = [l for l in text.splitlines() if 'Uid mode' in l]
+        return uid[0].split('RECORD_AUDIO:')[-1].strip(' ;') if uid else 'default'
+    before, at = mode(), now()
+    note('set: ' + sh(f'appops set --uid {PKG} RECORD_AUDIO ignore 2>&1').strip())
+    took = mode()
+    if took != 'ignore':
+        sh(f'appops set --uid {PKG} RECORD_AUDIO {before}')
+        row(point, 'Android refuses it (appops ignore)', f'this Android did not take it: the mode is "{took}". A microphone that cannot be had was shown in the first proof (D1, a flag in the app)', '', 'void')
+        return True  # another try would end the same way
+    pause(12)
+    said = logged('Hey Autark', at)
+    sh(f'appops set --uid {PKG} RECORD_AUDIO {before}'); back = now()
+    after = mode()
+    row(point, 'Android refuses it for 12 s in the nap (appops ignore)', f'refused, then "{after}" again as before', show(said[0]) if said else 'the app said nothing meanwhile', 'right' if after == before else 'void')
+    while now() < back + 60:
+        poll(); live = [r for r in recordings(back) if r[1] is None and r[0] > back and now() - r[0] > 3]
+        if live:
+            break
+        pause(1)
+    if logged('nap over', begin):
+        waited = f'{now() - back:.0f} s after it was allowed again: heard'
+        c = checked(point, waited)
+    else:  # it still naps: only a call into a look can be heard
+        for _ in range(4):
+            calm(); look, _p = next_look(); c = call(SURE[0], look + 0.2); judge(c)
+            row(point, 'still in the nap, said as a look begins: heard', outcome(c), show(c['line']), verdict(c)); again(c)
+            if not c['void']:
+                break
+    if not c['void']:
+        checked(point + ', control call', 'said once more: heard')
+    note('\n'.join(ours(at)[-40:]))
+    return not c['void']
+
+
+def agent():
+    point = '5 an agent takes hold of the phone'
+    sh(f'run-as {PKG} rm -rf files/bubble-take')  # the control calls' kept words: nothing to hand to the stand-in
+    linked()
+    began = now(); still = renewed()
+    link = wait('TestLink: the PC is there', began, 30)
+    begin = rested('nap before the agent', still) if link else None
+    if not begin or not ready(begin):
+        return missing(point, begin) if link else bool(row(point, 'the stand-in for the PC is there', 'the app did not reach it', '', 'void'))
+    look, _ = next_look()
+    while now() < look + 2.5:
+        pause(0.05)
+    at = now()
+    step(dict(op='key', args=dict(key='wake'), job='probe'))
+    over = wait('nap over', at, 12); done = wait('TestStep key: (done|refused|no link)', at, 10)
+    held_on = sh('dumpsys power | grep mWakefulness=').strip()
+    step(dict(op='done', job='probe', args=dict(over=True)))
+    pause(3); note('\n'.join(ours(at)))
+    planned = 'its step begins between two looks: "the phone is not alone" within about 5 s'
+    if not done or ': done' not in done[1]:
+        row(point, planned, 'the app did not take the stand-in\'s step', show(done), 'void'); return False
+    good = over and 'the phone is not alone' in over[1] and over[0] - at <= 6.5
+    row(point, planned, f'the nap ended {over[0] - at:.2f} s after the step was sent ({held_on})' if over else 'the nap went on for 12 s', show(over), 'right' if good else 'WRONG')
+    return True
+
+
+PC = []
+
+
+def linked():
+    if not PC:
+        pc(); PC.append(True)
+
+
+def three_points():
+    control_calls([0, 1, 2])
+    left = [other_app, refused, agent, renewed_hold]
+    for attempt in range(3):
+        for one in list(left):
+            if one is not renewed_hold and SOON_NOW != [MIDDLE]:
+                soon(MIDDLE)
+            if not fits(330):
+                row({'other_app': '3', 'refused': '6', 'agent': '5', 'renewed_hold': '7'}[one.__name__], 'once more' if attempt else 'planned', 'no time left for it', '', 'void'); left.remove(one)
+            elif guarded(one):
+                left.remove(one)
+
+
+def guarded(one):
+    try:
+        return one()
+    except Exception as wrong:
+        broke(one.__name__, wrong); return False
+
+
+def broke(name, wrong):
+    import traceback
+    note(traceback.format_exc())
+    row(name, '', f'the rig broke: {wrong!r}', '', 'void')
+
+
+# ---------------------------------------------------------------- naps that begin soon (files/soon, as many bytes as seconds): Autark's hold ends after 15 s
+SHORT = 20    # E3 and E4: the next nap may come at once
+MIDDLE = 120  # E2: long enough that the calls after a nap that something ended do not fall into the next one
+SOON_NOW = []
+
+
+def pace(seconds):
+    """After how many quiet seconds the next process naps; 0: as built."""
+    sh(f"printf '%{seconds}s' '' | run-as {PKG} sh -c 'cat > {SOON}'" if seconds else f'run-as {PKG} rm -f {SOON}'); SOON_NOW[:] = [seconds]
+
+
+def soon(seconds=SHORT):
+    """From the next process on a nap begins soon: these points ask what a nap does, not when it begins."""
+    pace(seconds)
+    still = renewed()
+    if not logged(f'TestNap: naps after {seconds} s', still - 40):
+        raise RuntimeError('the app did not take files/soon')
+    return still
+
+
+def in_nap(name, since, tries=3):
+    """Since when the phone of a nap that is 17 s old lay still: `since`, or later where a new process was needed."""
+    for _ in range(tries):
+        begin = rested(name, since, 150)
+        if begin and ready(begin):
+            return since
+        since = renewed()
+    raise RuntimeError('no nap within 150 s, three times')
+
+
+def repeats():
+    control_calls([0, 1, 2, 3, 4])
+    # the first call has to end before the next look, so only voices short enough
+    takes = [t for t in SURE if clip_of(t)[1] <= 1.25] or [min(SURE, key=lambda t: clip_of(t)[1])]
+    todo = [(gap, n, 1) for n in range(3) for gap in (2, 5, 3, 6, 4, 7)]
+    count = {gap: [0, 0] for gap in range(2, 8)}
+    since = locked = soon()
+    turn = 0
+    while todo:
+        gap, n, tries = todo.pop(0)
+        point, planned = f'4 repeat {gap} s later, no. {n + 1}', f'first call 2.5 s after a look began, again {gap} s after the first began'
+        if not fits(130):
+            row(point, planned, 'no time left for it', '', 'void'); continue
+        if now() - locked > TRIAL - 130:  # its trial (point 1) would end the nap
+            since = locked = renewed()
+        kept_since = in_nap(f'nap, gap {gap}', since)
+        if kept_since != since:
+            since = locked = kept_since
+        calm(); look, _ = next_look(); take = takes[turn % len(takes)]; turn += 1
+        first = call(take, look + 2.5); second = call(take, first['began'] + gap)
+        judge(first, second)
+        looks = [r for r in recordings(first['began'] - 9)]
+        told = next((r for r in looks if r[0] < first['ended'] and (r[1] is None or r[1] > first['began'])), None)
+        near = max((r[0] for r in looks if r[0] <= first['began']), default=first['began'])
+        likely, why = rules.expected(second['began'], second['ended'], looks)
+        real = second['began'] - first['began']
+        void = first['void'] or second['void'] or ('the first call was not between two looks' if told or first['line'] else None) or (f'said {real:.2f} s later, not {gap}' if abs(real - gap) > 0.25 else None)
+        happened = f'first {first["began"] - near:.2f} s after a look began: {"heard" if first["line"] else "not heard"}; again {real:.2f} s later: {"HEARD" if second["line"] else "not heard"}. The repeat {why}; by that: {dict(heard="heard", missed="not heard", either="either way")[likely]}'
+        over = logged('nap over', first['began'])
+        heard = bool(second['line'])
+        row(point, planned, happened + (f'; does not count: {void}' if void else ''), show(second['line']) or show(over[0] if over else None) or f'no line of the app from {first["began"]:.3f} to {now():.3f}',
+            'void' if void else 'right' if likely == 'either' or heard == (likely == 'heard') else 'WRONG')
+        if not void:
+            count[gap][0] += heard; count[gap][1] += 1; keep(repeats=count)
+        elif tries < 3:
+            todo.append((gap, n, tries + 1))
+        if first['line'] or second['line']:
+            since = locked = renewed()
+        else:
+            since = over[-1][0] if over else locked
+    known = [f'{gap} s: {a} of {b}' for gap, (a, b) in count.items()]
+    row('4 in all', 'which pause makes a second call heard', 'heard after ' + ', '.join(known), 'the rows above', 'right' if all(b for _, b in count.values()) else 'void')
+
+
+def after_waking():
+    control_calls([0, 1, 2, 3, 4])
+    todo = [(way, shift, n, 1) for n in range(3) for shift in (0.3, 1.0) for way in ('screen key', 'power button', 'tilt')]
+    count, turn, tilts = {}, 0, 0
+    since = soon()
+    fresh_one = True
+    while todo:
+        way, shift, n, tries = todo.pop(0)
+        point, planned = f'2 {way}, {shift} s, no. {n + 1}', f'words begin {shift} s after the {way}, between two looks: heard'
+        if not fits(130):
+            row(point, planned, 'no time left for it', '', 'void'); continue
+        if not fresh_one:
+            since = renewed()
+        fresh_one = False
+        in_nap(f'nap before {way}', since)
+        calm(); look, _ = next_look(); take = SURE[turn % len(SURE)]; turn += 1; clip_of(take)
+        # `input` needs some tenths of a second itself: sent early enough, it still falls between two looks
+        while now() < look + 1.9:
+            pause(0.02)
+        sent = now()
+        if way == 'tilt':
+            emu('sensor', 'set', 'acceleration', ('3:9:2', '-3:8:-4')[tilts % 2]); tilts += 1
+            woke = (now(), 'the sensor was set')
+        else:
+            press(224 if way == 'screen key' else 26)
+            woke = quickly('Waking up', sent, 5)
+        if not woke:
+            row(point, planned, 'Android did not wake', '', 'void')
+            if tries < 3:
+                todo.append((way, shift, n, tries + 1))
+            continue
+        c = call(take, woke[0] + shift); judge(c)
+        over = logged('nap over', sent); opened = next((r[0] for r in recordings(sent) if r[0] >= sent), None)
+        real = c['began'] - woke[0]
+        asleep = not any(a <= woke[0] <= (b or 1e12) for a, b in recordings(sent - 7))
+        void = c['void'] or (f'the words began {real:.2f} s after it, not {shift}' if abs(real - shift) > 0.25 else None) or (None if asleep else 'a look was running just then')
+        happened = f'said {real:.2f} s after it, the microphone open {opened - woke[0]:+.2f} s after it: ' if opened else f'said {real:.2f} s after it, no recording began: '
+        happened += outcome(c) if c['void'] or not void else f'{outcome(c)}; does not count: {void}'
+        result = 'void' if void else 'right' if c['line'] else 'WRONG'
+        if result == 'WRONG':
+            calm(); proof = call(take); judge(proof); happened += f'. The same voice a little later: {outcome(proof)}'
+        row(point, planned, happened, show(c['line']) or show(over[0] if over else None), result)
+        if result != 'void':
+            one = count.setdefault(f'{way} {shift} s', [0, 0]); one[0] += bool(c['line']); one[1] += 1; keep(after_waking=count)
+        elif tries < 3:
+            todo.append((way, shift, n, tries + 1))
+    row('2 in all', 'every call right after waking is heard', 'heard after ' + ', '.join(f'{k}: {a} of {b}' for k, (a, b) in count.items()), 'the rows above',
+        'void' if len(count) < 6 else 'right' if all(a == b for a, b in count.values()) else 'WRONG')
+
+
+JOBS = {'E1': trial_rule, 'E2': three_points, 'E3': repeats, 'E4': after_waking}
+
+
+def run(job):
+    try:
+        JOBS[job]()
+    except Exception as wrong:
+        broke(job, wrong)
+    note('TABLE\n' + rules.table(job))

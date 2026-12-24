@@ -335,6 +335,18 @@ public final class UseLink {
         if (ear != null) ear.event(event, data);
     }
 
+    /** THROWAWAY (ci/nap-proof-*): a step as the device would send it, taken the same way; its answer goes to the log. */
+    static void testStep(Map<String, Object> request) {
+        UseLink mine = linked;
+        String op = Json.str(request, "op");
+        if (mine == null) { android.util.Log.i("autark", "TestStep " + op + ": no link"); return; }
+        android.util.Log.i("autark", "TestStep " + op + ": begins");
+        mine.received(request, new PageLink.Reply() {
+            @Override public void result(Object result) { android.util.Log.i("autark", "TestStep " + op + ": done " + result); }
+            @Override public void error(String code, String message) { android.util.Log.i("autark", "TestStep " + op + ": refused " + code + " " + message); }
+        });
+    }
+
     /** The device's phoneUse.request (the link's thread): 'done' at once, every other step in order on the step thread. */
     private void received(Map<String, Object> request, PageLink.Reply reply) {
         String op = Json.str(request, "op");
