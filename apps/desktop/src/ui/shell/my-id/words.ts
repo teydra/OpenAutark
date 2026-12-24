@@ -14,6 +14,7 @@ export const QUIET = 'Requests no longer ring here. Open the QR code to see them
 export const SEALED = 'This device can’t open your My ID right now.';
 export const SET_UP_AGAIN = 'Your other devices keep listing this device until you remove it there.';
 export const LIST_CHANGED = 'The list has changed. Please look again.';
+export const NOT_REMOVED = 'Nothing was removed. Remove it on another of your devices, or start a new My ID.';
 
 const KIND: Record<MyDeviceKind, string> = { pc: 'PC', phone: 'Phone' };
 export const deviceName = (device: { name?: string; kind?: MyDeviceKind }): string => device.name || (device.kind ? KIND[device.kind] : 'Device');
@@ -34,6 +35,7 @@ export function noticeLine(state: MyId): string {
     case 'out': return `${state.outBy || 'Another device'} removed this device from your My ID.`;
     case 'finished': return 'This My ID has reached its limit. Your companies stay.';
     case 'lost': return `This device can’t open its My ID any more. ${SET_UP_AGAIN}`;
+    case 'copied': return 'This device is a copy of another one. It is not in your My ID yet.';
     case 'sealed': return SEALED;
     case 'newer': return 'Update Autark on this device to see your My ID.';
     default: return '';
@@ -41,7 +43,7 @@ export function noticeLine(state: MyId): string {
 }
 
 /** Whether the two choices stand there: never while the key only does not open, or belongs to a newer Autark. */
-export const asksFirst = (state: MyId): boolean => ['ask', 'left', 'out', 'finished', 'lost'].includes(state.is);
+export const asksFirst = (state: MyId): boolean => ['ask', 'left', 'out', 'finished', 'lost', 'copied'].includes(state.is);
 /** Whether this device gives up a My ID when it makes a new one or joins another. */
 export const givesUp = (state: MyId): boolean => state.is === 'in' || state.is === 'sealed';
 

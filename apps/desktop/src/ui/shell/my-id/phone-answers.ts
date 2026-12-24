@@ -8,7 +8,7 @@ import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, M
 import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
-const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'sealed', 'newer'];
+const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
 const STOPS: readonly JoinStop[] = ['no-match', 'late', 'declined', 'nobody', 'full', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
 const LISTED = 200; // more than a My ID can hold
 const QR_CHARS = 200_000;
@@ -84,7 +84,7 @@ function answer(method: MyIdMethod, value: unknown): unknown {
   switch (method) {
     case 'myId.qr': return value === null ? null : readQr(row);
     case 'myId.falls': return Array.isArray(row?.falls) ? { falls: each(row.falls, falls) } : undefined;
-    case 'myId.remove': return row?.ok === true ? { ok: true } : row?.no === 'changed' ? { no: 'changed' } : undefined;
+    case 'myId.remove': return row?.ok === true ? { ok: true } : row?.no === 'changed' || row?.no === 'full' ? { no: row.no } : undefined;
     case 'myId.enter': {
       if (row?.ok === true) return { ok: true, device: text(row.device) ?? 'The new device' };
       const no = NO.find((known) => known === row?.no);

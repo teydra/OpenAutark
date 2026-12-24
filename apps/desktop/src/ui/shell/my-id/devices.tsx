@@ -1,7 +1,7 @@
 // My devices in the account view (AccountView.tsx): every device of this person, what happened to the list, "Add a device" and
 // "Use another My ID" (design 1.5, 1.7). Remove asks once, in a view of its own, and shows what that device had let in: nothing
 // is ticked, because a thief's back door must not stay by a careless press; ticked ones stay. When the list has become another
-// one meanwhile, it asks anew with the new list.
+// one meanwhile, it asks anew with the new list; when this device may remove no more, it says so and offers nothing to press.
 // Owns: these rows and the question before a removal. Never: a device out of a company – that is Settings › Devices.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -16,7 +16,7 @@ import { BackRow, ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { askMyId } from './door.ts';
 import { andLoad } from './state.ts';
-import { behindLine, deviceLine, deviceName, fallLine, fallsLine, LIST_CHANGED, newsLine, removeLabel } from './words.ts';
+import { behindLine, deviceLine, deviceName, fallLine, fallsLine, LIST_CHANGED, newsLine, NOT_REMOVED, removeLabel } from './words.ts';
 
 const NEWS_SHOWN = 3;
 const iconOf = (device: Pick<MyDevice, 'kind'>): IconName => (device.kind === 'phone' ? 'device-mobile' : 'monitor');
@@ -80,12 +80,16 @@ function Fall(props: { fall: MyIdFalls; removed: string; ticked: boolean; disabl
   );
 }
 
+/** The button that had the focus is gone: its answer takes it. */
+const takesFocus = (line: HTMLElement | null) => line?.focus({ preventScroll: true });
+
 export function RemoveView(props: { device: MyDevice; onBack: () => void; onRemoved: () => void }) {
   const { key } = props.device;
   const name = deviceName(props.device);
   const [falls, setFalls] = useState<MyIdFalls[]>();
   const [mine, setMine] = useState<ReadonlySet<string>>(new Set());
   const [changed, setChanged] = useState(false);
+  const [full, setFull] = useState(false);
   const [failed, setFailed] = useState('');
   const form = useSubmit();
   const load = async () => {
@@ -97,10 +101,22 @@ export function RemoveView(props: { device: MyDevice; onBack: () => void; onRemo
     if (!falls) return;
     const answer = await andLoad(askMyId('myId.remove', { key, asked: falls.map((fall) => fall.key), mine: falls.filter((fall) => mine.has(fall.key)).map((fall) => fall.key) }));
     if ('ok' in answer) { props.onRemoved(); return; }
+    if (answer.no === 'full') { setFull(true); return; }
     setChanged(true);
     await load();
   });
   const tick = (fall: string, ticked: boolean) => setMine((now) => { const next = new Set(now); if (ticked) next.add(fall); else next.delete(fall); return next; });
+  if (full) {
+    return (
+      <>
+        <BackRow onBack={props.onBack} />
+        <div class="my-id-body">
+          <p class="my-id-question">Remove {name}?</p>
+          <p ref={takesFocus} tabIndex={-1} role="alert">{whole(NOT_REMOVED)}</p>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <BackRow onBack={props.onBack} />

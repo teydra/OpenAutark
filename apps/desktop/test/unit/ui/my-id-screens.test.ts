@@ -15,7 +15,7 @@ import {
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
-const EVERY_IS: MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'sealed', 'newer'];
+const EVERY_IS: MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
 const STOPS: Record<JoinStop, true> = { 'no-match': true, late: true, declined: true, nobody: true, full: true, rest: true, offline: true, busy: true, 'old-app': true, removed: true, finished: true };
 const NO: Record<Extract<MyIdEntered, { no: string }>['no'], true> = { 'no-match': true, two: true, full: true, none: true, scan: true };
 const time = (at: number) => `time ${at}`;
@@ -30,9 +30,10 @@ test('the bar: the number, or when it comes; nothing on a device without a My ID
 });
 
 test('a key that does not open right now is not a fresh start', () => {
-  assert.deepEqual(EVERY_IS.filter((is) => asksFirst(mine(is))), ['ask', 'left', 'out', 'finished', 'lost']);
+  assert.deepEqual(EVERY_IS.filter((is) => asksFirst(mine(is))), ['ask', 'left', 'out', 'finished', 'lost', 'copied']);
   assert.deepEqual(EVERY_IS.filter((is) => givesUp(mine(is))), ['in', 'sealed'], 'these two leave a My ID when they take another');
   assert.equal(noticeLine(mine('sealed')), 'This device can’t open your My ID right now.');
+  assert.equal(noticeLine(mine('copied', { number: '482913076' })), 'This device is a copy of another one. It is not in your My ID yet.');
   assert.equal(noticeLine(mine('out', { outBy: 'S23' })), 'S23 removed this device from your My ID.');
   assert.equal(noticeLine(mine('out')), 'Another device removed this device from your My ID.');
 });
@@ -105,10 +106,17 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
   for (const half of [{ number: '12345678' }, { number: 482913076 }, { devices: 'none' }, { news: undefined }]) assert.equal(readMyId({ ...whole, ...half }), undefined, 'half an answer is none: what stood there stays');
 });
 
+test('the phone app may say every state of the contract, also that this device is a copy', () => {
+  for (const is of EVERY_IS) assert.equal(readMyId({ is, devices: [], companies: 0, news: [] })?.is, is);
+  assert.equal(readMyId({ is: 'mine', devices: [], companies: 0, news: [] }), undefined);
+});
+
 test('an answer that has not its shape is no answer: least of all a yes', () => {
   assert.equal(readAnswer('myId.remove', {}), undefined);
   assert.equal(readAnswer('myId.remove', { ok: 'true' }), undefined);
   assert.deepEqual(readAnswer('myId.remove', { no: 'changed' }), { no: 'changed' });
+  assert.deepEqual(readAnswer('myId.remove', { no: 'full', name: 'code 48' }), { no: 'full' });
+  assert.equal(readAnswer('myId.remove', { no: 'later' }), undefined);
   assert.deepEqual(readAnswer('myId.enter', { no: 'no-match', device: 'code 48' }), { no: 'no-match' });
   assert.equal(readAnswer('myId.enter', { no: 'maybe' }), undefined);
   assert.deepEqual(readAnswer('myId.enter', { ok: true, device: 'New Laptop' }), { ok: true, device: 'New Laptop' });

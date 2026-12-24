@@ -398,7 +398,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 
     // Refused: the reason stands there in the words it came with, and the device stays.
     for (const reason of [
-      'Nothing was removed: this device has reached the number of removals one My ID allows. Remove it on another of your devices, or start a new My ID.',
+      'This device is not in your list any more.',
       'Another device is working this PC’s screen right now. Stop it, then press again.',
     ]) {
       await answer('remove', { error: reason });
@@ -410,6 +410,52 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await button('Back').click();
       await button('Remove Home PC').waitFor({ timeout: 5000 });
     }
+
+    // This device may remove no more: nothing was removed, what helps, and nothing to press again.
+    await page.evaluate(() => { window.falls = [{ key: 'k-tablet', name: 'Tablet', kind: 'phone', by: 'Home PC' }]; });
+    await answer('remove', { result: { no: 'full' } });
+    await button('Remove Home PC').click();
+    const sent = (await calls('remove')).length;
+    await button('Remove 2 devices').click();
+    await see('Nothing was removed. Remove it on another of your devices, or start a new My ID.');
+    assert.match(await text(), /Remove Home PC\?/);
+    assert.doesNotMatch(await text(), /The list has changed/);
+    assert.equal(await page.getByRole('button', { name: /^Remove/ }).count(), 0, 'nothing to press again');
+    assert.equal(await boxes.count(), 0);
+    assert.match(await focused(page), /Nothing was removed/, 'the answer has the focus');
+    await fits('no more removals here');
+    await shoot(`${at}-remove-full`);
+    await button('Back').click();
+    await button('Remove Home PC').waitFor({ timeout: 5000 });
+    assert.equal((await calls('remove')).length, sent + 1, 'one try, and none by itself');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a copied device: the copy is said before anything its list says', async (phone, at) => {
+    const { page, errors, button, open, see, text, put, fits, shoot, calls, waitCalls } = await start({ phone, mine: inOne({ is: 'copied' }) }); // the list still has it in
+    await open();
+    await see('This device is a copy of another one. It is not in your My ID yet.');
+    await see('Is this your first device?');
+    assert.doesNotMatch(await text(), new RegExp(grouped(MINE)), 'no number');
+    assert.equal(await page.getByRole('button', { name: /QR code/ }).count(), 0, 'no code');
+    await fits('a copied device');
+    await shoot(`${at}-copied`);
+    await button('Your account').click();
+    await see('This device is a copy of another one. It is not in your My ID yet.');
+    assert.equal(await page.getByRole('group', { name: 'My devices' }).count(), 0, 'and none of the original’s devices');
+    assert.equal(await page.getByRole('button', { name: /^(Add a device|Use another My ID|Remove .*)$/ }).count(), 0);
+    await button('Back').click();
+    assert.deepEqual(await calls('first', 'connect', 'scan', 'remove'), [], 'nothing by itself');
+    await button('Yes').click();
+    await waitCalls('first', 1);
+    assert.deepEqual((await calls('first')).map(({ params }) => params ?? {}), [{}], 'it gives up nothing: the My ID stays the original’s');
+
+    // The first seconds after a start: in, this device alone, and the rest is on its way. No question, and nothing is called gone.
+    await put({ ...inOne(), number: undefined, waits: 'soon', devices: inOne().devices.filter(({ here }) => here), news: [] });
+    await see('My ID appears soon');
+    assert.doesNotMatch(await text(), /first device|left|removed/);
+    await put(inOne());
+    await see(`My ID ${grouped(MINE)}`);
     assert.deepEqual(errors, []);
   });
 
@@ -732,7 +778,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
     await signs('the code');
     await button('Back').click();
-    for (const is of ['ask', 'left', 'out', 'finished', 'lost', 'sealed']) {
+    for (const is of ['ask', 'left', 'out', 'finished', 'lost', 'copied', 'sealed']) {
       await put({ is, number: undefined, devices: [], asking: undefined });
       await page.getByRole('group', { name: 'My ID' }).getByRole('button', { name: 'Show Northlight Studio' }).waitFor({ timeout: 5000 });
       await signs(is);
