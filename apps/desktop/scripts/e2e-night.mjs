@@ -3,11 +3,14 @@
 // lying there. At the end one line per file, the red ones last with the test that failed.
 // A file in which no test ran counts as red: a test that skips itself every night is as good as none (6.1.4 – the two-PC test had
 // been out of date for weeks, and nobody saw it).
+// node --test tells why a test failed only once its file ends. A file that never ends is killed at its limit, so this script is
+// also a second reporter: it notes each test's start and failure, and a killed file prints them with the processes still there.
 // Owns: which file belongs to which job, the time limit, the verdict. Never: builds the app, installs anything, tries a red file again.
 // Run: npm run build && node scripts/e2e-night.mjs headless|browser [part of a file name …]
 
-import { spawn } from 'node:child_process';
-import { appendFileSync, readdirSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,24 +36,42 @@ export function verdict({ code, late, text }) {
   const count = (what) => Number(new RegExp(`^ℹ ${what} (\\d+)`, 'm').exec(text)?.[1] ?? 0);
   const failed = [...new Set([...text.matchAll(/^\s*✖ (.+?)(?: \([\d.]+ms\))?$/gm)].map((match) => match[1]))].filter((name) => name !== 'failing tests:');
   const pass = count('pass');
-  if (late) return { ok: false, note: `stopped after ${LIMIT_MS / 60_000} minutes` };
+  if (late) return { ok: false, note: `stopped after ${LIMIT_MS / 60_000} minutes${failed.length ? `, still running after a failure: ${failed.slice(0, 3).join('; ')}` : ''}` };
   if (code !== 0) return { ok: false, note: failed.slice(0, 3).join('; ') || `exit code ${code}` };
   if (!pass) return { ok: false, note: 'no test ran in it' };
   const skipped = count('skipped');
   return { ok: true, note: `${pass} passed${skipped ? `, ${skipped} skipped` : ''}` };
 }
 
+/** The second reporter (node --test loads this file for it): what began and what failed, at once. */
+export default async function* asItHappens(source) {
+  for await (const { type, data } of source) {
+    if (type === 'test:dequeue') yield `began: ${data.name}\n`;
+    if (type === 'test:fail') yield `failed: ${data.name}\n${data.details?.error?.cause?.stack ?? data.details?.error?.stack ?? data.details?.error}\n`;
+  }
+}
+
+/** Why a file did not end: what its tests said so far and which of its processes (group `pid`) still run. */
+function whyLate(pid, notes) {
+  let said = '';
+  try { said = readFileSync(notes, 'utf8'); } catch { /* it wrote none */ }
+  let running = '';
+  try { running = execFileSync('ps', ['-eo', 'pgid,pid,etime,rss,args'], { encoding: 'utf8' }).split('\n').filter((line) => line.trim().startsWith(`${pid} `)).map((line) => line.slice(0, 300)).join('\n'); } catch { /* no ps here */ }
+  return `\nStopped at its limit. Its tests so far:\n${said || '(nothing)'}\nStill running (group, pid, time, KB, command):\n${running || '(unknown)'}\n`;
+}
+
 function run(file) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', path.join('test', 'e2e', file)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const notes = path.join(os.tmpdir(), `e2e-night-${process.pid}.txt`);
+    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=./scripts/e2e-night.mjs', `--test-reporter-destination=${notes}`, path.join('test', 'e2e', file)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     // Its whole group: a runtime the test started must not stay behind and take the next file's memory.
     const end = () => { try { if (process.platform === 'win32') child.kill('SIGKILL'); else process.kill(-child.pid, 'SIGKILL'); } catch { /* nothing left of it */ } };
     let text = '';
     let late = false;
     for (const from of [child.stdout, child.stderr]) from.on('data', (chunk) => { process.stdout.write(chunk); text = (text + chunk).slice(-400_000); });
-    const timer = setTimeout(() => { late = true; end(); }, LIMIT_MS);
+    const timer = setTimeout(() => { late = true; console.log(whyLate(child.pid, notes)); end(); }, LIMIT_MS);
     child.once('exit', end);
-    child.once('close', (code) => { clearTimeout(timer); resolve({ code, late, text }); });
+    child.once('close', (code) => { clearTimeout(timer); rmSync(notes, { force: true }); resolve({ code, late, text }); });
   });
 }
 
