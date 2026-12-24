@@ -24,6 +24,7 @@ export function relinkLegs(legs: Member[], signal: AbortSignal, run?: string): v
 
 /** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. A phone's link is redialed whenever its app probes it: the new connection (CallLog.relinked) or the next request into the call takes the leg up again, so a silent call holds too. */
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
+  let released = false; // holderOut keeps the place, not its connection. Join creates a new leg.
   let bound = signal;
   let run = signal && phoneRuns.get(signal);
   let timer: unknown;
@@ -38,6 +39,7 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
   bound?.addEventListener('abort', drop, { once: true });
   const back = (next?: AbortSignal) => {
+    if (released) return;
     stop();
     run = next && phoneRuns.get(next);
     if (next === spare || (spare && run && phoneRuns.get(spare) !== run)) spare = undefined;
@@ -49,11 +51,11 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
   return {
     device,
-    off: () => { bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
+    off: () => { released = true; bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
     back,
     /** A new connection of the device comes up: a leg that waits out its grace goes on with it; a leg whose connection is alive keeps it as its spare. */
     relink: (next) => {
-      if (next.aborted) return;
+      if (released || next.aborted) return;
       const incoming = phoneRuns.get(next);
       if (next === bound) {
         if (!run) run = incoming;

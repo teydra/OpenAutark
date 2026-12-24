@@ -2,6 +2,7 @@
 // The real PhoneLinks, RPC server, CallLog and synced rows of two-pcs.ts; only the network and time are played.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { legOf, relinkLegs } from '../../../src/runtime/calls/call-members.ts';
 import { world } from './two-pcs.ts';
 
 const first = '6eced090-97db-4c69-8e61-6688947a5778';
@@ -79,4 +80,13 @@ test('the new process can explicitly join again; neither the old grace nor its o
   await p.phone.open(p.a, fresh);
   await p.time.to(62);
   assert.deepEqual(p.running(p.a), [callId]);
+});
+
+test('a holder who left while others stayed cannot leave again on a service restart', () => {
+  const { signal } = new AbortController();
+  relinkLegs([], signal, first);
+  const holder = legOf({ key: 'phone', name: 'Phone', personId: 'one' }, signal,
+    () => assert.fail('already left'), { set: () => assert.fail('no second grace'), clear: () => {} });
+  holder.off(); // holderOut: its place stays in the map until the others leave too
+  relinkLegs([holder], signal, fresh);
 });
