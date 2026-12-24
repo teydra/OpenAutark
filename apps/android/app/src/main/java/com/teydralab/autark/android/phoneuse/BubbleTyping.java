@@ -162,6 +162,7 @@ public final class BubbleTyping extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false); // not the person's own screenshot
         if (waiting == null || getIntent().getLongExtra("launch", -1) != launch) { finish(); return; }
         if (!protectEditor()) {
             end(waiting);

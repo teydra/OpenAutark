@@ -318,6 +318,16 @@ public final class ShellWiringTest {
         check(setup.contains("extends ApprovalPage") && source("phoneuse/FilesDisclosure.java").contains("extends ApprovalPage")
                 && shell("../code/CodeSetup.java").contains("extends ApprovalPage") && approval.contains("!= Display.DEFAULT_DISPLAY) finish();"),
                 "approval pages belong on the phone");
+        String siteManifest = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/AndroidManifest.xml")), StandardCharsets.UTF_8);
+        for (String page : new String[] { "phoneuse.FilesDisclosure", "shell.ShellSetup", "code.CodeSetup" }) {
+            String tag = between(siteManifest, "<activity android:name=\"." + page + "\"", "/>");
+            check(tag.contains("android:launchMode=\"singleTask\"") && tag.contains("android:taskAffinity=\"\"")
+                    && tag.contains("android:excludeFromRecents=\"true\""), "own excluded task even on older phones: " + page);
+        }
+        check(approval.contains("if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);")
+                && source("phoneuse/BubbleTyping.java").contains("setRecentsScreenshotEnabled(false);"), "no approval or draft in Android's task thumbnails");
+        check(approval.contains("getIntent().getStringExtra(\"device\"), intent.getStringExtra(\"device\")")
+                && approval.indexOf("finish();") < approval.indexOf("startActivity(intent);"), "another company opens a new approval page");
         check(approval.contains("clear = null;") && approval.contains("if (--visible == 0) clear = new Object();")
                 && use.contains("Object approval = ApprovalPage.captureTicket();") && use.contains("if (approval != ApprovalPage.captureTicket()) throw"),
                 "no Autark capture across an approval page");

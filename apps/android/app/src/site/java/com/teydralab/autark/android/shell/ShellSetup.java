@@ -94,7 +94,7 @@ public final class ShellSetup extends ApprovalPage {
         if (saved == null) tapped(getIntent());
     }
 
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); opened(intent); tapped(intent); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); if (!isFinishing()) { opened(intent); tapped(intent); } }
 
     private void opened(Intent intent) {
         device = intent.getStringExtra(DEVICE);
