@@ -6,7 +6,7 @@
 
 import { signal } from '@preact/signals';
 import { pushToast } from '../../lib/toasts.ts';
-import { loadTake, saveTake, whyUnkept } from '../../pwa/idb.ts';
+import { loadTake, saveTake } from '../../pwa/idb.ts';
 import type { StoredTake } from '../../pwa/idb.ts';
 
 /** Owner 19.11.2026: the takes recording now – part of the page's "voice live" (boot/voice-live.ts), so a recording goes
@@ -37,11 +37,11 @@ export interface RecorderLike {
  * One take on a started recorder: its chunks become a Blob on stop, stored under `key` before
  * `onEnd` runs – also when the widget already left (unmount stops the recorder), so the next
  * mount offers "Resume unsent recording". An empty take is not stored. The promise settles once
- * the take is stored (or there was nothing to store). `onStart` runs once, when the recorder
+ * the take is stored or there was nothing to store (null), or could not be (why, in words). `onStart` runs once, when the recorder
  * really records (its 'start' event, or its first data where a browser fires none); the take's
- * seconds count from that 'start' event.
+ * seconds count from that 'start' event; `at`, its end, is what tells it from the others of its key.
  */
-export function recordTake(recorder: RecorderLike, options: { key?: string; type: string; now?: () => number; onStart?(): void; onEnd(blob: Blob, mime: string, seconds: number): void }): Promise<void> {
+export function recordTake(recorder: RecorderLike, options: { key?: string; type: string; now?: () => number; onStart?(): void; onEnd(blob: Blob, mime: string, seconds: number, at: number): void }): Promise<string | null> {
   recording(recorder, true);
   const now = options.now ?? Date.now;
   let startedAt = now();
@@ -50,28 +50,27 @@ export function recordTake(recorder: RecorderLike, options: { key?: string; type
   const chunks: Blob[] = [];
   recorder.onstart = () => begin(now());
   recorder.ondataavailable = (event) => { if (!event.data.size) return; chunks.push(event.data); begin(startedAt); };
-  return new Promise<void>((stored) => {
+  return new Promise<string | null>((stored) => {
     recorder.onstop = () => {
       recording(recorder, false);
       const mime = recorder.mimeType || options.type;
       const blob = new Blob(chunks, { type: mime });
-      const seconds = Math.max(0, (now() - startedAt) / 1000);
-      const saved = blob.size && options.key ? saveTake(options.key, { blob, mime, seconds, at: now() }) : Promise.resolve();
-      void saved.then(() => stored());
-      options.onEnd(blob, mime, seconds);
+      const at = now();
+      const seconds = Math.max(0, (at - startedAt) / 1000);
+      void (blob.size && options.key ? saveTake(options.key, { blob, mime, seconds, at }) : Promise.resolve(null)).then(stored);
+      options.onEnd(blob, mime, seconds, at);
     };
   });
 }
 
 /** Takes still being stored after their widget left mid-recording (by draft key); see unsentTake. */
-const finishing = new Map<string, Promise<void>>();
+const finishing = new Map<string, Promise<string | null>>();
 
 /** A widget left while recording: `stored` (recordTake's promise) settles once the take is kept – or could not be: a toast says so. */
-export function leftMidTake(key: string, stored: Promise<void>): void {
+export function leftMidTake(key: string, stored: Promise<string | null>): void {
   finishing.set(key, stored);
-  void stored.then(() => {
+  void stored.then((why) => {
     if (finishing.get(key) === stored) finishing.delete(key);
-    const why = whyUnkept(key);
     if (why) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
   });
 }

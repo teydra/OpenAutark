@@ -19,10 +19,10 @@ const fakeDb = {
   close() {},
   transaction() {
     const tx: { oncomplete?: Callback; objectStore?: unknown } = {};
-    let pending = 0;
+    let pending = 0; // a transaction stays open while a request of it is under way
     const done = () => later(() => { if (pending === 0) tx.oncomplete?.(); });
     tx.objectStore = () => ({
-      get(key: string) { const req: Request = {}; later(() => { req.result = data.get(key); req.onsuccess?.(); }); return req; },
+      get(key: string) { const req: Request = {}; pending++; later(() => { req.result = data.get(key); req.onsuccess?.(); pending--; done(); }); return req; },
       put(value: unknown, key: string) { data.set(key, value); },
       delete(key: string) { data.delete(key); },
       openCursor() { const req: Request = {}; pending++; later(() => { req.result = null; req.onsuccess?.(); pending--; done(); }); return req; },
@@ -58,8 +58,8 @@ const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-
 const { MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
 
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
-const take = (text = 'voice', mime = 'audio/webm;codecs=opus') => ({ blob: new Blob([text], { type: mime }), mime });
-const store = (chat: string) => saveTake(recordKey(chat), { blob: new Blob(['voice'], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 4, at: Date.now() });
+const take = (text = 'voice', mime = 'audio/webm;codecs=opus') => ({ blob: new Blob([text], { type: mime }), mime, at: 7 });
+const store = (chat: string) => saveTake(recordKey(chat), { blob: new Blob(['voice'], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 4, at: 7 });
 
 test('a take goes into the draft as a chip: chunked, the draft saved at once, then the stored copy goes', async () => {
   chunks.length = 0; saves.length = 0;
@@ -80,6 +80,14 @@ test('a take goes into the draft as a chip: chunked, the draft saved at once, th
   assert.equal(saves.at(-1)?.conversationId, 'ch_rec');
   assert.equal((saves.at(-1)?.attachments as unknown[]).length, 2, 'the chip is in the saved draft');
   assert.equal(await loadTake(recordKey('ch_rec')), undefined, 'the stored copy went after that');
+});
+
+test('another window recorded in the same chat meanwhile: its unsent take stays when this one is attached', async () => {
+  updateDraft('ch_two', { text: '', attachments: [] });
+  await store('ch_two');
+  await saveTake(recordKey('ch_two'), { blob: new Blob(['theirs']), mime: 'audio/webm', seconds: 2, at: 8 });
+  await attachTake('ch_two', take());
+  assert.equal((await loadTake(recordKey('ch_two')))?.at, 8);
 });
 
 test('a failed upload rejects and keeps the stored copy; the next Attach goes in once', async () => {
@@ -131,7 +139,7 @@ test('a person\'s device uploads with the chat\'s id; a camera file keeps its ow
   chunks.length = 0;
   updateDraft('ch_person', { text: '', attachments: [] });
   const file = new File(['clip'], 'VID_20261116_140300.mp4', { type: 'video/mp4' });
-  await attachTake('ch_person', { blob: file, mime: file.type });
+  await attachTake('ch_person', { blob: file, mime: file.type, at: 7 });
   assert.equal(chunks[0].conversationId, 'ch_person');
   assert.equal(chunks[0].name, 'VID_20261116_140300.mp4');
   assert.equal(chunks[0].mime, 'video/mp4');

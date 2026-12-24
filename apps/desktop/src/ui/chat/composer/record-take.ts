@@ -68,6 +68,8 @@ export function attachingTake(conversationId: string): Promise<Attachment> | und
 export interface TakeToAttach {
   blob: Blob;
   mime: string;
+  /** When it was recorded: its stored copy, and no other of the chat, goes once the draft holds it. */
+  at: number;
 }
 
 /**
@@ -86,7 +88,7 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     // the same bytes are the same file id: an Attach again after an answer that got lost adds no second chip
     if (!chips.some((chip) => chip.fileId === attachment.fileId)) updateDraft(conversationId, { attachments: [...chips, attachment] });
     flushDraft(conversationId); // the chip is in the saved draft before the stored copy goes
-    await dropTake(recordKey(conversationId));
+    await dropTake(recordKey(conversationId), take.at);
     return attachment;
   })();
   running.set(conversationId, job);

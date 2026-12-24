@@ -49,6 +49,8 @@ export interface Take {
   url: string;
   mime: string;
   seconds: number;
+  /** When it was recorded (epoch ms): which of its key's takes it is in the store (StoredTake.at). */
+  at: number;
 }
 
 // VP8 before VP9: Chromium's software VP9 encoder took 2–7 s (longer on a busy PC) to its first
@@ -149,7 +151,7 @@ interface Live {
   /** How the open preview's microphone was opened (takePlain). */
   plain: ReturnType<typeof takePlain>;
   /** recordTake's promise for the take in progress. */
-  stored: Promise<void> | null;
+  stored: Promise<string | null> | null;
 }
 
 /** A take's address goes one task later: a player that only just got it has begun to load it by then (revoked before
@@ -196,16 +198,16 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   const dropTake = () => {
     if (live.current.take) {
       freeTake(live.current.take);
-      if (key) void dropStored(key);
+      if (key) void dropStored(key, live.current.take.at);
     }
     live.current.take = null;
     setTake(null);
     setUnkept(null);
   };
   /** `stored`: settles once the device stored the take, or could not (then the person is told). */
-  const keepTake = (next: Take, stored?: Promise<void> | null) => {
+  const keepTake = (next: Take, stored?: Promise<unknown> | null) => {
     live.current.take = next; setTake(next); setResumable(null); setError(null); moveTo('recorded');
-    if (key) void Promise.resolve(stored).then(() => { if (!live.current.gone && live.current.take === next) setUnkept(whyUnkept(key)); });
+    if (key) void Promise.resolve(stored).then(() => { if (!live.current.gone && live.current.take === next) setUnkept(whyUnkept(key, next.at)); });
   };
 
   // Everything is released when the widget goes away (navigation, answered, collapsed). A take
@@ -239,7 +241,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   /** Whether an unsent take waits here (just found: it is offered now). Asked before anything new is recorded or picked. */
   const waits = async (): Promise<boolean> => (looking.current ? await looking.current : false);
 
-  /** Drops everything without keeping it: the take, a take in progress and the stored copy. */
+  /** Drops what this widget holds without keeping it: the take with its stored copy, or a take in progress. */
   const discard = (): void => {
     if (live.current.recorder) endUnsaved(live.current.recorder);
     live.current.recorder = null;
@@ -248,7 +250,6 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     setResumable(null);
     setError(null);
     moveTo('idle');
-    if (key) void dropStored(key);
   };
 
   const busy = takeBusy(state, take !== null);
@@ -317,13 +318,13 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
         startedAt = Date.now();
         if (!live.current.gone) setStarted(true);
       },
-      onEnd: (blob, type, seconds) => {
+      onEnd: (blob, type, seconds, at) => {
         clearTimer();
         live.current.recorder = null;
         if (live.current.gone) return; // left mid-recording: stored for "Resume unsent recording"
         release();
         if (!blob.size) { setError('Nothing was recorded.'); moveTo('error'); return; }
-        keepTake({ blob, url: URL.createObjectURL(blob), mime: type, seconds }, stored);
+        keepTake({ blob, url: URL.createObjectURL(blob), mime: type, seconds, at }, stored);
       },
     });
     live.current.stored = stored;
@@ -354,26 +355,30 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   /**
    * Uses a file from the OS recorder / picker as the take. Only off the desktop is it stored: a
    * phone's camera app may keep it nowhere else, while a file picked on the PC stays on its disk.
+   * `replaces`: the take of another bar this file was retaken for (its `at`); it goes now that the new one is here.
    */
-  const takeFile = async (file: File): Promise<void> => {
+  const takeFile = async (file: File, replaces?: number): Promise<void> => {
     dropTake();
+    if (key && replaces !== undefined) void dropStored(key, replaces);
     release();
     const url = URL.createObjectURL(file);
     const seconds = file.type.startsWith('audio/') || file.type.startsWith('video/') ? await mediaDuration(url, file.type.startsWith('audio/') ? 'audio' : 'video') : 0;
     const mime = file.type || 'application/octet-stream';
-    const stored = key && platform !== 'desktop' ? saveTake(key, { blob: file, mime, seconds, at: Date.now() }) : null;
-    keepTake({ blob: file, url, mime, seconds }, stored);
+    const at = Date.now();
+    const stored = key && platform !== 'desktop' ? saveTake(key, { blob: file, mime, seconds, at }) : null;
+    keepTake({ blob: file, url, mime, seconds, at }, stored);
   };
 
   /** "Resume unsent recording": the stored take becomes the take again (playback, Send, Retake). */
   const resume = (): void => {
     if (!resumable) return;
     release();
-    keepTake({ blob: resumable.blob, url: URL.createObjectURL(resumable.blob), mime: resumable.mime, seconds: resumable.seconds });
+    const { blob, mime, seconds, at } = resumable;
+    keepTake({ blob, url: URL.createObjectURL(blob), mime, seconds, at });
   };
 
   /** "Discard" next to Resume: the stored take goes. */
-  const forget = (): void => { setResumable(null); if (key) void dropStored(key); };
+  const forget = (): void => { setResumable(null); if (key && resumable) void dropStored(key, resumable.at); };
 
   /** After Send or Cancel: back to idle; a take (sent) leaves the store too. */
   const reset = (): void => {
