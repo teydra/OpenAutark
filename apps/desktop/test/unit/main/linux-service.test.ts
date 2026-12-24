@@ -50,6 +50,7 @@ test('a screen that may be gone after the app: a virtual one, told by its server
     ['the desktop\'s own X server', ':99', { ...lock, '/proc/812/comm': 'Xorg\n' }],
     ['the desktop\'s own server for X apps', ':99', { ...lock, '/proc/812/comm': 'Xwayland\n' }],
     ['the desktop\'s own, while an Xvfb runs beside it', ':0', { '/tmp/.X0-lock': '         7\n', ...desktop, ...xvfb }],
+    ['the same with a number of two digits', ':99', { ...lock, '/proc/812/comm': 'Xorg\n', '/proc/7/comm': 'Xvfb\n' }],
     ['no lock file and no Xvfb', ':0', desktop],
     ['no X screen', undefined, { ...lock, ...xvfb }],
   ];
@@ -60,7 +61,7 @@ test('a screen that may be gone after the app: a virtual one, told by its server
 
 test('the app asks for its own screen before it lets a still company rest', () => {
   const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
-  assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\)/);
+  assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\),/);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;
