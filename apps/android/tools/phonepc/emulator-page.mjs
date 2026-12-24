@@ -63,7 +63,12 @@ export class Page {
   ask(method, params = {}) {
     if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the page is gone'));
     const id = this.next++;
-    return new Promise((resolve, reject) => { this.waiting.set(id, { resolve, reject }); this.socket.send(JSON.stringify({ id, method, params })); });
+    return new Promise((resolve, reject) => {
+      // a page behind another app can stay silent for good: that waited 38 minutes (24.12.2026)
+      const limit = setTimeout(() => { this.waiting.delete(id); reject(new Error(`the page gave no answer to ${method} in 60 s`)); }, 60_000);
+      const ended = (go) => (value) => { clearTimeout(limit); go(value); };
+      this.waiting.set(id, { resolve: ended(resolve), reject: ended(reject) }); this.socket.send(JSON.stringify({ id, method, params }));
+    });
   }
   async eval(expression) {
     const { result, exceptionDetails } = await this.ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

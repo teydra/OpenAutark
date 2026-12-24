@@ -2,13 +2,13 @@
 // company (company.mjs) and a phone in an emulator with speech in its microphone (mic-feed.py) while each recording runs.
 // First a recording without a call, which must hold the speech: else the setup is silent and nothing here says anything of the app.
 // Then a call runs in the page and "Record audio" is tapped beside it, twice: both times it must come from the app's own microphone
-// (blocks/ui/take-microphone.ts), and the call must keep its own.
+// (blocks/ui/take-microphone.ts), and the call must keep its own. Last the floating bubble records beside the call, over the home screen.
 // Judged by what Android says of each recording (its source, whether it is silenced) and by the file that reached the PC.
 // Owns: the order of the steps and what must hold. Never: a real company, account, model or phone; a real room's echo (the page plays nothing).
 // Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav>
 //      --sink <PulseAudio sink whose monitor is the emulator's microphone> | --python <python with grpcio-tools>; --old: an app from before the change, for comparison
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -17,7 +17,7 @@ import { soundCard, withoutCard } from './card.mjs';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
-import { measure, said as inNumbers, takesSince, wavSamples } from './sound.mjs';
+import { measure, said as inNumbers, soundsSince, takesSince, wavSamples } from './sound.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const [appRoot, relayDir, out, apk, speech] = ['runtime', 'relay', 'out', 'apk', 'speech'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -116,6 +116,17 @@ async function main() {
     await phone.picture('chat');
   }, true);
 
+  /** The speech runs, and counts as arrived once any open microphone of the page hears it, the call's or the recording's: a recording that
+   *  stays silent beside a call that hears is the app's (or Android's) doing. */
+  const feedArrives = async (name) => {
+    let arrived = false;
+    for (let go = 1; go <= 8 && !arrived && !card.dead(); go += 1) {
+      const before = await heard(); await feed.start();
+      for (let look = 0; look < 10 && !arrived; look += 1) { await sleep(500); arrived = (await heard()).some((one, at) => one.live && one.sound - (before[at]?.sound ?? 0) >= 5); }
+      if (!arrived) log(`${name}: nobody hears the feed, try ${go}`);
+    }
+    return arrived;
+  };
   /** One recording with the speech at the microphone, beside the call or without one; gives what Android said of it and what the file holds. */
   const recordOnce = async (name, { call = true, mute = false } = {}) => {
     const calls = async (when) => need(!call || await inCall(), `the call has ended ${when}`);
@@ -126,14 +137,7 @@ async function main() {
     const since = Date.now(), opened = (await asked()).length;
     await phone.tap('button', 'Add'); await phone.tap('menuitem', 'Record audio');
     await until(() => phone.page.eval(`document.querySelector('.record-bar .record-clock')?.textContent ?? ''`), (text) => /\d:\d\d/.test(text), 'the recording to run', 40_000);
-    // The feed counts as arrived once any open microphone of the page hears it, the call's or the recording's: a recording that stays
-    // silent beside a call that hears is the app's (or Android's) doing.
-    let arrived = false;
-    for (let go = 1; go <= 8 && !arrived && !mute && !card.dead(); go += 1) {
-      const before = await heard(); await feed.start();
-      for (let look = 0; look < 10 && !arrived; look += 1) { await sleep(500); arrived = (await heard()).some((one, at) => one.live && one.sound - (before[at]?.sound ?? 0) >= 5); }
-      if (!arrived) log(`${name}: nobody hears the feed, try ${go}`);
-    }
+    const arrived = !mute && await feedArrives(name);
     const start = await heard(); await sleep(5000);
     const android = await recordings(name); await phone.picture(name); await sleep(5000);
     const end = await heard(), opens = await asked();
@@ -168,6 +172,34 @@ async function main() {
   /** A take on a sound card that lived throughout; a dead one is set up anew, the call with it, for a call keeps a dead card open. */
   const record = (name, { call = true, mute = false } = {}) => card.onLiving(name, () => recordOnce(name, { call, mute }),
     call ? { end: async () => { await endTake().catch((error) => log(error.message)); await endCall(); }, begin: startCall } : { end: endTake });
+
+  /** The bubble's own recording over the home screen, while the call goes on in the app behind it and the speech runs. */
+  const bubble = (to) => phone.tell('bubble', { to });
+  const bubbleOnce = async () => {
+    need(await inCall(), 'the call has ended before the bubble’s recording');
+    await phone.tell('agree');
+    await shell(`settings put secure enabled_accessibility_services ${APP}/com.teydralab.autark.android.phoneuse.UseService; settings put secure accessibility_enabled 1`);
+    await until(() => phone.tell('bubble', { to: 'there' }, undefined, 5000), (text) => /^there/.test(text), 'the bubble', 30_000, 1000);
+    const arrived = await feedArrives('bubble');
+    await shell('input keyevent HOME'); await sleep(2500);
+    const since = Date.now();
+    await bubble('open'); await sleep(1500); await bubble('record');
+    await sleep(5000); const android = await recordings('bubble'); await phone.picture('bubble'); await sleep(5000);
+    await bubble('stop'); await feed.stop(); await sleep(1500); await bubble('send');
+    const [found] = await until(() => soundsSince(path.join(out, 'pc'), since, 'm4a'), (list) => list?.length > 0, 'the bubble’s file at the PC', 60_000);
+    const kept = path.join(out, 'bubble.m4a'), plain = path.join(out, 'bubble.wav'); copyFileSync(found.file, kept);
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', kept, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', plain], { timeout: 60_000 });
+    const holds = measure(wavSamples(readFileSync(plain)));
+    fact(`bubble: the speech ${arrived ? 'reaches' : 'DOES NOT REACH'} the call before it; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; bubble.m4a: ${inNumbers(holds)}, ${holds.sounding.toFixed(1)} s with sound`);
+    await bubble('close'); await phone.open();
+    need(await inCall(), 'the call has ended during the bubble’s recording');
+    return { ...android, holds, arrived };
+  };
+  const endBubble = async () => {
+    await feed.stop();
+    for (const to of ['stop', 'close']) await phone.tell('bubble', { to }, undefined, 5000).catch(() => undefined);
+    await phone.open(); await endCall(); // a new line to the page: the old one can have fallen silent behind the home screen
+  };
 
   await step('Record audio without a call: the microphone hears', async () => {
     const alone = await record('recording-alone', { call: false });
@@ -212,6 +244,14 @@ async function main() {
     need(now.arrived || now.holds.sounding > 2, 'the feed reached no microphone, the call’s neither: this recording says nothing');
     need(now.holds.sounding > 2, `only ${now.holds.sounding.toFixed(1)} s of the recording have sound`);
   });
+  await step('the floating bubble records beside the call', async () => {
+    const one = await card.onLiving('bubble', bubbleOnce, { end: endBubble, begin: startCall });
+    need(one.active.filter((each) => each.source === 'VOICE_RECOGNITION').length === 1, 'the bubble does not record with the source for a call (VOICE_RECOGNITION)');
+    need(one.active.length > 1, 'the call’s own microphone is gone beside the bubble');
+    need(one.active.every((each) => !each.silenced), 'Android silences one of them');
+    need(one.arrived || one.holds.sounding > 2, 'the feed reached no microphone, the call’s neither: this recording says nothing');
+    need(one.holds.sounding > 2, `only ${one.holds.sounding.toFixed(1)} s of the bubble's recording have sound`);
+  });
 }
 
-await run(main, 45);
+await run(main, 60);

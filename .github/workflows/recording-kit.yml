@@ -10,7 +10,7 @@ concurrency:
   group: recording-kit-${{ github.ref }}
   cancel-in-progress: true
 env:
-  APP: 8dc6943de34aa5e938337a6165d89313a378c375 # the commit under test, pushed to GitHub: the one value to change
+  APP: 82a9b40c9bb910d36bee460b0abec915c89b6fa4 # the commit under test, pushed to GitHub: the one value to change
   AUTARK_NO_COUNT: '1'
 defaults:
   run:
@@ -18,7 +18,7 @@ defaults:
 jobs:
   proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
