@@ -53,9 +53,11 @@ const STOP_LIKE = /^(s(ch)?t[oa]([bfp]+|ch)(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou
 const RINGING = /^(call(s|ed|ing)?|r[iau]ng|phoned?|dial(l?ed)?|ruf(e|en|t)?|rief|llam(a|ar|e|o|ado|aste)|r?appel(le|les|er|ez|e)|chiam(a|are|ato|i|o)|telefon(a|e|ea)|lig(a|ar|ue|uei|ou)|(za)?dzwo[nń]\p{L}*|bel(len|t|de)?)$/u;
 const RUNG = /^(an(ge|zu)?rufen|anruf(e|t|st)?|ara(d[iı]|d[iı]m|mak|r)?|gebeld)$/u;
 /** Asking for somebody on the line in other words, and in languages the lists above do not know. They start no call either; that none of them was said speaks against one (asksToRing). */
-const REACHES = /^(call\p{L}*|llama\p{L}*|chiama\p{L}*|connect|put|through|reach|line|telef\p{L}*|verb[iu]nd\p{L}*|durchstellen|erreich\p{L}*|klingel\p{L}*|wahl\p{L}*|leitung|hablar?|cone[ck]ta\p{L}*|comunica\p{L}*|marca|parler|parlare|falar|joindre|pass(e|er|ami)|spreken|rozmawiac|porozmawiac|połacz\p{L}*|konus\p{L}*|gorus\p{L}*|bagla\p{L}*|soita\p{L}*|zavola\p{L}*|zavole\p{L}*|hivd|hivja|suna|pozovi|nazovi|позвон\p{L}*|набери\p{L}*|подзвон\p{L}*|зателефон\p{L}*|اتصل)$|電話|电话|呼叫/u;
+const REACHES = /^(call\p{L}*|llama\p{L}*|chiama\p{L}*|connect|put|through|reach|line|telef\p{L}*|verb[iu]nd\p{L}*|durchstellen|erreich\p{L}*|klingel\p{L}*|wahl\p{L}*|leitung|durch|(an|auf|durch|zuruck)(zu)?(rufen|klingeln)|\p{L}+anruf|\p{L}+bellen|klingle|telephon\p{L}*|(k|c)onta[ck]t\p{L}*|contat\p{L}*|appels?|video(call|llama|chiama|chama|bel)\p{L}*|richiam\p{L}*|chama\p{L}*|marcale|pasame|ponme|videogespre\p{L}*|arasan\p{L}*|\p{L}+(dzwon|telefon)\p{L}*|aray\p{L}*|hablar?|cone[ck]ta\p{L}*|comunica\p{L}*|marca|parler|parlare|falar|joindre|pass(e|er|ami)|spreken|rozmawiac|porozmawiac|połacz\p{L}*|konus\p{L}*|gorus\p{L}*|bagla\p{L}*|soita\p{L}*|zavola\p{L}*|zavole\p{L}*|hivd|hivja|suna|pozovi|nazovi|позвон\p{L}*|набери\p{L}*|подзвон\p{L}*|зателефон\p{L}*|اتصل)$|電話|电话|呼叫/u;
 /** What may stand between the two: "ruf bitte mal den Thomas an", "liga para o Thomas", "Thomas gestern angerufen". */
 const LINKS = new Set(['please', 'bitte', 'mal', 'doch', 'nochmal', 'jetzt', 'now', 'heute', 'gestern', 'morgen', 'the', 'den', 'der', 'die', 'our', 'my', 'mein', 'meinen', 'unser', 'unseren', 'ich', 'er', 'sie', 'es', 'to', 'a', 'al', 'o', 'ao', 'do', 'la', 'el', 'le', 'il', 'para', 'pour', 'ı', 'i']);
+/** What may stand between a name and the "an" that ends the piece: "Den Thomas bitte an." */
+const SOON = new Set(['bitte', 'mal', 'jetzt', 'doch', 'gleich', 'sofort', 'kurz', 'schnell', 'nochmal', 'eben', 'please']);
 /** Asking to pass something on. Only the forms of an order: "I said" and "he says" tell of one. */
 const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'send', 'let', 'inform', 'remind', 'sag', 'sage', 'sagen', 'schreib', 'schreibe', 'schreiben', 'frag', 'fragen', 'schick', 'schicke', 'schicken', 'sende', 'richte', 'ausrichten', 'bescheid', 'erinnere',
   'dile', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'dille', 'scrivi', 'chiedi', 'avvisa',
@@ -70,7 +72,7 @@ export function rung(said: readonly string[], from: number, count = 1): boolean 
   while (before >= 0 && LINKS.has(said[before])) before--;
   while (behind < said.length && LINKS.has(said[behind])) behind++;
   const verb = said[before] ?? '';
-  return RINGING.test(verb) || COL.test(said[from - 1] ?? '') || (RUF.test(verb) && said.includes('an', from + count)) || (said[from + count] === 'an' && from + count === said.length - 1) || RUNG.test(said[behind] ?? '');
+  return RINGING.test(verb) || COL.test(said[from - 1] ?? '') || (RUF.test(verb) && said.includes('an', from + count)) || (said.at(-1) === 'an' && from + count < said.length && said.slice(from + count, -1).every((word) => SOON.has(word))) || RUNG.test(said[behind] ?? '');
 }
 
 /** A word that only rings somebody, as an order or told. */
