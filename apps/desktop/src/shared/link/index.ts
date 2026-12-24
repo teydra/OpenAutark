@@ -14,5 +14,5 @@ export { ASK_INFO, CounterCipher, PAIR_INFO, TUNNEL_INFO, helloText, boxText, tu
 export { Tunnel, HEADER, CHUNK, MAX_TEXT } from './tunnel.ts';
 export * as sas from './sas.ts';
 export { DigitRequest, NoMatch, SCAN_BYTES, hearAsk, newDigits, type Asked, type HeardAsk, type ProofAnswer, type ProofAsk, type ProofEnd, type Proven } from './digit-proof.ts';
-export { BEAT, FRAMES_PROTOCOL, isBeat, isCall, isLive, isReply } from './frames.ts';
+export { BEAT, FRAMES_PROTOCOL, isBeat, isCall, isCancel, isLive, isReply } from './frames.ts';
 export { newDeviceKey, sign, fingerprint, type DeviceKey, type Key } from './crypto.ts';

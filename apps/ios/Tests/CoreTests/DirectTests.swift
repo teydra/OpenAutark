@@ -181,44 +181,14 @@ final class DirectPipeTests: XCTestCase {
 }
 
 final class DirectConnectionTests: XCTestCase {
-    private struct Rig {
-        let relay: FakeRelay
-        let direct: FakeDirect
-        let pc: FakeRelay.Pc
-        let paired: Paired
-        let connector: CombinedConnector
-    }
-
     private let address = "http://192.168.1.20:47812"
     private let hosted = "192.168.1.20:47812"
 
-    private func rig(addresses: [String]) -> Rig {
-        let relay = FakeRelay()
-        let direct = FakeDirect()
-        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: nil)
-        let seed = Bytes(repeating: 0x11, count: 32)
-        pc.peers.insert(Crypto.fingerprint(Crypto.ed25519Public(seed: seed))) // the PC pinned the phone when the person accepted
-        relay.addPc(pc)
-        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phoneaccepted0001",
-                            pcs: [Pc(fingerprint: pc.fingerprint, publicKey: Crypto.b64url(pc.publicKey), name: "Studio PC", deviceId: "dev_fakepc0000000001", addresses: addresses)])
-        return Rig(relay: relay, direct: direct, pc: pc, paired: paired, connector: CombinedConnector(relay: relay, direct: direct))
-    }
+    private func rig(addresses: [String]) -> DirectRig { DirectRig(addresses: addresses) }
 
-    private func start(_ r: Rig, paired: Paired? = nil) throws -> (PhoneConnection, Locked<[String]>) {
-        let statuses = Locked([String]())
-        let connection = PhoneConnection(paired: paired ?? r.paired, connector: r.connector, status: { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } })
-        _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi([:])))
-        return (connection, statuses)
-    }
+    private func start(_ r: DirectRig) throws -> (PhoneConnection, Locked<[String]>) { try r.start() }
 
-    /// One app call over the page's channel; the answering PC's name, or why not.
-    private func ping(_ connection: PhoneConnection) -> String {
-        let answer = Future<String>()
-        connection.pageLink.appCall("ping", [:]) { result in
-            if case .success(let value) = result { answer.complete((value as? JSONObject).flatMap { Json.str($0, "pc") } ?? "?") } else { answer.complete("refused") }
-        }
-        return (try? answer.get(timeout: 5)) ?? "no answer"
-    }
+    private func ping(_ connection: PhoneConnection) -> String { DirectRig.ping(connection) }
 
     func testTheDirectAddressServesAndTheTunnelIsNeverOpened() throws {
         let r = rig(addresses: [address])

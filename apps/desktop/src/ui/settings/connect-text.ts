@@ -17,6 +17,7 @@ import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoin
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
+import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { pcTitle } from './place.ts';
 
@@ -260,11 +261,13 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
 /**
  * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs or through the
  * meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
+ * Files still to come over the meeting server (16.1.4) are told here, in the quiet line: they come by themselves.
  */
 export function deviceFacts(device: Device, page: { here?: boolean; added?: string } = {}): string[] {
   const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
   const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
-  return [what, page.added ? `Added ${page.added}` : '', via].filter(Boolean);
+  const files = device.waiting, waits = files ? `${files.files} ${files.files === 1 ? 'file' : 'files'} still to come (${fileSize(files.bytes)}), bit by bit or at once over a direct link` : '';
+  return [what, page.added ? `Added ${page.added}` : '', via, waits].filter(Boolean);
 }
 
 /** The mark on the device this page runs on. */

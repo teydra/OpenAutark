@@ -5,20 +5,12 @@
 // Never: a real runtime (the emulator proof of phone-pc.yml), or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
-import java.io.DataInputStream;
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class OnThisPhoneTest {
@@ -77,7 +69,7 @@ public final class OnThisPhoneTest {
         try {
             check(until(MUST_MS, () -> said.contains("false Autark is starting on this phone…")), "while it has no port the phone says that it starts: " + said);
             check(connection.used() == null, "nothing is dialed without a port");
-            Runtime first = new Runtime(seed);
+            FakePeer first = new FakePeer(seed);
             OnThisPhone.at(fp, first.port());
             check(until(MUST_MS, () -> connection.used() != null), "the runtime's port is dialed without a meeting server: " + said);
             check(connection.used().direct() && fp.equals(connection.usedPc()), "the page rides a direct channel to it");
@@ -91,7 +83,7 @@ public final class OnThisPhoneTest {
             check(until(MUST_MS, () -> connection.used() == null), "its channel ended with it");
             OnThisPhone.stopped(fp, "Not enough space on this phone.");
             check(until(MUST_MS, () -> said.contains("false Not enough space on this phone.")), "when it stopped for good the person reads why: " + said);
-            Runtime second = new Runtime(seed);
+            FakePeer second = new FakePeer(seed);
             OnThisPhone.at(fp, second.port());
             check(until(MUST_MS, () -> connection.used() != null), "after a restart it is dialed at its new port: " + said);
             second.close();
@@ -102,7 +94,7 @@ public final class OnThisPhoneTest {
     private static void meetingServerBlocked() throws Exception {
         byte[] seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
         String fp = Crypto.fingerprint(pub);
-        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")); Runtime runtime = new Runtime(seed)) {
+        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")); FakePeer runtime = new FakePeer(seed)) {
             OnThisPhone.at(fp, runtime.port());
             PhoneConnection connection = connection("ws://127.0.0.1:" + silent.getLocalPort() + "/relay", fp, pub, new ArrayList<>());
             connection.start();
@@ -116,7 +108,7 @@ public final class OnThisPhoneTest {
     private static void anotherKeyOnThePort() throws Exception {
         byte[] pub = Crypto.ed25519Public(Crypto.newSeed()), stranger = Crypto.newSeed();
         String fp = Crypto.fingerprint(pub);
-        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); Runtime other = new Runtime(stranger)) {
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.REFUSE); FakePeer other = new FakePeer(stranger)) {
             OnThisPhone.at(fp, other.port());
             List<String> said = Collections.synchronizedList(new ArrayList<>());
             PhoneConnection connection = connection(relay.url(), fp, pub, said);
@@ -134,50 +126,6 @@ public final class OnThisPhoneTest {
         return new PhoneConnection(new PhoneConnection.Paired(relay, Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs), (text, connected) -> said.add(connected + " " + text));
     }
 
-    /** The runtime's peer listener: the upgrade, then on each socket hello → signed welcome → auth; it reads until the socket ends. */
-    private static final class Runtime implements AutoCloseable {
-        final ServerSocket server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-        final AtomicInteger dialed = new AtomicInteger();
-        private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
-        private final byte[] seed, pub;
-
-        Runtime(byte[] seed) throws IOException {
-            this.seed = seed;
-            this.pub = Crypto.ed25519Public(seed);
-            daemon("fake-runtime", () -> { for (;;) { Socket socket = server.accept(); open.add(socket); daemon("fake-runtime-phone", () -> channel(socket)); } });
-        }
-
-        int port() { return server.getLocalPort(); }
-
-        private void channel(Socket socket) throws Exception {
-            String key = "";
-            for (String line : WebSocketClient.readHead(socket.getInputStream()).split("\r\n")) if (line.toLowerCase(Locale.ROOT).startsWith("sec-websocket-key:")) key = line.substring(18).trim();
-            byte[] accept = MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII));
-            socket.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + Crypto.b64urlStd(accept) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-            dialed.incrementAndGet();
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-            Map<String, Object> hello = Json.object(new String(FakeWs.read(in, new int[1]), StandardCharsets.UTF_8));
-            byte[][] mine = Crypto.x25519Pair();
-            byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), Crypto.fromB64url(Json.str(hello, "pub")), Crypto.fromB64url(Json.str(hello, "eph")),
-                    Crypto.fromB64url(Json.str(hello, "n")), pub, mine[1]));
-            FakeWs.send(socket, 0x1, Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_here", "pub", Crypto.b64url(pub), "eph", Crypto.b64url(mine[1]),
-                    "sig", Crypto.b64url(Crypto.sign(seed, Crypto.concat(Crypto.utf8("server"), hash))))).getBytes(StandardCharsets.UTF_8));
-            for (;;) FakeWs.read(in, new int[1]);
-        }
-
-        private interface Work { void run() throws Exception; }
-
-        private static void daemon(String name, Work work) {
-            Thread thread = new Thread(() -> { try { work.run(); } catch (Exception over) { /* its socket ended */ } }, name);
-            thread.setDaemon(true);
-            thread.start();
-        }
-
-        @Override public void close() throws IOException {
-            server.close();
-            synchronized (open) { for (Socket socket : open) socket.close(); }
-        }
-    }
     private static boolean until(long ms, BooleanSupplier done) throws InterruptedException {
         long end = System.currentTimeMillis() + ms;
         while (!done.getAsBoolean()) {

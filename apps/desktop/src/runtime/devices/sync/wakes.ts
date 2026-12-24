@@ -28,6 +28,8 @@ export class WakeHandOver {
   /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is reached). */
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
+  /** Devices reached while an agent's wakes were on their way: that call may hang on the link before, so they go once more when it fails. */
+  private readonly reached = new Map<string, Set<string>>();
 
   constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull' | 'agree'>) {
     this.s = s;
@@ -60,11 +62,12 @@ export class WakeHandOver {
 
   /** `peer` is reachable: the wakes that wait for it go now. */
   resume(peer: string): void {
-    for (const id of new Set([...this.s.wakes.dueAgents(), ...this.holding])) this.handOver(id, peer);
+    for (const id of new Set([...this.s.wakes.dueAgents(), ...this.holding, ...this.moving])) this.handOver(id, peer);
   }
 
   /** Due wakes of an agent that runs on another device go there; `linkedUp`: only to that device. */
   handOver(agentId: string, linkedUp?: string): void {
+    if (linkedUp !== undefined && this.moving.has(agentId)) this.reached.set(agentId, (this.reached.get(agentId) ?? new Set<string>()).add(linkedUp));
     if (this.moving.has(agentId) || (linkedUp === undefined && this.holding.has(agentId)) || fromEmployer(this.s.db, agentId)) return; // the company delivers its own
     const home = homeElsewhere(this.s, agentId);
     if (!home || onEmployeePc(this.s.db, home)) { this.holding.delete(agentId); if (home) this.s.wakes.done(this.s.wakes.claim(agentId).map((wake) => wake.id)); return; } // it runs here now – or on a member's device, whose own lines wake it there
@@ -79,10 +82,13 @@ export class WakeHandOver {
     const requests = wakes.map(request);
     void Promise.all(targets.map((peer) => this.send(peer, requests))).then((results) => {
       this.moving.delete(agentId);
+      const reached = this.reached.get(agentId) ?? [];
+      this.reached.delete(agentId);
       if (results.some(Boolean)) { this.s.wakes.done(wakes.map((wake) => wake.id)); return; }
       this.holding.add(agentId);
       this.s.wakes.release(wakes.map((wake) => wake.id), undefined, true); // unannounced: back when a device they go to is reached
       for (const id of targets) if (mayRest(this.s, id)) wakeResting(this.s, id); // it left meanwhile, perhaps before they were held here again
+      for (const peer of reached) this.handOver(agentId, peer);
     });
   }
 

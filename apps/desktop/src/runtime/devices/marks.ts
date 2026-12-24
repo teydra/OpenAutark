@@ -107,6 +107,7 @@ export class DeviceMarks {
     const { bus, keys, mesh } = this.deps;
     mesh.register(MARKS_METHOD, async (params, from) => { this.hear(params, from); return { ok: true, ...this.word((params as { ask?: unknown } | null)?.ask) }; }, EVERY_LINK);
     this.offs.push(
+      bus.on('link.up', ({ deviceId }) => { this.linkedPcs.delete(deviceId); }), // marks sent last over the link before may be lost: all again
       bus.on('device.upserted', (device) => {
         if (device.self || device.kind !== 'pc') return;
         const online = mesh.online(device.id);

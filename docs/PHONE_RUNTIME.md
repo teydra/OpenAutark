@@ -112,8 +112,13 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   was used it is gone, and the person taps once more.
 - **An employee's phone** joins as that member's device and gets what a member's PC gets: the member's own things, no stored secrets of
   the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
-- **No open port.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and nobody
-  can join the company through it.
+- **No port that stays open.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and
+  nobody can join the company through it.
+- **The phone's networks.** Android hides them from the Linux, so the app tells them: `{"nets":[{"name","kind","addresses","gateway"}]}`
+  right after the key, with `{"reconnect":true}` when the network, its name servers or an IPv4 address changed, alone when only an IPv6
+  address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
+  needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
+  nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
 - **Where the keys lie.** What the runtime stores encrypted (API keys, sign-ins, the company's private key) opens with one key of 32
   bytes. It lies closed with Android's Keystore in `no_backup/phonepc-key/box`, beside the Linux and outside Android's backup
   (`KeyBox`, `KeyLock`). At each start the app opens it and hands it to the runtime as the first line of its stdin (`--key-in`), so no
@@ -209,8 +214,8 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
                   the pairing a typed Company ID would have made; relay/OnThisPhone says where its PC is
 ```
 
-- **Nobody else can get in this way.** The listener is on 127.0.0.1 only and names no address to anyone, and it talks only to devices of the
-  company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
+- **Nobody else can get in this way.** The listener that stays is on 127.0.0.1 only and names no address to anyone, and it talks only to
+  devices of the company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
 - **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
