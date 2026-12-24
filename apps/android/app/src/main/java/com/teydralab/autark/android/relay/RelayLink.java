@@ -223,6 +223,7 @@ public final class RelayLink implements WebSocketClient.Listener {
                 sendJson(Json.map("t", "close", "tid", id));
             }
         }, java.util.Arrays.copyOfRange(okm, 0, 32), java.util.Arrays.copyOfRange(okm, 32, 64));
+        tunnel.small = held != null; // whatever the reason: 'quota', or 'off' where the server gives no full tunnel at all
         tunnels.put(tunnel.tid, tunnel);
         return tunnel;
     }

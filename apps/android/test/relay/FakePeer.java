@@ -1,0 +1,77 @@
+// Owns: a runtime's own listener for phones (/peer/phone) on 127.0.0.1, for the host tests: the upgrade, then on each socket the
+// real pinned handshake (hello, signed welcome, auth); it reads until the socket ends, answers nothing, and can drop its phones or
+// fall silent before the upgrade or before the welcome.
+// Never: a runtime's checks of who may come in, or anything beyond loopback.
+package com.teydralab.autark.android.relay;
+
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+final class FakePeer implements AutoCloseable {
+    final ServerSocket server;
+    /** Sockets that came, and those of them that got the upgrade. */
+    final AtomicInteger came = new AtomicInteger(), dialed = new AtomicInteger();
+    /** False: a phone gets no upgrade, or after it no welcome – its socket stays open and silent. */
+    volatile boolean upgrades = true, welcomes = true;
+    /** How long it takes for its welcome. */
+    volatile long welcomeAfterMs;
+    private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
+    private final byte[] seed, pub;
+
+    FakePeer(byte[] seed) throws IOException { this(seed, 0); }
+
+    FakePeer(byte[] seed, int port) throws IOException {
+        this.seed = seed;
+        this.pub = Crypto.ed25519Public(seed);
+        server = new ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"));
+        daemon("fake-peer", () -> { for (;;) { Socket socket = server.accept(); open.add(socket); daemon("fake-peer-phone", () -> channel(socket)); } });
+    }
+
+    int port() { return server.getLocalPort(); }
+
+    /** Every phone's socket ends; the port stays open. */
+    void drop() throws IOException {
+        synchronized (open) { for (Socket socket : open) socket.close(); open.clear(); }
+    }
+
+    private void channel(Socket socket) throws Exception {
+        String key = "";
+        for (String line : WebSocketClient.readHead(socket.getInputStream()).split("\r\n")) if (line.toLowerCase(Locale.ROOT).startsWith("sec-websocket-key:")) key = line.substring(18).trim();
+        came.incrementAndGet();
+        if (!upgrades) return;
+        byte[] accept = MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + Crypto.b64urlStd(accept) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        dialed.incrementAndGet();
+        DataInputStream in = new DataInputStream(socket.getInputStream());
+        Map<String, Object> hello = Json.object(new String(FakeWs.read(in, new int[1]), StandardCharsets.UTF_8));
+        if (!welcomes) return;
+        Thread.sleep(welcomeAfterMs);
+        byte[][] mine = Crypto.x25519Pair();
+        byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), Crypto.fromB64url(Json.str(hello, "pub")), Crypto.fromB64url(Json.str(hello, "eph")),
+                Crypto.fromB64url(Json.str(hello, "n")), pub, mine[1]));
+        FakeWs.send(socket, 0x1, Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_here", "pub", Crypto.b64url(pub), "eph", Crypto.b64url(mine[1]),
+                "sig", Crypto.b64url(Crypto.sign(seed, Crypto.concat(Crypto.utf8("server"), hash))))).getBytes(StandardCharsets.UTF_8));
+        for (;;) FakeWs.read(in, new int[1]);
+    }
+
+    private interface Work { void run() throws Exception; }
+
+    private static void daemon(String name, Work work) {
+        Thread thread = new Thread(() -> { try { work.run(); } catch (Exception over) { /* its socket ended */ } }, name);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    @Override public void close() throws IOException { server.close(); drop(); }
+}

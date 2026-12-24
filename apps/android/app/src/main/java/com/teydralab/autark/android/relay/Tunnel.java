@@ -29,6 +29,8 @@ public final class Tunnel implements Pipe {
     private final ByteArrayOutputStream parts = new ByteArrayOutputStream();
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
+    /** The server's `held: "quota"` at its opening (RelayLink.open). */
+    volatile boolean small;
 
     Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey) {
         this.tid = tid;
@@ -41,6 +43,8 @@ public final class Tunnel implements Pipe {
     @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
 
     @Override public boolean isClosed() { return closed; }
+
+    @Override public boolean small() { return small; }
 
     @Override public synchronized void sendText(String text) {
         byte[] sealed = Crypto.seal(sendKey, sent++, text.getBytes(StandardCharsets.UTF_8));

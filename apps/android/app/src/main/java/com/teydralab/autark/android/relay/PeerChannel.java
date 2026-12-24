@@ -23,6 +23,8 @@ public final class PeerChannel implements Pipe.Listener {
     }
 
     private static final int MAX_FRAME = 8 * 1024 * 1024;
+    /** How long the device gets for its welcome. */
+    static final long HANDSHAKE_MS = 15_000;
     /** The link protocol this phone names in its hello: shared/link/frames.ts FRAMES_PROTOCOL (3, the link carries frames only) – not LINK_PROTOCOL, the PCs' own (4 since 23.1.110); phones are not held to the PC floor. */
     public static final int PROTOCOL = 3;
 
@@ -54,7 +56,12 @@ public final class PeerChannel implements Pipe.Listener {
     /** The same with this phone's signed list row in the hello (identity-sync P5: `rows: [row]`, so a PC that has not heard of
      *  this phone takes it; not in the transcript, a PC from before ignores it); null: no `rows` field at all. */
     public static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, Map<String, Object> row) throws IOException {
-        return connect(tunnel, seed, deviceId, pcPublicKey, listener, Crypto.x25519Pair(), Crypto.random(16), row);
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, row, HANDSHAKE_MS);
+    }
+
+    /** The same with `welcomeMs` for the device's welcome. */
+    static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, Map<String, Object> row, long welcomeMs) throws IOException {
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, Crypto.x25519Pair(), Crypto.random(16), row, welcomeMs);
     }
 
     /** With a given ephemeral pair ([0] private, [1] public) and nonce (the link vectors: test/relay/LinkVectorsTest, CompanyVectorsTest). */
@@ -63,6 +70,10 @@ public final class PeerChannel implements Pipe.Listener {
     }
 
     static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, byte[][] eph, byte[] nonce, Map<String, Object> row) throws IOException {
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, eph, nonce, row, HANDSHAKE_MS);
+    }
+
+    private static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, byte[][] eph, byte[] nonce, Map<String, Object> row, long welcomeMs) throws IOException {
         PeerChannel channel = new PeerChannel(tunnel);
         channel.listener = listener;
         tunnel.listen(channel);
@@ -74,7 +85,7 @@ public final class PeerChannel implements Pipe.Listener {
         if (row != null) hello.put("rows", Collections.singletonList(row));
         tunnel.sendText(Json.write(hello));
         Object reply;
-        try { reply = channel.handshake.poll(15, TimeUnit.SECONDS); }
+        try { reply = channel.handshake.poll(welcomeMs, TimeUnit.MILLISECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); reply = null; }
         if (!(reply instanceof String)) { tunnel.close(); throw reply == null ? new IOException("The device did not answer the handshake.") : new Refused(); }
         Map<String, Object> welcome;
@@ -116,6 +127,9 @@ public final class PeerChannel implements Pipe.Listener {
 
     /** True while this channel runs straight to the PC (not through the meeting server). */
     public boolean direct() { return tunnel.direct(); }
+
+    /** True while it runs over the small tunnel (Pipe.small). */
+    boolean small() { return tunnel.small(); }
 
     /** A direct pipe pings now and ends when nothing answers (a tunnel's server link is probed by RelayLink). */
     public void probe() { tunnel.probe(); }

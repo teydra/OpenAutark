@@ -23,6 +23,9 @@ public interface Pipe {
     /** True for a socket straight to the PC, false for a tunnel through the meeting server. */
     default boolean direct() { return false; }
 
+    /** True for the small tunnel the meeting server still gives once its daily total is spent or its tunnels are switched off: enough to agree on a direct way, not for a page. */
+    default boolean small() { return false; }
+
     /** Pings now and ends the pipe when nothing answers within RelayLink.PROBE_MS (a tunnel's server link is probed itself). */
     default void probe() {}
 
