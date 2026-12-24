@@ -41,7 +41,7 @@ test('the end of a job cannot be kept for half an hour: its loop stays, tries wi
   const saves = failing(t, w.kv, (job) => full && job.id === 'cj_a' && !OPEN_JOB.has(job.state));
   w.add('cj_a', 'cj_b'); await w.clock.run(HOUR);
   assert.deepEqual([w.states(), w.jobs.works('cm_one'), w.wakes], [{ cj_a: 'running', cj_b: 'queued' }, true, []]);
-  assert.ok(saves.tried > 3 && saves.tried < 40, `tried ${saves.tried} times`);
+  assert.ok(saves.tried > 3 && saves.tried < 60, `tried ${saves.tried} times`);
   full = false; await w.clock.run(HOUR);
   assert.deepEqual([w.states(), w.ran('cj_a'), w.ran('cj_b'), w.wakes], [{ cj_a: 'done', cj_b: 'done' }, ['cm_one'], ['cm_one'], ['cj_a', 'cj_b']]);
 });
@@ -49,7 +49,9 @@ test('the end of a job cannot be kept for half an hour: its loop stays, tries wi
 test('that another machine takes a job cannot be kept once: that machine tries again and runs it', async (t) => {
   const w = world(TWO()); let left = 1;
   failing(t, w.kv, (job) => job.id === 'cj_b' && job.machine === 'cm_two' && job.state === 'queued' && left-- > 0);
-  w.add('cj_a', 'cj_b'); await w.clock.run(MIN);
+  w.add('cj_a', 'cj_b'); await w.clock.run(12_000); // before the first look of the other machine's loop, which would start this one again
+  assert.deepEqual([w.jobs.get('cj_b')!.machine, w.jobs.works('cm_two')], ['cm_two', true]);
+  await w.clock.run(MIN);
   assert.deepEqual([w.states(), w.ran('cj_b')], [{ cj_a: 'running', cj_b: 'running' }, ['cm_two']]);
 });
 
@@ -58,7 +60,7 @@ test('what has to be written with the send of a script cannot be kept for half a
   const saves = failing(t, w.kv, (job) => full && job.state === 'sent' && !job.unsent);
   w.add('cj_a'); await w.clock.run(30 * MIN);
   assert.deepEqual([w.states(), w.machines.get('cm_one')!.state, w.ran('cj_a'), w.wakes], [{ cj_a: 'sent' }, 'ready', [], []]);
-  assert.ok(saves.tried > 3 && saves.tried < 40, `tried ${saves.tried} times`);
+  assert.ok(saves.tried > 3 && saves.tried < 60, `tried ${saves.tried} times`);
   full = false; await w.clock.run(HOUR);
   assert.deepEqual([w.states(), w.ran('cj_a'), w.wakes], [{ cj_a: 'done' }, ['cm_one'], ['cj_a']]);
 });

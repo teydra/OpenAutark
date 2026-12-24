@@ -153,9 +153,12 @@ export class CloudJobs {
     this.changed(job.machine);
   }
 
+  /** Whether a job stands still until a person frees its plan, and whoever waits for it was told. Its mark alone may be of an earlier wait. */
+  stands(job: CloudJob): boolean { return this.still.holds(job); }
+
   /** Whether a job will still wake this agent on that task (the task's turn-end check). One that waits for a person, who
    *  signs the plan in or switches it on, does not: the task is reminded like any other. */
-  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.still.holds(job) && (this.deps.comesBack?.(job) ?? true)); }
+  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.stands(job) && (this.deps.comesBack?.(job) ?? true)); }
 
   /** The person stopped the task, or it was dropped: its jobs end and wake nobody; a part that waits for one reads `why`.
    *  `drop`: the drop it stands under; a job given after that one goes on. */

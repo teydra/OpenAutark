@@ -225,7 +225,7 @@ test('a queued part is open while its split runs and its task is not paused; a c
   assert.equal((await w.read()).open, false);
 
   let stopping = false;
-  w.services.cloud = { jobs: { open: () => [{ agentId: 'ag_a', stopping }] } } as unknown as typeof w.services.cloud;
+  w.services.cloud = { jobs: { open: () => [{ agentId: 'ag_a', stopping }], stands: () => false } } as unknown as typeof w.services.cloud;
   w.bus.emit('agent.activity', { active: [] });
   assert.equal((await w.read()).open, true, 'a job on a cloud machine');
   stopping = true;
@@ -347,6 +347,8 @@ test('a cloud job that waits for a switched-off plan is no work once only the pe
   assert.deepEqual([cloud.held, await open()], [['cj_a'], false], 'only the person can free it');
   cloud.turn('acc_one', 'on'); await cloud.clock.run(1_000);
   assert.equal(await open(), true, 'it goes on');
+  cloud.kv.set('cloud.jobs', 'cj_a', { ...cloud.jobs.get('cj_a')!, held: 1 }, cloud.clock.at);
+  assert.equal(await open(), true, 'a mark that could not be taken back is of an earlier wait');
 
   const set = cloud.kv.set.bind(cloud.kv); let full = true;
   cloud.kv.set = (...row) => { if (full && row[0] === 'cloud.jobs' && (row[2] as CloudJob).stopping) throw new Error('disk full'); set(...row); };
