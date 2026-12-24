@@ -1,5 +1,6 @@
 /* A PDF's pages in the Media tab (workspace/file-view/pdf, 24.12.2026). Everything that is not the page itself grows with the zoom
-   too, so the point under two fingers stays there. Paper is white in the dark theme as well: it is what the file looks like. */
+   too, so the point under two fingers stays there. Paper is white in the dark theme as well: it is what the file looks like.
+   Owns: the pages, pdf.js's text over them, links, the password's question. Never: a zoom's sums (pdf/pages.ts). */
 .pdf-pages { --pdf-edge: calc(10px * var(--pdf-zoom, 1)); flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--sidebar); touch-action: pan-x pan-y; }
 .pdf-sheets { display: flex; flex-direction: column; gap: var(--pdf-edge); width: max-content; min-width: 100%; padding: var(--pdf-edge); align-items: center; box-sizing: border-box; }
 .pdf-page { position: relative; flex: none; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }

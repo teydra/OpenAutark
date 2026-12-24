@@ -1,5 +1,6 @@
 /* The Media tab's views of documents (workspace/file-view, 24.12.2026): the frame they share. Each view's own rules lie in
-   file-view-<name>.css. The view fills the page area and scrolls inside itself; its text follows the chosen text size. */
+   file-view-<name>.css. The view fills the page area and scrolls inside itself; its text follows the chosen text size.
+   Owns: that frame, plain text and pictures, a zip's list. Never: the look of one kind of document. */
 .pane-media.kind-view .pane-stage { place-items: stretch; padding: 0; overflow: hidden; }
 .pane-media.kind-view .pane-stage > .spinner, .pane-media.kind-view .pane-stage > .b-media-note, .pane-media.kind-view .pane-stage > .b-media-load { place-self: center; }
 
