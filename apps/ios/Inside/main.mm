@@ -8,6 +8,7 @@
 #import <NodeMobile/NodeMobile.h>
 #include <climits>
 #include <cstdlib>
+#include <fcntl.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -23,6 +24,14 @@ static int runNode(const std::vector<std::string> &words) {
   return node_start(static_cast<int>(words.size()), argv.data());
 }
 
+#if TARGET_OS_SIMULATOR
+/// File number `number` writes into `file` from now on. Not freopen: Apple's closes the number first, and another thread can take it before the file is open.
+static void writeInto(NSString *file, int number) {
+  const int opened = open(file.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (opened >= 0 && opened != number) { dup2(opened, number); close(opened); }
+}
+#endif
+
 static void startRuntime() {
   NSString *library = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject;
   // Not "Application Support": agents write this path into shell lines, and a space in it breaks the ones that forget the quotes.
@@ -33,8 +42,8 @@ static void startRuntime() {
   chdir(real);
   NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
 #if TARGET_OS_SIMULATOR
-  freopen([caches stringByAppendingPathComponent:@"autark-out.jsonl"].fileSystemRepresentation, "w", stdout);
-  freopen([caches stringByAppendingPathComponent:@"autark-err.log"].fileSystemRepresentation, "w", stderr);
+  writeInto([caches stringByAppendingPathComponent:@"autark-out.jsonl"], STDOUT_FILENO);
+  writeInto([caches stringByAppendingPathComponent:@"autark-err.log"], STDERR_FILENO);
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
 #endif

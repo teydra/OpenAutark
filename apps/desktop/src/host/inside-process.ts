@@ -33,6 +33,8 @@ function startThread(from: Inside): Worker {
   const thread = new Worker(from.worker, {
     workerData: { mounts: from.mounts }, env: {}, stdout: true, stderr: true, // nothing of the runtime's own environment or output
     resourceLimits: { maxOldGenerationSizeMb: from.memoryMb ?? MEMORY_MB },
+    // Node would close the file numbers it still has on this thread's list when the thread ends, also one that another thread owns by then.
+    trackUnmanagedFds: false,
   });
   thread.unref();
   const gone = () => { if (warm === thread) warm = undefined; }; // a line given to a thread that has ended would wait for nothing
