@@ -5,12 +5,13 @@
 
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Icon, Spinner } from '../../../lib/ui.tsx';
+import { Icon, IconButton, Spinner } from '../../../lib/ui.tsx';
 import { CannotDraw } from '../Parsed.tsx';
 import type { ViewProps } from '../view-file.ts';
 import { pageLinks, type Place } from './links.ts';
 import { openPdf, pdfJs } from './open-pdf.ts';
-import { drawScale, type PageSize } from './pages.ts';
+import { drawScale, PAGES_AT_ONCE, pageWindow, type PageSize } from './pages.ts';
+import { newDrawing, put } from './paper.ts';
 import { useZoom } from './zoom.ts';
 
 /** The widest a page is laid out at zoom 1 (a wide window reads better with a page of a sheet's size). */
@@ -62,6 +63,8 @@ function Locked(props: { question: Question; onSend(password: string): void }) {
 function Pages({ pdf, first }: { pdf: PDFDocumentProxy; first: PageSize }) {
   const view = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0); // a page's width at zoom 1
+  const [target, go] = useState<Place | null>(null);
+  const { start, end } = pageWindow(pdf.numPages, target?.page ?? 0);
   const { settled } = useZoom(view, 1, WIDEST + 2 * EDGE);
 
   useLayoutEffect(() => {
@@ -73,27 +76,32 @@ function Pages({ pdf, first }: { pdf: PDFDocumentProxy; first: PageSize }) {
     return () => watch.disconnect();
   }, []);
 
-  const sheets = useMemo(() => {
-    const go = (place: Place) => {
-      const host = view.current;
-      const page = host?.querySelectorAll('.pdf-page')[place.page]?.getBoundingClientRect();
-      if (host && page) host.scrollTo({ top: host.scrollTop + page.top - host.getBoundingClientRect().top + page.height * place.down - EDGE });
-    };
-    return Array.from({ length: pdf.numPages }, (_, at) => <Page key={at} pdf={pdf} number={at + 1} guess={first} room={room} zoom={settled} view={view} go={go} />);
-  }, [pdf, first, room, settled]);
+  // A link may lead outside the current range. Scroll once its page is in the DOM, not again on zoom or resize.
+  useLayoutEffect(() => {
+    if (!target) return;
+    const host = view.current!;
+    const page = host.querySelectorAll('.pdf-page')[target.page - start]?.getBoundingClientRect();
+    if (page) host.scrollTo({ top: host.scrollTop + page.top - host.getBoundingClientRect().top + page.height * target.down - EDGE });
+  }, [target]);
+
+  const sheets = useMemo(() => Array.from({ length: end - start }, (_, at) => (
+    <Page key={start + at} pdf={pdf} number={start + at + 1} guess={first} room={room} zoom={settled} view={view} go={go} />
+  )), [pdf, first, room, settled, start, end]);
 
   return (
-    <div class="pdf-pages" ref={view} role="document" aria-label={`PDF, ${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`}>
-      {room > 0 && <div class="pdf-sheets">{sheets}</div>}
-    </div>
+    <>
+      <div class="pdf-pages" ref={view} role="document" aria-label={`PDF, ${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`}>
+        {room > 0 && <div class="pdf-sheets">{sheets}</div>}
+      </div>
+      {pdf.numPages > PAGES_AT_ONCE && (
+        <div class="pdf-range">
+          <IconButton icon="caret-left" label="Previous pages" disabled={!start} onClick={() => go({ page: start - PAGES_AT_ONCE, down: 0 })} />
+          <span aria-live="polite">Pages {start + 1}–{end} of {pdf.numPages}</span>
+          <IconButton icon="caret-right" label="Next pages" disabled={end === pdf.numPages} onClick={() => go({ page: end, down: 0 })} />
+        </div>
+      )}
+    </>
   );
-}
-
-/** New content for a page's paper. An old drawing gives its pixels back at once, not whenever the browser gets to it. */
-function put(paper: HTMLElement, ...content: HTMLElement[]) {
-  const old = paper.querySelectorAll('canvas');
-  paper.replaceChildren(...content);
-  for (const canvas of old) canvas.width = canvas.height = 0;
 }
 
 interface PageProps {
@@ -118,9 +126,14 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
   const [shows, setShows] = useState<'nothing' | 'page' | 'failed'>('nothing');
 
   useEffect(() => {
+    const host = paper.current!;
     const watch = new IntersectionObserver((seen) => setNear(seen[seen.length - 1]!.isIntersecting), { root: view.current, rootMargin: '100% 0px' });
     watch.observe(box.current!);
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      put(host);
+      read.current?.cleanup();
+    };
   }, []);
 
   useEffect(() => {
@@ -131,6 +144,7 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
       setShows('nothing');
       return undefined;
     }
+    let next: ReturnType<typeof newDrawing> | undefined;
     let stop = () => {};
     let alive = true;
     void (async () => {
@@ -140,7 +154,8 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
       const own = page.getViewport({ scale: 1 });
       if (own.width !== size.width || own.height !== size.height) setSize({ width: own.width, height: own.height });
       const viewport = page.getViewport({ scale: drawScale(own, room * zoom, window.devicePixelRatio || 1) });
-      const canvas = document.createElement('canvas');
+      next = newDrawing(host);
+      const { canvas } = next;
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       const drawing = page.render({ canvas, viewport });
@@ -155,17 +170,18 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
       const turned = own.rotation % 180 !== 0;
       words.style.width = turned ? `${(own.height / own.width) * 100}%` : '100%';
       words.style.height = turned ? `${(own.width / own.height) * 100}%` : '100%';
-      put(host, canvas, words); // only now: until then the old drawing stays, stretched
+      next.show(words); // only now: until then the old drawing stays, stretched
       setShows('page');
       await layer.render();
       const links = alive ? await pageLinks(pdf, page, own, go) : [];
       if (alive) host.append(...links);
     })().catch((error: unknown) => {
+      next?.discard();
       if (!alive) return;
       console.error('[file-view] pdf page', number, error);
       if (!host.firstChild) setShows('failed');
     });
-    return () => { alive = false; stop(); };
+    return () => { alive = false; stop(); next?.discard(); };
   }, [near, room, zoom, pdf]);
 
   const waits = near && shows === 'nothing';

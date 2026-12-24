@@ -5,6 +5,15 @@
 
 export interface PageSize { width: number; height: number }
 
+/** Only this many page boxes exist at once, even if a small file claims millions of pages. */
+export const PAGES_AT_ONCE = 60;
+
+/** The range containing a link's destination (or the opening page), counted from zero, end excluded. */
+export function pageWindow(count: number, page: number): { start: number; end: number } {
+  const start = Math.floor(page / PAGES_AT_ONCE) * PAGES_AT_ONCE;
+  return { start, end: Math.min(count, start + PAGES_AT_ONCE) };
+}
+
 export const ZOOM_MAX = 6;
 /** One page's most pixels: a phone gives a canvas up only later, and a large one can come out empty without an error. */
 export const PAGE_PIXELS = 12_000_000;

@@ -11,11 +11,51 @@ import { fileURLToPath } from 'node:url';
 import { packed, pdfFiles } from '../../../../scripts/pdf-files.mjs';
 import { getDocument, PasswordResponses, VerbosityLevel, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { boxOn, placeOf } from '../../../../src/ui/workspace/file-view/pdf/links.ts';
-import { drawScale, PAGE_PIXELS, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
+import { drawScale, PAGE_PIXELS, pageWindow, PAGES_AT_ONCE, scrollAfter, unpack, ZOOM_MAX, zoomWithin } from '../../../../src/ui/workspace/file-view/pdf/pages.ts';
+import { newDrawing, put } from '../../../../src/ui/workspace/file-view/pdf/paper.ts';
 import { files, PASSWORD } from './pdf-samples-files.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const A4 = { width: 595, height: 842 };
+
+test('long manuals mount only the range around the destination, even for a link to the last page', () => {
+  assert.deepEqual(pageWindow(1, 0), { start: 0, end: 1 });
+  assert.deepEqual(pageWindow(60, 59), { start: 0, end: 60 });
+  const count = 1_000_000_001;
+  assert.deepEqual(pageWindow(count, 0), { start: 0, end: PAGES_AT_ONCE });
+  const second = pageWindow(count, PAGES_AT_ONCE);
+  assert.deepEqual(second, { start: PAGES_AT_ONCE, end: PAGES_AT_ONCE * 2 });
+  assert.deepEqual(pageWindow(count, second.start - PAGES_AT_ONCE), pageWindow(count, 0));
+  const last = pageWindow(count, count - 1);
+  assert.equal(last.end, count);
+  assert.ok(last.end - last.start > 0 && last.end - last.start <= PAGES_AT_ONCE);
+});
+
+test('a cancelled drawing frees only its own pixels; replacement and unmount free the displayed canvas', () => {
+  let children: HTMLElement[] = [];
+  const paper = {
+    querySelectorAll: () => children.slice(0, 1), // the canvas, before the text layer
+    replaceChildren: (...content: HTMLElement[]) => { children = content; },
+  } as unknown as HTMLElement;
+  const words = {} as HTMLElement;
+  const draw = () => newDrawing(paper, { ...A4 } as HTMLCanvasElement);
+  const old = draw();
+  old.show(words);
+  old.discard(); // its effect ends when the zoom changes
+  const cancelled = draw();
+  cancelled.discard();
+  cancelled.show(words);
+  assert.deepEqual(cancelled.canvas, { width: 0, height: 0 });
+  assert.equal(children[0], old.canvas);
+  assert.deepEqual(old.canvas, A4);
+  const sharp = draw();
+  sharp.show(words);
+  assert.deepEqual(old.canvas, { width: 0, height: 0 });
+  assert.equal(children[0], sharp.canvas);
+  put(paper);
+  assert.deepEqual(sharp.canvas, { width: 0, height: 0 });
+  assert.equal(children.length, 0);
+});
 
 test('a page is drawn as sharp as the screen, and never with more pixels than a phone holds', () => {
   assert.equal(drawScale(A4, 595, 2), 2);
