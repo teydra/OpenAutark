@@ -136,7 +136,7 @@ test('a person\'s change reaches their other PC also when another person\'s PC a
   link(a, a2);
   await settled();
   net.part(a, a2);
-  edit(a, { profile: { notes: 'short lines', deviceUse: 'Phone: shared' }, preferences: { theme: 'dark' } }, 100);
+  edit(a, { profile: { notes: 'short lines', deviceUse: 'Phone: shared', companyNote: 'Office PC: for the team' }, preferences: { theme: 'dark' } }, 100);
   await settled(); // Mia's PC has heard of it, and A2 has heard from Mia's
   net.together(a, a2);
   relink(net);
@@ -146,6 +146,7 @@ test('a person\'s change reaches their other PC also when another person\'s PC a
   assert.equal(part(mia, 'profile')!.notes, undefined);
   assert.equal(part(a2, 'profile')!.deviceUse, 'Phone: shared');
   assert.equal(part(mia, 'profile')!.deviceUse, undefined);
+  for (const pc of [a2, mia]) assert.equal(part(pc, 'profile')!.companyNote, 'Office PC: for the team', 'the company\'s text is every CEO\'s');
   assert.equal(part(mia, 'preferences')!.theme, 'light');
 });
 
@@ -304,9 +305,10 @@ test('a time zone and notes changed on one PC reach a PC that holds only the per
   await rest();
   const own = () => [one.x, one.y, two.y].map(({ store }) => { const { timezone, notes, deviceUse } = store.get().profile; return [timezone, notes, deviceUse]; });
   one.x.pc.h.clock.advance(10);
-  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short', deviceUse: 'Phone: shared' } }); // x is on this PC only
+  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short', deviceUse: 'Phone: shared', companyNote: 'x: office PC for the team' } }); // x is on this PC only
   await rest();
   assert.deepEqual(own(), Array(3).fill(['Europe/Lisbon', 'English, short', 'Phone: shared']));
+  assert.deepEqual([one.x, one.y, two.y].map(({ store }) => store.get().profile.companyNote ?? ''), ['x: office PC for the team', '', ''], 'one company\'s text stays in it');
   const quiet = rows();
   await rest();
   assert.equal(rows(), quiet, 'nothing goes on');

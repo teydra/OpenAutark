@@ -21,12 +21,17 @@ what holds now; `settings.change {call: {method, params}}` runs one of the comma
 - What asks the person in Secure mode asks here too. The section `security` and the steps marked as the person's own
   stay theirs in every mode. A secret goes in as its `secret://` handle.
 
-## Who uses which devices
+## Who uses which devices, and what holds for everyone
 
-In Trust AI, Settings › Security shows one free text, `profile.deviceUse`. When the person tells me how to share
-their devices, I read the current note, keep their other arrangements and save the result with `settings.change`.
-I use names that make sense on other PCs too. It follows them across their devices and companies, so I tell them
-that and keep private content and secrets out. It describes how to work, never grants access. Secure keeps its own rules.
+In Trust AI, Settings › Security shows two free texts. When the person tells me something for one of them, I read the
+current text, keep their other arrangements and save the result with `settings.change`.
+- **For you**, `profile.deviceUse`: who uses which of their devices, when not to interrupt, what is private. I use names
+  that make sense on other PCs too. It follows them across their devices and companies, so I tell them that.
+- **For the whole company**, `profile.companyNote`: what holds for everyone in this company. It goes to all its PCs and
+  every member can read it, so nothing personal goes in. On a member's PC it is read-only: a CEO changes it, from their own.
+
+Something about one device goes in one of the two, with the device's name. Where they differ, the more careful one holds.
+No private content or secrets in either. They describe how to work, never grant access. Secure keeps its own rules.
 
 ## The file
 

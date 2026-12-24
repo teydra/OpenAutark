@@ -11,6 +11,7 @@ import { securityDefaults, type SecurityMode } from '../../../src/shared/model/s
 import { fixture, RESOURCES, route } from '../context/fixture.ts';
 
 const note = 'Studio PC: team only. Laptop: shared after 5; leave the family folder alone.';
+const companyWords = 'Customer files stay on the office PC. Nobody is called after eight.';
 
 function start(t: TestContext, mode: SecurityMode, deviceUse?: string) {
   const f = fixture();
@@ -70,8 +71,21 @@ test('Trust AI: an existing device note is used without asking the same question
   assert.ok(prompt().stable.includes(note));
 });
 
+test('Trust AI: the note for the whole company stands beside the personal one for every agent, and nothing stands there without it', (t) => {
+  const { manager, colleague, settings, prompt } = start(t, 'trust', note);
+  for (const agent of [manager, colleague]) assert.doesNotMatch(prompt(agent).stable, /What holds for the whole company/);
+  settings.update({ profile: { companyNote: companyWords } });
+  for (const agent of [manager, colleague]) {
+    const { stable } = prompt(agent);
+    assert.ok(stable.includes('## Who uses which devices\n' + note));
+    assert.ok(stable.includes('## What holds for the whole company\n' + companyWords));
+    assert.match(stable, /differ, the more careful one holds/);
+  }
+});
+
 test('Secure: the first reply gets no Trust setup brief and an existing device note stays stored but out of context', (t) => {
   const { settings, greeting, prompt, reply } = start(t, 'secure', note);
+  settings.update({ profile: { companyNote: companyWords } });
   assert.doesNotMatch(greeting.body, /set everything up/i);
   assert.ok(!settings.get().onboarding.deviceSetup);
   const first = reply('Please check the studio schedule.');
@@ -80,5 +94,7 @@ test('Secure: the first reply gets no Trust setup brief and an existing device n
   const seen = [greeting.body, first.text, stable, volatile].join('\n');
   assert.doesNotMatch(seen, /profile\.deviceUse|## Who uses which devices/);
   assert.ok(!seen.includes(note));
+  assert.ok(!seen.includes(companyWords) && !seen.includes('What holds for the whole company'));
   assert.equal(settings.get().profile.deviceUse, note);
+  assert.equal(settings.get().profile.companyNote, companyWords);
 });

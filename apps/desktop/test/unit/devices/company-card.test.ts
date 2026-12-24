@@ -15,6 +15,7 @@ import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { COMPANY_NOTE_MAX } from '../../../src/shared/model/settings-scope.ts';
 import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
 import { idOf, linkedPair, settle, until, type Node } from './mesh-nodes.ts';
@@ -86,6 +87,41 @@ test("a member's PC takes the company's name and logo as it links, keeps its own
   assert.deepEqual([member.profile().company, member.profile().logoFileId ?? null], ['Northlight & Co', null], 'a logo taken away is gone there too');
 });
 
+test("the note for the whole company comes with it, also without a name or a logo, follows each change and goes when it is emptied; the person's own note stays", async (t) => {
+  const { b, company, member, quiet } = await pair(t);
+  company.settings.update({ profile: { company: '', companyNote: 'The office PC is for the team.', deviceUse: "Olga's laptop is private." } });
+  member.settings.update({ profile: { deviceUse: "Ben's tablet is private." } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote, member.profile().deviceUse], ['Old name', 'The office PC is for the team.', "Ben's tablet is private."]);
+  company.settings.update({ profile: { companyNote: 'Nobody works after eight.\nCustomer files stay here.' } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'Nobody works after eight.\nCustomer files stay here.', 'at once');
+  company.settings.update({ profile: { companyNote: null as unknown as undefined } });
+  await quiet();
+  assert.equal(member.profile().companyNote ?? null, null);
+  assert.equal(member.profile().deviceUse, "Ben's tablet is private.");
+});
+
+test("a PC of the company from before the note leaves the one that is there; what the settings would refuse is taken as they take it", async (t) => {
+  const { a, b, member, quiet } = await pair(t);
+  let answer: Record<string, unknown> = { company: 'Northlight Studio', logo: null, note: `\u0007One\r\ntwo ${'x'.repeat(5000)}` };
+  a.mesh.register('company.card', async () => answer, ['employee']);
+  member.card.start();
+  lists(b);
+  await quiet();
+  const taken = member.profile().companyNote!;
+  assert.ok(taken.startsWith('One\ntwo xxx'), 'without the control characters');
+  assert.equal(taken.length, COMPANY_NOTE_MAX);
+  assert.equal(member.waits.length, 0, 'and is not asked for again');
+  answer = { company: 'Northlight & Co', logo: null };
+  await a.mesh.call(idOf(b), 'company.card.changed', {});
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote], ['Northlight & Co', taken]);
+});
+
 test('a change while the PC was away is there with the next link', async (t) => {
   const { a, b, company, member, quiet, relink } = await pair(t);
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
@@ -119,18 +155,18 @@ test('linked before the PC knows it joined: taken when the lists arrive', async 
   assert.equal(member.profile().company, 'Northlight Studio');
 });
 
-test('a company of their own keeps its own name and logo', async (t) => {
+test('a company of their own keeps its own name, logo and note', async (t) => {
   const { b, company, member, quiet, relink } = await pair(t, { own: true });
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
   const mine = await member.files.put(png(9), 'mine.png', 'image/png');
-  member.settings.update({ profile: { logoFileId: mine.id } });
+  member.settings.update({ profile: { logoFileId: mine.id, companyNote: 'The workshop PC is mine.' } });
   company.card.start();
   member.card.start();
   lists(b);
-  company.settings.update({ profile: { logoFileId: logo.id } });
+  company.settings.update({ profile: { logoFileId: logo.id, companyNote: 'The office PC is for the team.' } });
   await quiet();
   await relink();
-  assert.deepEqual([member.profile().company, member.profile().logoFileId], ["Ben's Bikes", mine.id]);
+  assert.deepEqual([member.profile().company, member.profile().logoFileId, member.profile().companyNote], ["Ben's Bikes", mine.id, 'The workshop PC is mine.']);
   assert.equal(member.files.get(logo.id), undefined);
 });
 
@@ -188,7 +224,7 @@ test("the company's PC says once more that something changed when that did not a
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
   assert.equal(heard, 2);
-  company.settings.update({ profile: { name: 'Olga Owner', notes: 'short lines' } });
+  company.settings.update({ profile: { name: 'Olga Owner', notes: 'short lines', deviceUse: "Olga's laptop is private." } });
   await quiet();
   assert.equal(heard, 2);
 });
@@ -197,11 +233,11 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   const { a, b, company, member } = await pair(t);
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
   const secret = await company.files.put(png(3), 'contract.png', 'image/png');
-  company.settings.update({ profile: { logoFileId: logo.id } });
+  company.settings.update({ profile: { logoFileId: logo.id, deviceUse: "Olga's laptop is private." } });
   company.card.start();
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
-  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id });
+  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '' }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));

@@ -33,7 +33,7 @@ import { capsTold, helperWaits, sendWake, startResting, wakeKey, type Asked, typ
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
-import { behindOf, waitsOf } from './sync/health.ts';
+import { behindOf, waitsOf } from './sync/health.ts'; import { underCompany } from './sync/seat.ts';
 
 export type { Timers };
 export { CEO_LINKS, EVERY_LINK, type LinkKind } from './mesh-methods.ts';
@@ -420,7 +420,7 @@ export class DeviceMesh implements DeviceService {
 
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member'; // 2.1.83: a member's security is the CEO's word
-    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...(member && record.self && underCompany(this.deps.db) ? { seat: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
     const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via, ...waitsOf(this.deps.db, record.id, link.via) } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
