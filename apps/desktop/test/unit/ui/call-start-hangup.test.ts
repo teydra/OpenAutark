@@ -25,6 +25,7 @@ function device(over: Partial<TalkDeps> = {}, now = false) {
   const starts: Array<{ chat: string; there: boolean; answer: (callId: string, more?: object) => void; refuse: (error: Error) => void }> = [];
   const call = (async (method: string, params: { conversationId?: string; callId?: string; there?: boolean }) => {
     if (method === 'calls.end') { done.push(`end ${params.callId}`); return { ok: true }; }
+    if (method === 'calls.decline') { done.push(`decline ${params.callId}`); return { ok: true }; }
     if (method !== 'calls.start') return { sdp: 'v=0' };
     done.push(`start ${params.conversationId}`);
     if (now) return { callId: params.callId };
@@ -102,7 +103,7 @@ test('hung up before the PC is asked for the call: it is not asked', async () =>
   await talk;
 });
 
-test('hung up between two asks of an answered ring: no further ask and no voice; the ring nobody took yet is not ended', async () => {
+test('hung up between two asks of an answered ring: no further ask and no voice; the ring nobody took is declined, so its card does not come back (7.1.9)', async () => {
   let paused: () => void = () => undefined;
   const d = device({ pause: () => new Promise<void>((resolve) => { paused = resolve; }) });
   const talk = startCall(CHAT, 'call_ring', d.deps, true);
@@ -112,8 +113,9 @@ test('hung up between two asks of an answered ring: no further ask and no voice;
   stopRealtime();
   paused();
   await flush();
-  assert.deepEqual(d.done, [`start ${CHAT}`]);
   await talk;
+  await flush();
+  assert.deepEqual(d.done, [`start ${CHAT}`, 'decline call_ring', 'end call_ring'], 'the lost ask may have taken it: it is left too');
 });
 
 test('another chat\'s call is started meanwhile: only that one talks, the first call ends on the PC', async () => {
@@ -264,4 +266,40 @@ test('realtime voice fails after the PC opened the call: hung up meanwhile, that
     await flush();
     assert.deepEqual(d.done, [hungUp ? 'end call_1' : 'voice']);
   }
+});
+
+test('7.1.9: the answer to a taken ring got lost with the connection and the person hung up: the ring is declined, or the call left', async () => {
+  const d = device();
+  const talk = startCall(CHAT, 'call_ring', d.deps);
+  await flush();
+  stopRealtime(CHAT);
+  d.starts[0]!.refuse(new RpcError({ code: 'unavailable', message: LOST_TEXT, retryable: true } as never));
+  await talk;
+  await flush();
+  assert.deepEqual(d.done, [`start ${CHAT}`, 'decline call_ring', 'end call_ring']);
+});
+
+test('7.1.9: the answer to a join got lost with the connection and the person hung up: this device leaves the call', async () => {
+  const d = device();
+  const joining = joinCall(CHAT, 'call_run', d.deps);
+  await flush();
+  stopRealtime(CHAT);
+  d.starts[0]!.refuse(new RpcError({ code: 'unavailable', message: LOST_TEXT, retryable: true } as never));
+  await joining;
+  await flush();
+  assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_run']);
+});
+
+test('7.1.9: a join the PC answered, hung up before this device knows its voice: the call is left', async () => {
+  let known: (engine: { engine: 'codex-live' }) => void = () => undefined;
+  const d = device({ engine: () => new Promise((resolve) => { known = resolve; }) });
+  const joining = joinCall(CHAT, 'call_run', d.deps);
+  await flush();
+  d.starts[0]!.answer('call_run');
+  await flush();
+  stopRealtime(CHAT);
+  known({ engine: 'codex-live' });
+  await joining;
+  await flush();
+  assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_run']);
 });

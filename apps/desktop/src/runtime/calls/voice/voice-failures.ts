@@ -3,6 +3,7 @@
 // person can act on, which the record remembers, so a device that reports the same miss later gets the same line.
 // Owns: that part of the record, and that a voice's line stands once in its chat. Never: words that line or picks a voice.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import type { CallVoiceFailure } from '../../../shared/model/call.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -21,7 +22,8 @@ export interface FailedCall { callId: string; conversationId: string }
  */
 export function voiceFailed(s: RuntimeServices, event: string, call: FailedCall, engine: VoiceEngineId, error: unknown, more: Record<string, unknown> = {}): string | undefined {
   const why = redactSecrets(error instanceof Error ? error.message : String(error), []).slice(0, WHY_MAX);
-  try { s.log.info(event, { ...(call.callId ? { callId: call.callId } : {}), engine, why, ...more }); } catch { /* no log */ }
+  const cause = error instanceof WorkforceError && error.cause instanceof Error ? redactSecrets(error.cause.message, []).slice(0, WHY_MAX) : undefined; // the raw reason behind a sentence for the person
+  try { s.log.info(event, { ...(call.callId ? { callId: call.callId } : {}), engine, why, ...(cause ? { cause } : {}), ...more }); } catch { /* no log */ }
   const act = (error as { details?: { act?: unknown } } | undefined)?.details?.act === true;
   const failure: CallVoiceFailure = { at: s.clock.now(), engine, why, ...(act ? { act: true as const } : {}) };
   const rowId = call.callId ? callRowId(s, call.conversationId, call.callId) : undefined;

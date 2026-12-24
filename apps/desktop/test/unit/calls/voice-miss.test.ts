@@ -29,7 +29,7 @@ test('the offers say which voices the person never switched on; one fallback lin
   assert.equal(offerOf(noPlan, 'codex-live').off, true, 'no plan login');
   const held = engineCandidates(input({ held: () => 'limit until 10 Dec 08:38' })).map((candidate) => candidate.offer);
   assert.equal(offerOf(held, 'codex-live').off, undefined, 'a plan at its limit is switched on – it only cannot run now');
-  assert.equal(fallbackLine('codex-live', undefined, 'limit until 10 Dec 08:38.'), 'ChatGPT Live didn\'t connect: limit until 10 Dec 08:38 – no voice available; connect an account to call.');
+  assert.equal(fallbackLine('codex-live', undefined, 'limit until 10 Dec 08:38.'), 'ChatGPT Live didn\'t connect: limit until 10 Dec 08:38 – no voice available.');
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
 });
 
@@ -91,7 +91,7 @@ test('calls.voiceMiss: the one fallback line in the chat (with its callId) and t
   const owner = new TestClient(f.server, OWNER);
   const answer = await owner.call('calls.voiceMiss', { conversationId: 'c1', callId: 'call_1', engine: 'codex-live', why: 'The live voice did not connect.' });
   // no plan is on in this runtime: the runtime's own reason is said; the device's words go to the log, not the line
-  const line = 'ChatGPT Live didn\'t connect: needs a ChatGPT plan login in Settings › Models – no voice available; connect an account to call.';
+  const line = 'ChatGPT Live didn\'t connect: needs a ChatGPT plan login in Settings › Models – no voice available.';
   assert.deepEqual(answer, { line });
   assert.deepEqual(lines, [{ conversationId: 'c1', status: { type: 'note', text: line, details: { callId: 'call_1' } } }]);
   const entry = logged.find((one) => one.msg === 'call live voice missed');
