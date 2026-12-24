@@ -231,10 +231,12 @@ final class CallLoudness {
         AudioManager audio = Build.VERSION.SDK_INT < 33 || app != null || owing == null ? null : CallAudioRoute.audio(owing);
         if (audio == null || levels.toString().isEmpty()) return 0;
         long asked = SystemClock.uptimeMillis();
-        int output = CallAudioRoute.output(audio, true);
-        long left = unsettled(audio, output, asked, SystemClock.uptimeMillis());
-        if (left > 0) return left;
-        pay(audio);
+        try {
+            int output = CallAudioRoute.output(audio, true);
+            long left = unsettled(audio, output, asked, SystemClock.uptimeMillis());
+            if (left > 0) return left;
+            pay(audio);
+        } catch (RuntimeException ignored) { /* the audio service went: it stays owed, and the route is let go all the same */ }
         save(owing);
         return 0;
     }

@@ -248,11 +248,12 @@ public final class CallRingPlanTest {
                 && stops.indexOf("owed(context);") > stops.indexOf("pay(audio);"), "... and after the hang-up too; an output that was only just switched is paid a moment later (10.1.7)");
         String last = loudness.substring(loudness.indexOf("static synchronized long last("), loudness.indexOf("static synchronized void owed(")).replaceAll("\\s+", " ");
         String resets = route.substring(route.indexOf("static synchronized void reset("), route.indexOf("private static void leave(")).replaceAll("\\s+", " ");
-        check(stops.contains("return stayed || Build.VERSION.SDK_INT < 33;") && stops.indexOf("settled = new CallAudioRouteRule.Settled();") > stops.indexOf("owed(context);")
+        check(stops.contains("boolean stayed = true;") && loudness.contains("private static CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();")
+                && stops.contains("return stayed || Build.VERSION.SDK_INT < 33;") && stops.indexOf("settled = new CallAudioRouteRule.Settled();") > stops.indexOf("owed(context);")
                 && resets.contains("boolean paid = CallLoudness.stop();") && resets.contains("if (paid) leave(audio); audio.setMode(AudioManager.MODE_NORMAL);"),
                 "a call that ends while its sound is being switched keeps its route until the output has its volumes back; its mode goes at once (10.1.7)");
         check(last.contains("Build.VERSION.SDK_INT < 33 || app != null || owing == null ? null") && last.contains("if (audio == null || levels.toString().isEmpty()) return 0;")
-                && last.contains("long asked = SystemClock.uptimeMillis(); int output = CallAudioRoute.output(audio, true); long left = unsettled(audio, output, asked, SystemClock.uptimeMillis()); if (left > 0) return left; pay(audio); save(owing); return 0;")
+                && last.contains("long asked = SystemClock.uptimeMillis(); try { int output = CallAudioRoute.output(audio, true); long left = unsettled(audio, output, asked, SystemClock.uptimeMillis()); if (left > 0) return left; pay(audio); } catch (RuntimeException ignored) { /* the audio service went: it stays owed, and the route is let go all the same */ } save(owing); return 0;")
                 && again.contains("long left = over ? CallLoudness.last() : 0;\n            if (left > 0) { MAIN.postDelayed(leaving, left); return; }\n            if (over) leave(audio);"),
                 "the output in use after the call gets its volumes before the route is let go, once it stayed (10.1.7)");
         String keep = source(base + "KeepAlive.java");

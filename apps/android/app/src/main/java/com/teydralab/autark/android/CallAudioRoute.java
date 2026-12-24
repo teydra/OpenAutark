@@ -8,7 +8,8 @@
 // 23.12.2026: the loudspeaker stayed asked for until the app's process ended, and the earpiece never got its own volume back).
 // 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
 // KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION, and CallLoudness keeps the volumes of the outputs the call reaches: it
-// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go.
+// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go; when
+// Android is switching the sound just then, in leaveAgain, before the route goes (24.12.2026, 10.1.7).
 // 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call's first begin with no route chosen yet goes to the
 // loudspeaker unless a headset is there (CallAudioRouteRule.startRoute).
 // 22.12.2026 (task 2.1.152): another app, or the web view when it closes a microphone, can take the call's mode and route away in the
