@@ -68,7 +68,7 @@ public final class IncomingCallsTest {
         check(own.contains("value(context) + \".\" + random(8)") && own.contains("&& first(context, mark.substring(dot + 1));") && own.contains("return !UsedOnce.has(used, one);"), "nor when Android starts a task again with the intent it began with");
         check(port.contains(".put(\"callOpened\", true)") && port.contains("case \"call.opened\": sendOpened(); break;"), "the page asks whose call it is");
         // 23.12.2026: an intent that came during the start is handled once, by Arrivals alone, and a call keeps the time it came
-        check(main.split("arrive\\(", -1).length == 2 && main.split("arrivals\\.came\\(", -1).length == 3 && main.split("arrivals\\.pass\\(", -1).length == 2, "every intent goes through Arrivals");
+        check(main.split("arrive\\(", -1).length == 2 && main.split("arrivals\\.came\\(", -1).length == 3 && main.split("arrivals\\.pass\\(", -1).length == 4, "every intent goes through Arrivals: at the start, and once the app is on the screen it was opened for");
         check(main.contains("state == null ? SystemClock.elapsedRealtime() : state.getLong(SINCE)") && main.contains("out.putLong(SINCE, arrivals.since());"), "and it keeps that time over the end of the process");
         check(main.contains("PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS)") && main.contains("toPage(pendingRoute, pendingSince)"), "a call that waited too long opens its chat");
         check(main.split("location.hash=", -1).length == 3 && main.indexOf("port.opening(route);") < main.indexOf("location.hash=")

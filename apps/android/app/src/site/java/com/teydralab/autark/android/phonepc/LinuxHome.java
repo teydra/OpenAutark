@@ -168,7 +168,7 @@ final class LinuxHome {
     private ProcessBuilder builder(List<String> command) {
         ProcessBuilder builder = new ProcessBuilder(LinuxCommand.argv(nativeLibraries, root, home, links, temp, command)).directory(base);
         builder.environment().clear();
-        builder.environment().putAll(LinuxCommand.environment(nativeLibraries, links, temp));
+        builder.environment().putAll(LinuxCommand.environment(nativeLibraries, links, temp, System.getProperty("os.version")));
         return builder;
     }
 
