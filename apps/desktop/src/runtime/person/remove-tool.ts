@@ -7,6 +7,7 @@
 // names devices by name or a short id).
 
 import { createHash } from 'node:crypto';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { MyDevice, MyIdFalls } from '../../shared/model/my-id.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { failure, json, localAgentId, type ToolDef, type WorksWhen } from '../tools/types.ts';
@@ -79,6 +80,7 @@ export function removeMine(): ToolDef {
       }
       const mine = stays.flatMap((rows) => rows.map(({ key }) => key));
       const done = await myId.remove({ key: target.key, asked: falls.map(({ key }) => key), mine }, press);
+      if ('no' in done && done.no === 'full') throw new WorkforceError('conflict', 'Nothing was removed: this device has reached the number of removals one My ID allows. Remove it on another device of the person, or the person starts a new My ID.');
       if ('no' in done) return ask('Nothing is removed yet: the list has just changed. These would go as well now.', myId.falls(target.key));
       return json({ ok: true, removed: [nameOf(target), ...goes.flat().map(nameOf)], note: 'A device that is off now hears it when it comes online.' });
     },

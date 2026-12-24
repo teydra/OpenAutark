@@ -63,13 +63,15 @@ test('the menu alone tries a sealed key again', async (t) => {
   await until('it speaks again', async () => (await office.get()).is === 'in');
 });
 
-test('a key made on another PC: "lost", though the list is whole, and only a press begins anew', async (t) => {
+test('a key made on another PC: "copied", though the list is whole, and only a press begins anew', async (t) => {
   const office = await home(t, 'Office', undefined);
   await office.service.start();
   const { root: before, me } = office.pc.store.look();
   office.pc.mark = 'another machine';
   await office.restart();
-  assert.equal((await office.get()).is, 'lost');
+  assert.equal(office.pc.store.look().is, 'in'); // the record alone does not know it
+  const copied = await office.get();
+  assert.deepEqual([copied.is, copied.number, copied.devices, copied.news], ['copied', undefined, [], []]);
   await rest();
   assert.equal(office.pc.store.look().root, before);
   await assert.rejects(office.service.first({}, {} as never), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
@@ -77,6 +79,56 @@ test('a key made on another PC: "lost", though the list is whole, and only a pre
   assert.equal((await office.service.first({}, press())).is, 'in');
   assert.notEqual(office.pc.store.look().root, before);
   assert.notEqual(office.pc.store.look().me, me);
+});
+
+test('until the key was opened once, nobody sees the number or the devices of a list that may be a copy', async (t) => {
+  const at = await meetingServer(t);
+  const [office, laptop] = [await home(t, 'Office', at), await home(t, 'Laptop', at)];
+  await office.service.start();
+  const number = await numberOf(office);
+  await comesIn(laptop, office);
+  office.stop();
+  const { store } = office.pc;
+  /** The PC as it is after a start, its key held back until `open`. */
+  const slowly = async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const slow = new Proxy(store, { get: (one, key) => {
+      if (key === 'speak') return async (...args: Parameters<typeof store.speak>) => { await gate; return one.speak(...args); };
+      const value: unknown = Reflect.get(one, key, one);
+      return typeof value === 'function' ? value.bind(one) as unknown : value;
+    } });
+    const started = office.restart({ store: slow });
+    await rest(50);
+    const { is, waits, number: shown, devices } = await office.get();
+    assert.deepEqual([is, waits, shown, devices.map(({ name, here }) => [name, here])], ['in', 'soon', undefined, [['Office', true]]]);
+    open();
+    await started;
+  };
+  await slowly();
+  assert.equal(await numberOf(office), number);
+  assert.equal((await office.get()).devices.length, 2);
+  office.stop();
+  office.pc.mark = 'another machine';
+  await slowly();
+  assert.equal((await office.get()).is, 'copied');
+});
+
+test('another process has the lock: the first second look comes soon, for it may only be looking at the key itself', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  office.stop();
+  const { store } = office.pc;
+  const taken = new Proxy(store, { get: (one, key) => {
+    if (key === 'speak') return async () => 'busy';
+    const value: unknown = Reflect.get(one, key, one);
+    return typeof value === 'function' ? value.bind(one) as unknown : value;
+  } });
+  const again: { run: () => void; ms: number }[] = [];
+  await office.restart({ store: taken, timers: { set: (run, ms) => again.push({ run, ms }), clear: () => undefined } });
+  assert.ok((await office.get()).elsewhere);
+  for (const more of [2, 3]) { again.at(-1)!.run(); await until('it asks again', () => again.length === more); }
+  assert.deepEqual(again.map(({ ms }) => ms), [5_000, 30_000, 30_000]);
 });
 
 test('a damaged record: "lost", never a first start, though this PC has no other device beside it', async (t) => {

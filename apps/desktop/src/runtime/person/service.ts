@@ -68,6 +68,10 @@ export class MyIdService {
   #sealed: 'sealed' | 'copied' | undefined;
   #sealedAt = 0;
   #busy = false;
+  /** How often in a row this process could not speak. */
+  #held = 0;
+  /** speak() has answered once since the start (view.ts `opened`). */
+  #opened = false;
   #timer: ReturnType<Timers['set']> | undefined;
   #watch: ReturnType<Timers['set']> | undefined;
   /** One change of who speaks at a time: a press waits for the start before it. */
@@ -106,7 +110,7 @@ export class MyIdService {
     const number = look.root && kept.number === look.root ? await personNumberOf(await longOf(look.root)) : undefined;
     return viewOf({
       look, kept, number, card: card(), companies: companies(), alone: alone(),
-      silent: this.#sealed, elsewhere: this.#busy && !now, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
+      silent: this.#sealed, opened: this.#opened, elsewhere: this.#busy && !now, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
   }
 
@@ -134,16 +138,15 @@ export class MyIdService {
     });
   }
 
-  remove({ key, asked, mine }: { key: string; asked: readonly string[]; mine: readonly string[] }, press: Press): Promise<{ ok: true } | { no: 'changed' }> {
+  remove({ key, asked, mine }: { key: string; asked: readonly string[]; mine: readonly string[] }, press: Press): Promise<{ ok: true } | { no: 'changed' | 'full' }> {
     return this.#next(async () => {
       onlyAPress(press);
       if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined }));
       const { speaker, links, meeting } = this.#speaking!;
       const entry = speaker.remove(key, { asked, mine });
-      if (entry === 'changed') return { no: 'changed' };
+      // 'full': one more would finish the My ID, and a finished list goes to nobody: the others would go on trusting the removed one.
+      if (entry === 'changed' || entry === 'full') return { no: entry };
       if (entry === 'nothing') throw new WorkforceError('not_found', 'This device is not in your list any more.');
-      // One more would finish the My ID, and a finished list goes to nobody: the others would go on trusting the removed one.
-      if (typeof entry === 'string') throw new WorkforceError('conflict', 'Nothing was removed: this device has reached the number of removals one My ID allows. Remove it on another of your devices, or start a new My ID.');
       this.#signed(entryId(entry), press);
       meeting.refresh(); // still whom it was: those that are out have to hear it
       links.tell();
@@ -172,11 +175,12 @@ export class MyIdService {
     if (is !== 'in' && !untold && !(is === 'none' && this.#deps.alone())) return;
     const speaker = await this.#deps.store.speak();
     if (typeof speaker === 'string') {
-      const before = `${this.#busy} ${this.#sealed}`;
+      const before = `${this.#busy} ${this.#sealed} ${this.#opened}`;
+      this.#opened = true;
       this.#busy = speaker === 'busy';
       if (speaker !== 'busy') { this.#sealed = speaker; this.#sealedAt = this.#deps.clock.now(); }
-      if (`${this.#busy} ${this.#sealed}` !== before) this.#deps.changed();
-      if (speaker !== 'copied') this.#later(BUSY_MS);
+      if (`${this.#busy} ${this.#sealed} ${this.#opened}` !== before) this.#deps.changed();
+      if (speaker !== 'copied') this.#later(this.#held++ ? BUSY_MS : SEALED_MS); // the other process may only be looking at the key itself
       return;
     }
     this.#sealed = undefined;
@@ -204,6 +208,8 @@ export class MyIdService {
     const { store, clock, timers, log, card, relay = {}, near } = this.#deps;
     const notes = this.#notes;
     this.#busy = false;
+    this.#opened = true;
+    this.#held = 0;
     notes.change((kept) => { kept.company = this.#deps.company; });
     const noted = () => this.#deps.changed();
     const ways: Way[] = [];

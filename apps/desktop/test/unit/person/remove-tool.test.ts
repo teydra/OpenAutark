@@ -134,7 +134,7 @@ function answering(store: MyIdDeps['store'], answer: string): MyIdDeps['store'] 
   } });
 }
 
-test('a removal that would finish the My ID is an error the person and the agent can read, and nothing is kept or told', async (t) => {
+test('a removal that would finish the My ID: the screen hears "full", the agent reads why, and nothing is kept or told', async (t) => {
   const [office, laptop] = [await home(t, 'Office', undefined), await home(t, 'Laptop', undefined)];
   await office.service.start();
   await comesIn(laptop, office);
@@ -142,8 +142,8 @@ test('a removal that would finish the My ID is an error the person and the agent
   const app = open(t, root(t), { service: office.service });
   const notes = () => (existsSync(office.pc.store.notes) ? readFileSync(office.pc.store.notes, 'hex') : '');
   const [was, events] = [notes(), office.events];
-  const full = (error: unknown) => error instanceof WorkforceError && /^Nothing was removed: .*Remove it on another of your devices/.test(error.message);
-  await assert.rejects(office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press()), full);
+  const full = (error: unknown) => error instanceof WorkforceError && /^Nothing was removed: .*Remove it on another device of the person/.test(error.message);
+  assert.deepEqual(await office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press()), { no: 'full' });
   await assert.rejects(app.tool({ device: shortId(laptop.pc.me) }), full);
   assert.equal(notes(), was);
   assert.equal(office.events, events);

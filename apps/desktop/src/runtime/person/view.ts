@@ -18,6 +18,8 @@ export interface Seen {
   companies: number;
   alone: boolean;
   silent: 'sealed' | 'copied' | undefined;
+  /** Its key was looked at, or another process speaks. Until then nobody knows whether this PC is a copy of another one. */
+  opened: boolean;
   /** Another process of this PC speaks. */
   elsewhere: boolean;
   waits: 'offline' | 'soon' | undefined;
@@ -26,9 +28,10 @@ export interface Seen {
   online(key: string): boolean;
 }
 
-const whatIs = ({ look: { is }, silent, alone }: Seen): MyId['is'] | 'soon' => {
-  if (silent === 'copied' || is === 'lost' || is === 'damaged') return 'lost';
-  if (silent === 'sealed') return 'sealed';
+const whatIs = ({ look: { is }, silent, opened, alone }: Seen): MyId['is'] | 'soon' => {
+  if (is === 'lost' || is === 'damaged') return 'lost';
+  if (silent) return silent;
+  if (is === 'in' && !opened) return 'soon';
   if (is === 'none') return alone ? 'soon' : 'ask';
   return is;
 };
@@ -38,8 +41,8 @@ export function viewOf(seen: Seen): MyId {
   const { list, me, root } = look;
   const is = whatIs(seen);
   const others = { companies, ...(elsewhere && kept.company !== undefined ? { elsewhere: { company: kept.company } } : {}) };
-  if (is === 'soon') return { is: 'in', waits: waits ?? 'soon', devices: [{ key: '', ...card, here: true }], news: [], ...others }; // it begins by itself in this moment
-  if (!list || !me || !root || is === 'ask' || is === 'lost' || is === 'newer' || is === 'sealed') return { is, devices: [], news: [], ...others };
+  if (is === 'soon') return { is: 'in', waits: waits ?? 'soon', devices: [{ key: '', ...card, here: true }], news: [], ...others }; // it begins by itself, or its key opens, in this moment
+  if (!list || !me || !root || is === 'ask' || is === 'lost' || is === 'copied' || is === 'newer' || is === 'sealed') return { is, devices: [], news: [], ...others };
   const by = is === 'out' ? noticeFor(list, me)?.removal.by : undefined;
   const outBy = by && kept.cards[by]?.name;
   return {
