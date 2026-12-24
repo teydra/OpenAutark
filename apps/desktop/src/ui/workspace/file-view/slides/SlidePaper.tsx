@@ -3,7 +3,7 @@
 // Owns: reading a slide when it is wanted, and its sheet. Never: decides which slide shows, or how wide.
 
 import type { ComponentChildren, RefObject } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { Spinner } from '../../../lib/ui.tsx';
 import { whyNot } from '../Parsed.tsx';
 import type { Deck, Slide } from './model.ts';
@@ -14,7 +14,7 @@ export type Read = { index: number; slide: Slide } | { index: number; why: strin
 /** Slide `index` once `wanted`; it stays after that, only its drawing goes when it is far away. */
 export function useSlide(deck: Deck, index: number, wanted: boolean): Read {
   const [read, setRead] = useState<Read>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!wanted || read?.index === index) return undefined;
     let alive = true;
     deck.slide(index).then((slide) => { if (alive) setRead({ index, slide }); }, (error: unknown) => {

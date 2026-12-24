@@ -50,7 +50,7 @@ const THEME = `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawin
 // ---- a writer for workbooks
 
 /** `v` with a look; `f` is its formula (without `v` nothing is stored); `error` and `rich` are written as they stand. */
-interface Made { v?: string | number | boolean; s?: string; f?: string; error?: string; rich?: string }
+interface Made { iso?: string; v?: string | number | boolean; s?: string; f?: string; error?: string; rich?: string }
 type Value = Made | string | number | boolean | undefined;
 interface MadeRow { cells: Value[]; attrs?: string }
 interface MadeSheet { name: string; rows: (MadeRow | Value[])[]; cols?: string; view?: string; after?: string; state?: string; rels?: [type: string, target: string, external?: boolean][]; chart?: boolean }
@@ -64,8 +64,9 @@ export function workbook({ sheets, active = 0, calendar1904, recount, parts = []
   const word = (xml: string): number => words.get(xml) ?? (words.set(xml, words.size), words.size - 1);
   const cell = (value: Value, row: number, col: number): string => {
     if (value === undefined) return '';
-    const { v, s, f, error, rich }: Made = typeof value === 'object' ? value : { v: value };
+    const { v, s, f, error, rich, iso }: Made = typeof value === 'object' ? value : { v: value };
     const start = `<c r="${letters(col)}${row}"${s ? ` s="${NAMES.indexOf(s)}"` : ''}`;
+    if (iso) return `${start} t="d"><v>${escaped(iso)}</v></c>`;
     if (rich) return `${start} t="s"><v>${word(rich)}</v></c>`;
     const formula = f === undefined ? '' : `<f>${escaped(f)}</f>`;
     if (error) return `${start} t="e">${formula}<v>${error}</v></c>`;
@@ -190,7 +191,7 @@ const ODS_CONTENT = `${HEAD}<office:document-content ${ODS}><office:automatic-st
 <table:table-row table:number-rows-repeated="3">${said(TEXT, 'Fahrkarte')}<table:table-cell office:value-type="percentage" office:value="0.5"/>${euro(19, '19,00 €')}</table:table-row>
 <table:table-row table:visibility="collapse">${said(TEXT, 'Versteckt')}</table:table-row>
 <table:table-row>${`<table:table-cell ${TEXT} table:number-columns-spanned="3" table:number-rows-spanned="1"><text:p>Zusammen über drei Spalten</text:p></table:table-cell><table:covered-table-cell table:number-columns-repeated="2"/>`}</table:table-row>
-<table:table-row><table:table-cell table:formula="of:=SUM([.C2:.C6])"/><table:table-cell><draw:frame svg:width="3cm" svg:height="2cm" svg:x="0cm" svg:y="0cm"><draw:image xlink:href="Pictures/one.png"/></draw:frame></table:table-cell></table:table-row>
+<table:table-row><table:table-cell table:formula="of:=SUM([.C2:.C6])" office:value-type="float"/><table:table-cell><draw:frame svg:width="3cm" svg:height="2cm" svg:x="0cm" svg:y="0cm"><draw:image xlink:href="Pictures/one.png"/></draw:frame></table:table-cell></table:table-row>
 <table:table-row table:number-rows-repeated="1048566"><table:table-cell table:number-columns-repeated="16384"/></table:table-row></table:table>
 <table:table table:name="Zweite"><table:table-column/><table:table-row>${said('office:value-type="float" office:value="1234.5"', '1.234,5')}</table:table-row></table:table>
 <table:table table:name="Alt" table:style-name="off"><table:table-column/><table:table-row>${said(TEXT, 'alt')}</table:table-row></table:table>

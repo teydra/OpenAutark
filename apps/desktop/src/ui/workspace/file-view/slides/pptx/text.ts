@@ -70,12 +70,12 @@ function runOf(text: string, rPr: El | undefined, base: Letters, from: TextSourc
   const click = kid(rPr, 'hlinkClick');
   const rel = click && from.rels.get(get(click, 'r:id') ?? '');
   const link = rel?.web ? safeLink(rel.target) : undefined;
-  const paint = click ? { color: base.link, alpha: 1 } : (rPr && letterPaint(rPr, from)) ?? { color: base.color, alpha: base.alpha };
+  const paint = (rPr && letterPaint(rPr, from)) ?? (link ? { color: base.link, alpha: 1 } : { color: base.color, alpha: base.alpha });
   const run: Run = { text: plainSigns(text, signs), size: Math.max(1, Math.min(4_000, (num(rPr, 'sz') ?? base.size * 100) / 100)), font: fontList(font), ...paint };
   if (flag(rPr, 'b') ?? base.bold) run.bold = true;
   if (flag(rPr, 'i') ?? base.italic) run.italic = true;
   const under = get(rPr, 'u');
-  if (click || (under ? under !== 'none' : base.underline)) run.underline = true;
+  if (under ? under !== 'none' : link || base.underline) run.underline = true;
   if (/Strike$/.test(get(rPr, 'strike') ?? '')) run.strike = true;
   const caps = get(rPr, 'cap') ?? base.caps;
   if (caps === 'all' || caps === 'small') run.caps = caps;

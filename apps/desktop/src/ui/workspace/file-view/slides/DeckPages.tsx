@@ -3,7 +3,7 @@
 // drawn. A tap shows one alone and larger. Whoever has a Deck, from whatever file, shows it with this.
 // Owns: the list, and which slide is open alone. Never: reads a file (parse.ts), or draws a slide (SlideDrawing.tsx).
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../../lib/ui.tsx';
 import type { ViewProps } from '../view-file.ts';
 import type { Deck } from './model.ts';
@@ -56,11 +56,11 @@ export function DeckPages({ deck, onOpen }: { deck: Deck; onOpen: ViewProps['onO
 
 function Card({ deck, index, width, watch, onTap }: { deck: Deck; index: number; width: number; watch: Watch; onTap(at: Tapped): void }) {
   const card = useRef<HTMLElement>(null);
-  const [near, setNear] = useState(false);
+  const [near, setNear] = useState(index < 3); // Start the first screen before the observer answers.
   const [noted, setNoted] = useState(false);
   const notes = useId();
   const read = useSlide(deck, index, near);
-  useEffect(() => watch(card.current!, setNear), []);
+  useLayoutEffect(() => watch(card.current!, setNear), []);
 
   const slide = read && 'slide' in read ? read.slide : null;
   const number = slide?.number ?? index + 1;

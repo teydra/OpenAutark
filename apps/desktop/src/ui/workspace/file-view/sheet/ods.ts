@@ -231,14 +231,16 @@ function cellOf(attrs: string, col: number, words: string[], language: Language)
     const plain = (code: string, value: number) => (Number.isFinite(value) ? numberFormat(code, language).number(value).text : '');
     const value = attr(attrs, 'office:value') ?? '';
     const day = attr(attrs, 'office:date-value') ?? '';
-    const [, hours = 0, minutes = 0, seconds = 0] = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(attr(attrs, 'office:time-value') ?? '') ?? [];
-    text = type === 'boolean' ? truthWord(attr(attrs, 'office:boolean-value') === 'true', language) : type === 'string' ? attr(attrs, 'office:string-value') ?? ''
+    const flag = attr(attrs, 'office:boolean-value');
+    const duration = attr(attrs, 'office:time-value');
+    const [, hours = 0, minutes = 0, seconds = 0] = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(duration ?? '') ?? [];
+    text = type === 'boolean' ? (flag ? truthWord(flag === 'true' || flag === '1', language) : '') : type === 'string' ? attr(attrs, 'office:string-value') ?? ''
       : type === 'date' ? plain(builtin(day.includes('T') ? 22 : 14, language), Date.parse(day.includes('T') ? `${day.replace(/Z$/, '')}Z` : day) / 86_400_000 + 25_569) || day
-        : type === 'time' ? plain('[h]:mm:ss', (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86_400)
+        : type === 'time' && duration ? plain('[h]:mm:ss', (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86_400)
           : plain(type === 'percentage' ? '0.00%' : 'General', Number(value || NaN));
   }
   const formula = attr(attrs, 'table:formula');
-  if (!text && formula && !type) text = formula.replace(/^(of|oooc|msoxl):/, '');
+  if (!text && formula) text = formula.replace(/^(of|oooc|msoxl):/, '');
   return { col, text, kind };
 }
 

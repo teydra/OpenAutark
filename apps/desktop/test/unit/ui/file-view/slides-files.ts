@@ -119,7 +119,7 @@ function review(): Uint8Array<ArrayBuffer> {
     { inside: holder('title', '', ['Sales by region']) + frame([60, 124, 840, 356], chartRef('rId2')) + foot, rels: [['rId2', 'chart', '../charts/chart1.xml']] },
     { layout: TWO, inside: holder('title', '', ['The new shop in Zürich']) + holder('', '1', ['120 m² in the old town', 'Opens on 1 March', p(`${r('Plans: ')}${r('example.com/shop', '', '<a:hlinkClick r:id="rId3"/>')}`)]) + picture('rId2', [500, 134, 400, 225], { alt: 'Hills and a lake' }) + foot, rels: [['rId2', 'image', '../media/photo.png'], ['rId3', 'hyperlink', 'https://example.com/shop']] },
     { inside: holder('title', '', ['Costs in detail']) + frame([60, 130, 840, 240], table([360, 160, 160, 160], 40, [['Item', 'Q3', 'Q4', 'Change'], ['Rent and energy', '48,200 €', '49,100 €', '+1.9 %'], ['Wages', '212,000 €', '218,400 €', '+3.0 %'], ['Advertising', '18,900 €', '12,300 €', '−34.9 %'], ['Transport', '31,450 €', '30,980 €', '−1.5 %']])) + foot },
-    { layout: TITLE, inside: holder('ctrTitle', '', ['Thank you!']) + holder('subTitle', '1', [p(r('team@example.com', '', '<a:hlinkClick r:id="rId2"/>'))]), rels: [['rId2', 'hyperlink', 'mailto:team@example.com']] },
+    { layout: TITLE, inside: holder('ctrTitle', '', ['Thank you!']) + holder('subTitle', '1', [p(r('team@example.com', '', solid('EEF3F5') + '<a:hlinkClick r:id="rId2"/>'))]), rels: [['rId2', 'hyperlink', 'mailto:team@example.com']] },
   ], { parts: { 'media/logo.png': LOGO, 'media/photo.png': PHOTO, 'charts/chart1.xml': chart('barChart', ['Austria', 'Switzerland', 'Germany', 'Italy'], [['2025', [42, 31, 55, 12]], ['2026', [51, 44, 58, 9.5]]], '<c:barDir val="col"/><c:grouping val="clustered"/>', 'Sales in 1,000 €') } });
 }
 

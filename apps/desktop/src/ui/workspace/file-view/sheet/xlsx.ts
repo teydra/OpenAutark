@@ -9,8 +9,9 @@ import { attr, localName, relationshipId, xmlTokens, type Relationship } from '.
 import { Zip } from '../unzip.ts';
 import { CannotShow } from '../view-file.ts';
 import { formatColour } from './colours.ts';
-import { errorWord, truthWord, type Language } from './language.ts';
+import { builtin, errorWord, truthWord, type Language } from './language.ts';
 import { breather, cutNote, emptyTable, safeLink, SHEET_LIMITS, shows, wideNote, type Cell, type Row, type Table, type Workbook } from './model.ts';
+import { numberFormat, type NumberFormat } from './number-format.ts';
 import { areaOf, refOf } from './refs.ts';
 import { keeps, tidy } from './tidy.ts';
 import { readExtras } from './xlsx-extras.ts';
@@ -21,6 +22,9 @@ export interface Shared {
   zip: Zip;
   strings: string[];
   styles: Styles;
+  /** A day written as 2026-12-24 rather than a number, with no format of its own. */
+  date: NumberFormat;
+  dateTime: NumberFormat;
   theme: (string | undefined)[];
   language: Language;
   date1904: boolean;
@@ -56,7 +60,9 @@ export async function readXlsx(zip: Zip, language: Language): Promise<Workbook> 
   const load = () => (shared ??= (async () => {
     const theme = themeColours(await zip.text(partOf(rels, 'theme')));
     const styles = readStyles(await zip.text(partOf(rels, 'styles')), theme, language, date1904);
-    return { zip, styles, theme, language, date1904, uncounted, strings: await readStrings(await zip.text(partOf(rels, 'sharedStrings'))) };
+    const date = numberFormat(builtin(14, language), language, date1904);
+    const dateTime = numberFormat(builtin(22, language), language, date1904);
+    return { zip, styles, date, dateTime, theme, language, date1904, uncounted, strings: await readStrings(await zip.text(partOf(rels, 'sharedStrings'))) };
   })());
 
   return {
@@ -225,7 +231,13 @@ function cellOf(shared: Shared, col: number, style: number, type: string, value:
     const day = type === 'd' ? Date.parse(/[zZ]$|T.*[+-]\d\d:\d\d$/.test(value) ? value : `${value}${value.includes('T') ? 'Z' : ''}`) / 86_400_000 + 25_569 - (shared.date1904 ? 1462 : 0) : Number(value);
     if (!Number.isFinite(day)) cell.text = value;
     else if (formula !== undefined && day === 0 && shared.uncounted) cell.text = formulaText(formula);
-    else { const shown = format.number(day); cell.text = shown.text; cell.kind = 'number'; ink(shown.ink); }
+    else {
+      const use = type === 'd' && !format.moment ? (value.includes('T') ? shared.dateTime : shared.date) : format;
+      const shown = use.number(day);
+      cell.text = shown.text;
+      cell.kind = 'number';
+      ink(shown.ink);
+    }
   }
   return cell;
 }

@@ -71,6 +71,9 @@ test('Pictures, their crop, links and tables arrive', async () => {
   assert.equal(photo.alt, 'Hills and a lake');
   assert.ok((await review.picture(photo.fill.part))!.size > 100);
   assert.equal(withText(shop, 'Plans').text.paragraphs[2]!.runs[1]!.link, 'https://example.com/shop');
+  const address = withText(await review.slide(5), 'team@example.com').text.paragraphs[0]!.runs[0]!;
+  assert.equal(address.link, 'mailto:team@example.com');
+  assert.equal(address.color, '#eef3f5', 'the writer gave the link a light colour on the dark ground');
   const costs = (await review.slide(4)).shapes.find((one) => one.kind === 'table');
   assert.ok(costs?.kind === 'table');
   assert.deepEqual([costs.rows.length, costs.columns.length], [5, 4]);
@@ -150,6 +153,7 @@ test('Shapes, turned text, groups and lists keep their look', async () => {
   const links = withText(text, 'Links').text.paragraphs[0]!.runs;
   assert.equal(links[1]!.link, 'https://example.com/');
   assert.equal(links[3]!.link, undefined, 'a script is no link');
+  assert.ok(!links[3]!.underline, 'and does not look like one');
 });
 
 test('Charts and drawn steps keep their words and numbers; a hidden slide is marked', async () => {

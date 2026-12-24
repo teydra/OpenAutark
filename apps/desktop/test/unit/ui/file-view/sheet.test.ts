@@ -61,6 +61,14 @@ test('a shared string is decoded once; a formula awaiting text still shows', asy
   assert.equal(says(table, 'A2'), '=UPPER(A1)');
 });
 
+test('a date stored as a date stays a date even without a format', async () => {
+  const rows = [[{ iso: '2026-12-24' }, { iso: '2026-12-24T08:30:00' }]];
+  for (const calendar1904 of [true, false]) {
+    const table = await sheet(workbook({ calendar1904, sheets: [{ name: 'S', rows }] }), 'S', 'de-DE');
+    assert.deepEqual([says(table, 'A1'), says(table, 'B1')], ['24.12.2026', '24.12.2026 08:30']);
+  }
+});
+
 test('a first column called PK does not turn a list into a zip', async () => {
   const table = await sheet(utf8('PK,Name\n007,Tea'), 'Sheet 1');
   assert.equal(says(table, 'A2'), '007');

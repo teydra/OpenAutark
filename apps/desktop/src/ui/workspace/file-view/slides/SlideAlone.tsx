@@ -35,11 +35,11 @@ export function SlideAlone({ deck, tapped, onOpen, onMove, onClose }: { deck: De
     return () => watch.disconnect();
   }, []);
 
-  // The tapped point comes to the middle; another slide begins at its start.
+  // A tap in the middle or on the left keeps the beginnings of the lines in view. A tap further right brings that part to the middle.
   useLayoutEffect(() => {
     const [host, sheet] = [view.current!, paper.current];
     if (!width || !sheet) return;
-    host.scrollTo({ left: sheet.offsetLeft + sheet.offsetWidth * tapped.x - host.clientWidth / 2, top: sheet.offsetTop + sheet.offsetHeight * tapped.y - host.clientHeight / 2, behavior: 'instant' });
+    host.scrollTo({ left: tapped.x <= 0.51 ? 0 : sheet.offsetLeft + sheet.offsetWidth * tapped.x - host.clientWidth / 2, top: sheet.offsetTop + sheet.offsetHeight * tapped.y - host.clientHeight / 2, behavior: 'instant' });
   }, [index, width > 0]);
 
   const close = useRef(onClose);
