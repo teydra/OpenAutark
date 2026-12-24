@@ -16,7 +16,7 @@ final class PersonLastWordTests: XCTestCase {
 
     /// The office removes the phone and never answers its last word. The phone has a line to the laptop as well.
     private func unanswered() throws -> Bench {
-        let net = TestNet(), all = try net.people(("office", nil), ("laptop", "office"), ("phone", "office"))
+        let net = TestNet(), all = try net.people(("office", nil), ("phone", "office"), ("laptop", "phone")) // so the two know each other
         let (office, laptop, phone) = (try found(all["office"]), try found(all["laptop"]), try found(all["phone"]))
         let (b, p) = (try LineSite(net, laptop), try LineSite(net, phone))
         b.links.reach()

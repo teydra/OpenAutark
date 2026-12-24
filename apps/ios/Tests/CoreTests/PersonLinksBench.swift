@@ -182,11 +182,14 @@ final class StolenPhone {
         return opened
     }
 
-    /// So many entries that look right and whose signatures do not hold.
+    /// Keys of nobody. Making one takes long, and a test needs thousands of entries.
+    private static let nobody = (0..<40).map { _ in Crypto.b64url(Crypto.ed25519Public(seed: Crypto.random(32))) }
+
+    /// So many entries that look right and whose signatures do not hold, never the same twice.
     func wrong(_ many: Int = 40) throws -> [JSONObject] {
         let root = try phone.root.text, by = try phone.me.text
         func any(_ count: Int) -> String { Crypto.b64url(Crypto.random(count)) }
-        return (0..<many).map { _ in ["t": "add", "root": root, "by": by, "key": Crypto.b64url(Crypto.ed25519Public(seed: Crypto.random(32))), "join": any(16), "yes": any(64), "sig": any(64)] }
+        return (0..<many).map { ["t": "add", "root": root, "by": by, "key": StolenPhone.nobody[$0 % StolenPhone.nobody.count], "join": any(16), "yes": any(64), "sig": any(64)] }
     }
     func list() throws -> [JSONObject] { try phone.entries.map(\.json) }
     func says(_ entries: [JSONObject]) -> JSONObject {
