@@ -70,7 +70,18 @@ share() { # share <folder>: how many clips of each <name>.txt the text check tak
   local f; for f in "$1"/*.txt; do echo "$(basename "$f" .txt): the words in $(ear words < "$f" | grep -c 'true$' || true) of $(wc -l < "$f")"; done
 }
 say() { venv say 'piper-tts[alignment]' numpy scipy onnxruntime; }
-PARAKEET=(https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1)
+parakeet() { # the app's recognizer, file by file from one commit of 14 December: GitHub's archive was replaced under its name on 14 and on 24 December
+  local at=$HF/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0 sha f; mkdir -p parakeet
+  while read -r sha f; do
+    get "$at/$f" -o "parakeet/$f" < /dev/null || return 1; echo "$sha  parakeet/$f" | sha256sum -c - || return 1
+  done << 'FILES'
+269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8 encoder.int8.onnx
+0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5 decoder.int8.onnx
+cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98 joiner.int8.onnx
+d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d tokens.txt
+FILES
+  ls -la parakeet
+}
 machine() { printf '%s\t%s cores\t%s\n' "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)" "$(nproc)" "$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512_vnni|avx_vnni|avx512f|avx2' | sort -u | paste -sd' ')" | tee out/machine.txt; }
 nets() { # nets <name>=<artifact of train>[,...]: today's and the new ones, each also for INT8; every one must hear a known call and nothing in a minute of silence before it
   local pair n; mkdir -p nets trained; cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; plain=(old); eights=()
@@ -149,7 +160,7 @@ foreign) # foreign <clips of each speaker>: accents, for the training: Piper's v
   lap spoken; du -sh out/* ;;
 joined) # joined <copies>: "hey" and "autark" of real people, cut out of YODAS and joined. autark.txt: part, archive and id of every recording with "autark" in its caption
   space; venv ear sherpa-onnx numpy scipy soundfile; mkdir -p found
-  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  parakeet
   tr -d '\r' < "$HERE/autark.txt" > autark.txt
   one() { d=$(mktemp -d "$W/down/t.XXXX"); Y=https://huggingface.co/datasets/espnet/yodas/resolve/main/data/$1
     get "$Y/audio/$2.tar.gz" -o "$d/a.tar.gz"; get "$Y/text/$2.txt" -o "$d/c.txt"; go ear joined.py find "$W/autark.txt" "$1" "$2" "$d/a.tar.gz" "$d/c.txt" "$W/found"; rm -r "$d"; }; export -f one
@@ -157,7 +168,7 @@ joined) # joined <copies>: "hey" and "autark" of real people, cut out of YODAS a
   go ear joined.py join "$W/parakeet" "$W/found" "$W/out/train" "$2"; lap joined; ls -la out/train ;;
 clean) # clean <artifact of dry clips>...: their lists without the calls nobody would understand. The sound stays in the artifact it came in
   shift; space; venv ear sherpa-onnx numpy scipy soundfile
-  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  parakeet
   mkdir -p dry one judged; for a in "$@"; do bring "$a" dry; done; rm -f dry/*/*-mls*; ears; lap fetched
   sift() { mkdir "one/$1"; ln -s "$W/dry/train/$1.pcm" "$W/dry/train/$1.npy" "one/$1/"; go ear others.py read "$W/parakeet" "$W/one/$1" 1000000 1 | tail -3
     ear words < "one/$1/$1.txt" > "judged/$1.tsv"; go ear others.py keep "$W/dry/train" "$1" "$W/judged/$1.tsv" "$W/out/train"; cp "one/$1/$1.txt" out/train/; }; export -f sift
@@ -189,7 +200,7 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
 others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [marvin]: the test's voices, and what a recognizer reads in their clips
   space; K=$2; L=$3; venv ear sherpa-onnx numpy scipy soundfile
   S=https://github.com/k2-fsa/sherpa-onnx/releases/download
-  model $S/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  parakeet
   case $K in
   supertonic) model $S/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11 82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427 engine ;;
   kokoro) model $S/tts-models/kokoro-multi-lang-v1_0 60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4 engine ;;
@@ -223,7 +234,7 @@ old) # old: the calls of the measurement before this one, made by its own unchan
   done; ls out/old | wc -l; du -sh out ;;
 reads) # reads <most of each set> <artifact of voices or turn>...: what the recognizer understands of training clips
   MOST=$2; shift 2; space; venv ear sherpa-onnx numpy scipy soundfile
-  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  parakeet
   mkdir -p dry; for a in "$@"; do fetch "$a" dry; done; ears
   go ear others.py read "$W/parakeet" "$W/dry/train" "$MOST"; share dry/train; cp dry/train/*.txt out/ ;;
 ground) ground "$2" "$W/out"; lap ground made; ls -la out out/said ;; # ground <choose|final>: what stands around the calls of that part, once for all pieces of a measurement
@@ -242,7 +253,7 @@ limits|listen|measure)
   [ $WHAT != limits ] || READ=no
   space > /dev/null 2>&1 &
   venv ear sherpa-onnx numpy scipy soundfile pyarrow > venv.log 2>&1 & A=$!
-  B=; if [ $READ = yes ]; then model "${PARAKEET[@]}" parakeet > model.log 2>&1 & B=$!; fi
+  B=; if [ $READ = yes ]; then parakeet > model.log 2>&1 & B=$!; fi
   machine; ears; nets "$NEW"; lap nets there
   mkdir -p said hours work/hits
   for a in "$@"; do case $a in ground:*) fetch "${a#ground:}" ground ;; *) bring "$a" "said/${a#try:}" ;; esac; done; find said -mindepth 1 -type d -empty -delete; lap fetched
@@ -288,7 +299,7 @@ ways) # ways <calls of each way>: each way people say the call (ways.py), by the
   space; say; go say split.py piper choose en > list; [ "$(wc -l < list)" = 1 ]; read -r name url first last < list; voice "$name" "$url"
   go say ways.py names | xargs -P 4 -I{} bash -c 'set -e; go say ways.py speak {} "$W/down/voices/'"$name"'" '"$first $last $2"' "$W/out"'; lap spoken
   venv ear sherpa-onnx numpy scipy soundfile
-  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  parakeet
   go ear others.py read "$W/parakeet" "$W/out" 30; lap read; ls -la out ;;
 heard) # heard <artifact of ways> <artifact of count for the choice>[,...] <its artifact of ground> <name>=<artifact of train>[,...] [<surroundings>]: misses of each way at the limits of that choice, beside the wrong ones an hour it counted. The names are those it had
   space; venv ear numpy scipy soundfile; mkdir -p said nets work/scores chosen

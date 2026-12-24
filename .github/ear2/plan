@@ -2,7 +2,6 @@
 1 listen choose both 60 2 wide=wide1 limits-proof1-1 1/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-1
 1 listen choose both 60 2 wide=wide1 limits-proof1-1 2/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-2
 1 listen choose both 60 2 wide=wide1 limits-proof1-1 3/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-3
-1 cpu wide=wide1 ground-choose-proof1 as:cpu-proof1
 2 count others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:table-proof1
 2 same whole-proof1 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:same-proof1
 # The final test's Kokoro voices once more, now with the words their lexicon lacked. Clips only, no net hears them
@@ -14,5 +13,3 @@ side others kokoro en marvin as:others-kokoro-en-marvin-2
 side alike voices-de-60 voices-en-75 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 voices-de-short voices-en-short turn-de-short foreign-300 pocket-0-40 joined-20 as:alike1
 # A try of the stage heard on the pieces of the proof. Its limits come from two hours a set: not a result.
 3 heard ways1 table-proof1 ground-choose-proof1 wide=wide1 as:heard-try
-# Voice Builder's count on quiet noises, for the first time with nets beside today's, each also as INT8. wide1 is today's net: its rows have to be the same (25 at 0.56, 20 at 0.66).
-1 quiet rows-still-choose wide=wide1 small=small1 mid=mid1 tops:choice1 as:still-try
