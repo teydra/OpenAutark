@@ -12,7 +12,7 @@ import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
 import { RemotePaths } from './paths.ts';
-import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
+import { CEO_LINKS, EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
 import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
 import { announcePane } from './tabs.ts';
@@ -72,7 +72,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from), EVERY_LINK);
   register(LISTS_METHOD, async (params, from) => receiveLists(core, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
-  register('sync.file', (params, from) => servePiece(s, params, from)); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
+  register('sync.file', (params, from) => servePiece(s, params, from), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
   const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
   running.set(s, core);
@@ -99,7 +99,7 @@ export function startSync(input: SyncInput): Sync {
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;
   if (live) {
     core?.notices.attachLive(live);
-    mesh.register(CANCEL_METHOD, (params, from) => live.cancel(params, from), ['ceo']);
+    mesh.register(CANCEL_METHOD, (params, from) => live.cancel(params, from), ['ceo', 'coceo']); // another CEO's: only in a chat they read (live.ts)
     bindLiveSync(s, live);
   }
   const unwatch = s.rootWatcher?.register(ROOT_SIDE_TABS, () => announcePane(s)); // the phones, and the pane's units (kinds/tabs.ts)

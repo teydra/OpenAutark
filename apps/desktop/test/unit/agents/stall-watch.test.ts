@@ -2,7 +2,7 @@
 // 10 min (65 min while a tool call runs – the command cap and five minutes, 04.12.2026) is cut and the attempt ends 'unavailable' ("The engine stopped
 // responding.") – an account failure, so failover applies; events and call ends restart the quiet time;
 // the turn's own abort wins (no stall). B-080: the cut names how long the engine was silent (quietMs); a stall is our own
-// engine process, so the account does not cool (accounts/failure.ts).
+// engine process, so the account does not cool (accounts/failure.ts). 6.1.23: the account's limits pushes are no sign of a turn's life.
 // Owns: these assertions only. Never: real engines or real waiting (fake timers, a manual clock).
 
 import { test, mock } from 'node:test';
@@ -17,6 +17,7 @@ import { account } from '../models/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
+import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { setup } from './fixture.ts';
 
 const MINUTE = 60_000;
@@ -109,6 +110,65 @@ test('runAttempt: a silent engine is cut after 10 minutes, ends unavailable and 
   } finally {
     mock.timers.reset();
   }
+});
+
+/** 6.1.23: an attempt that hangs until its signal aborts; `minutes(n)` passes n minutes with a limits push of the account in each, as Codex sends them for a neighbour's work. */
+async function besideBusyTurn() {
+  const h = setup();
+  const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
+  const readings: number[] = [];
+  h.services.accounts.updateLimits = (_id, limits) => { readings.push(limits.windows[0]!.usedPercent); };
+  let input!: EngineTurnInput;
+  let finish!: () => void;
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => { started = resolve; });
+  h.state.script = (given) => new Promise((resolve) => {
+    input = given;
+    finish = () => resolve({ text: 'Done.', stop: 'done' });
+    given.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }), { once: true });
+    started();
+  });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const attempt = runAttempt(h.services, plan, h.routed(), h.request(), undefined);
+  await running;
+  let used = 0;
+  const minutes = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      h.clock.advance(MINUTE);
+      mock.timers.tick(MINUTE);
+      input.onEvent({ type: 'limits', limits: { windows: [{ name: '5h', windowMinutes: 300, usedPercent: ++used }], readAt: h.clock.now() } });
+    }
+  };
+  return { attempt, input, minutes, readings, finish: () => finish() };
+}
+
+test('6.1.23 runAttempt: limits pushes of the account keep no silent turn alive – cut after 10 minutes, each reading still noted', async () => {
+  try {
+    const t = await besideBusyTurn();
+    t.minutes(9);
+    assert.equal(t.input.signal.aborted, false, 'nine minutes are allowed');
+    assert.deepEqual(t.readings, [1, 2, 3, 4, 5, 6, 7, 8, 9], 'the account still gets every reading');
+    t.minutes(1);
+    const cut = t.input.signal.aborted;
+    t.finish(); // so that a turn that was not cut ends the test, not its time limit
+    assert.equal(cut, true, 'ten minutes without a sign of its own');
+    assert.deepEqual((await t.attempt).result.error, { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true, quietMs: STALL_IDLE_MS } });
+  } finally { mock.timers.reset(); }
+});
+
+test('6.1.23 runAttempt: beside the same pushes a turn that works is not cut, nor one whose call runs long', async () => {
+  try {
+    const t = await besideBusyTurn();
+    for (let i = 0; i < 4; i++) { t.minutes(9); t.input.onEvent({ type: 'reasoning', delta: 'on it ' }); }
+    assert.equal(t.input.signal.aborted, false, 'a word every nine minutes');
+    t.input.onEvent({ type: 'tool_start', callId: 'c1', name: 'shell', args: {}, own: true });
+    t.minutes(60);
+    assert.equal(t.input.signal.aborted, false, 'a call may run an hour');
+    t.input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: 'built' });
+    t.minutes(9);
+    t.finish();
+    assert.equal((await t.attempt).result.stop, 'done');
+  } finally { mock.timers.reset(); }
 });
 
 test('runAttempt: a tool that reports its status stays alive', async () => {

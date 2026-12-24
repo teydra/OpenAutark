@@ -15,8 +15,9 @@
 // <userData>/launcher.json records what was registered (the definition's hash without the time trigger,
 // and that trigger's time); the uninstaller removes the task (assets/installer.nsh). Another company has a task
 // of its own ("<name> <id> Launcher (<user>)", launcher-tasks.ts names it) that starts it with --company=<id>.
-// Owns: the task XML, its registration and launcher.json. Never: decides a launch (launcher.ts) or throws
-// out of armDueStart.
+// 12.1.3 (23.12.2026): the same task serves "Wake while closed" alone (mode 'wake'), then never with a time trigger: the wake
+// helper keeps the due times.
+// Owns: the task XML, its registration and launcher.json. Never: decides a launch (launcher.ts) or throws out of armDueStart.
 
 import { createHash } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -24,7 +25,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NEXT_DUE_FILE, type QuitBy } from '../shared/model/launch.ts';
 import { companyArgs } from './companies.ts';
-import { BACKGROUND_FLAG, LAUNCHER_FLAG, readNextDue } from './launcher.ts';
+import { BACKGROUND_FLAG, LAUNCHER_FLAG, readNextDue, type LaunchMode } from './launcher.ts';
 
 export const CRASH_DELAY = 'PT30S'; // the crashed process (and its single-instance lock) is gone by then
 export const SIGNIN_DELAY = 'PT30S'; // after the sign-in burst
@@ -78,7 +79,7 @@ export function windowsTaskXml(input: { name: string; user: string; executable: 
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
-    `  <RegistrationInfo><Description>${xml(`${input.name}: keeps agents running – starts it at sign-in, after an unexpected close and for scheduled work.`)}</Description></RegistrationInfo>`,
+    `  <RegistrationInfo><Description>${xml(`${input.name}: starts it at sign-in, after an unexpected close and for scheduled work, as "Keep agents running" and "Wake while closed" are set.`)}</Description></RegistrationInfo>`,
     '  <Triggers>',
     `    <LogonTrigger><Enabled>true</Enabled><UserId>${xml(input.user)}</UserId><Delay>${SIGNIN_DELAY}</Delay></LogonTrigger>`,
     `    <EventTrigger><Enabled>true</Enabled><Subscription>${xml(crashQuery(input.executable))}</Subscription><Delay>${CRASH_DELAY}</Delay></EventTrigger>`,
@@ -141,18 +142,19 @@ async function registerTask(deps: WindowsTaskDeps, due: number | null, timeoutMs
   }
 }
 
-/** Applies the preference at start (launcher-tasks.ts): registered once, again when the definition changed, removed when off. */
-export async function windowsTask(enabled: boolean, deps: WindowsTaskDeps): Promise<void> {
+/** Applies the two switches at start (launcher-tasks.ts): registered once, again when the definition changed, removed when both are off. */
+export async function windowsTask(mode: LaunchMode, deps: WindowsTaskDeps): Promise<void> {
   const name = windowsTaskName(deps.name, deps.user);
   const stored = await readRegistered(deps);
-  if (!enabled) {
+  if (mode === 'off') {
     if (stored === undefined) return; // never registered by this installation: nothing to remove (no process per start)
     const result = await deps.run('schtasks', ['/Delete', '/TN', name, '/F']);
     if (result.code !== 0 && (await deps.run('schtasks', ['/Query', '/TN', name])).code === 0) { deps.log?.(`launcher task not removed: ${result.stderr.trim()}`); return; }
     await rm(markerFile(deps), { force: true });
     return;
   }
-  if (stored?.hash === baseHash(deps) && (await deps.run('schtasks', ['/Query', '/TN', name])).code === 0) return;
+  const leftDue = mode === 'wake' && typeof stored?.due === 'number'; // a time trigger from when "Keep agents running" was on
+  if (!leftDue && stored?.hash === baseHash(deps) && (await deps.run('schtasks', ['/Query', '/TN', name])).code === 0) return;
   await registerTask(deps, null); // a time trigger is only written by a deliberate quit
 }
 

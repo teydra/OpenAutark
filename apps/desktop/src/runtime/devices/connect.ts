@@ -60,8 +60,9 @@ import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
+import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
-import { PhoneLinks, phoneScope } from './phones/index.ts';
+import { PhoneLinks, phoneGone, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
@@ -107,7 +108,7 @@ export interface Devices {
   pwa: PwaService;
   push: PushService;
   /** The company island: key, codes, certificates, removals, communication only (runtime/company). */
-  company: Company;
+  company: Company & { /** Has this very PC removed by another one (company/remove-self.ts). */ removeSelf(): Promise<void> };
   /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
   leaving: Leaving;
   /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
@@ -313,7 +314,8 @@ export function createDevices(input: DevicesInput): Devices {
     s.accounts.setOtherPcs(planOffers);
   }
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
-  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });
+  const whose = { db: s.db, numbers: () => s.numbers };
+  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
@@ -332,7 +334,7 @@ export function createDevices(input: DevicesInput): Devices {
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
-    admit: async (rows, key, claimedId) => (s.numbers ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
+    admit: async (rows, key, claimedId) => (s.numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {
       const record = devicesRepo.get(deviceId);
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
@@ -366,7 +368,7 @@ export function createDevices(input: DevicesInput): Devices {
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl,
+    relayUrl, addresses: relayAddressFile(s.paths.data),
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => (selfOnly ? undefined : listener.port()),
@@ -406,7 +408,8 @@ export function createDevices(input: DevicesInput): Devices {
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
-  for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet } })) s.tools.register(tool);
+  const removal = { list: () => s.devices.list(), keyOf: (id: string) => devicesRepo.get(id)?.publicKey, everywhere: (key: string) => company.remove(key), phone: (id: string) => pwa.revoke(id), pc: (id: string) => mesh.revoke(id) };
+  for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet }, removal })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });
   s.browserRead = browserReader(input.browser); // B-080: web.fetch's way past a bot check, in every mode
 

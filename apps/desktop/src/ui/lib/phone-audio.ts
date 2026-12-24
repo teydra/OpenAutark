@@ -2,6 +2,9 @@
 // The separate "Include phone audio" switch requests mix.start and Android's per-take question.
 // Both use mix.started, mix.pcm (base64 PCM16 LE, 16 kHz mono) and mix.stop, scoped to one id.
 // Only the existing opt-in mix has a browser microphone callback. Never retry a mic.start.
+// The app has one source for the page: a newer start ends the running take there without a word (NativePort.java micStart),
+// so this page tells the older take that its microphone went. A recording made in a call uses mic.start as well
+// (blocks/ui/take-microphone.ts), so a dictation started meanwhile ends it with what it has instead of leaving it silent.
 // Owns: the switch's signal and the native source's lifetime. Never: mixes, encodes or sends audio itself, asks
 // Android, or listens to another take's messages.
 
@@ -93,6 +96,9 @@ function decodeBlock(data: string): Uint8Array {
   return out;
 }
 
+/** How the take that has the app's source now hears that a newer one took it, by port. */
+const serving = new WeakMap<MixPort, () => void>();
+
 /** The app's mixed source for one take; `own` opens this page's microphone where the app's could not open. */
 export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pick<Microphone, 'close'>>) | undefined, port: MixPort = appPort, signal?: AbortSignal, onLost?: () => void): Promise<Pick<Microphone, 'close'>> {
   const id = `mix-${Date.now().toString(36)}-${++ids}`;
@@ -104,7 +110,11 @@ export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pi
       close();
       reject(new Error('Dictation was cancelled.'));
     };
-    const quiet = () => { signal?.removeEventListener('abort', abort); for (const off of offs.splice(0)) off(); };
+    const quiet = () => {
+      signal?.removeEventListener('abort', abort);
+      for (const off of offs.splice(0)) off();
+      if (serving.get(port) === taken) serving.delete(port);
+    };
     const close = () => {
       if (!open) return;
       open = false;
@@ -133,14 +143,21 @@ export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pi
       onSamples(pcm16Samples(bytes), PCM_RATE, own ? undefined : bytes);
     });
     mine('mix.alone', (msg) => { if (typeof msg.problem === 'string' && msg.problem) port.notice(msg.problem); });
-    mine('mix.lost', () => {
+    const gone = (line: string) => {
       if (!answered) { failed(); return; }
       open = false;
       quiet();
       onLost?.();
-      port.notice('Microphone stopped.');
-    });
+      port.notice(line);
+    };
+    const taken = () => {
+      port.send({ t: 'mix.stop', id }); // the app may refuse the newer take before it stops this one's recorder
+      gone('Another recording took the microphone.');
+    };
+    mine('mix.lost', () => gone('Microphone stopped.'));
     signal?.addEventListener('abort', abort);
+    serving.get(port)?.();
+    serving.set(port, taken);
     if (!port.send({ t: own ? 'mix.start' : 'mic.start', id })) failed();
   });
 }

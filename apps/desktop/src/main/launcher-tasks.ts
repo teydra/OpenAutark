@@ -7,11 +7,13 @@
 //    (Restart=on-failure) and a timer that starts it once after sign-in. Both start `--background --launcher`;
 //    a PC with no screen at all gets Xvfb from the service first (HEADLESS_DISPLAY, gap b5 G2)
 //    (launcher.ts decides at once).
-// Only in packaged builds outside test mode (it would register electron.exe); turning the preference off
+// 12.1.3 (23.12.2026): with it off, "Wake while closed" alone (mode 'wake') registers the task, the LaunchAgent, or the units –
+// never a login item or autostart entry, which would open the app at every sign-in.
+// Only in packaged builds outside test mode (it would register electron.exe); turning both off
 // removes all of it; an unchanged registration is not written again. Never throws (logged). B-072: another company
 // registers its own task, LaunchAgent, units and autostart entry ("<name> <id>", with --company=<id>); the login
 // item stays the first company's. Linux (3.1.102): an AppImage whose .deb has taken over registers the package.
-// Owns: applying the preference, the macOS/Linux unit texts and the login item. Never: decides a launch
+// Owns: applying the two switches, the macOS/Linux unit texts and the login item. Never: decides a launch
 // (launcher.ts) or imports electron at runtime (types only).
 
 import { execFile } from '../host/child-process.ts';
@@ -20,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { App } from 'electron';
 import { companyArgs } from './companies.ts';
-import { BACKGROUND_FLAG } from './launcher.ts';
+import { BACKGROUND_FLAG, type LaunchMode } from './launcher.ts';
 import { linuxPackageDeps, signInProgram } from './linux-package.ts';
 import { launcherArgs, windowsTask, type RunCommand, type WindowsTaskDeps } from './launcher-windows.ts';
 
@@ -34,6 +36,7 @@ export interface LauncherDeps extends WindowsTaskDeps {
   executable: string; // the binary to start (an AppImage: APPIMAGE or the .deb that took over; else process.execPath)
   user: string; // Windows: DOMAIN\user; elsewhere the user name
   uid: number; // macOS launchctl domain
+  job?: string | undefined; // macOS: the launchd job this process runs as (XPC_SERVICE_NAME)
   home: string;
   configHome: string; // $XDG_CONFIG_HOME or ~/.config
 }
@@ -130,13 +133,14 @@ async function macAgent(enabled: boolean, deps: LauncherDeps): Promise<void> {
   const label = macLabel(deps.company);
   const file = path.join(deps.home, 'Library', 'LaunchAgents', `${label}.plist`);
   const domain = `gui/${deps.uid}`;
+  const own = deps.job === label; // the agent started this app: ending the job would end the app – launchd reads the change at the next sign-in
   if (!enabled) {
     if (await readText(file) === undefined) return;
-    await deps.run('launchctl', ['bootout', `${domain}/${label}`]);
+    if (!own) await deps.run('launchctl', ['bootout', `${domain}/${label}`]);
     await rm(file, { force: true });
     return;
   }
-  if (!await ensureFile(file, macLaunchAgent({ executable: deps.executable, company: deps.company }))) return;
+  if (!await ensureFile(file, macLaunchAgent({ executable: deps.executable, company: deps.company })) || own) return;
   await deps.run('launchctl', ['bootout', `${domain}/${label}`]); // an older definition (fails when none is loaded)
   const result = await deps.run('launchctl', ['bootstrap', domain, file]);
   if (result.code !== 0) deps.log?.(`launch agent not loaded: ${result.stderr.trim()}`);
@@ -173,23 +177,26 @@ async function loginItem(enabled: boolean, deps: LauncherDeps): Promise<void> {
   if (deps.getLoginItemSettings().openAtLogin !== enabled) deps.setLoginItemSettings({ openAtLogin: enabled });
 }
 
-/** Applies the preference; idempotent and never throws (each part is logged on its own). */
-export async function applyLauncher(enabled: boolean, deps: LauncherDeps): Promise<void> {
+/** Applies the two switches (launcher.ts launchMode); idempotent and never throws (each part is logged on its own). */
+export async function applyLauncher(mode: LaunchMode, deps: LauncherDeps): Promise<void> {
   if (!deps.packaged || deps.testMode) return;
+  const signIn = mode === 'login', launcher = mode !== 'off';
   const parts: Array<[string, () => Promise<void>]> = [];
-  if (deps.platform === 'win32') parts.push(['task', () => windowsTask(enabled, deps)]); // its sign-in trigger is the login item
-  else if (deps.platform === 'darwin') parts.push(['login item', () => loginItem(enabled, deps)], ['launch agent', () => macAgent(enabled, deps)]);
-  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(enabled, deps)], ['timer', () => linuxTimer(enabled, deps)]);
+  if (deps.platform === 'win32') parts.push(['task', () => windowsTask(mode, deps)]); // its sign-in trigger is the login item
+  else if (deps.platform === 'darwin') parts.push(['login item', () => loginItem(signIn, deps)], ['launch agent', () => macAgent(launcher, deps)]);
+  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(signIn, deps)], ['timer', () => linuxTimer(launcher, deps)]);
   for (const [part, apply] of parts) {
     try { await apply(); } catch (error) { deps.log?.(`launcher ${part} not updated: ${(error as Error)?.message ?? 'error'}`); }
   }
 }
 
-/** A .deb installed while the AppImage runs: the sign-in start moves to the package now, not only at the next start. Only an entry still exactly as written for the AppImage. */
+/** A .deb installed while the AppImage runs: the sign-in start moves to the package now, not only at the next start. Only an entry (for "Wake while closed" alone: a service) still exactly as written for the AppImage. */
 export async function followPackage(deps: LauncherDeps, appImage: string): Promise<void> {
   if (deps.platform !== 'linux' || deps.executable === appImage) return;
-  const written = linuxAutostartEntry({ name: deps.name, executable: appImage, company: deps.company });
-  if (await readText(autostartFile(deps.configHome, deps.name)) === written) await applyLauncher(true, deps);
+  const old = { name: deps.name, executable: appImage, company: deps.company };
+  const entry = await readText(autostartFile(deps.configHome, deps.name)), units = linuxUnits(old);
+  if (entry === linuxAutostartEntry(old)) await applyLauncher('login', deps);
+  else if (entry === undefined && await readText(path.join(deps.configHome, 'systemd', 'user', units.serviceName)) === units.service) await applyLauncher('wake', deps);
 }
 
 /** Runs a command without a window or shell (15 s limit unless given); never rejects. */
@@ -219,6 +226,7 @@ export function launcherDeps(app: App, input: { platform: string; testMode: bool
     user,
     get wake() { return input.wake?.() === true; }, // asked each time: the setting can change while the app runs
     uid: info.uid,
+    job: process.env.XPC_SERVICE_NAME,
     home: os.homedir(),
     configHome: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
     dataDir: input.dataDir,

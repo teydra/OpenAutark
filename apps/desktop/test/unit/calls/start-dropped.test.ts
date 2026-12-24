@@ -5,7 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceNote } from '../../../src/runtime/calls/call-row.ts';
+import { callNotes, deviceNote } from '../../../src/runtime/calls/call-row.ts';
+import { tellAgain } from '../../../src/runtime/devices/sync/came-again.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
 import { PHONE, settle, world, type Pc } from './two-pcs.ts';
 
 const WINDOW = { key: 'pc', name: 'PC', personId: 'user:1' }; // the owner's window, as rpc/handlers/calls.ts callDevice names it
@@ -100,4 +102,32 @@ test('such a word counts in the call\'s own chat only, and is no leave of a devi
   word(p.chat.id, `device:${PHONE}`, 'dev_b');
   await settle();
   assert.deepEqual(p.running(p.a), []);
+});
+
+/** B's word about the phone's leg, as its note. */
+const wordOf = (chat: string, callId: string, stay?: string) => deviceNote(chat, callId, { participant: `device:${PHONE}`, name: 'Phone', pc: 'dev_b', ...(stay ? { stay } : {}) }, true, false, undefined, undefined, true);
+
+test('the word is none of the notes a call is read from when it opens on a PC: it undoes no Join there (heard-notes.ts)', async (t) => {
+  const p = await stage(t);
+  const callId = await p.start({ stay: 'first' });
+  const leave = p.a.h.chats.send(deviceNote(p.chat.id, callId, { participant: 'device:dev_other', name: 'Tablet', pc: 'dev_b' }, true));
+  const word = p.a.h.chats.send(wordOf(p.chat.id, callId));
+  await settle();
+  const ids = callNotes(p.a.services, p.chat.id, callId).map(({ id }) => id);
+  assert.deepEqual([ids.includes(leave.id), ids.includes(word.id)], [true, false]);
+});
+
+test('the word comes a second time, through another PC, and the phone is in again: without a stay it says nothing more, with one it means that stay', async (t) => {
+  const p = await stage(t, true);
+  const callId = p.a.log.start(p.chat.id, WINDOW);
+  await settle();
+  await p.start({ callId, stay: 'first' });
+  const word = p.a.h.chats.send(wordOf(p.chat.id, callId));
+  await settle();
+  assert.deepEqual(p.devices(p.a, callId), ['dev_a/device:pc'], 'the first time it counts');
+  await p.start({ callId, stay: 'second' });
+  const again = async (stay?: string) => { tellAgain(p.a.h.bus, { ...word, ...wordOf(p.chat.id, callId, stay) } as Message); await settle(); return new Set(p.devices(p.a, callId)); };
+  assert.deepEqual(await again(), new Set(['dev_a/device:pc', ON_A]));
+  assert.deepEqual(await again('first'), new Set(['dev_a/device:pc', ON_A]));
+  assert.deepEqual(await again('second'), new Set(['dev_a/device:pc']), 'it did not count before: the PC that may say it says it now');
 });

@@ -88,7 +88,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { ARRIVAL, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
+export { ARRIVAL, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -234,6 +234,8 @@ export interface LiveVoiceEvents {
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
+  /** How loud one more piece of the person's own sound was (its highest sample, 0–32768), where the engine sends that sound back: it comes well before their first word. */
+  micLevel?(peak: number): void;
   answerStarted(): void;
   /** A piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive. */
   answerDelta?(): void;

@@ -38,12 +38,12 @@ interface Root extends Tree {
   readonly part?: string;
 }
 
-/** My own (CEO) PCs linked here. */
+/** The linked PCs of the company's CEOs. */
 function ceoPcs(s: Pick<RuntimeServices, 'db'>): string[] {
   return links(s.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id);
 }
 
-/** The other PCs `agentId` is at home on, as this PC sees it: my own linked PCs among the one it runs on and its homes (sync/home.ts homesOf); empty when this PC is none of them. */
+/** The other PCs `agentId` is at home on, as this PC sees it: the linked PCs of the company's CEOs among the one it runs on and its homes (sync/home.ts homesOf); empty when this PC is none of them. */
 export function homePeers(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string): string[] {
   try {
     const agent = s.org?.get(agentId);

@@ -8,10 +8,11 @@
 // this…", F06: dropped, the agent woken with their line "I can't do this: <reason>"), an agent's mini-app to-do
 // (```app todo=true, F01) reaching the For-you list and finishing through blocks.answer (what its
 // wf.complete sends) with the line "Done in mini-app" and its data, a free-text to-do as a plain Done (no guessing; tasks
-// rebuild P5: a typed line without a time (while "AI helps" is on) goes to the person's assistant), schedules,
-// knowledge, an agent's own task getting a quiet turn of its own with its continuations bounded (tasks/ownership.ts: a
-// text-only echo turn did nothing, so the next waits a minute – never a 1-second loop; B-047 D4: its answer stays in
-// the run journal; B-075: its silent live row goes at its end), and a clean shutdown.
+// rebuild P5: a typed line without a time (while "AI helps" is on) goes to the person's assistant), an agent's reminder
+// to itself (a to-do of its own with its time), an agent's own task getting a quiet turn of its own with its
+// continuations bounded (tasks/ownership.ts: a text-only echo turn did nothing, so it is reminded, and the brake pauses
+// the task after a few alike – never a loop; B-047 D4: its answer stays in the run journal; B-075: its silent live row
+// goes at its end), and a clean shutdown.
 // Run: npm run build && node --test test/e2e/runtime-fake.test.mjs
 
 import { test } from 'node:test';
@@ -20,8 +21,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
 
 const CONTINUATION_WINDOW_MS = 30_000;
-// Text-only turns: the own-task turn and one 1 s continuation count as progress, then stalls back
-// off (10 s, 20 s …) – about 4 turns in 30 s. A 1-second loop would make about 30.
+// Text-only turns: the own-task turn and the done check's reminders, until the brake pauses the task after a few alike
+// (tasks/ownership.ts BRAKE_SAME). A loop without it would make about 30 in 30 s.
 const MAX_TURNS_IN_WINDOW = 6;
 
 const finalFrom = (chatId, agentId, pattern) => (message) =>
@@ -65,7 +66,8 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
   });
 
   await t.test('ask block → human to-do → answer → agent woken with the person\'s line', async () => {
-    await client.call('messages.send', { conversationId: chat.id, body: 'Need your voice [[ui:{"type":"record","mode":"audio","script":"Hi there","todo":true}]]' });
+    // 04.12.2026 (A3 rule 3, catalog.ts askProblem): an ask that becomes the person's to-do says what it asks for.
+    await client.call('messages.send', { conversationId: chat.id, body: 'Need your voice [[ui:{"type":"record","mode":"audio","instructions":"Record the greeting for the intro","script":"Hi there","todo":true}]]' });
     const todo = await client.waitFor('task.upserted', (item) => item.assigneeKind === 'human' && item.widget?.type === 'record', 90_000);
     const todos = await client.call('todos.list');
     assert.ok(todos.some((item) => item.id === todo.id), 'the to-do is on the For-you list');
@@ -126,12 +128,17 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
     await client.call('tasks.finish', { id: result.tasks[0].id, status: 'dropped' }); // the echo would keep working on it
   });
 
-  await t.test('agent self-reminder becomes a visible schedule', async () => {
-    // Quests round 20.11.2026: my own note at a time is tasks.remind (schedules.* tools went).
-    await client.call('messages.send', { conversationId: chat.id, body: 'Follow up [[tool:tasks.remind {"text":"Check comments","at":"+2h"}]]' });
-    await client.waitFor(MESSAGE_EVENTS, finalFrom(chat.id, manager.id, /tasks\.remind/), 90_000);
-    const schedules = await client.call('schedules.list', { ownerId: manager.id });
-    assert.ok(schedules.length >= 1, 'the reminder is listed');
+  await t.test("an agent's reminder to itself is a visible to-do with its time", async () => {
+    // 14.12.2026 (wake on events only): schedules and tasks.remind went – what an agent wants to be woken for later is a
+    // to-do of its own with that time, on the task list like any other.
+    const before = Date.now();
+    await client.call('messages.send', { conversationId: chat.id, body: 'Follow up [[tool:tasks.save {"title":"Check comments","at":"+2h"}]]' });
+    await client.waitFor(MESSAGE_EVENTS, finalFrom(chat.id, manager.id, /tasks\.save/), 90_000);
+    const reminder = (await client.call('tasks.list', { assigneeId: manager.id })).find((item) => item.title === 'Check comments');
+    assert.ok(reminder, 'the reminder is listed');
+    const inTwoHours = 2 * 3_600_000;
+    assert.ok(reminder.at >= before + inTwoHours - 120_000 && reminder.at <= Date.now() + inTwoHours + 120_000, `it keeps its time (${reminder.at})`);
+    assert.equal(reminder.status, 'open', 'and waits for it');
   });
 
   await t.test('an own task gets a quiet turn of its own; its continuations stay bounded', { timeout: 150_000 }, async () => {
@@ -154,7 +161,7 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
       assert.ok(rows.every((row) => client.events.some((frame) => frame.event === 'message.removed' && frame.data.id === row.id)), 'its live row went at its end');
       const lines = await client.call('messages.list', { conversationId: own.id, limit: 100 });
       assert.ok(!lines.some((message) => message.runId === first.id), 'and posts no chat line');
-      // tasks/ownership.ts: a text-only turn did nothing, so the next one waits a minute (doubling) – never a 1-second loop
+      // tasks/ownership.ts: a text-only turn did nothing; the brake pauses the task after a few alike – never a loop
       const windowEnd = first.startedAt + CONTINUATION_WINDOW_MS;
       await sleep(Math.max(0, windowEnd - Date.now()) + 500);
       const turns = new Set(client.events

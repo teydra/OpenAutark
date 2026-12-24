@@ -20,7 +20,7 @@ function world(channel: Partial<MachineChannel> = {}, more: { account?: string |
   const clock = new FakeClock(); const kv = new KvRepo(memoryDb());
   const calls: string[] = []; const keys: string[] = []; const warned: unknown[] = [];
   const machines = new CloudMachines({
-    kv, clock, changed: () => {}, account: () => (more.account === null ? undefined : more.account ?? 'acc_one'),
+    kv, clock, changed: () => {}, account: () => (more.account === null ? undefined : more.account ?? 'acc_one'), off: () => false,
     bundle: async (key) => { keys.push(key); return '/data/cloud/repo'; },
     channel: {
       start: async (...args) => { calls.push('start'); return channel.start ? channel.start(...args) : 'session_new'; },
@@ -77,6 +77,57 @@ test('a second start does not open a second window; a failed machine starts anew
   assert.equal(w.calls.filter((one) => one === 'start').length, 2);
 });
 
+test('further machines run on the given plan under names of their own, one window after the other, out of the way', async () => {
+  const open: Array<(session: string) => void> = []; const small: Array<boolean | undefined> = [];
+  const w = world({ start: (_machine, _folder, _first, quiet) => { small.push(quiet); return new Promise((resolve) => { open.push(resolve); }); } }, { account: 'acc_chosen_anew' });
+  w.put(machineRow({ startedAt: T0 - 1, state: 'failed', why: 'gone' }));
+  const [second, third] = [w.machines.further('acc_one', () => true), w.machines.further('acc_one', () => true)];
+  assert.deepEqual([second.name, second.account, second.state, third.name], ['Cloud machine 2', 'acc_one', 'starting', 'Cloud machine 3']);
+  await w.settled();
+  assert.deepEqual([small, w.keys], [[true], [second.key]], 'the folder they all start from still belongs to the first window');
+  assert.throws(() => w.machines.start('cm_one'), /One starts at a time/);
+  open[0]('session_two');
+  await w.settled();
+  assert.deepEqual([small, w.keys], [[true, true], [second.key, third.key]]);
+  w.machines.remove(third.id); // its window still reads that folder
+  assert.equal(w.machines.startsNow(), true);
+  open[1]('session_late');
+  await w.settled();
+  assert.deepEqual([w.machines.startsNow(), w.machines.list().map((one) => one.session)], [false, ['session_fake', 'session_two']]);
+  w.machines.start('cm_one');
+  await w.settled();
+  assert.deepEqual([small, w.only().account], [[true, true, false], 'acc_chosen_anew'], 'the person\'s own start is in sight, and the first one may change its plan');
+});
+
+test('a further start that nobody needs when its turn comes opens nothing and leaves the list as it was', async () => {
+  const w = world();
+  w.put(machineRow({ addedAt: T0 }));
+  w.machines.further('acc_one', () => false);
+  assert.equal(w.machines.list().length, 2);
+  await w.settled();
+  assert.deepEqual([w.machines.list().map((one) => one.id), w.calls, w.machines.startsNow()], [['cm_one'], [], false]);
+  const spent = machineRow({ id: 'cm_two', name: 'Build box', state: 'failed', why: 'gone', addedAt: T0 + 1 });
+  w.put(spent);
+  assert.deepEqual([w.machines.further('acc_one', () => false).id, w.machines.get('cm_two')!.state], ['cm_two', 'starting'], 'one without a session is taken anew');
+  await w.settled();
+  assert.deepEqual([w.machines.get('cm_two'), w.calls], [spent, []]);
+});
+
+test('Try again starts the machine it stands at, in its place and under its name', async () => {
+  const w = world({}, { account: 'acc_other' });
+  w.put(machineRow({ addedAt: T0 }));
+  w.put(machineRow({ id: 'cm_two', name: 'Cloud machine 2', state: 'failed', why: 'gone', addedAt: T0 + 1 }));
+  w.put(machineRow({ id: 'cm_three', name: 'Cloud machine 3', addedAt: T0 + 2 }));
+  assert.equal(w.machines.start('cm_two').state, 'starting');
+  await w.settled();
+  assert.deepEqual(w.machines.list().map((one) => [one.id, one.name, one.state, one.session, one.account]), [
+    ['cm_one', 'Cloud machine', 'ready', 'session_fake', 'acc_one'], ['cm_two', 'Cloud machine 2', 'ready', 'session_new', 'acc_one'], ['cm_three', 'Cloud machine 3', 'ready', 'session_fake', 'acc_one'],
+  ]);
+  assert.throws(() => w.machines.start('cm_gone'), /not here any more/);
+  w.machines.remove('cm_two');
+  assert.equal(w.machines.further('acc_one', () => true).name, 'Cloud machine 2', 'the first name that is free');
+});
+
 test('without a signed-in plan nothing starts', () => {
   const w = world({}, { account: null });
   assert.throws(() => w.machines.start(), /Sign in to Claude Code first/);
@@ -100,10 +151,10 @@ test('asleep comes from the clock alone, without a call; an open job shows as wo
   assert.equal(w.machines.views([])[0].state, 'ready');
   w.clock.at = T0 + 5 * 60_000;
   assert.equal(w.machines.views([])[0].state, 'asleep');
-  const view = w.machines.views([jobRow('cj_build', { name: 'build', state: 'running' }), jobRow('cj_old', { state: 'done' })])[0];
+  const view = w.machines.views([jobRow('cj_build', { name: 'build', state: 'running', sentAt: T0 + 60_000 }), jobRow('cj_old', { state: 'done' })])[0];
   assert.equal(view.state, 'working');
   assert.deepEqual(view.jobs.map((job) => job.id), ['cj_build']);
-  assert.match(machineText(view, clockText), /^Working on "build" since /);
+  assert.equal(machineText(view, clockText), `Working on "build" since ${clockText(T0 + 60_000)}`);
   assert.deepEqual(w.calls, []);
   assert.equal(shown({ state: 'failed', since: T0 }, 1, T0), 'failed', 'a failed machine does not work');
 });

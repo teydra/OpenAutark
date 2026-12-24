@@ -15,7 +15,7 @@ import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
-import { focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
+import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
@@ -124,6 +124,7 @@ export function startDesktopBridge(): void {
     dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
+  follow(voice.kind, (kind) => { callVoiceHere.value = kind === 'call'; });
   if (platform === 'pwa') {
     const onVisible = (fn: () => void) => {
       const shown = () => { if (document.visibilityState === 'visible') fn(); };

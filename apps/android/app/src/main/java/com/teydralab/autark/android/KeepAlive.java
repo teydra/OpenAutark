@@ -148,6 +148,9 @@ public final class KeepAlive extends Service {
     /** A voice of the app is live or about to be, whether or not Android gave the microphone type: "Hey Autark" waits for its end. */
     public static boolean voiceLive() { return pageVoice || nativeCall || phoneEnd != null; }
 
+    /** A call of the app runs or begins, the page's or an accepted ring's. Android's call mode alone does not say so: it can go in a call's silence. */
+    public static boolean callLive() { return nativeCall || (pageVoice && "call".equals(pageKind)); }
+
     /** What voiceLive() said when "Hey Autark" was last told of it (main thread). */
     private static boolean told;
 
