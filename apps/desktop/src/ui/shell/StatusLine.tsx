@@ -49,8 +49,9 @@ const chatName = (id: string): string => {
 function workStopNotice(): Notice | null {
   const state = workStop.value;
   if (!state?.stopped) return null;
-  const actions: NoticeAction[] = can('work.resume') ? [{ label: 'Resume', run: () => resumeAllWork() }] : [];
-  return { id: 'work-stop', tone: 'warn', text: state.stoppedFrom ? `Agent work stopped from ${state.stoppedFrom}` : 'Agent work stopped', actions, priority: NOTICE_PRIORITY.workStop };
+  const restored = state.why === 'restored';
+  const actions: NoticeAction[] = can('work.resume') ? [{ label: restored ? 'Start' : 'Resume', run: () => resumeAllWork() }] : [];
+  return { id: 'work-stop', tone: 'warn', text: restored ? 'Opened from a backup. Agents wait until you press Start.' : state.stoppedFrom ? `Agent work stopped from ${state.stoppedFrom}` : 'Agent work stopped', actions, priority: NOTICE_PRIORITY.workStop };
 }
 
 function voiceNotices(): Notice[] {

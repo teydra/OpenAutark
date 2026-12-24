@@ -110,7 +110,7 @@ export interface MediaApi {
 /** Whole-installation backup/restore (src/runtime/portability). */
 export interface PortabilityApi {
   backup(dir?: string): Promise<{ path: string; bytes: number }>;
-  restore(path: string): Promise<{ ok: true; restartRequired: true }>;
+  restore(path: string): Promise<{ ok: true; id: string }>;
 }
 
 /** Pairing devices to the company (Settings › Devices): runtime/remote/service.ts and runtime/company (P5). */
