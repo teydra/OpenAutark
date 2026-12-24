@@ -31,6 +31,7 @@ import { stayIn } from '../../calls/stay.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { drivenBy } from '../../chat/driven-input.ts';
+import { saidHere } from '../../person/said.ts';
 import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { takeUpHeld } from '../../agents/held-turns.ts';
@@ -190,6 +191,7 @@ export function registerMessages(table: HandlerTable): void {
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
       meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },
     });
+    saidHere(ctx.services, ctx.scope, message);
     // Writing joins the room (chat service); a room an agent hid moves to the main list too (C1).
     if (chat.settings.hiddenFromList && !chat.settings.system) ctx.services.chats.update(conversationId, { settings: { hiddenFromList: undefined } }, HUMAN_ID);
     rememberConversation(ctx, conversationId);

@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { connectSecure, wrapWs } from '../../../src/runtime/devices/channel.ts';
 import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { Near, type NearHear } from '../../../src/runtime/person/near.ts';
+import { MAX_ASKED, MAX_OPEN, Near, type NearHear } from '../../../src/runtime/person/near.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { comesIn, home, until, type Home, press } from './homes.ts';
 
@@ -176,7 +176,7 @@ test('a stranger with a key of his own gets no channel, not only no words', asyn
   await office.restart({ near: (given) => { hear = given; return net.near(HOSTS[0]!).near!(given); } });
   const wss = new WebSocketServer({ host: HOSTS[0]!, port: 0 });
   t.after(() => { for (const one of wss.clients) one.terminate(); wss.close(); });
-  wss.on('connection', (ws) => hear!.incoming(wrapWs(ws)));
+  wss.on('connection', (ws) => void hear!.incoming(wrapWs(ws)));
   await new Promise((resolve) => wss.once('listening', resolve));
   const { publicKey, privateKey } = generateEd25519();
   const ws = new WebSocket(`ws://${HOSTS[0]}:${(wss.address() as AddressInfo).port}/`);
@@ -222,4 +222,64 @@ test('whoever does not sit in the own network gets no answer to a right question
   await asks(t, net.port, question(2_001));
   assert.equal(found, 1); // it neither notes where that was nor answers there
   assert.equal(await line(), false);
+});
+
+/** A listener by itself: what comes in is the test's, and so is the second of its clock. */
+async function listens(t: TestContext, incoming: NearHear['incoming'] = () => Promise.resolve(false)) {
+  const at = port++;
+  const [friend, long] = ['c'.repeat(64), 'the long form'];
+  const time = { now: 1_000_000 };
+  const near = new Near({ clock: { now: () => time.now } as MyIdDeps['clock'], timers: { set: setTimeout, clear: (timer) => clearTimeout(timer as NodeJS.Timeout) }, may: () => Promise.resolve(true), bind: HOSTS[0]!, targets: () => [], port: at },
+    { long: Promise.resolve(long), self: 'd'.repeat(64), known: () => [friend], incoming, found: () => undefined });
+  t.after(() => near.stop());
+  const [place] = await until('it listens', () => near.places().length ? near.places() : undefined);
+  const opened: WebSocket[] = [];
+  t.after(() => { for (const ws of opened) ws.terminate(); });
+  /** A line that says nothing; undefined: it was refused. */
+  const open = async (): Promise<WebSocket | undefined> => {
+    const ws = new WebSocket(`ws://${place}/`);
+    opened.push(ws);
+    return new Promise((resolve) => { ws.once('open', () => resolve(ws)); ws.once('error', () => resolve(undefined)); });
+  };
+  const question = (n: string) => JSON.stringify({ v: 1, t: 'q', n, p: 5_000, m: createHmac('sha256', long).update(`wf-my-id-near-v1|q|${n}|5000|${friend}`).digest('base64url') });
+  return { at, time, open, question };
+}
+
+test('lines that prove nothing: so many at once and no more, and one that ends makes room', async (t) => {
+  const { open } = await listens(t);
+  const all = await Promise.all(Array.from({ length: MAX_OPEN }, open));
+  assert.ok(all.every(Boolean));
+  assert.equal(await open(), undefined, 'one too many');
+  all[0]!.terminate();
+  await until('there is room again', open);
+  assert.equal(await open(), undefined);
+});
+
+test('a line whose key is proved takes no place, and its end gives none back twice', async (t) => {
+  let proves = true;
+  const { open } = await listens(t, () => Promise.resolve(proves));
+  const proved: (WebSocket | undefined)[] = [];
+  for (let i = 0; i < MAX_OPEN + 8; i++) proved.push(await open());
+  assert.ok(proved.every(Boolean), 'more own devices than places');
+  proves = false;
+  for (const ws of proved.slice(0, 8)) { const gone = new Promise((resolve) => ws!.once('close', resolve)); ws!.close(); await gone; }
+  const silent = await Promise.all(Array.from({ length: MAX_OPEN }, open));
+  assert.ok(silent.every(Boolean), 'all places are still there');
+  assert.equal(await open(), undefined, 'and not one more');
+});
+
+test('questions of one second: so many are looked at, the next one gets no answer, and a second later it does', async (t) => {
+  const { at, time, question } = await listens(t);
+  const socket = createSocket('udp4');
+  t.after(() => socket.close());
+  const heard = new Set<string>();
+  socket.on('message', (line) => { heard.add((JSON.parse(line.toString()) as { n: string }).n); });
+  await new Promise<void>((resolve) => { socket.bind(0, '127.0.0.4', resolve); });
+  const names = Array.from({ length: MAX_ASKED + 1 }, (_, i) => String(i).padStart(22, 'n'));
+  for (const n of names) { socket.send(question(n), at, HOSTS[0]!); await new Promise((resolve) => { setTimeout(resolve, 2); }); }
+  await until('the answers', () => heard.size >= MAX_ASKED);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.deepEqual([heard.size, heard.has(names.at(-1)!)], [MAX_ASKED, false]);
+  time.now += 1_000;
+  await until('the next second', () => { socket.send(question(names.at(-1)!), at, HOSTS[0]!); return heard.has(names.at(-1)!); });
 });

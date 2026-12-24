@@ -24,6 +24,7 @@ import { loopbackOnly } from '../root/test-network.ts';
 import { ASK_PATH, hearAsker, hereFor, mayAsk } from './join/near-ask.ts';
 import type { First } from './join/request.ts';
 import type { Way } from './links.ts';
+import { MOST } from './whom.ts';
 
 export const NEAR_PORT = 47_814;
 const MAX_MESSAGE = 512;
@@ -32,8 +33,8 @@ const DIAL_MS = 5_000;
 /** A question can get lost, so it goes out twice. */
 const AGAIN_MS = 1_000;
 /** Lines that have not proved anything yet, and questions looked at per second: more than a home has, too few to keep a PC busy. */
-const MAX_OPEN = 32;
-const MAX_ASKED = 50;
+export const MAX_OPEN = 32;
+export const MAX_ASKED = 50;
 /** New devices on a connection at once. How many of them may ask is the desk's (join/desk.ts). */
 const MAX_NEW = 8;
 /** Addresses a scanned code names. */
@@ -56,7 +57,8 @@ export interface NearHear {
   self: string;
   /** Fingerprints of the devices it keeps in touch with. */
   known(): string[];
-  incoming(wire: SocketLike): void;
+  /** True once the other side proved a known key: from then on the line takes no place of those that have proved nothing. */
+  incoming(wire: SocketLike): Promise<boolean>;
   found(): void;
   /** New devices that ask to join: the number they must know, what this device says of itself, and one request. */
   asks?: { number(): string | undefined; me(): Promise<object | undefined>; knock(asked: First & { talk: Talk }, address: string): void };
@@ -142,15 +144,17 @@ export class Near {
       const { asks } = this.#hear;
       const isNew = request.url?.startsWith(`${ASK_PATH}?`) === true;
       if (isNew && (!asks || this.#new >= MAX_NEW || !mayAsk(request.url, asks.number()))) { socket.destroy(); return; }
+      let held = true;
+      const free = () => { if (held) { held = false; this.#open--; } };
       this.#open++;
       if (isNew) this.#new++;
-      socket.once('close', () => { this.#open--; if (isNew) this.#new--; });
+      socket.once('close', () => { free(); if (isNew) this.#new--; });
       wss.handleUpgrade(request, socket, head, (ws) => {
         if (isNew && asks) hearAsker(wrapWs(ws), asks.me(), this.#deps.timers, (asked) => asks.knock(asked, from.address));
-        else this.#hear.incoming(wrapWs(ws));
+        else void this.#hear.incoming(wrapWs(ws)).then((proved) => { if (proved) free(); });
       });
     });
-    http.maxConnections = MAX_OPEN * 2;
+    http.maxConnections = MAX_OPEN * 2 + MOST; // and one line for each device it keeps in touch with
     http.headersTimeout = DIAL_MS;
     await new Promise<void>((resolve, reject) => { http.once('error', reject); http.listen({ port: 0, host: bind ?? '0.0.0.0' }, resolve); });
     http.on('error', () => this.#shut());

@@ -35,8 +35,9 @@ export interface JoinRunDeps {
   log: Logger;
   tries: Tries;
   card(): Card;
-  /** Who signs here; it takes the record's lock when nobody has it. It throws when another window has it. */
-  speaker(): Promise<Speaker>;
+  /** Who signs here; it takes the record's lock when nobody has it. It throws when another window has it, and with `resumes`
+   *  when the key whose word went out cannot be opened right now. */
+  speaker(resumes?: boolean): Promise<Speaker>;
   line(speaker: Speaker, key: string): ServerLine;
   /** Devices of that number on the own network, one after the other; it ends when nobody else is expected. */
   near?(to: Target, found: (found: Found) => void): Promise<void>;
@@ -84,10 +85,14 @@ export class JoinRun {
     let key: string;
     try {
       speaker = await this.#deps.speaker();
-      if (run.over) return;
+      if (run.over) { if (!this.busy) this.#deps.idle(); return; } // cancelled before the key was there: nobody lets go of it otherwise
       key = await speaker.newKey();
     } catch (error) {
-      if (!run.over) { this.#drop(run); this.#run = undefined; this.#deps.idle(); changed(); }
+      if (run.over) return; // cancelled meanwhile, which let go of the key: no error of anybody's
+      this.#drop(run);
+      this.#run = undefined;
+      this.#deps.idle();
+      changed();
       throw error;
     }
     if (!run.over) void this.#ask(run, speaker, key).catch((error: unknown) => this.#broke(run, error));
@@ -109,7 +114,7 @@ export class JoinRun {
     if (this.busy) { this.#run!.wake?.(); return; }
     if (!root || !by) return;
     const number = await personNumberOf(await longOf(root));
-    const speaker = await this.#deps.speaker();
+    const speaker = await this.#deps.speaker(true);
     const run: Run = this.#run = { to: { number }, over: false, bound: true };
     void this.#on(run, speaker, { key, root, by, told: [] }).catch((error: unknown) => this.#broke(run, error));
   }

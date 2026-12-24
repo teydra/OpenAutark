@@ -213,7 +213,7 @@ test('a place outside the own network is never dialled, and nobody who answers w
   const deps = { timers, may: () => Promise.resolve(true), bind: NEW, targets: () => [HERE], port: at };
   await nearFor({ number }, deps, (one) => found.push(one));
   assert.equal(dialled, 8);
-  assert.deepEqual(found, []);
+  assert.equal(found.length, 0);
   knows = false;
   await nearFor({ number }, deps, (one) => found.push(one));
   assert.equal(dialled, 8, 'none of those was dialled');
@@ -221,5 +221,5 @@ test('a place outside the own network is never dialled, and nobody who answers w
   const began = Date.now();
   await nearFor({ number, at: ['8.8.8.8:4000', '203.0.113.9:4000'] }, { ...deps, may: () => Promise.resolve(false) }, (one) => found.push(one));
   assert.ok(Date.now() - began < 1_000, 'nothing was dialled that could keep it waiting');
-  assert.deepEqual(found, []);
+  assert.equal(found.length, 0);
 });

@@ -36,6 +36,12 @@ public final class ConnectionAddressTest {
         for (String foreign : new String[] {"https://evil.test/autark/pair/#482913076", "https://x/pair#482913076", "WIFI:S:home;P:482913076;;",
                 "tel:482913076", "12345678", "1234567890", "", null}) check(ConnectionAddress.scanned(foreign) == null);
         for (String invalid : new String[] {"", "12345678", "1234567890", "abcdefghi", "48291307x", "https://x/pair#1234"}) rejects(() -> ConnectionAddress.code(invalid));
+        // The code of a My ID (the desktop's test/unit/person/scan-code.test.ts): it joins no company, and the screen says whose it is.
+        String myId = "https://openautark.com/my-id/#id1.AQC8YU8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eH_Dx8vP09fb3-Pn6-_z9_v_AqAEUuscKAAAHBAA.id";
+        equal("This code belongs to a My ID.", message(() -> ConnectionAddress.code(" " + myId + "\n")));
+        check(ConnectionAddress.scanned(myId) == null && ConnectionAddress.fromLink(myId) == null);
+        equal("This code belongs to a My ID.", ConnectionAddress.refused(myId, "other"));
+        for (String foreign : new String[] {"https://evil.test/my-id/#id1.AQC8", "https://openautark.com/pair/#12", "", null}) equal("other", ConnectionAddress.refused(foreign, "other"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/#/chat/x"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/ws"));
         check(!ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47921/"));

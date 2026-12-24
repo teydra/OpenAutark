@@ -99,7 +99,7 @@ public final class PersonVectorsTest {
     }
 
     private static void refused() {
-        check(rows("refused").size() >= 20, "refused entries");
+        check(rows("refused").size() >= 45, "refused entries");
         for (Map<String, Object> one : rows("refused")) check(Entry.ok(one.get("entry"), LIBRARY) == null, "refused: " + one.get("why"));
         // Libraries do not agree on these two, so the rule itself has to refuse them.
         for (String start : new String[] { "a key of small order", "a signature that begins with" }) {
