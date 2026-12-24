@@ -87,7 +87,7 @@ Object.assign(globalThis, {
 const slotUrl = new URL('../../../src/ui/chat/composer/RecordBar.tsx', import.meta.url);
 const built = await build({
   entryPoints: [fileURLToPath(slotUrl)], bundle: true, write: false, format: 'esm', packages: 'external', jsx: 'automatic', jsxImportSource: 'preact',
-  plugins: [{ name: 'shared-ts', setup(on: { onResolve: (at: { filter: RegExp }, run: (from: { path: string; resolveDir: string }) => unknown) => void }) {
+  plugins: [{ name: 'shared-ts', setup(on) {
     on.onResolve({ filter: /\.ts$/ }, (from) => ({ path: pathToFileURL(path.resolve(from.resolveDir, from.path)).href, external: true }));
   } }],
 });
