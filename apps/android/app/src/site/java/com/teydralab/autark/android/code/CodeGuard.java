@@ -60,6 +60,9 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     private static final Set<String> WAITS = Set.of("await", "join", "sleep", "take", "acquire", "tryAcquire", "wait", "invokeAll", "invokeAny");
     private static final Pattern ATTACH = Pattern.compile("(?i)\\battach\\b"), PATH_END = Pattern.compile("[\\s'\"`;,)]");
 
+    /** Android opens no longer path. */
+    private static final int PATH_MOST = 4096;
+
     private final CodeContext context;
     private final CodeAdapters adapters;
     private final CodeScript script;
@@ -233,8 +236,9 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         if (text.isEmpty()) return;
         if (SQL.contains(method) && ATTACH.matcher(text).find()) throw no("attach another database");
         if (providers.contains(text) || WRITES.contains(method) && text.equals("settings")) throw no("open this provider");
-        if (text.charAt(0) == '/') path(text);
-        else if (text.startsWith("file:") || text.startsWith("content:")) place(Uri.parse(text));
+        if (text.startsWith("file:") || text.startsWith("content:")) place(Uri.parse(text));
+        // Also without its first /: such a path starts at the folder the process runs in.
+        else if (text.length() <= PATH_MOST && text.indexOf('/') >= 0) path(text);
         for (String root : roots) for (int at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + root.length())) {
             java.util.regex.Matcher end = PATH_END.matcher(text);
             path(text.substring(at, end.find(at) ? end.start() : text.length()));
@@ -267,7 +271,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     }
 
     private void path(String path) {
-        if (path.isEmpty()) return;
+        if (path.isEmpty() || path.indexOf('\0') >= 0) return; // no file has such a name
         String real = real(path);
         if (inside(real, home)) return;
         for (String root : roots) if (inside(real, root)) throw no("open the app's own files; its own folder is context.getFilesDir()");
