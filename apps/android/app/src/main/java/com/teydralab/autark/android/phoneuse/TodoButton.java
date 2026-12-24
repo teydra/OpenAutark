@@ -4151,6 +4151,10 @@ final class TodoButton {
      *  there, and the words go on with it – unless they say themselves where they go ("tell Clara …", put).
      *  If the destination changed under a plain Send, only the words wait for review, in the original company. */
     private void sendAlone(SpokenTurn.Request request, String company) {
+        sendAlone(request, company, null);
+    }
+
+    private void sendAlone(SpokenTurn.Request request, String company, Dictation take) {
         int epoch = draftEpoch;
         boolean dark = locked();
         List<String> marks = request.hold ? java.util.Collections.singletonList(Outbox.WAIT) : Outbox.marks(lockChoiceNow(), dark);
@@ -4163,9 +4167,10 @@ final class TodoButton {
                 TodoPost.Shot page = picture == null ? null : pictureIfAny(picture);
                 String body = picture == null ? request.text : spokenBody(request.text, page);
                 synchronized (outbox) {
-                    if (closed || epoch != draftEpoch) return;
+                    if (closed || epoch != draftEpoch) { if (take != null) take.leave(recover); return; }
                     put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);
                 }
+                if (take != null) take.taken();
             } catch (Failed error) {
                 problem[0] = error.getMessage();
             } catch (IOException | RuntimeException error) {
@@ -4173,15 +4178,21 @@ final class TodoButton {
                 problem[0] = "Not sent. Check phone storage.";
             }
             main.post(() -> {
-                if (closed || epoch != draftEpoch) return;
+                if (closed || epoch != draftEpoch) {
+                    if (take != null && problem[0] != null) take.leave(recover);
+                    return;
+                }
                 say(problem[0]);
                 if (problem[0] != null) { // what was said is not lost: it waits behind the line
                     holdToPanel(request.text, problem[0]);
+                    if (take != null) afterDraft(take::taken);
                     return;
                 }
                 if (request.hold) { waitsChanged(); return; }
-                leftDraft = currentText();
-                if (look == Look.PANEL && wakeFrom != Look.PANEL && !writes()) show(wakeFrom);
+                if (take == null) {
+                    leftDraft = currentText();
+                    if (look == Look.PANEL && wakeFrom != Look.PANEL && !writes()) show(wakeFrom);
+                }
                 if (look != Look.PANEL) holdSent(); // noted: the tick at once, the task's name once the PC took it (roundEnded)
                 UseLink pc = UseLink.linked();
                 if (pc == null || !pc.reachable()) Toast.makeText(service, clockLine(), Toast.LENGTH_LONG).show();
@@ -4383,6 +4394,10 @@ final class TodoButton {
             return;
         }
         if (order != null) {
+            if (order.ownTask(began.row != null, began.filled())) {
+                sendAlone(new SpokenTurn.Request(order.text, null, 0, false, true), began.link.origin(), take);
+                return;
+            }
             if (!order.text.isEmpty()) putWords(order.text);
             afterDraft(take::taken);
             if (order.chat != null) {

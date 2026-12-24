@@ -125,6 +125,11 @@ final class SpokenTurn {
             this.text = text; this.chat = chat; this.name = name; this.tasks = tasks;
         }
 
+        /** A new task has its own words. Only a send order on its own moves an existing chat draft to Tasks. */
+        boolean ownTask(boolean inChat, boolean filled) {
+            return tasks && !text.isEmpty() && inChat && filled;
+        }
+
         static Closing read(Object answer, String words, boolean draft) {
             if (!(answer instanceof Map)) return null;
             Map<?, ?> read = (Map<?, ?>) answer;

@@ -326,6 +326,8 @@ public final class SpokenTurnTest {
         Map<String, Object> send = said("send", "text", "Buy milk.", "closing", true, "tasks", true);
         SpokenTurn.Closing task = SpokenTurn.Closing.read(send, words, false);
         check(task != null && task.tasks && task.chat == null && "Buy milk.".equals(task.text), "only the dictated text goes to Tasks");
+        check(task.ownTask(true, true) && !task.ownTask(false, true) && !task.ownTask(true, false),
+                "a new task leaves a chat's text and files alone, not those already in Tasks");
         send.remove("tasks");
         check(!SpokenTurn.Closing.read(send, "Buy milk. Send.", false).tasks, "plain send");
         send.put("to", to("chat", "c1", "Chat", true));
@@ -335,7 +337,8 @@ public final class SpokenTurnTest {
         check(SpokenTurn.Closing.read(send, "Send it.", false) == null && SpokenTurn.Closing.read(send, "Send it.", true) != null,
                 "only on an existing visible draft can the order stand alone");
         send.put("tasks", true);
-        check(SpokenTurn.Closing.read(send, "Send it to Tasks.", true).tasks, "that draft to Tasks");
+        SpokenTurn.Closing move = SpokenTurn.Closing.read(send, "Send it to Tasks.", true);
+        check(move.tasks && !move.ownTask(true, true), "that draft to Tasks");
         for (String kind : new String[] { "call", "join" }) {
             Map<String, Object> call = said(kind, "text", "Buy milk.", "conversationId", "c1", "name", "Manager", "closing", true);
             SpokenTurn.Closing ring = SpokenTurn.Closing.read(call, "Buy milk. Call Manager", false);
