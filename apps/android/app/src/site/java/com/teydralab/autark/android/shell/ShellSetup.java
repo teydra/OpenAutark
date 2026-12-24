@@ -43,7 +43,8 @@ import java.io.IOException;
 
 @TargetApi(31) // opened() sends everybody else away
 public final class ShellSetup extends Activity {
-    private static final String DEVICE = "device";
+    private static final String DEVICE = "device", ASKED = "asked";
+    private static final long AGENT_MS = 10_000;
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
     /** The person's own Connect: it runs on when the page is closed or turned. */
     private static volatile boolean connecting;
@@ -67,6 +68,9 @@ public final class ShellSetup extends Activity {
 
     static Intent intent(Context context, String device) { return new Intent(context, ShellSetup.class).putExtra(DEVICE, device); }
 
+    /** The notification's: its tap stands for the one on Connect (tapped). */
+    static Intent asked(Context context, String device) { return intent(context, device).putExtra(ASKED, true); }
+
     /** Developer options, at the row "Wireless debugging": Android has no way to open its page directly. */
     static Intent debuggingPage() {
         Bundle row = new Bundle();
@@ -89,15 +93,27 @@ public final class ShellSetup extends Activity {
         if (Build.VERSION.SDK_INT >= 31) getWindow().setHideOverlayWindows(true); // a held key knows nothing of another app's window over this one
         setTitle("Full access");
         opened(getIntent());
+        if (saved == null) tapped(getIntent());
     }
 
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); opened(intent); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); opened(intent); tapped(intent); }
 
     private void opened(Intent intent) {
         device = intent.getStringExtra(DEVICE);
         shown = refusal = null;
         two.end();
         if (!FullAccess.available(this) || device == null) finish(); // off and without a link it stays and says what to do
+    }
+
+    /** The person's tap on the notification connects, where one tap is all it takes. An agent can touch a notification, but not this page:
+     *  right after its touch the page only opens, with Connect on it. */
+    private void tapped(Intent intent) {
+        if (isFinishing() || !intent.getBooleanExtra(ASKED, false) || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        FullAccess.settled(this); // the tap takes one of its two away, the other would stay
+        if (UseService.touched(AGENT_MS)) return;
+        ShellWhy why = ShellReturn.why();
+        boolean more = ShellState.paired(this) == 0 || why == ShellWhy.PAIR || why == ShellWhy.HAND || ShellState.byHand(this);
+        if (!more && ShellPairing.doing() == null && ShellState.granted(this, device) && phoneUse() && !ShellDoor.here()) connect();
     }
 
     /** The company the phone is linked with now is the only one that can be switched on. */
@@ -199,9 +215,7 @@ public final class ShellSetup extends Activity {
             button("Turn on phone use", () -> startActivity(new Intent(this, UseDisclosure.class)));
         } else if (ShellDoor.here()) {
             text("It is on.", 18);
-            text(Build.VERSION.SDK_INT < 33 ? "After a restart Android asks you once: come back here on Wi-Fi and tap Connect."
-                : ShellState.byHand(this) ? "After a restart this version of Android needs you once: on Wi-Fi, switch on Wireless debugging, come back here and tap Connect."
-                : "After a restart it comes back by itself, as soon as the phone is on this Wi-Fi.");
+            text(ShellWords.on(Build.VERSION.SDK_INT, ShellState.byHand(this)));
             long used = ShellState.usedBy(this).equals(device) ? ShellState.used(this) : 0;
             if (used != 0) text("Last used ").append(DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)); // the minute alone draws nothing anew
         } else if (doing != null) {
@@ -209,13 +223,14 @@ public final class ShellSetup extends Activity {
             if (ShellPairing.waiting()) steps();
         } else if (ShellState.paired(this) == 0 || why == ShellWhy.PAIR) {
             text(why == ShellWhy.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
-            if (why == ShellWhy.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
+            if (why == ShellWhy.PAIR) text("Android forgets Autark when the phone is away from its Wi-Fi for about a week after a restart.");
             if (wrong != null) text(wrong);
             steps();
         } else if (why == ShellWhy.HAND || ShellState.byHand(this)) {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
             text(ShellWords.hand(ShellState.byHand(this)));
+            if (ShellPairing.switching()) text("Waiting until Wireless debugging is on…");
             button("Open Wireless debugging", this::open);
             button("Connect", this::connect);
         } else {
@@ -272,11 +287,10 @@ public final class ShellSetup extends Activity {
         go(debuggingPage());
     }
 
-    /** Paired already, only the switch is the person's: no pairing begins, so Connect stands here when they are back. */
+    /** Paired already, only the switch is the person's: no new pairing. Autark connects once it is on; until then Connect stands here too. */
     private void open() {
         failed = null;
-        Context app = getApplicationContext();
-        new Thread(() -> ShellReturn.pairing(app), "full-access-before").start();
+        ShellPairing.connects(this, device);
         go(debuggingPage());
     }
 
@@ -288,6 +302,7 @@ public final class ShellSetup extends Activity {
         if (connecting) return;
         connecting = true;
         failed = null;
+        ShellPairing.stop();
         Context app = getApplicationContext();
         new Thread(() -> {
             try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken); } finally { connecting = false; }

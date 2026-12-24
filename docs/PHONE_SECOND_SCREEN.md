@@ -199,7 +199,8 @@ service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LAD
 
 Tried on emulators only, on Android's "user" builds. The set-up (pairing, connecting, the helper's start) went through on Android
 13, 14, 16 and 17. On Android 12 the pairing went through; the connection after it is not shown on such a build. Android 11 cannot
-do it, and the page says so. Android 15 and every real phone are still to be tried.
+do it, and the page says so. On a real phone, a Samsung with Android 17, the set-up went through on 23 December 2026, at the second
+pairing (why not at the first: below). A restart on a real phone and Android 15 are still to be tried.
 
 ### Why a helper, not a tunnel to adbd
 
@@ -237,6 +238,9 @@ Tried on emulators, "user" builds, Android 12, 14, 16 and 17:
 So full access needs USB debugging on: the set-up switches it on and switching off sets it back. That opens nothing by itself,
 because a computer on the cable still has to be allowed on the phone.
 
+If the person switches USB debugging off, that ends full access, and Autark does not switch it on again by itself. When an agent asks,
+a notification says so; the person's tap on it switches it on and connects.
+
 Up to Android 13 the phone's mDNS service ends ten seconds after the last search, and what `adbd` announced ends with it. `adbd`
 announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
 page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).
@@ -245,25 +249,44 @@ Before it connects, the app tries the port and hangs up again (`AdbPort.answers`
 that follows at once together with that one. The app therefore tries a second time after 0.3 s (`AdbClient.connect`); before, it said
 "Please try again" right after a pairing that had worked (Android 14 on the emulator).
 
+Android writes a new key to its list a moment after the pairing has ended, and until then `adbd` refuses it (Android 14 and 17 on the
+emulator; a Samsung with Android 17 refused it the same way). For ten seconds after a pairing the app therefore tries again every second
+(`AdbFailure.tooSoon`) before it says that Android does not know the key.
+
 ### After a restart
 
 | | What happens | Source |
 | --- | --- | --- |
 | Android 13 and later, on a Wi-Fi where it was used before | It comes back by itself, without a tap: the app switches wireless debugging on, connects with its key, starts the helper and switches it off again | The set-up gave the app `WRITE_SECURE_SETTINGS`, and the network is trusted already ([AdbDebuggingManager 16][adm16]) |
-| The same on another Wi-Fi | Android would ask "Allow wireless debugging on this network?". The app does not cause that question by itself; the person taps Connect in Full access | as above |
-| Android 12 | Its list of trusted networks does not last over a restart, so Android asks after each one: Autark's notification, Connect, Allow. Within the same start it need not ask again, so the page says "If Android asks" | tried on the emulator |
-| The beta after Android 17 (December 2026) | It lets no app switch wireless debugging on. The person does it once after each restart: Full access, Open Wireless debugging, switch it on, back, Connect | the refusal seen on the emulator; "What may stop it" |
-| No Wi-Fi at all since the restart | **Impossible.** Wireless debugging does not start without Wi-Fi, classic TCP is gone, and no other door was found. The agent hears that Android starts it again only on Wi-Fi, and works in the app's way until then | [AdbDebuggingManager 16][adm16], [17][adm17] |
+| The same on another Wi-Fi | Android would ask "Allow wireless debugging on this network?". The app does not cause that question by itself: when an agent needs full access, a notification asks the person. Their tap on it connects, they tap Allow, and from then on it comes back by itself there too (`ShellWhy.ELSEWHERE`) | as above |
+| Android 12 | Its list of trusted networks does not last over a restart, so Android asks after each one: the tap on Autark's notification, then Allow. Within the same start it need not ask again, so the page says "If Android asks" | tried on the emulator |
+| The beta after Android 17 (December 2026) | It lets no app switch wireless debugging on. The person does it once after each restart: Full access, Open Wireless debugging, switch it on. Autark sees that, connects, comes back to the front and has the helper switch it off again (`ShellPairing.connects`) | the refusal seen on the emulator; "What may stop it" |
+| No Wi-Fi at all since the restart | **Impossible.** Wireless debugging does not start without Wi-Fi, classic TCP is gone, and no other door was found. The agent hears that Android starts it again only on Wi-Fi, and works in the app's way until then. No notification comes, because the person could do nothing | [AdbDebuggingManager 16][adm16], [17][adm17] |
 
 Android forgets a paired key seven days after the pairing, however often it is used ([AdbDebuggingManager 17][adm17],
-`adb_allowed_connection_time`). The helper therefore opens a new pairing once a day on a known Wi-Fi, without a window and with
-a code of its own, and the same key pairs again. It also tells Android each further access point of an allowed Wi-Fi, because
-up to 16 Android trusts access points, not networks.
+`adb_allowed_connection_time`). The helper therefore opens a new pairing once a day, without a window and with a code of its own,
+and the same key pairs again. That happens inside the phone: Android's system process opens the port whether or not there is a
+Wi-Fi, and wireless debugging stays off. Tried on emulators with Android 12, 13, 14, 16, 17 and the beta after it, also in airplane
+mode: with a limit of 100 seconds in place of the week, a key renewed without Wi-Fi still opened the door after 143, and from Android 13
+on one that was not renewed did not. Android announces that port only on a Wi-Fi, so the helper reads it from `/proc/net/tcp` and `tcp6`,
+which `shell` may do (`ShellPorts`). The app looks every hour the phone is awake whether a day is over. The helper also tells
+Android each further access point of an allowed Wi-Fi, because up to 16 Android trusts access points, not networks.
 
-One case stays with the person: the phone was away from every allowed Wi-Fi for more than seven days **and** restarted in that
-time. The helper is gone, and so is the key. At the next allowed Wi-Fi the app tries once, sees that Android refuses the key,
-and says so in a notification: "Android has forgotten Autark. Tap to pair it again." The page has the button. Without the
-restart the helper is still there and renews the pairing itself.
+One case stays with the person: after a restart the phone met no allowed Wi-Fi for about a week (six to seven days, counted from
+the last renewal). The helper is gone, and by then so is the key. At the next allowed Wi-Fi the app tries once, sees that Android
+refuses the key, and says so in a notification: "Android has forgotten Autark. Tap to pair it again." The page has the button.
+Without the restart the helper is still there and renews the pairing itself, however long the phone is away.
+
+### Wireless debugging never stays on
+
+Autark needs it for seconds: at the set-up, after a restart, and up to Android 16 when it tells Android a further access point. It
+goes off again right after, unless the person had it on for themselves. The app can end in just these seconds. It therefore notes on
+disk that the switch is its own before it touches it (`ShellState.wirelessOurs`), and its next start switches it off first. Where this
+Android refuses the app the switch, the helper does it as soon as it is there. The helper also does it when the app does not come
+back: within seconds after "Force stop", and after 30 s when nothing reaches the app, as behind Android's window "keeps stopping".
+A helper that was started and has not come lives on and comes by itself, so the app starts no second one for it: wireless debugging
+does not go on again until an agent or the person asks, the app starts anew, or at its next look after half an hour (a Wi-Fi it joins, else every six hours).
+Stopped in the moment before the helper runs, the app leaves the switch on until it is opened again or the phone leaves the Wi-Fi.
 
 ### Who may use it
 
@@ -343,7 +366,7 @@ What to know about it:
 - The beta after Android 17 (build DP21.261204.009, December 2026) refuses an app these settings even with the right to them: it
   asks for `MANAGE_DEBUGGING`, which an app cannot get (seen on the emulator, not on 13, 14, 16 and 17; also
   [Shizuku 2869](https://github.com/RikkaApps/Shizuku/issues/2869)). While the helper runs, it switches them for the app. After a
-  restart there is no helper yet, so the person switches wireless debugging on and taps Connect. The app remembers the refusal
+  restart there is no helper yet, so the person switches wireless debugging on, and Autark connects. The app remembers the refusal
   (`ShellState.byHand`), and its page says so already before the restart.
 - **Google may close adbd to the phone itself.** Everything here needs `adbd` to accept a connection from the same phone. In July
   2026 an ADB maintainer asked in Google's issue tracker (526109803) whether to bind it to `wlan0` only
@@ -356,8 +379,8 @@ What to know about it:
   not that it is off (`ShellWhy.SILENT`). Whether the person has wireless debugging on is told there by a search alone in four places
   (`ShellReturn`): when the right goes back without the helper (`givenBack`, up to five seconds), at the return after a restart (`through`,
   up to five), at the tap on Connect (`through`, one, because the person waits), and at the tap that opens Android's page for the pairing
-  (`pairing`, one). A search that misses the port there takes it for off, and it may be off afterwards. Renewing the pairing and
-  trusting a further access point (`renew`, `trustHere`) ask the helper, which reads the real value.
+  (`pairing`, one). A search that misses the port there takes it for off, and it may be off afterwards. Trusting a further access point
+  (`trustHere`) asks the helper, which reads the real value; renewing the pairing does not touch the switch.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.
 - **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"
