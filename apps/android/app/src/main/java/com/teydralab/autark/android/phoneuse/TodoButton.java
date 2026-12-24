@@ -3935,6 +3935,7 @@ final class TodoButton {
         wakePace.heard();
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
         wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
+        TestLink.log("panel at the wake: " + (look == Look.PANEL)); // THROWAWAY
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
         else if (words() != null) wakeDictate();

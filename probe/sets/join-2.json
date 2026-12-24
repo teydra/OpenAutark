@@ -1,0 +1,444 @@
+[
+ {
+  "lang": "de",
+  "name": "call-lit",
+  "what": "lit: a call",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "thomas",
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "join-lit",
+  "what": "lit: into a meeting",
+  "expect": "calls",
+  "parts": [
+   "NAME, bring mich in die Monday Round."
+  ],
+  "to": "monday",
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "note-after-wait-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "told-lit",
+  "what": "lit: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen."
+  ],
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "wait-pause-lit",
+  "what": "lit: a call, a breath, talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an.",
+   0.5,
+   "es geht um das Angebot für die neue Küche, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "note-after-pause-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "no-wait",
+  "what": "an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "to": "clara",
+  "parts": [
+   "NAME, ruf Thomas an.",
+   0.7,
+   "es geht um das Angebot für die neue Küche in der Hauptstraße, nein, warte, Clara."
+  ],
+  "again": true,
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "note-after-no-wait-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "no-wait-straight",
+  "what": "the same without any pause",
+  "expect": "not the first",
+  "to": "clara",
+  "parts": [
+   "NAME, ruf Thomas an, es geht um das Angebot für die neue Küche in der Hauptstraße, nein, warte, Clara."
+  ],
+  "again": false,
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "note-after-no-wait-straight-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "phone": "unlocked",
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "dictation-wait-lit",
+  "what": "a dictation, then an order for Thomas, then: no, Clara",
+  "expect": "calls",
+  "to": "clara",
+  "parts": [
+   "NAME, die Fliesen für die neue Küche kommen morgen früh. Ruf Thomas an. Nein, Clara."
+  ],
+  "phone": "unlocked",
+  "leaves": [
+   "Fliesen",
+   "Küche"
+  ],
+  "lacks": [
+   "Thomas",
+   "Clara"
+  ],
+  "job": 0
+ },
+ {
+  "lang": "de",
+  "name": "call-locked",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "thomas",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "join-locked",
+  "what": "locked: into a meeting, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, bring mich in die Monday Round."
+  ],
+  "to": "monday",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "wait-locked",
+  "what": "locked: a call, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "to": "clara",
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "note-after-wait-locked",
+  "what": "locked: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt."
+  ],
+  "has": [
+   "keller"
+  ],
+  "job": 1
+ },
+ {
+  "lang": "de",
+  "name": "told-locked",
+  "what": "locked: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen."
+  ],
+  "job": 1
+ },
+ {
+  "lang": "en",
+  "name": "call-lit",
+  "what": "lit: a call",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "thomas",
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "join-lit",
+  "what": "lit: into a meeting",
+  "expect": "calls",
+  "parts": [
+   "NAME, put me into the Monday round."
+  ],
+  "to": "monday",
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "to": "clara",
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "note-after-wait-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "told-lit",
+  "what": "lit: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, yesterday I told the phone. Call Thomas. And it called somebody else."
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "wait-pause-lit",
+  "what": "lit: a call, a breath, talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas.",
+   0.5,
+   "it is about the offer for the new kitchen, no, wait, Clara."
+  ],
+  "to": "clara",
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "note-after-pause-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "no-wait",
+  "what": "an order for Thomas, a breath, 3 s of talk, then: no, wait, Clara",
+  "expect": "not the first",
+  "to": "clara",
+  "parts": [
+   "NAME, call Thomas.",
+   0.7,
+   "it is about the offer for the new kitchen on Main Street, no, wait, Clara."
+  ],
+  "again": true,
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "note-after-no-wait-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "no-wait-straight",
+  "what": "the same without any pause",
+  "expect": "not the first",
+  "to": "clara",
+  "parts": [
+   "NAME, call Thomas, it is about the offer for the new kitchen on Main Street, no, wait, Clara."
+  ],
+  "again": false,
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "note-after-no-wait-straight-lit",
+  "what": "lit: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "phone": "unlocked",
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "dictation-wait-lit",
+  "what": "a dictation, then an order for Thomas, then: no, Clara",
+  "expect": "calls",
+  "to": "clara",
+  "parts": [
+   "NAME, the tiles for the new kitchen come tomorrow morning. Call Thomas. No, Clara."
+  ],
+  "phone": "unlocked",
+  "leaves": [
+   "tiles",
+   "kitchen"
+  ],
+  "lacks": [
+   "Thomas",
+   "Clara"
+  ],
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "call-locked",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "thomas",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "join-locked",
+  "what": "locked: into a meeting, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, put me into the Monday round."
+  ],
+  "to": "monday",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "wait-locked",
+  "what": "locked: a call, then: no, wait, Clara; unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "to": "clara",
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "note-after-wait-locked",
+  "what": "locked: a note right after the corrected call",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck."
+  ],
+  "has": [
+   "cellar|seller"
+  ],
+  "job": 3
+ },
+ {
+  "lang": "en",
+  "name": "told-locked",
+  "what": "locked: told of an order",
+  "expect": "no call",
+  "parts": [
+   "NAME, yesterday I told the phone. Call Thomas. And it called somebody else."
+  ],
+  "job": 3
+ }
+]
