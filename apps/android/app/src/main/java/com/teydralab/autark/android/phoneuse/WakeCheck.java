@@ -171,6 +171,11 @@ final class WakeCheck {
         return bent ? WakeWord.afterNear(text) : text;
     }
 
+    /** Whether a text whose take is sure of the words hides them: after found nothing to take off (`rest`), so its start is what a
+     *  recognizer made of the name, or the request itself. The PC is told (calls.said `called`): "He owed I know that the cellar
+     *  door is stuck." was read as other people's talk and stayed on the phone (24.12.2026). */
+    boolean hidden(String text, String rest) { return !always && !text.isEmpty() && text.equals(rest) && !WakeWord.heard(text); }
+
     /** What the PC is asked (calls.said), and whether its answer is a yes: nothing else is one. */
     static Map<String, Object> question(String text) { return Json.map("words", text.substring(0, Math.min(NAME_CHARS, text.length())), "unsure", true); }
     static boolean yes(Object answer) { return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("named")); }

@@ -125,6 +125,12 @@ public final class WakeCheckTest {
         check(same.cuttable() && same.alone(false) && cuts[0] == 2, "the second cut holds the words");
         check("Note that the cellar door is stuck.".equals(same.after("Hey all, note that the cellar door is stuck.", null)), "what the name's own second was written as goes off the start");
         check("".equals(same.after("Hey all.", null)), "and alone it is no request yet");
+        // sure of the name, and the text does not show it: the PC is told
+        for (String text : new String[] { "He owed I know that the cellar door is stuck.", "Er auter ruft Thomas an.", "Call Clara, no wait, Thomas." }) check(same.hidden(text, same.after(text, null)), "it may still begin with the bent name: \u201c" + text + "\u201d");
+        for (String text : new String[] { "Hey Autark, ruf Thomas an.", "Hey all, note that the cellar door is stuck.", "Hey all.", "" }) check(!same.hidden(text, same.after(text, null)), "nothing of it is left: \u201c" + text + "\u201d");
+        WakeCheck unnamed = new WakeCheck();
+        unnamed.always();
+        check(!unnamed.hidden("The door is open.", "The door is open."), "a take that any voice started has no name in it");
         for (String text : new String[] { "Hey Thomas, I will be late.", "Hey, all of them are ill.", "Hey all of you, come in.", "Hey call Thomas, tell him I am late.", "All, note that." }) {
             check(text.equals(same.after(text, null)), "and nothing else does: \u201c" + text + "\u201d");
         }

@@ -155,6 +155,8 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (locked) params.put("locked", true);
             if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
             else if (amid) params.put("amid", true);
+            // the take's first words, and no answer: the name can only stand there
+            if (!doubt && from == 0 && action == null && after == null && take.hidden()) params.put("called", true);
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
                 if (!about.isEmpty()) asked.put("text", about);
