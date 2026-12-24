@@ -481,6 +481,9 @@ public final class CallAudioRouteRuleTest {
         check(both.muted(music) == -1 && both.owes(music) && both.muted(music) == -1 && !both.owes(music), "... and then it ends after two looks");
         both = played(music);
         check(both.muted(music) == -1 && both.muted(music) == -1 && both.owes(music) && both.back(music, 10) == 3 && both.muted(speaker) == -1, "a level before the call waits as long as the stream is muted, and comes back after it");
+        check(CallAudioRouteRule.Levels.before(1, 0, false) == 1 && CallAudioRouteRule.Levels.before(1, 6, false) == 6, "the ear's own media level of 0 goes back as 1: a 0 there would mute the person's music on the loudspeaker");
+        check(CallAudioRouteRule.Levels.before(1, 0, true) == 0, "... but media that was muted before the call is muted after it");
+        check(CallAudioRouteRule.Levels.before(2, 0, false) == 0 && CallAudioRouteRule.Levels.before(3, 0, false) == 0, "... and where the person listens to media a 0 stays a 0");
         CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
         late.arrived(music, 6);
         late.moved(music, 6, 11);

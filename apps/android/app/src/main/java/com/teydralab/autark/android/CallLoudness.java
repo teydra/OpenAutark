@@ -157,6 +157,7 @@ final class CallLoudness {
 
     private static void media(AudioManager audio, int callStream, long now) {
         int output = CallAudioRoute.output(audio, false), was = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        boolean muted = was == 0 && audio.isStreamMute(AudioManager.STREAM_MUSIC); // asked only then: each question widens the gap until the write
         if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } // switched meanwhile: `was` may be the next output's
         long wait = voice.in(usages(audio), was == 0, now);
         if (wait > 0) again(wait, now);
@@ -172,8 +173,9 @@ final class CallLoudness {
         int got = write(audio, AudioManager.STREAM_MUSIC, from, next, CallAudioRouteRule.MediaFollow.guarded(output));
         if (got != was) {
             String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output);
-            levels.arrived(key, was);
-            levels.moved(key, was, got);
+            int before = CallAudioRouteRule.Levels.before(output, was, muted);
+            levels.arrived(key, before);
+            levels.moved(key, before, got);
         }
         follow.took(got);
     }

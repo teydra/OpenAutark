@@ -266,7 +266,7 @@ public final class CallRingPlanTest {
         check(again.replaceAll(" */\\*[^\n]*?\\*/", "").contains("if (over) leave(audio);\n        } catch (RuntimeException ignored) { }\n        if (over) CallLoudness.owed(app);\n        if (!over || ms == LEAVE_MS) leaveIn(") && again.contains("        boolean over = true;\n        try {"),
                 "Android's sound service goes away in the last look: what is owed is asked for all the same (10.1.8)");
         String medias = loudness.substring(loudness.indexOf("private static void media("), loudness.indexOf("private static int write(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
-        check(medias.contains("if (got != was) { String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output); levels.arrived(key, was); levels.moved(key, was, got); }")
+        check(medias.contains("if (got != was) { String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output); int before = CallAudioRouteRule.Levels.before(output, was, muted); levels.arrived(key, before); levels.moved(key, before, got); }")
                 && medias.contains("levels.theirs(AudioManager.STREAM_MUSIC); pay(audio, false);")
                 && stops.contains("app = null; MAIN.removeCallbacks(LOOK); levels.ended(AudioManager.STREAM_MUSIC);") && stops.indexOf("levels.ended(") < stops.indexOf("pay(audio, false);"),
                 "the media volume a call sets is the call's until the hang-up, and the person's at once when the voice does not use it (10.1.8)");
@@ -274,7 +274,7 @@ public final class CallRingPlanTest {
         check(pays.contains("if (!levels.owes(key)) return false; boolean muted = audio.isStreamMute(stream); int now =") && pays.contains("int back = muted ? levels.muted(key) : levels.back(key, now); if (back >= 0) levels.seen(key, write(audio, stream, now, back, false)); return levels.owes(key);"),
                 "a 0 read under a mute is not taken for the output's own level (10.1.8)");
         check(pays.contains("int now = audio.getStreamVolume(stream); if (CallAudioRoute.output(audio, call) != output) return true; int back =")
-                && medias.contains("was = audio.getStreamVolume(AudioManager.STREAM_MUSIC); if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } long wait ="),
+                && medias.contains("was = audio.getStreamVolume(AudioManager.STREAM_MUSIC); boolean muted = was == 0 && audio.isStreamMute(AudioManager.STREAM_MUSIC); if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } long wait ="),
                 "a level read while the sound was switched to another output is neither borrowed nor given back (10.1.8)");
         String watches = route.substring(route.indexOf("static AudioDeviceCallback watch(")).replaceAll("\\s+", " ");
         check(watches.contains("CallLoudness.owed(context); synchronized (CallAudioRoute.class) { if (CallLoudness.stranded()) leaveIn(LEAVE_MS, watch.app, audio); } return watch;")

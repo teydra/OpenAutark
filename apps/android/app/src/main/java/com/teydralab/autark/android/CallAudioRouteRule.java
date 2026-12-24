@@ -300,6 +300,13 @@ public final class CallAudioRouteRule {
 
         static String key(int stream, int output) { return stream + "@" + output; }
 
+        /**
+         * The media level `output` gets back after the call when it read `was` before it. A 0 mutes media on every output: given back to the
+         * ear, it silenced the person's music on the loudspeaker (10.1.8). Nothing plays media at the ear outside a call, so its own 0 goes
+         * back as 1, which nobody hears. Read while media was `muted`, the 0 is the whole stream's, and stays.
+         */
+        static int before(int output, int was, boolean muted) { return was == 0 && !muted && output == BUILTIN_EARPIECE ? 1 : was; }
+
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
         void moved(String key, int was, int now) {
             int[] one = owed.get(key);
