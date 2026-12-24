@@ -46,6 +46,8 @@ export class SecureChannel {
   /** identity-sync P2: the link protocol and app version the other side named in its hello or welcome. */
   readonly peerVersion: PeerVersion;
   closed = false;
+  /** Hears every message with the bytes of its frame, for a count (rendezvous/phone-kinds.ts); undefined: nobody counts. */
+  onFrame: ((message: unknown, bytes: number, way: 'out' | 'in') => void) | undefined;
   private readonly wire: Wire;
   private readonly sendKey: Promise<Key>;
   private readonly receiveKey: Promise<Key>;
@@ -88,6 +90,7 @@ export class SecureChannel {
       throw new WorkforceError('bad_request', `Too large for the link: ${mb} MB (at most 8 MB per message).`, { details: { reachable: false, bytes: plain.length } });
     }
     const counter = this.sendCounter++;
+    this.count(message, plain.length + FRAME_OVERHEAD, 'out');
     const sealing = this.sendKey.then((key) => seal(key, counter, plain));
     sealing.catch(() => undefined); // handled in the chain below; this keeps a failure from counting as unhandled meanwhile
     this.unsent++;
@@ -119,8 +122,13 @@ export class SecureChannel {
       let message: unknown;
       try { message = plain ? JSON.parse(fromUtf8(plain)) : undefined; } catch { message = undefined; }
       if (message === undefined) { this.close(); return; }
+      this.count(message, frame.length, 'in');
       try { this.deliver(message); } catch (error) { void Promise.reject(error); } // a listener's error surfaces; the next frames still come
     });
+  }
+
+  private count(message: unknown, bytes: number, way: 'out' | 'in'): void {
+    try { this.onFrame?.(message, bytes, way); } catch { /* a diagnostic must not close the channel */ }
   }
 
   private deliver(message: unknown): void {

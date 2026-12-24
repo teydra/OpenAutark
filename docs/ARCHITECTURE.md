@@ -2513,8 +2513,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
-  tunnel (`directMs`/`relayMs`) and the day's `directShare` in percent; a phone whose tunnel bytes today pass a quarter of the
-  server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
+  tunnel (`directMs`/`relayMs`), how long its app was in front of that (`frontMs`), its ten largest `kinds` of frames – event
+  name, method, phone-control operation, never content (`rendezvous/phone-kinds.ts`) – and the day's `directShare` in
+  percent; a phone whose tunnel bytes today pass a quarter of the server's daily budget per device is one `fallback` line
+  in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
