@@ -42,7 +42,7 @@ function company(t: TestContext, jobs: Job[] = []) {
     h.chats.send({ conversationId: chat.id, body: 'Clean up the downloads.', authorId: HUMAN_ID });
     await flush();
     const turn = h.executor.last();
-    assert.equal(turn.request.agent.id, agentId);
+    assert.equal(turn.request.agentId, agentId);
     return { chat, turn, runId: turn.request.runId };
   };
   const context = (agentId: string, runId: string) => ({
@@ -204,7 +204,7 @@ for (const successor of [true, false]) {
     assert.equal(now.status, successor ? 'open' : 'waiting');
     if (successor) assert.equal(now.assigneeId, mia.id);
     assert.equal(wakesOf(tom.id).length, 0);
-    assert.ok(h.executor.calls.slice(h.executor.calls.indexOf(turn) + 1).every((next) => next.request.agent.id !== tom.id));
+    assert.ok(h.executor.calls.slice(h.executor.calls.indexOf(turn) + 1).every((next) => next.request.agentId !== tom.id));
   });
 }
 
