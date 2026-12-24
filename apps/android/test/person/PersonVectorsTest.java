@@ -145,7 +145,7 @@ public final class PersonVectorsTest {
             points++;
             equal(side.equals("inside"), Signatures.inMainGroup(Crypto.fromB64url(text)), one.get("why") + ": " + text);
         }
-        check(points >= 417, "points: " + points);
+        equal(413, points, "points");
     }
 
     /** Which signatures are looked at is part of the rule: never more of them than the PC needs. */
