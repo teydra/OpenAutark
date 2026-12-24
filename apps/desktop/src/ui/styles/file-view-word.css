@@ -62,7 +62,8 @@
 .word-p:has(.word-note) { isolation: isolate; }
 .word-note { position: relative; }
 .word-note-mark { position: relative; padding-inline: 1px; color: inherit; font-size: .72em; line-height: 0; text-decoration: none; text-indent: 0; vertical-align: super; cursor: pointer; }
-.word-note-mark::after { position: absolute; z-index: -1; inset: 50% auto auto 50%; width: 44px; height: 44px; content: ''; transform: translate(-50%, -50%); }
+.word-note-mark > span { position: relative; z-index: 1; }
+.word-note-mark::after { position: absolute; z-index: 0; inset: 50% auto auto 50%; width: 44px; height: 44px; content: ''; transform: translate(-50%, -50%); }
 .word-comment-mark { padding-inline: 4px; border-radius: 4px; background: var(--word-thin); }
 
 /* Pictures: as large as on paper, never wider than the page */

@@ -12,13 +12,15 @@
 @keyframes pdf-waits { from { visibility: hidden; } to { visibility: visible; } }
 
 /* pdf.js's text over the drawing (its pdf_viewer.css .textLayer, only what marking and copying needs) */
-.pdf-words { --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); position: absolute; top: 0; left: 0; overflow: clip; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; text-size-adjust: none; -webkit-text-size-adjust: none; transform-origin: 0 0; }
+.pdf-words { -webkit-user-select: text; user-select: text; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); position: absolute; top: 0; left: 0; overflow: clip; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; text-size-adjust: none; -webkit-text-size-adjust: none; transform-origin: 0 0; }
 .pdf-words[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
 .pdf-words[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
 .pdf-words[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 .pdf-words :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
 .pdf-words > :not(.markedContent), .pdf-words .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; z-index: 1; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .pdf-words .markedContent { display: contents; }
+.pdf-words br { pointer-events: none; }
+.pdf-words br::selection { background: transparent; }
 .pdf-words ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
 
 .pdf-range { display: flex; flex: none; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }

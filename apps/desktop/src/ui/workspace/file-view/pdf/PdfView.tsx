@@ -121,7 +121,8 @@ function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const read = useRef<PDFPageProxy | null>(null);
-  const [near, setNear] = useState(false);
+  // Start the first sheet immediately. A mobile observer may not answer until several paints later.
+  const [near, setNear] = useState(number === 1);
   const [size, setSize] = useState(guess);
   const [shows, setShows] = useState<'nothing' | 'page' | 'failed'>('nothing');
 

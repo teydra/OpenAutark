@@ -15,8 +15,7 @@
 /* a finger's targets */
 @media (pointer: coarse) {
   .pane-media.kind-view .file-view .button { min-height: 44px; }
-  .file-view-inner .icon-button { position: relative; }
-  .file-view-inner .icon-button::after { content: ''; position: absolute; inset: -8px; }
+  .file-view-inner .icon-button { min-width: 44px; min-height: 44px; }
 }
 
 /* A page of words that scrolls (text, Markdown, a mail) */

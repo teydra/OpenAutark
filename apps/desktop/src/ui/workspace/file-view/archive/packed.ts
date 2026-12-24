@@ -26,7 +26,7 @@ async function preview(zip: Zip, left: number): Promise<ViewFile> {
     const bytes = await zip.read(name);
     if (!bytes) continue;
     const mime = sniffBinary(bytes);
-    if (mime !== mimeForPath(name)) continue;
+    if (mime !== (path.endsWith('.pdf') ? 'application/pdf' : mimeForPath(name))) continue;
     return { name, mime, blob: new Blob([bytes], { type: mime }) };
   }
   throw missing();

@@ -74,7 +74,7 @@ function NoteMark({ index }: { index: number }) {
   const comment = note.kind === 'comment';
   return (
     <span class="word-note" data-spot={markKey(index)}>
-      <Jump to={noteKey(index)} class={comment ? 'word-note-mark word-comment-mark' : 'word-note-mark'} label={`${comment ? 'Comment' : 'Note'} ${note.mark}`}>{note.mark}</Jump>
+      <Jump to={noteKey(index)} class={comment ? 'word-note-mark word-comment-mark' : 'word-note-mark'} label={`${comment ? 'Comment' : 'Note'} ${note.mark}`}><span>{note.mark}</span></Jump>
     </span>
   );
 }
