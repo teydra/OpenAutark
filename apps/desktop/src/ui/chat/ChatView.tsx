@@ -35,6 +35,7 @@ import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
+import { down } from '../shell/connection-line.ts';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
 
@@ -48,11 +49,11 @@ export function ChatPlaceholder(props: { lead?: HeaderCell; children: ComponentC
   );
 }
 
-/** What stands in place of a chat or a task's room the page does not have: that it is gone; nothing while this phone still reads its own store (a moment); that this phone does not hold it, with no PC to ask; else that it is on its way. */
+/** What stands in place of a chat or a task's room the page does not have: that it is gone; nothing while this phone still reads its own store (a moment); that this phone does not hold it, once the PC was away for its grace (a link still being made claims nothing); else that it is on its way. */
 export function NotHere(props: { task?: boolean; gone?: boolean }) {
   if (props.gone) return <EmptyState>{props.task ? 'This task is gone.' : 'This chat is no longer available.'}</EmptyState>;
   if (!storeRead.value) return null;
-  if (readsLocal() && rpc.status.value !== 'open') return <EmptyState>{props.task ? 'This task is not on this phone yet. It comes as soon as the phone reaches the PC.' : 'This chat is not on this phone yet. It comes as soon as the phone reaches the PC.'}</EmptyState>;
+  if (readsLocal() && down.value) return <EmptyState>{props.task ? 'This task is not on this phone yet. It comes as soon as the phone reaches the PC.' : 'This chat is not on this phone yet. It comes as soon as the phone reaches the PC.'}</EmptyState>;
   return <Spinner />;
 }
 

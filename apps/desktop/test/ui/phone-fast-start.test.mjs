@@ -89,6 +89,26 @@ test('a chat opened from a link shows its lines as early, and someone reading fu
   } finally { await phone.context.close(); }
 });
 
+test('a task opened while the history is still being read shows its room\'s newest lines, not a header over an empty page', { timeout: 90_000 }, async () => {
+  const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'list', hold: true }); // no row to tap: the list stays
+  const newest = () => phone.page.evaluate(() => [...document.querySelectorAll('.message-scroller [data-message-id]')].at(-1)?.dataset.messageId);
+  try {
+    await phone.page.locator('.chat-row').first().waitFor(LONG);
+    await phone.page.evaluate(() => { location.hash = '#/tasks/tsk_0'; }); // an agent's task with a room of its own: on no list of the first screen
+    await phone.page.waitForFunction(() => document.querySelectorAll('.message-scroller [data-message-id]').length > 0, undefined, LONG);
+    await phone.page.waitForTimeout(500); // held: this is all there is, and it must look finished
+    assert.equal((await phone.marks()).spinnerFrom, undefined, 'no loading sign on the way to the lines');
+    assert.ok(await linesDrawn(phone.page) >= 10, `a screenful or more: ${await linesDrawn(phone.page)}`);
+    const last = await newest();
+    const top = await topOf(phone.page, last);
+    await phone.page.evaluate(() => window.letGo());
+    await phone.page.waitForTimeout(1_000);
+    assert.equal(await newest(), last, 'the history brings no newer line');
+    assert.ok(Math.abs(await topOf(phone.page, last) - top) <= 2, 'the newest line did not move');
+    assert.deepEqual(phone.errors, []);
+  } finally { await phone.context.close(); }
+});
+
 test('a chat that is not on the phone says so instead of loading without end', { timeout: 90_000 }, async () => {
   const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'link', hold: true });
   const text = () => phone.page.evaluate(() => document.querySelector('.chat-view')?.textContent ?? '');
@@ -100,6 +120,28 @@ test('a chat that is not on the phone says so instead of loading without end', {
     await phone.page.evaluate(() => window.letGo());
     await phone.page.getByText('This chat is not on this phone yet').waitFor(LONG);
     assert.equal(await spinners(phone.page), 0);
+    assert.deepEqual(phone.errors, []);
+  } finally { await phone.context.close(); }
+});
+
+test('a link still being made claims nothing: that a chat is not on the phone is said once the PC is away, and then stays', { timeout: 90_000 }, async () => {
+  const GRACE = 2_000; // shell/connection-line.ts COLD_GRACE_MS, counted from the page's start at the earliest
+  const watch = () => {
+    const said = window.said = { from: undefined, gone: 0 };
+    let there = false;
+    new MutationObserver(() => {
+      const now = (document.querySelector('.chat-view')?.textContent ?? '').includes('not on this phone yet');
+      if (now) said.from ??= Math.round(performance.now()); else if (there) said.gone += 1;
+      there = now;
+    }).observe(document, { childList: true, subtree: true });
+  };
+  const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'link', also: watch });
+  try {
+    await phone.page.getByText('This chat is not on this phone yet').waitFor(LONG);
+    await phone.page.waitForTimeout(4_000); // the page tries again and again meanwhile
+    const said = await phone.page.evaluate(() => window.said);
+    assert.ok(said.from >= GRACE, `not before the grace: ${said.from} ms`);
+    assert.equal(said.gone, 0, 'a new try does not take the words away');
     assert.deepEqual(phone.errors, []);
   } finally { await phone.context.close(); }
 });
