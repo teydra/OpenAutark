@@ -21,11 +21,16 @@ public final class ConnectionAddress {
     /** The spelling before B-078's site page (no slash before #); older QR codes still carry it. */
     static final String OLD_PAIR_LINK = "https://metajarvis.teydralab.com/autark/pair#";
 
+    /** The code a person's own device shows for a new device of theirs (My ID; the desktop's shared/person/scan-code.ts SCAN_START). It joins no company. */
+    private static final String MY_ID_CODE = "https://openautark.com/my-id/#id1.";
+    private static final String MY_ID_WORDS = "This code belongs to a My ID.";
+
     private ConnectionAddress() {}
 
     /** A Company ID or My ID: nine digits, spaces or dashes allowed ("482 913 076"), or the pair link that carries them; throws with a short sentence else. */
     public static String code(String text) {
         String value = text == null ? "" : text.trim();
+        if (value.startsWith(MY_ID_CODE)) throw new IllegalArgumentException(MY_ID_WORDS);
         int hash = value.lastIndexOf('#');
         if (hash >= 0 && (value.contains("/pair/#") || value.contains("/pair#"))) value = value.substring(hash + 1);
         String digits = value.replaceAll("[\\s-]", "");
@@ -53,6 +58,9 @@ public final class ConnectionAddress {
         if (!value.matches("[\\d\\s-]+")) return fromLink(value);
         try { return code(value); } catch (IllegalArgumentException error) { return null; }
     }
+
+    /** What to say of a QR that scanned() does not take: the sentence for the code of a My ID, else `other`. */
+    public static String refused(String text, String other) { return text != null && text.trim().startsWith(MY_ID_CODE) ? MY_ID_WORDS : other; }
 
     static boolean sameOrigin(String origin, String url) {
         if (origin == null || url == null) return false;

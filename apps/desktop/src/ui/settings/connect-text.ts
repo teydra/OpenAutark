@@ -15,6 +15,7 @@ import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
+import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { pcTitle } from './place.ts';
@@ -40,8 +41,12 @@ export function typedCode(value: string): string {
   return /^[\d\s-]*$/.test(value) ? groupDigits(value.replace(/\D/g, '').slice(0, 9)) : value;
 }
 
+/** The code a person's own device shows for a new device of theirs (My ID): it is scanned there and joins no company. */
+const MY_ID_CODE = 'This code belongs to a My ID.';
+
 /** What the field holds: `digits` once it is a whole code; `problem` when it cannot be one (nothing while it is incomplete). */
 export function readCode(value: string): { digits?: string; problem?: string } {
+  if (value.trim().startsWith(SCAN_START)) return { problem: MY_ID_CODE };
   const digits = codeDigits(value);
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
