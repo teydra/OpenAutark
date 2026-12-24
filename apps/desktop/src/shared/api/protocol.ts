@@ -96,7 +96,7 @@ export type ClientScope =
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers
    * that reached this PC's tailnet address; absent or false on plain LAN http.
    * `aside` (23.12.2026) – this one call came from the app on another display than the phone's own, for example an agent's
-   * second screen (docs/PHONE_SECOND_SCREEN.md): all the device may do, but no click for paid use (security/person-click.ts).
+   * second screen (docs/PHONE_SECOND_SCREEN.md): all the device may do, but no click for paid use (security/person-click.ts), and a chat shown there is not read by the person (rpc/handlers/chats.ts).
    */
   | { kind: 'device'; deviceId: string; secure?: boolean; aside?: true }
   | { kind: 'peer'; deviceId: string } // linked PC runtime

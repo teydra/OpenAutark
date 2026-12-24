@@ -41,7 +41,7 @@ One phone can hold several companies, each with its own mode. So the app on an a
   in front of the person until it has its update.
 - **Paid use cannot be switched on from there, in any mode.** To the page a tap of the helper looks like a finger. So whatever the app sends while it is on
   another display than the phone's own reaches the PC marked `aside`, and a yes to paid use with that mark does not count: neither the switch, nor
-  the request, its to-do, or a key that costs money (`security/person-click.ts`). All else the app can do there counts as ever.
+  the request, its to-do, or a key that costs money (`security/person-click.ts`). A chat the agent opens there is not read by the person either: it stays unread for them. All else the app can do there counts as ever.
 
 ## What works in which state
 
