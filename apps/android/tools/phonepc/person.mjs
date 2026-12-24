@@ -38,16 +38,17 @@ export class Person {
     }
   }
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
-  /** A row the app asked Android's settings to open at. Now and then they open at the top of their list instead: a person scrolls to it then. */
+  /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
     const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
     const row = async () => (await this.nodes()).find((node) => says(node, what));
     let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
-    for (; !there && swipes < 20; swipes += 1) { // slowly, so that the list stands where the finger left it
-      await mine(`input swipe ${width >> 1} ${Math.round(height * 0.75)} ${width >> 1} ${Math.round(height * 0.35)} 900`); await sleep(700);
+    for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it
+      const [from, to] = swipes < 8 ? [0.35, 0.75] : [0.75, 0.35];
+      await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} 900`); await sleep(700);
       there = await row();
     }
-    if (swipes && there) this.fact(`Android's settings opened at the top of their list; ${what} came after ${swipes} swipes`);
+    if (swipes && there) this.fact(`Android's settings did not open at the row; ${what} came after ${swipes} swipes`);
     await this.taps(what, 3000);
   }
   /** The app in front of the person, by Android's own word. */
