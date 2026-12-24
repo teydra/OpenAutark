@@ -148,10 +148,15 @@ test('what such a door could hand on instead of a press is refused', async (t) =
 
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */
 const KNOWN = [
+  'calls/live/utterance.ts', // SAYS: the person's words in a call
   'devices/tools.ts', // asks only whether it is on, to note another device's click
   'main.ts', // starts it, wakes it, stops it
+  'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
+  'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
 ];
+/** These only pass on what the person just said (said.ts decides whether it counts); neither the service nor the key is in reach. */
+const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/messages.ts'];
 
 test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
   const src = path.resolve(import.meta.dirname, '../../../src/runtime');
@@ -160,6 +165,11 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
+  for (const name of SAYS) {
+    const reached = readFileSync(path.join(src, name), 'utf8').match(new RegExp(reaches.source, 'g'));
+    assert.deepEqual(reached?.length, 1, name);
+    assert.match(readFileSync(path.join(src, name), 'utf8'), /^import \{ said(Here|InCall) \} from '(\.\.\/)+person\/said\.ts';$/m, name);
+  }
 });
 /** computer.act as a linked PC calls it here, in the company `app`. */
 function clicks(app: Company, fromPc: string | undefined, name = 'computer.act') {

@@ -7,12 +7,14 @@
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { volumeWord } from '../../../shared/model/volume-word.ts';
+import { saidInCall } from '../../person/said.ts';
 import { quiet } from '../call-row.ts';
 
 /** Words of one utterance arrive within this of the line before (the audit's came 150–550 ms apart). */
 export const UTTERANCE_MS = 2_000;
 const ENDED = /[.!?…][)"'»«“”]*$/;
 
+type Heard = Pick<RuntimeServices, 'chats' | 'clock'> & Partial<Pick<RuntimeServices, 'db' | 'myId'>>;
 interface Line { authorId: string; meta?: { call?: { id: string; participant: string } } }
 
 /** When a line last got words (createdAt is its first word's): message id → time; only the newest few matter. */
@@ -33,7 +35,13 @@ export function utteranceOf(last: Message | undefined, next: Line, now: number):
  * Writes a call's transcript line: onto the utterance it continues, else as a new line (`send`). Returns the line written to.
  * A failing amend writes the new line – no words are lost. `apart`: always a new line (another voice at the same microphone).
  */
-export function writeHeard(s: Pick<RuntimeServices, 'chats' | 'clock'>, conversationId: string, row: Line & { body: string }, send: () => Message, apart = false): Message {
+export function writeHeard(s: Heard, conversationId: string, row: Line & { body: string; readOn?: string }, send: () => Message, apart = false): Message {
+  const line = write(s, conversationId, row, send, apart);
+  saidInCall(s, line, row.readOn);
+  return line;
+}
+
+function write(s: Heard, conversationId: string, row: Line & { body: string }, send: () => Message, apart: boolean): Message {
   const amend = apart ? undefined : s.chats.amendCallLine?.bind(s.chats);
   const last = amend ? quiet(() => s.chats.messages(conversationId, { limit: 1 }).at(-1), undefined) : undefined;
   const now = quiet(() => s.clock.now(), Date.now());

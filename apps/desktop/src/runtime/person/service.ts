@@ -27,6 +27,7 @@ import { PersonMeeting } from './meeting.ts';
 import type { Near, NearHear } from './near.ts';
 import { Notes, type Card } from './notes.ts';
 import { isPress, type Press } from './own-screen.ts';
+import { Said } from './said.ts';
 import type { PersonStore } from './store.ts';
 import type { Speaker } from './speaker.ts';
 import { fallsOf, viewOf } from './view.ts';
@@ -71,6 +72,8 @@ function onlyAPress(press: Press): void {
 const newer = () => new WorkforceError('conflict', 'A newer version of Autark wrote the list of your devices. Update Autark on this PC.');
 
 export class MyIdService {
+  /** What the person said here lately; an agent takes digits and a number from nowhere else. */
+  readonly said: Said;
   readonly #deps: MyIdDeps;
   readonly #notes: Notes;
   readonly #joining: Joining;
@@ -97,6 +100,7 @@ export class MyIdService {
 
   constructor(deps: MyIdDeps) {
     this.#deps = deps;
+    this.said = new Said(deps.clock);
     this.#notes = new Notes(deps.store.notes);
     this.#joining = new Joining(deps, this.#notes, {
       speaker: () => this.#forJoining(),
