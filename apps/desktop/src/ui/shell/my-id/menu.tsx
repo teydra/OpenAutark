@@ -1,8 +1,9 @@
 // Which view of My ID stands in the profile menu, and the parts ProfileMenu.tsx puts into its bar, its rows and its account view.
 // The views lie on each other: Back, Escape and the phone's Back take one away, the gear and the QR code go straight to theirs.
 // A new device's request opens in place of the QR code at once, and once when the menu is opened; left without an answer it
-// stays as a line in the menu. An own request comes back whenever the menu opens, until it ends; leaving its view inside the
-// menu ends it, closing the menu does not. Without My ID here there is only the account view, and everything looks as before.
+// stays as a line in the menu. When too many ask at once, only the code helps: it stays, with that line above it. An own request
+// comes back whenever the menu opens, until it ends; leaving its view inside the menu ends it, also while the press is still on
+// its way, closing the menu does not. Without My ID here there is only the account view, and everything looks as before.
 // Owns: the order of the views, where the focus goes between them, how long the QR code is asked for. Never: a call or a word.
 
 import type { ComponentChildren, RefObject } from 'preact';
@@ -15,10 +16,9 @@ import type { Asked } from './ask.tsx';
 import { BackRow, Notice, NumberLine, QrButton } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
-import { onShowRequest } from './door.ts';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
-import { endRequest, loadMyId, myId, requestWanted, showQr, useMyId } from './state.ts';
+import { hasLeft, leaveRequest, loadMyId, myId, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
 import { askTitle, QUIET } from './words.ts';
 
 type View = 'account' | 'qr' | 'ask' | 'added' | 'connect' | 'other' | 'again' | 'remove';
@@ -59,7 +59,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   /** The one way from a view to another: a name typed in the account view is saved, a request this device made ends. */
   const to = (next: View[]) => {
     if (top === 'account') (document.activeElement as HTMLElement | null)?.blur?.();
-    if (top === 'connect' && !next.includes('connect') && joining && !joining.proved) void endRequest().catch(() => undefined);
+    if (top === 'connect' && !next.includes('connect')) leaveRequest();
     setViews(next);
   };
   const add = (view: View) => to([...views, view]);
@@ -83,16 +83,23 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     setViews([]);
   };
 
-  // Opened from outside: a tap on the notice that a new device asks.
-  const wanted = requestWanted.value;
-  const openRequest = useRef(() => undefined as void);
-  openRequest.current = () => { void loadMyId().then(() => {
-    const now = myId.peek();
-    props.show();
-    setViews(now?.asking && !now.elsewhere ? ['ask'] : []);
-  }); };
-  useEffect(() => { if (wanted) { requestWanted.value = false; openRequest.current(); } }, [wanted]);
-  useEffect(() => onShowRequest(() => openRequest.current()), []);
+  // Opened from outside: a tap on the notice that a new device asks. It counts as followed only once the menu opens: when this
+  // menu goes away while the state is asked for (the phone's frame draws a new one per screen), the next one takes it over.
+  const wanted = requestWaits();
+  const show = useRef(props.show);
+  show.current = props.show;
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let here = true;
+    void loadMyId().then(() => {
+      if (!here) return;
+      requestWanted.value = false;
+      const now = myId.peek();
+      show.current();
+      setViews(now?.asking && !now.elsewhere ? ['ask'] : []);
+    });
+    return () => { here = false; };
+  }, [wanted]);
 
   // The code is asked for while the menu shows it, and runs out with the menu.
   const size = props.open && number ? (top === 'qr' ? 'large' : 'small') : null;
@@ -103,7 +110,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   useEffect(() => {
     if (!asking) return;
     setAsked({ count: asking.count, kind: asking.kind });
-    if (top === 'qr' && isNew(state)) add('ask');
+    if (top === 'qr' && isNew(state) && !asking.full) add('ask'); // too many ask: the code is what helps, so it stays
     if (top === 'ask') seen = request;
   }, [request, top]);
 
@@ -112,7 +119,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     const was = before.current;
     before.current = state;
     if (!state || !props.open) return;
-    if (joining && !was?.joining && !top && !state.elsewhere) setViews(['connect']);
+    if (joining && !was?.joining && !top && !state.elsewhere && !hasLeft()) setViews(['connect']);
     if (top === 'connect' && was?.joining && !joining && state.is === 'in' && (was.joining.proved || was.is !== 'in' || was.number !== state.number)) setViews(['account']);
   }, [state]);
 
@@ -139,7 +146,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   const view = (): ComponentChildren => {
     if (!state) return undefined;
     switch (top) {
-      case 'qr': return number && <>{asking && !isNew(state) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
+      case 'qr': return number && <>{asking && (asking.full || !isNew(state)) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
       case 'ask': return <AskView asking={asking} asked={asking ?? asked} onLeave={back} onQr={() => to(['qr'])} onAdded={(device) => { setAdded(device); to(['added']); }} />;
       case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{added} was added.</span></p></>;
       case 'connect': return <ConnectView state={state} onBack={back} />;

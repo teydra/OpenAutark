@@ -2,7 +2,8 @@
 // shared/model/my-id.ts – over the RPC in the PC's window, over the app's port on the phone. What it holds: the number, the
 // QR view, the devices and their removal, the first question, joining and being asked work with mouse, keyboard and a screen
 // reader's names; nothing a request sent stands on the screen; what the key signs is offered only in the window that speaks
-// for it; a phone's page never asks a PC for My ID; with My ID off nothing of it is there. Made-up names and numbers.
+// for it; a phone's page never asks a PC for My ID; with My ID off nothing of it is there; a tap on "A new PC wants to join"
+// opens the request from every screen of the real phone frame (MobileShell.tsx). Made-up names and numbers.
 // SCREENSHOTS=<folder> keeps the pictures.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -11,20 +12,47 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import QRCode from 'qrcode';
+import { validRemoteId } from '../../src/shared/model/remote.ts';
 import { isPersonNumber } from '../../src/shared/person/proof.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
-const numberFrom = (eight) => [...'0123456789'].map((last) => eight + last).find(isPersonNumber);
+const numberFrom = (eight, is = isPersonNumber) => [...'0123456789'].map((last) => eight + last).find(is);
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 /** The same number in the digits of another script, named by its zero. */
 const inScript = (digits, zero) => [...digits].map((digit) => String.fromCodePoint(zero.codePointAt(0) + Number(digit))).join('');
 const MINE = numberFrom('48291307');
 const OTHER = numberFrom('73150264');
+const COMPANY = numberFrom('73150264', validRemoteId); // the same digits as a Company ID, with that one's check digit
 const DAY = 86_400_000;
 const AT = Date.now();
 /** What a stranger's request could carry if a runtime ever let it through: none of it may reach the screen. */
 const STRANGER = 'PC, code 48';
+
+/** What MobileShell.tsx draws beside the profile menu, as stand-ins: a chat is a pushed screen, every other route a tab. */
+const FRAME = {
+  './views.ts': `import { h } from 'preact';
+    export const phoneView = (at) => ({ key: at.view, pushed: at.view === 'chat', title: at.view === 'chat' ? '' : 'A tab', body: h('p', {}, at.view === 'chat' ? 'Words of a chat' : 'Words of a tab') });`,
+  './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'x', views: [], open() {} }) }); export const navBadge = () => 0;`,
+  './StatusLine.tsx': 'export const StatusLine = () => null;',
+  './UpdateButton.tsx': 'export const UpdateButton = () => null;',
+  '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', placeholder: true });`,
+  '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
+  '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
+  '../workspace/phone-tabs.ts': 'export const phonePane = () => false;',
+  '../workspace/WorkspacePane.tsx': 'export const WorkspacePane = () => null;',
+  '../onboarding/TermsCard.tsx': 'export const TermsCard = () => null; export const termsAsked = { value: false };',
+  '../calls/calls-list-store.ts': 'export const watchCalls = () => undefined;',
+  '../calls/CallPill.tsx': 'export const CallPillRow = () => null;',
+  '../chat/message-tools.ts': 'export const canReply = () => false; export const reply = () => false;',
+};
+const frame = {
+  name: 'frame',
+  setup(esbuild) {
+    esbuild.onResolve({ filter: /^\.\.?\// }, ({ path: at, importer }) => (importer.endsWith('MobileShell.tsx') && FRAME[at] ? { path: at, namespace: 'frame' } : undefined));
+    esbuild.onLoad({ filter: /.*/, namespace: 'frame' }, ({ path: at }) => ({ contents: FRAME[at], loader: 'js', resolveDir: root }));
+  },
+};
 
 /** Runs in the page before the app's script: a drawn picture, the bridge of the PC window, and the stand-in for My ID. */
 function setUp({ phone }) {
@@ -49,7 +77,9 @@ function setUp({ phone }) {
     if (said && 'result' in said) return keep(said.result);
     const mine = window.mine;
     switch (method) {
-      case 'myId.qr': return mine.number ? { number: mine.number, url: made.url, qrDataUrl: made.qr } : null;
+      case 'myId.qr':
+        if (window.noCode === 'error') throw new Error('No connection');
+        return mine.number && !window.noCode ? { number: mine.number, url: made.url, qrDataUrl: made.qr } : null;
       case 'myId.qrClosed': return { ok: true };
       case 'myId.first': window.mine = { is: 'in', number: made.number, companies: mine.companies, devices: [{ key: 'k-here', name: 'Alex’s PC', kind: 'pc', here: true }], news: [] }; break;
       case 'myId.connect': window.mine = { ...mine, joining: { digits: '48', until: Date.now() + 300_000 } }; break;
@@ -87,13 +117,15 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
   });
   const { outputFiles: [script] } = await bundle({
+    plugins: [frame],
     stdin: { resolveDir: root, contents: `
       import { h, render } from 'preact';
+      import { MobileShell } from './src/ui/shell/MobileShell.tsx';
       import { ProfileButton } from './src/ui/shell/ProfileMenu.tsx';
       import { IdRows } from './src/ui/settings/connect-rows.tsx';
       import { ConfirmHost } from './src/ui/lib/dialog.tsx';
       import { isMobile } from './src/ui/lib/platform.ts';
-      import { route } from './src/ui/lib/router.ts';
+      import { navigate, route } from './src/ui/lib/router.ts';
       import { rpc } from './src/ui/lib/rpc.ts';
       import { session } from './src/ui/lib/session.ts';
       import { settings } from './src/ui/lib/store.ts';
@@ -102,7 +134,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       import { startPhoneShell } from './src/ui/pwa/phone-companies.ts';
       import { companyList } from './src/ui/settings/settings-lists.ts';
       import { myIdOn } from './src/ui/shell/my-id/door.ts';
-      import { digitsSince, showMyIdRequest } from './src/ui/shell/my-id/state.ts';
+      import { digitsSince, showMyIdRequest, startMyIdRequests } from './src/ui/shell/my-id/state.ts';
+      import { phonePaneOpen } from './src/ui/workspace/phone-pane.ts';
       window.rpcCalls = [];
       window.fixture = { companies: [], devices: [] };
       rpc.call = async (method, params) => {
@@ -125,11 +158,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         if (window.phoneTest) window.toPage({ t: 'myId.updated' });
         else for (const fn of heard['myId.updated'] ?? []) fn({ at: Date.now() });
       };
-      window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest };
-      if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); isMobile.value = true; }
+      window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest, navigate, isMobile, phonePaneOpen, rpc };
+      if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); startMyIdRequests(); isMobile.value = true; } // as boot/desktop.ts does
       rpc.status.value = 'open';
       window.hide = () => render(null, document.getElementById('root'));
-      window.show = () => render(h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}),
+      window.show = () => render(window.inFrame ? h(MobileShell, {}) : h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}),
         window.withRows ? h(IdRows, { self: { id: '700000000', name: 'Harbor Lab', companyId: '700000000', myId: '800000000', ceo: true } }) : null), document.getElementById('root'));
     ` },
   });
@@ -138,8 +171,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   t.after(() => browser.close());
   if (shots) await mkdir(shots, { recursive: true });
 
-  /** A window or phone page with the menu closed and `mine` as this device's My ID. */
-  const start = async ({ phone = false, mine, falls, on = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1 }) => {
+  /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
+   *  `late`: the app has not said its 'status' yet, window.online() says it. */
+  const start = async ({ phone = false, mine, falls, on = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -160,6 +194,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       const { app, fixture, logo, portrait } = window;
       Object.assign(window, { mine: given.mine, falls: given.falls, made: given.made, withRows: given.rows });
       app.myIdOn.value = given.on;
+      if (given.at) { window.inFrame = true; app.isMobile.value = true; app.navigate(given.at); }
       const me = portrait('#cfe3dc', '#2f5d50', '#5b3a26');
       const [harbor, north] = [logo('#23303f', '#ffd27a'), logo('#7a3e9d', '#ffffff')];
       app.settings.value = { profile: { name: given.name, company: 'Harbor Lab', avatarFileId: 'file-me' } };
@@ -184,12 +219,13 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       };
       window.toPage = (message) => port1.postMessage(JSON.stringify(message)); // the app sends JSON strings
       window.postMessage('autark-port', location.origin, [port2]);
-      window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true } : {}) });
+      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true } : {}) });
+      if (!given.late) window.online();
       window.toPage({ t: 'companies', list: [
         { id: 'harbor', name: 'Harbor Lab', current: true, person: given.name, avatar: me, logo: harbor },
         { id: 'north', name: 'Northlight Studio', person: given.name, avatar: me, logo: north },
       ] });
-    }, { phone, mine, falls, on, can, rows, name, made: { number: MINE, url: 'https://example.test/my-id', qr } });
+    }, { phone, mine, falls, on, can, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; window.show(); });
     const button = (label) => page.getByRole('button', { name: label, exact: true });
     const popover = page.locator('.popover.profile-menu');
@@ -304,7 +340,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   });
 
   await both('a long name and a narrow window shorten the words, never the code or the gear', async (phone, at) => {
-    const { button, open, see, fits, shoot } = await start({ phone, mine: inOne(), name: 'Maximiliana Hohenberger-Winterfeld von der Sonnenalm', width: phone ? 280 : 420 });
+    const { page, button, open, see, fits, shoot } = await start({ phone, mine: inOne(), name: 'Maximiliana Hohenberger-Winterfeld von der Sonnenalm', width: phone ? 280 : 420 });
     await open();
     await see(`My ID ${grouped(MINE)}`);
     await fits('the long name');
@@ -312,7 +348,53 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       const box = await button(label).boundingBox();
       assert.ok(box.width >= 28 && box.height >= 28, `${label} keeps its size (${box.width}×${box.height})`);
     }
+    const cut = await page.evaluate(() => {
+      const line = document.querySelector('.popover .my-id-under');
+      const words = document.createRange();
+      words.selectNodeContents(line);
+      const { left, right } = words.getBoundingClientRect();
+      const over = [];
+      for (let el = line; el && !el.classList.contains('popover'); el = el.parentElement) {
+        const box = el.getBoundingClientRect();
+        if (getComputedStyle(el).overflowX !== 'visible' && (right > box.right + .5 || left < box.left - .5)) over.push(el.className);
+      }
+      return { drawn: right > left, over };
+    });
+    assert.deepEqual(cut, { drawn: true, over: [] }, 'the number stands there whole');
     await shoot(`${at}-long-name`);
+  });
+
+  await both('without its code the QR view says so, and the code comes by itself with the next news', async (phone, at) => {
+    const { page, errors, button, open, put, see, text, fits, shoot, calls, waitCalls } = await start({ phone, mine: inOne() });
+    const code = page.getByRole('img', { name: 'QR code of My ID' });
+    for (const noCode of ['none', 'error']) {
+      await page.evaluate((value) => { window.noCode = value; }, noCode);
+      await open();
+      await button('Show the QR code of My ID').click();
+      await see('The code is not here yet. Type My ID instead.');
+      await see(grouped(MINE));
+      assert.equal(await code.count(), 0);
+      await fits(`no code (${noCode})`);
+      if (noCode === 'none') { await shoot(`${at}-qr-none`); await shoot(`${at}-qr-none-dark`, 'dark'); }
+      await page.evaluate(() => { window.noCode = undefined; });
+      await put({});
+      await code.waitFor({ timeout: 5000 });
+      assert.doesNotMatch(await text(), /not here yet/);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    }
+    if (!phone) { // the runtime was away: the code from before may be dead, so a new one is asked for
+      await open();
+      await button('Show the QR code of My ID').click();
+      await code.waitFor({ timeout: 5000 });
+      const before = (await calls('qr')).length;
+      await page.evaluate(() => { window.app.rpc.status.value = 'closed'; });
+      await page.evaluate(() => { window.app.rpc.status.value = 'open'; });
+      await waitCalls('qr', before + 1);
+      await code.waitFor({ timeout: 5000 });
+    }
+    assert.deepEqual(errors, []);
   });
 
   await both('the account view: my devices and what happened', async (phone, at) => {
@@ -509,6 +591,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const asked = (await calls('get')).length;
     await button('Try again').click();
     await waitCalls('get', asked + 1);
+    await see('It still does not open.');
     await put({}); // an update arrives, the keychain is still locked
     await page.keyboard.press('Escape');
     await open();
@@ -549,6 +632,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await button('Connect').isDisabled(), true);
     await page.keyboard.press('Enter');
     assert.deepEqual(await calls('connect'), [], 'a typo goes nowhere');
+    await field.fill(COMPANY);
+    await see('This is a Company ID, or your other device needs an update.');
+    assert.equal(await button('Connect').isDisabled(), true);
     await field.fill('');
     await page.keyboard.type(phone ? inScript(OTHER, '٠') : OTHER); // the number pad of a phone set to Arabic
     assert.equal(await field.inputValue(), grouped(OTHER));
@@ -621,6 +707,41 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.press('Escape');
     await item(/^Settings/).waitFor({ timeout: 5000 });
     assert.equal((await calls('cancel')).length, 1, 'nothing was ended on the way');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('Back while "Connect" is still on its way ends the request, and no digits come after it', async (phone) => {
+    const { page, errors, button, open, see, calls, waitCalls } = await start({ phone, mine: none('ask') });
+    const field = page.getByRole('textbox', { name: 'Type My ID' });
+    await open();
+    await button('No, connect it to my other device').click();
+    await field.waitFor({ timeout: 5000 });
+    await button('Back').click();
+    await see('Is this your first device?');
+    assert.deepEqual(await calls('cancel'), [], 'nothing was asked, so nothing is ended');
+
+    await button('No, connect it to my other device').click();
+    await field.fill(OTHER);
+    await page.evaluate(() => { window.holds['myId.connect'] = new Promise((done) => { window.release = done; }); });
+    await page.keyboard.press('Enter');
+    await waitCalls('connect', 1);
+    await button('Back').click();
+    await waitCalls('cancel', 1);
+    await see('Is this your first device?');
+    await page.evaluate(() => { window.holds = {}; window.release(); }); // the other device was reached after all
+    await waitCalls('cancel', 2);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.mine.joining), undefined, 'the request is over on this device');
+    assert.equal(await page.getByRole('img', { name: /^Your two numbers/ }).count(), 0, 'and its digits open no view');
+    await see('Is this your first device?');
+    assert.equal((await calls('cancel')).length, 2);
+
+    // The next try is a request like any other.
+    await button('No, connect it to my other device').click();
+    await field.fill(OTHER);
+    await page.keyboard.press('Enter');
+    await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+    assert.equal((await calls('cancel')).length, 2);
     assert.deepEqual(errors, []);
   });
 
@@ -755,6 +876,91 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await item(/Requests no longer ring here/).click();
     await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
+  });
+
+  await both('too many ask at once: the QR code stays, with the request as a line above it', async (phone, at) => {
+    const { page, errors, button, item, open, put, see, fits, shoot } = await start({ phone, mine: inOne() });
+    const code = page.getByRole('img', { name: 'QR code of My ID' });
+    const field = page.getByRole('textbox', { name: 'The two numbers' });
+    await open();
+    await button('Show the QR code of My ID').click();
+    await code.waitFor({ timeout: 5000 });
+    await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 370_000 }) });
+    await item(/21 new phones want to join/).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(200);
+    assert.equal(await code.count(), 1, 'the way that helps stays open');
+    assert.equal(await field.count(), 0);
+    await fits('the code under the line');
+    await shoot(`${at}-qr-full`);
+    await item(/21 new phones want to join/).click();
+    await see('Too many devices are asking. Open the QR code here and scan it with the new device.');
+    await button('Back').click();
+    await code.waitFor({ timeout: 5000 });
+    await put({ asking: asks({ kind: 'phone', until: AT + 380_000 }) });
+    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await field.waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a tap on "A new PC wants to join" opens the request on every screen of the phone frame', async () => {
+    const chat = { view: 'chat', id: 'c-1' };
+    const tasks = { view: 'tasks' };
+    const mine = inOne({ asking: asks() });
+    const seen = async ({ page, errors }, view) => {
+      await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+      await hasFocus(page.getByRole('textbox', { name: 'The two numbers' }), 'typing works at once');
+      assert.equal(await page.evaluate(() => window.app.route.value.view), view);
+      assert.deepEqual(errors, []);
+    };
+    const inChat = async ({ page, button }) => {
+      await page.getByText('Words of a chat').waitFor({ timeout: 5000 });
+      assert.equal(await button('Profile menu').count(), 0, 'a pushed screen has no profile menu');
+    };
+    const tap = ({ page }) => page.evaluate(() => (window.phoneTest ? window.toPage({ t: 'myId.show' }) : window.app.showMyIdRequest()));
+
+    const open = await start({ phone: true, at: chat, mine });
+    await inChat(open);
+    await tap(open);
+    await seen(open, 'chats');
+    await open.fits('the request over the chats');
+    await open.shoot('phone-asks-from-a-chat');
+    await open.page.keyboard.press('Escape');
+    await open.page.keyboard.press('Escape');
+    await open.page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    await open.page.evaluate((to) => window.app.navigate(to), chat); // one tap, one time: the chat stays from now on
+    await inChat(open);
+    await open.page.waitForTimeout(200);
+    await inChat(open);
+
+    const cold = await start({ phone: true, at: chat, mine, late: true }); // the tap started the app: it comes before the app's 'status'
+    await tap(cold);
+    await cold.page.waitForTimeout(200);
+    await inChat(cold);
+    await cold.page.evaluate(() => window.online());
+    await seen(cold, 'chats');
+
+    const tab = await start({ phone: true, at: tasks, mine });
+    await tab.page.getByText('Words of a tab').waitFor({ timeout: 5000 });
+    await tap(tab);
+    await seen(tab, 'tasks');
+
+    const without = await start({ phone: true, at: chat, mine, can: false }); // an app without My ID: the tap moves nobody
+    await inChat(without);
+    await tap(without);
+    await without.page.waitForTimeout(200);
+    await inChat(without);
+
+    const narrow = await start({ at: chat, mine, width: 420 });
+    await inChat(narrow);
+    await tap(narrow);
+    await seen(narrow, 'chats');
+
+    const sheet = await start({ at: tasks, mine, width: 420 });
+    await sheet.page.evaluate(() => { window.app.phonePaneOpen.value = true; });
+    await sheet.page.locator('.phone-pane').waitFor({ timeout: 5000 });
+    await tap(sheet);
+    await seen(sheet, 'tasks');
+    assert.equal(await sheet.page.locator('.phone-pane').count(), 0, 'the browser sheet does not lie over it');
   });
 
   await t.test('another window speaks for the key: this one only shows, and "Show" opens that one', async () => {

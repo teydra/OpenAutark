@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, givesUp, newsLine, noticeLine, numberLine, removeLabel, stopOf, tooMany,
+  askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, newsLine, noticeLine, numberLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -47,6 +47,7 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
     assert.doesNotMatch(line, /this (phone|PC)/i, stop);
   }
   assert.match(stopOf('busy', false, '14:30').line, /14:30/);
+  assert.equal(stopOf('busy', false).line, 'There were too many tries. You can try again now.', 'its time is over');
   assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
   assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
   for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc'), /scan/i, no);
@@ -83,6 +84,8 @@ test('the devices, what happened, and what a removed device had let in', () => {
   assert.equal(behindLine([{ key: 'a', name: 'Home PC', behind: true }, { key: 'b', kind: 'phone', behind: true }], false), 'Home PC and Phone do not know of a removal yet');
   assert.equal(removeLabel(1), 'Remove');
   assert.equal(removeLabel(3), 'Remove 3 devices');
+  assert.equal(fallsLine('Office PC', 1), 'Office PC let this device in. Tick it if it is yours. Then it stays.');
+  assert.equal(fallsLine('Office PC', 2), 'Office PC let these devices in. Tick the ones that are yours. They stay.');
   assert.equal(fallLine({ key: 'k' }, day, 'Office PC'), 'Here before this device joined');
   assert.equal(fallLine({ key: 'k', seen: 4, by: 'S23' }, day, 'Office PC'), 'First seen here day 4, let in by S23');
   assert.equal(fallLine({ key: 'k', seen: 4, by: 'Office PC' }, day, 'Office PC'), 'First seen here day 4');

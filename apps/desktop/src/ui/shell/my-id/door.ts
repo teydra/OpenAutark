@@ -63,22 +63,25 @@ export async function askMyId<K extends MyIdMethod>(method: K, params?: Methods[
 export async function scanMyId(instead: boolean): Promise<MyId | null> {
   if (!myIdHere() || !onPhone()) throw new Error('Only the phone app can scan');
   const answer = await askApp('scan', instead ? { instead } : undefined, SCAN_MS);
-  return answer === null ? null : readMyId(answer) ?? null;
+  if (answer === null) return null;
+  const read = readMyId(answer);
+  if (!read) throw new Error('Update Autark on this device');
+  return read;
 }
 
-/** Calls `fn` each time this device's My ID may have changed, also when the way to it stands again. */
-export function onMyIdChange(fn: () => void): () => void {
+/** Calls `fn` each time this device's My ID may have changed, with true when the runtime was away: it may be a new one. */
+export function onMyIdChange(fn: (anew: boolean) => void): () => void {
   if (onPhone()) {
-    const offs = [onNative('myId.updated', fn), onNative('status', fn)];
+    const offs = [onNative('myId.updated', () => fn(false)), onNative('status', () => fn(false))];
     return () => offs.forEach((off) => off());
   }
-  const off = rpc.on('myId.updated', fn);
+  const off = rpc.on('myId.updated', () => fn(false));
   let open = rpc.status.peek() === 'open';
-  const offStatus = rpc.status.subscribe((now) => { const opened = now === 'open' && !open; open = now === 'open'; if (opened) fn(); });
+  const offStatus = rpc.status.subscribe((now) => { const opened = now === 'open' && !open; open = now === 'open'; if (opened) fn(true); });
   return () => { off(); offStatus(); };
 }
 
-/** A tap on the phone's own notice that a new device asks: the menu opens with that request. */
+/** A tap on the phone's own notice that a new device asks, once each (state.ts startMyIdRequests). */
 export function onShowRequest(fn: () => void): () => void {
   return onNative('myId.show', () => { consumeNative('myId.show'); fn(); });
 }

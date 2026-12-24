@@ -6,7 +6,7 @@
 .my-id-qr:hover, .my-id-qr:focus-visible { background: var(--hover); }
 .my-id-qr[aria-expanded=true] { background: var(--selected); }
 .my-id-qr > img { display: block; border-radius: 3px; }
-.profile-company.my-id-soon { white-space: normal; }
+.profile-company.my-id-under { white-space: normal; } /* beside a long name the number goes below "My ID", never shortened */
 .my-id-title { white-space: normal; overflow-wrap: anywhere; font-size: calc(15px * var(--ui-text, 1)); line-height: 1.3; }
 
 /* Where My ID would stand while this device has none: the question, or what is the case. */
@@ -31,8 +31,11 @@
 .my-id-steps { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 /* The QR code, large, and the number under it. */
-.my-id-code { box-sizing: border-box; align-self: center; width: min(100%, 212px); aspect-ratio: 1; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--qr-bg); }
+.my-id-code { box-sizing: border-box; display: grid; place-items: center; align-self: center; width: min(100%, 212px); aspect-ratio: 1; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--qr-bg); }
 .my-id-code > img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.my-id-code > p { padding: 0 8px; color: var(--secondary); text-align: center; text-wrap: balance; }
+.my-id-code > p:empty { display: none; }
+.my-id-code:has(> p:not(:empty)) { background: none; } /* a sentence, no code: the white is only for the code */
 .my-id-copy { display: flex; flex-wrap: wrap; align-items: center; align-self: stretch; gap: 4px 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: var(--r-md); background: var(--hover); color: var(--secondary); }
 .my-id-number { margin-inline-start: auto; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 

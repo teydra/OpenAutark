@@ -26,7 +26,7 @@ export function readMyNumber(value: string): { number?: string; problem?: string
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };
-  return { problem: validRemoteId(digits) ? 'Update Autark on the other device' : 'A digit is off – check the number' };
+  return { problem: validRemoteId(digits) ? 'This is a Company ID, or your other device needs an update.' : 'A digit is off – check the number' };
 }
 
 function NumberForm(props: { state: MyId; said?: string }) {

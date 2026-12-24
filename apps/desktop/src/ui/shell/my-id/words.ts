@@ -9,6 +9,7 @@ import { groupDigits } from '../../settings/connect-text.ts';
 export const FIRST_QUESTION = 'Is this your first device?';
 export const TYPE_THEM = 'Type them on your other device yourself. Don’t give them to other people.';
 export const NOTHING_ARRIVES = 'Nothing arrives? Open the QR code on your other device.';
+export const NO_CODE = 'The code is not here yet. Type My ID instead.';
 export const NOT_YOURS = 'Only if you are adding a device right now. Not yours? Tap Decline.';
 export const QUIET = 'Requests no longer ring here. Open the QR code to see them.';
 export const SEALED = 'This device can’t open your My ID right now.';
@@ -68,7 +69,7 @@ export function stopOf(stop: JoinStop, phone: boolean, when?: string): Stop {
     case 'full': return { line: scan('Other devices are asking right now. Scan the QR code, or try again in 5 minutes.', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.'), next: 'again', button: 'Try again' };
     case 'rest': return { line: scan('Scan the QR code on your other device.', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
-    case 'busy': return { line: when ? `Too many tries right now. Try again at ${when}.` : 'Too many tries right now. Try again in a minute.', next: 'again', button: 'Try again' };
+    case 'busy': return { line: when ? `Too many tries right now. Try again at ${when}.` : 'There were too many tries. You can try again now.', next: 'again', button: 'Try again' };
     case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
     case 'removed': return { line: 'The device that answered has removed this one. Try with another of your devices.', next: 'type' };
     case 'finished': return { line: 'That My ID has reached its limit. Take another one.', next: 'type' };
@@ -128,8 +129,8 @@ export function behindLine(devices: readonly MyDevice[], underRemoval: boolean):
 
 export const removeLabel = (count: number): string => (count > 1 ? `Remove ${count} devices` : 'Remove');
 export const fallsLine = (name: string, count: number): string => (count === 1
-  ? `${name} let this device in. Tick it if it is yours.`
-  : `${name} let these devices in. Tick the ones that are yours.`);
+  ? `${name} let this device in. Tick it if it is yours. Then it stays.`
+  : `${name} let these devices in. Tick the ones that are yours. They stay.`);
 /** Under each of them: since when it is known here, and who let it in when that was not the one being removed. */
 export function fallLine(fall: MyIdFalls, day: (at: number) => string, removed: string): string {
   const seen = fall.seen === undefined ? 'Here before this device joined' : `First seen here ${day(fall.seen)}`;
