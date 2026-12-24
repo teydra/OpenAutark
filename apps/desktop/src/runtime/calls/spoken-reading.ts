@@ -59,6 +59,8 @@ export interface ReadingAsk {
   locked?: boolean;
   /** The phone could not make out its name in these words, which start where the take does: say whether they are for it. */
   doubt?: boolean;
+  /** Somebody still speaks: the words are cut off somewhere, and an order may stand in the middle of them. */
+  amid?: boolean;
   places: readonly SpokenPlace[];
   now: number;
   zone?: string;
@@ -223,6 +225,9 @@ export function withTime(reading: SpokenReading, answer: string | undefined, ask
 /** The key of place `n` in the list: c1, c2 … for chats, t1, t2 … for tasks, each by its place in the whole list. */
 const keyOf = (place: SpokenPlace, n: number): string => `${place.kind === 'chat' ? 'c' : 't'}${n + 1}`;
 
+/** Only for words cut out of running talk. Without it a whole order with the television behind it was read as unfinished, 11 of 36 times (spoken-amid-eval.ts). */
+const AMID = 'Somebody is still speaking, the person or a television behind them, so the words were cut off in the middle: that the last sentence breaks off says nothing about the ones before it. When an order to call or to join somebody or something from the list stands in them as a whole sentence of its own, that is want, whatever other talk comes after it. It is not when what comes after belongs to it ("Call Thomas … back tomorrow", "… and send him the offer"), changes it or takes it back, or when the call is only told, planned or wished for. Nor is it when the very last words only begin to do that, be it with a single word like "No", "Oh", "Wait" or "But" in any language: then it is unfinished.';
+
 /** What the model reads for one question. */
 export function readingInput(ask: ReadingAsk): string {
   const list = (kind: SpokenPlace['kind']) => ask.places.flatMap((place, n) => (place.kind === kind ? [`${keyOf(place, n)}: ${JSON.stringify(place.label.replace(/\s+/g, ' '))}`] : [])).join('\n') || '(none)';
@@ -231,7 +236,7 @@ export function readingInput(ask: ReadingAsk): string {
     `Chats, agents and rooms:\n${list('chat')}`,
     `Open tasks:\n${list('task')}`,
     ...(ask.question ? [`The phone just asked: ${JSON.stringify(ask.question.text)}\n${answering(ask.question.wish)}`] : []),
-    ask.final ? 'The person has stopped speaking: do not answer unfinished.' : 'The person may still be speaking.',
+    ask.final ? 'The person has stopped speaking: do not answer unfinished.' : ask.amid ? AMID : 'The person may still be speaking.',
     `The person said: ${JSON.stringify(ask.words)}`,
   ].join('\n\n');
 }

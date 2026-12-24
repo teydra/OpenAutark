@@ -105,7 +105,7 @@ const modelBy = (by, look) => async (ask) => {
   try {
     const { reading, wrote, refused, waited, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
-      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, risk: reading.risk, meant: reading.meant, called: reading.called, done: reading.done, locked: ask.locked, doubt: ask.doubt, ms, refused, waited, final: ask.final, look }
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, risk: reading.risk, meant: reading.meant, called: reading.called, done: reading.done, locked: ask.locked, doubt: ask.doubt, amid: ask.amid, ms, refused, waited, final: ask.final, look }
       : { want: null, wrote, ms, refused, waited, look }));
     return reading ?? undefined;
   } catch { return undefined; } // the RIG line says why
