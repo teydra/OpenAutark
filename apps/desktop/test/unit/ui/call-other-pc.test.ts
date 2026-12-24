@@ -53,6 +53,7 @@ function deps(done: string[], starts: Array<Error | undefined> = [], engine: 'li
     realtime: async (conversationId, _onEnd, _output, callId, there) => { await call('calls.realtimeOpen', { conversationId, callId, ...(there ? { there } : {}) }); done.push(`realtime ${callId}`); },
     realtimeOn: () => engine !== 'free',
     voice: async (_conversationId, callId) => { done.push(`voice ${callId}`); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: () => undefined,
     error: () => undefined,
     move: (pc, waitMs) => atRingingPc(pc, waitMs ?? 200),

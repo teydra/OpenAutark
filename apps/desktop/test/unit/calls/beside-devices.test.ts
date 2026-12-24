@@ -45,7 +45,7 @@ function stage(t: { after: (fn: () => void) => void }) {
   const row = () => f.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message))!;
   const record = () => callRecord(row())!;
 
-  const page = async (scope: typeof OWNER | typeof PHONE, way: Way = 'none') => {
+  const page = async (scope: typeof OWNER | typeof PHONE, way: Way = 'none', noMic = false) => {
     const client = new TestClient(f.server, scope);
     const heard: string[] = [], read: string[] = [], told: string[] = [], missed: string[] = [];
     const call = async (method: string, params?: unknown): Promise<unknown> => {
@@ -67,6 +67,7 @@ function stage(t: { after: (fn: () => void) => void }) {
       live: ((id, onEnd, output, callId, there) => startLive(id, onEnd, output, callId, { call } as unknown as MediaLegDeps, there)) as TalkDeps['live'],
       realtime: ((id: string, _onEnd: unknown, _output: unknown, callId?: string) => call('calls.realtimeOpen', { conversationId: id, ...(callId ? { callId } : {}) })) as unknown as TalkDeps['realtime'],
       voice: (async (id, callId) => { try { await talk.start(id, callId); return true; } catch (error) { told.push((error as Error).message); return false; } }) as TalkDeps['voice'],
+      microphone: async () => { if (noMic) throw new Error('No microphone here.'); return { close: () => undefined }; },
       error: (error: unknown) => { told.push((error as Error).message); },
     } as unknown as TalkDeps;
     t.after(() => { talk.stopAll(); client.detach(); });
@@ -75,6 +76,8 @@ function stage(t: { after: (fn: () => void) => void }) {
       talks: () => talk.active,
       /** Its start failed and nobody hung up: the page tells the PC so (lost-pc.ts leaveCall). */
       drop: async () => { await call('calls.end', { callId: record().id, dropped: true }); await settle(); },
+      /** The person hangs up on it. */
+      hangUp: async () => { await call('calls.end', { callId: record().id }); await settle(); },
       /** Call, without the id of a call. */
       tap: async () => { await startCall(chat.id, undefined, deps); await settle(); },
       /** Accept of a ring that another device answered in the same moment. */
@@ -177,6 +180,13 @@ test('7.1.16: in another person\'s call, Join on the tablet brings the person\'s
   assert.deepEqual([...s.tablet.told, ...s.phone.told], [], 'nothing to say about it');
 });
 
+test('7.1.16: Join on a tablet whose microphone does not open: the phone keeps the person\'s sound and talks on, and the tablet does not come in', async (t) => {
+  const s = await inTheirCall(t);
+  const legs = s.legs(), mute = await s.page(TABLET, 'none', true);
+  await assert.rejects(mute.join(s.record().id), /No microphone here/);
+  assert.deepEqual([mute.talks(), s.phone.talks(), s.theirs.talks(), s.sound(), s.legs()], [false, true, true, 'device:dev_phone', legs]);
+});
+
 test('7.1.16: Call on the tablet that does not know the call: it comes there, and only the tablet listens for this person', async (t) => {
   const s = await inTheirCall(t);
   await s.tablet.tap();
@@ -207,6 +217,26 @@ test('7.1.16: the phone with the person\'s sound drops out: the quiet tablet has
   assert.deepEqual([s.tablet.talks(), s.tablet.told], [true, []]);
   await s.touch();
   assert.deepEqual([s.tablet.talks(), s.theirs.talks()], [true, true], 'the next word of the call does not make it quiet');
+});
+
+test('7.1.16: the person hangs up on the phone with their sound: the quiet tablet is out too and stays silent, the other person talks on, and Call on the tablet comes in again', async (t) => {
+  const s = await inTheirCall(t);
+  await s.tablet.join(s.record().id);
+  await s.phone.join(s.record().id);
+  await s.phone.hangUp();
+  assert.deepEqual([s.legs(), s.tablet.talks(), s.theirs.talks()], [['device:pc'], false, true]);
+  await s.touch();
+  assert.deepEqual([s.legs(), s.tablet.talks()], [['device:pc'], false], 'and so it stays');
+  await s.tablet.tap();
+  assert.deepEqual([s.legs(), s.sound(), s.tablet.talks(), s.theirs.talks()], [['device:pc', 'device:dev_tablet'], 'device:dev_tablet', true, true]);
+});
+
+test('7.1.16: the person hangs up on the quiet tablet: only the tablet leaves, the phone talks on', async (t) => {
+  const s = await inTheirCall(t);
+  await s.tablet.join(s.record().id);
+  await s.phone.join(s.record().id);
+  await s.tablet.hangUp();
+  assert.deepEqual([s.legs(), s.sound(), s.phone.talks(), s.theirs.talks()], [['device:pc', 'device:dev_phone'], 'device:dev_phone', true, true]);
 });
 
 test('7.1.16: both devices of the person drop out, one after the other: nobody has their sound then, the other person talks on, and Call brings a device back with it', async (t) => {

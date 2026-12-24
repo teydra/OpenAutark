@@ -4,7 +4,7 @@
 // shown), so two devices in one room never echo. A hang-up on the sound device ends the quiet legs too; a lost connection
 // hands the call on. Anyone else joins beside with their own sound. Answer is for a ringing call. The person is the proven
 // one (CallDevice.personId, from the authenticated connection), never a name or a device label.
-// Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
+// Owns: that rule, the quiet holder's leg and the holder's person on a row; who leaves with a hang-up: quiet-out.ts. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { callHolder, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
@@ -81,9 +81,4 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
 export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId' | 'signs'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
   return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}), quiet: true };
-}
-
-/** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */
-export function quietLegs<T extends { device: Pick<CallDevice, 'personId'> }>(holder: Pick<CallDevice, 'personId'>, joined: readonly T[]): T[] {
-  return holder.personId ? joined.filter((member) => member.device.personId === holder.personId) : [];
 }

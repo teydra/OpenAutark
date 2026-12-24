@@ -22,7 +22,7 @@ import { callHolder, callMember, callRecord, callState, type CallDevice, type Ca
 import { audioEpoch } from '../../shared/model/call-audio.ts';
 import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
-import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
+import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, writeNoted, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -350,7 +350,7 @@ export class CallLog {
     const held = this.calls.get(noted.callId), call = held?.conversationId === message.conversationId ? held : undefined;
     if (call ? !call.notes?.hear(this.s, this.record(call.conversationId, call.id), noted, message, again) : again) return void (call && this.write(call.rowId, (record) => overtook(this.s, call.conversationId, record, noted))); // a call held elsewhere remembers no notes: only a new line moves it
     const phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp;
-    if (call) this.write(call.rowId, (record) => call.notes!.row(this.s, call.conversationId, record, noted, message));
+    if (call) writeNoted(this.leave, call, noted, message);
     if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay, noted.device.next);
     else if (phone !== undefined && !noted.left && !noted.recording) this.gone.drop(noted.callId, phone); // a recording's word is no join
     if (!call || this.calls.get(noted.callId) !== call) return;

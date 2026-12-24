@@ -26,6 +26,7 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
     realtime: async (_conversationId, _onEnd, _output, callId) => { done.push(`realtime ${callId}`); },
     realtimeOn: () => true,
     voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: (_conversationId, miss, callId) => { done.push(`miss ${miss.why} ${callId}`); },
     error: () => undefined,
     move: async () => true,
@@ -95,6 +96,30 @@ test('a join the runtime refuses starts nothing', async () => {
   const { done, all } = deps({ call: (async () => { throw new Error('The call already ended.'); }) as TalkDeps['call'] });
   await assert.rejects(joinCall('ch_a', 'call_x', all), /already ended/);
   assert.deepEqual(done, ['output']);
+});
+
+/** A microphone that says when it opens and closes. */
+const probe = (done: string[]): TalkDeps['microphone'] => async () => { done.push('microphone'); return { close: () => { done.push('closed'); } }; };
+
+test('7.1.16: a Join opens the microphone before it asks for the sound, and closes it before the voice opens its own', async () => {
+  const own = deps({}, { voice: CODEX_LIVE });
+  await joinCall('ch_a', 'call_x', { ...own.all, microphone: probe(own.done) });
+  assert.deepEqual(own.done, ['output', 'microphone', 'calls.start', 'closed', 'live call_x']);
+  const beside = deps({}, { joined: true });
+  await joinCall('ch_a', 'call_x', { ...beside.all, microphone: probe(beside.done) });
+  assert.deepEqual(beside.done, ['output', 'microphone', 'calls.start', 'closed', 'voice']);
+});
+
+test('7.1.16: a Join on a device whose microphone does not open asks for nothing and says why', async () => {
+  const { done, all } = deps({ discard: () => { done.push('no output'); }, microphone: async () => { throw new Error('No microphone here.'); } });
+  await assert.rejects(joinCall('ch_a', 'call_x', all), /No microphone here/);
+  assert.deepEqual(done, ['output', 'no output']);
+});
+
+test('7.1.16: a refused Join leaves no microphone open', async () => {
+  const { done, all } = deps({ call: (async () => { throw new Error('The call already ended.'); }) as TalkDeps['call'] });
+  await assert.rejects(joinCall('ch_a', 'call_x', { ...all, microphone: probe(done) }), /already ended/);
+  assert.deepEqual(done, ['output', 'microphone', 'closed']);
 });
 
 test('join: a device that cannot talk leaves again – never one that holds the call', async () => {

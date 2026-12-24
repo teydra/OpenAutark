@@ -4,15 +4,20 @@
 // Owns: those leaves. Never: whether a leave ends the call (leave-rule.ts), the end itself or which calls are open (call-log.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callHolder, callRecord, callState, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { soundLeg } from '../../shared/model/call-audio.ts';
+import { callHolder, callMember, callRecord, callState, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { heldBy, quietLegs } from './call-attach.ts';
-import { release, type Gone, type Guest, type OpenCall, type OverStays } from './call-members.ts';
+import { heldBy } from './call-attach.ts';
+import { release, type Gone, type Guest, type Member, type OpenCall, type OverStays } from './call-members.ts';
 import { otherPerson, takesPart } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
+import type { Noted } from './heard-notes.ts';
+import { leaveChat } from './leave-rule.ts';
 import { keepOpenRow } from './open-rows.ts';
 import { dropElsewhere } from './phone-legs.ts';
+import { quietWith, withoutQuiet } from './quiet-out.ts';
 import { left, leftovers, legStay, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
@@ -30,10 +35,11 @@ export interface LeaveWays {
   stay(callId: string, deviceKey: string): string | undefined;
 }
 
-/** A device beside the holder leaves, alone. A device not in the call: forbidden. */
+/** A device beside the holder leaves: alone, or with its person's quiet ones (hushOut). A device not in the call: forbidden. */
 export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, dropped: boolean): void {
   const out = call.joined.find((member) => member.device.key === deviceKey);
   if (!out) throw new WorkforceError('forbidden', 'This call belongs to another device.');
+  if (!dropped && !leaveChat(ways.s, call.conversationId).room) hushOut(ways, call, ways.who(deviceKey));
   out.off();
   call.joined = call.joined.filter((member) => member !== out);
   if (!dropped) ways.out(call.id, out.device);
@@ -70,20 +76,37 @@ export function dropLeg(ways: LeaveWays, { callId, chat, key, mine, asked, heard
   if (!told && !mine && !asked) drop();
 }
 
-/** The device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead), but not that same device once it is in again by another stay. */
-export function hushOut(ways: LeaveWays, call: OpenCall): void {
-  const legs = quietLegs(call.holder.device, call.joined);
-  call.joined = call.joined.filter((member) => !legs.includes(member));
-  for (const leg of legs) { leg.off(); ways.out(call.id, leg.device); ways.left(call.conversationId, call.id, joinOf(ways.s, leg.device)); }
-  ways.write(call.rowId, (record) => withoutDevices(record, quietLegs(call.holder.device, (record.joined ?? []).filter((leg) => leg.participant !== `device:${call.holder.device.key}` || sameStay(call.holder.device.stay, legStay(record, leg))).map((leg) => ({ device: leg }))).map((leg) => callHolder(leg.device)))); // theirs on other PCs of theirs
+/** Legs of this PC beside the holder let go, for good. */
+function letGo(ways: LeaveWays, call: OpenCall, who: readonly string[]): Member[] {
+  const out = call.joined.filter((member) => who.includes(ways.who(member.device.key)));
+  call.joined = call.joined.filter((member) => !out.includes(member));
+  for (const { off, device } of out) { off(); ways.out(call.id, device); }
+  return out;
+}
+
+/** The device `who` of this PC hung up in a chat: with its person's sound on it, their quiet legs leave first, here and on other PCs of theirs (quiet-out.ts) – so the sound goes to none of them. */
+export function hushOut(ways: LeaveWays, call: OpenCall, who = ways.who(call.holder.device.key)): void {
+  const row = ways.record(call.conversationId, call.id);
+  for (const { device } of row ? letGo(ways, call, quietWith(row, who).map(callHolder)) : []) ways.left(call.conversationId, call.id, joinOf(ways.s, device));
+  ways.write(call.rowId, (record) => withoutQuiet(record, record, who));
+}
+
+/** A note that counted goes into the row; the quiet legs of this PC that leave with it (heard-notes.ts row) let go here. */
+export function writeNoted(ways: LeaveWays, call: OpenCall, noted: Noted, message: Message): void {
+  const before = noted.left && noted.hungUp ? ways.record(call.conversationId, call.id) : undefined;
+  ways.write(call.rowId, (record) => call.notes!.row(ways.s, call.conversationId, record, noted, message));
+  const now = before && ways.record(call.conversationId, call.id);
+  if (now) letGo(ways, call, (before.joined ?? []).filter((leg) => callHolder(leg) !== callHolder(noted.device) && !samePhone(leg, noted.device)).map(callHolder).filter((who) => !callMember(now, who)));
 }
 
 /** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. The next holder's own stay goes along: its PC reads there whether it is still in (handedLate). */
 export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean {
   const { s } = ways, was = ways.who(call.holder.device.key);
-  const at = call.joined.findIndex((member) => !isNobodysKey(member.device.key));
-  const next = at < 0 ? undefined : call.joined.splice(at, 1)[0];
+  const first = call.joined.find((member) => !isNobodysKey(member.device.key)), row = first && ways.record(call.conversationId, call.id);
+  const loud = row && first.device.personId ? soundLeg(row, first.device.personId) : undefined; // a quiet leg never holds the call while its person talks on another one here
+  const next = call.joined.find((member) => ways.who(member.device.key) === loud) ?? first;
   if (next) {
+    call.joined = call.joined.filter((member) => member !== next);
     call.holder.off();
     call.holder = next;
     ways.write(call.rowId, (record) => stayed(heldBy({ ...withoutDevices(left(record, stay, was), [ways.who(next.device.key)]), participant: `device:${next.device.key}`, name: next.device.name, signs: next.device.signs && ways.who(next.device.key) }, next.device), ways.who(next.device.key), next.device.stay));

@@ -80,6 +80,7 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
     realtime: async () => { throw new Error('no realtime model'); },
     realtimeOn: () => false,
     voice: async (_chat, callId) => { voices.push(callId ?? ''); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: () => undefined,
     error: () => undefined,
     move: async () => true,
