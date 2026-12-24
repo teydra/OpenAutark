@@ -1,8 +1,10 @@
 // The requests of a Codex turn as Codex really sends them: started with CODEX_ROLLOUT_TRACE_ROOT, the app-server records every
 // loaded thread in a folder of its own, each model request included (CEO 23.12.2026: the context view shows the whole real
 // context, also of a GPT agent; read from codex-rs/rollout-trace at 0.180.0, format 3). A body that repeats stands there
-// once: a request names its parts, and the parts of those. Over a WebSocket Codex posts only what is new
-// (previous_response_id); the whole input is then the prompt it prepared.
+// once: a request names its parts, and the parts of those. Over a WebSocket Codex posts only what is new and names the answer
+// it goes on from (previous_response_id), also from one turn to the next; the whole input is then what the provider has: the
+// last input posted whole, and after it each answer and each new part. Not the prompt Codex prepared, which stands beside each
+// request: Codex still changes its items before it posts them (seen 24.12.2026: it leaves out an image's detail).
 // Owns: the recording folder of one app-server process, a turn's requests from it, and that nothing of it stays – a thread's
 // folder goes when the thread leaves the process, everything when the process ends, a crash's rest at the next start
 // (claude/bodies.ts clearBodies). Never: hands a request on that isn't whole, or lets a recording it cannot read end a turn –
@@ -45,8 +47,6 @@ const UNPACK_BYTES = 1 << 20;
 const INPUT_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'hookPrompt']);
 /** What only the connection and the account need, not the model. */
 const WIRE_KEYS: ReadonlySet<string> = new Set(['type', 'previous_response_id', 'client_metadata', 'generate']);
-/** What Codex keeps for itself on the items of a prompt it prepared; it posts them without. */
-const NOT_POSTED = 'internal_chat_message_metadata_passthrough';
 
 const GONE = { recursive: true, force: true, maxRetries: 5 } as const;
 
@@ -207,8 +207,10 @@ async function shardBodies(file: string, wanted: (id: string) => boolean, found:
 
 /** A stored body: its id, the file it is in, and the parts of it that stand on their own (its text is then the list of pieces around them). */
 interface Ref { id: string; shard: number; parts: Ref[] }
-/** One model request of the event log. */
-interface Sent { turn?: string; request: Ref; prompt?: Ref }
+/** One model request of the event log. `start`: its whole input, which Codex adds when the request goes on from one it doesn't record (the one that opens a connection ahead of a turn). */
+interface Sent { call: string; turn?: string; request: Ref; start?: Ref }
+/** The answer to a request, kept under the id that a later request goes on from. */
+interface Answer { call: string; body: Ref }
 
 /** One thread's recording as a turn reads it: the event log from where it stands now, and the bodies the last request needed. */
 export class ThreadRecording {
@@ -220,6 +222,13 @@ export class ThreadRecording {
   private bodies = new Map<string, string>();
   /** A request the event log names whose bodies could not be read yet: the next look tries it again. */
   private unread?: Sent;
+  /** The last request handed on, with its whole input: the next one goes on from there. */
+  private last?: { call: string; input: unknown[] };
+  /** What the event log named since then: the requests by their call, the answers by their id. */
+  private readonly calls = new Map<string, Sent>();
+  private readonly answers = new Map<string, Answer>();
+  /** They hold the log from its beginning, not only since this turn began. */
+  private fromStart = false;
 
   constructor(dir: string) {
     this.dir = dir;
@@ -228,57 +237,123 @@ export class ThreadRecording {
 
   /** The turn's newest request since the last read, as the model has it. */
   async newest(turnId: string): Promise<Record<string, unknown> | undefined> {
-    const sent = (await this.events()).findLast((event) => event.turn === undefined || event.turn === turnId) ?? this.unread;
+    const { sent: logged, end } = await this.log(this.at);
+    this.at = end;
+    const sent = logged.findLast((one) => one.turn === undefined || one.turn === turnId) ?? this.unread;
     this.unread = sent;
     if (!sent) return undefined;
-    const request = JSON.parse(await this.text(sent.request)) as unknown;
-    const prompt = isRecord(request) && request.previous_response_id !== undefined && sent.prompt ? JSON.parse(await this.text(sent.prompt)) as unknown : undefined;
+    await this.load([sent]);
+    const request = this.json(sent.request);
+    const goesOn = isRecord(request) && request.previous_response_id !== undefined;
+    const input = goesOn ? await this.inputOf(sent, request) : undefined;
     this.unread = undefined;
-    if (!isRecord(request)) return undefined;
+    if (!isRecord(request) || (goesOn && !input)) return undefined; // only the new part of it: not the context
     const body = Object.fromEntries(Object.entries(request).filter(([key]) => !WIRE_KEYS.has(key)));
-    if (request.previous_response_id === undefined) return body;
-    if (!isRecord(prompt) || !Array.isArray(prompt.input)) return undefined; // only the new part of it: not the context
-    return { ...body, input: prompt.input.map((item: unknown) => { if (isRecord(item)) delete item[NOT_POSTED]; return item; }) };
+    if (input) body.input = input;
+    if (Array.isArray(body.input)) this.keep(sent.call, body.input);
+    return body;
   }
 
-  /** The requests logged since the last read; a line still being written stays for the next. */
-  private async events(): Promise<Sent[]> {
+  /** The whole input of a request that names only the answer it goes on from; undefined when the recording doesn't hold all of it. */
+  private async inputOf(sent: Sent, request: Record<string, unknown>): Promise<unknown[] | undefined> {
+    for (;;) {
+      await this.load([sent, ...this.calls.values()], [...this.answers.values()]);
+      const input = this.join(sent, request);
+      if (input || this.fromStart) return input;
+      this.fromStart = true;
+      await this.log(0, this.at); // a turn's first request goes on from an earlier turn
+    }
+  }
+
+  /** Back from the request to the last input that is whole, through each answer and what was posted after it. */
+  private join(sent: Sent, request: Record<string, unknown>): unknown[] | undefined {
+    const parts: unknown[][] = [];
+    let one = sent, body: unknown = request;
+    while (parts.length <= 2 * this.answers.size) { // each answer once: a log that names itself ends too
+      if (!isRecord(body) || !Array.isArray(body.input)) return undefined;
+      const posted: unknown[] = body.input;
+      parts.unshift(posted);
+      if (body.previous_response_id === undefined) return parts.flat();
+      if (one.start) { // its end is what was posted now
+        const all = this.json(one.start);
+        return isRecord(all) && Array.isArray(all.input) ? [all.input.slice(0, all.input.length - posted.length), ...parts].flat() : undefined;
+      }
+      const answer = this.answers.get(String(body.previous_response_id));
+      const said = answer && this.json(answer.body);
+      if (!answer || !isRecord(said) || !Array.isArray(said.output_items)) return undefined;
+      parts.unshift(said.output_items);
+      if (answer.call === this.last?.call) return [this.last.input, ...parts].flat();
+      const before = this.calls.get(answer.call);
+      if (!before) return undefined;
+      one = before;
+      body = this.json(one.request);
+    }
+    return undefined;
+  }
+
+  /** The next request goes on from this one: of all before it only its input is still needed. */
+  private keep(call: string, input: unknown[]): void {
+    this.last = { call, input };
+    this.calls.clear();
+    for (const [id, answer] of this.answers) if (answer.call !== call) this.answers.delete(id);
+    this.fromStart = false;
+  }
+
+  /** Reads the event log up to its last whole line, or to `to`: its requests, `calls` and `answers` with them. A line still being written stays for the next look. */
+  private async log(from: number, to = Infinity): Promise<{ sent: Sent[]; end: number }> {
     const file = await fsp.open(path.join(this.dir, 'trace.jsonl'), 'r');
-    let text: string;
+    let text: string, end: number;
     try {
-      const { size } = await file.stat();
-      if (size <= this.at) return [];
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(size - this.at), 0, size - this.at, this.at);
-      const end = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
-      this.at += end;
-      text = buffer.toString('utf8', 0, end);
+      const size = Math.min(to, (await file.stat()).size);
+      if (size <= from) return { sent: [], end: from };
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(size - from), 0, size - from, from);
+      const length = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
+      end = from + length;
+      text = buffer.toString('utf8', 0, length);
     } finally { await file.close(); }
-    return text.split('\n').flatMap((line): Sent[] => {
-      if (!/"(inference_started|codex_turn_ended)"/.test(line)) return [];
-      const event: unknown = JSON.parse(line);
+    const sent: Sent[] = [];
+    for (const line of text.split('\n')) {
+      if (!/"(inference_started|inference_completed|codex_turn_ended)"/.test(line)) continue;
+      let event: unknown;
+      try { event = JSON.parse(line); } catch { continue; } // the rest of a line that was being written when the turn began
       const said = isRecord(event) && isRecord(event.payload) ? event.payload : {};
+      const call = str(said.inference_call_id) ?? '';
       if (said.type === 'codex_turn_ended') this.ended = str(said.codex_turn_id);
-      const request = refOf(said.request_payload);
-      return said.type === 'inference_started' && request ? [{ turn: str(said.codex_turn_id), request, prompt: refOf(said.prepared_prompt_payload) }] : [];
-    });
+      else if (said.type === 'inference_started') {
+        const request = refOf(said.request_payload);
+        if (!request) continue;
+        const one: Sent = { call, turn: str(said.codex_turn_id), request, start: refOf(said.warmup_context_payload) };
+        this.calls.set(call, one);
+        sent.push(one);
+      } else if (said.type === 'inference_completed') {
+        const id = str(said.response_id), body = refOf(said.response_payload);
+        if (id && call && body) this.answers.set(id, { call, body });
+      }
+    }
+    return { sent, end };
   }
 
-  /** A body's whole text: its own, or the pieces of it with its parts between them. */
-  private async text(ref: Ref): Promise<string> {
+  /** Unpacks what these need, each body file once for all of them, and lets go of every other body. */
+  private async load(sent: Sent[], answers: Answer[] = []): Promise<void> {
     const needed = new Map<string, number>();
     const need = (one: Ref): void => { needed.set(one.id, one.shard); one.parts.forEach(need); };
-    need(ref);
+    for (const { request, start } of sent) { need(request); if (start) need(start); }
+    for (const { body } of answers) need(body);
     const bodies = new Map([...this.bodies].filter(([id]) => needed.has(id)));
     const shards = new Set([...needed].filter(([id]) => !bodies.has(id)).map(([, shard]) => shard));
     for (const shard of shards) await shardBodies(path.join(this.dir, 'payloads', `${String(shard).padStart(6, '0')}.zst`), (id) => needed.has(id), bodies);
-    if (ref.parts.length) this.bodies = bodies;
-    const join = (one: Ref): string => {
-      const own = bodies.get(one.id);
+    this.bodies = bodies;
+  }
+
+  /** A loaded body: its own text, or the pieces of it with its parts between them. */
+  private json(ref: Ref): unknown {
+    const text = (one: Ref): string => {
+      const own = this.bodies.get(one.id);
       if (own === undefined) throw new Error('a body is missing');
       if (!one.parts.length) return own;
       const pieces = JSON.parse(own) as string[];
-      return pieces.map((piece, i) => piece + (i < one.parts.length ? join(one.parts[i]) : '')).join('');
+      return pieces.map((piece, i) => piece + (i < one.parts.length ? text(one.parts[i]) : '')).join('');
     };
-    return join(ref);
+    return JSON.parse(text(ref));
   }
 }
