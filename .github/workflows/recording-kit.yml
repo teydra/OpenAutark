@@ -10,7 +10,7 @@ concurrency:
   group: recording-kit-${{ github.ref }}
   cancel-in-progress: true
 env:
-  APP: 82a9b40c9bb910d36bee460b0abec915c89b6fa4 # the commit under test, pushed to GitHub: the one value to change
+  APP: 2e084941b2c5a2d5e96056cfb6510b4faaaa30ce # the commit under test, pushed to GitHub: the one value to change
   AUTARK_NO_COUNT: '1'
 defaults:
   run:

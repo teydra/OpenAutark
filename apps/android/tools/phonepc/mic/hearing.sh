@@ -69,14 +69,13 @@ start)
     "$adb" logcat -d -s MICPROBE:I | grep "RESULT $1 "
   }
   trial warm || true # the page's first start
-  hears() { # one whole trial: the speech is heard, and silence is silent
+  hears() { # number: one whole trial: the speech is heard, and silence is silent. The log stays: card.mjs reads in it that the card is held
     local feed spoken quiet
-    "$adb" logcat -c
     setsid bash -c 'while :; do paplay --device=mic "$0"; done' "$RUNNER_TEMP/speech.wav" & feed=$!
-    sleep 1; spoken="$(trial spoken || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial quiet || true)"
+    sleep 1; spoken="$(trial "spoken$1" || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial "quiet$1" || true)"
     printf '%s\n' "$spoken" "$quiet"
     rm -rf "$RUNNER_TEMP/trial"; mkdir -p "$RUNNER_TEMP/trial"
-    for one in spoken quiet; do "$adb" pull "$files/$one-6.pcm" "$RUNNER_TEMP/trial/" >/dev/null || return 1; done
+    for one in "spoken$1" "quiet$1"; do "$adb" pull "$files/$one-6.pcm" "$RUNNER_TEMP/trial/" >/dev/null || return 1; done
     "$RUNNER_TEMP/v/bin/python" -I "$here/words.py" "$RUNNER_TEMP/trial" || return 1
     [ "$(grep '^spoken' "$RUNNER_TEMP/trial/words.txt" | grep -oiE 'morning|voice|boat|harbou?r|seven|nine|board' | sort -fu | wc -l)" -ge 3 ] || return 1
     ! grep '^quiet' "$RUNNER_TEMP/trial/words.txt" | grep -qiE 'morning|voice|boat|harbou?r|board' || return 1
@@ -84,7 +83,7 @@ start)
   }
   for go in 1 2 3 4 5 6 none; do # a card that dies in the middle spoils a trial, so a spoiled one is done again
     [ "$go" != none ] || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; cat "$RUNNER_TEMP/bridge.log"; exit 1; }
-    if hears; then echo "THE MICROPHONE HEARS, trial $go"; break; fi
+    if hears "$go"; then echo "THE MICROPHONE HEARS, trial $go"; break; fi
     echo "trial $go was spoiled"; "$adb" logcat -d -s MICPROBE:I | grep -E 'LOST|HOLDS' | tail -5 || true
   done
   "$adb" shell 'input keyevent HOME'
