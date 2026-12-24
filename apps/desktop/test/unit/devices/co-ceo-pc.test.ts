@@ -904,9 +904,11 @@ test('a phone that moved is awaited also when nobody else is in: a call whose ho
   for (const lost of [false, true]) {
     const { c } = threeIn();
     const phone = (pc: string, stay?: string, next?: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), ...(stay ? { stay } : {}), ...(next ? { next } : {}) });
+    c.note('max_pc');
+    c.log.end(c.id, 'pc'); // only an employee's PC is in, which takes no call over: the call stays here, its holder is out
     await c.take('lena_two', c.line(phone('lena_two', 'stay_1'), {}, '2.5.1'));
-    c.log.end(c.id, 'pc');
-    assert.deepEqual([c.now().holderOut, c.now().endedAt], [true, undefined]);
+    c.note('max_pc', { left: true, hungUp: true });
+    assert.deepEqual([c.now().holderOut, c.legs(), c.now().endedAt], [true, ['lena_two/device:dev_phone'], undefined], 'her phone alone is in');
     const joined = c.line(phone('lena_pc', 'stay_2')), dropped = c.line(phone('lena_pc'), { left: true, hungUp: false });
     const cleared = c.line(phone('lena_two', 'stay_1', 'stay_2'), { left: true, hungUp: false }, '2.5.2');
     if (lost) { await c.take('lena_pc', joined); await c.take('lena_pc', dropped); }
