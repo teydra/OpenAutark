@@ -6,6 +6,7 @@
 import Accessibility
 import AuthenticationServices
 import UIKit
+import AutarkCore
 
 enum QuickOpener {
     static let behind = "Autark is not in front on this iPhone, and iOS lets an app open something only while it is. The person opens Autark, then this works."

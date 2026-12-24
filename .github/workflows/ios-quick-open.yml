@@ -76,6 +76,7 @@ jobs:
           ' >> "$GITHUB_OUTPUT"
 
       - name: Build the app and the test
+        id: build
         run: |
           set -o pipefail
           xcodebuild build-for-testing \
@@ -90,7 +91,7 @@ jobs:
         run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd"
 
       - name: Open them on iOS 18
-        if: ${{ !cancelled() && steps.sim.outputs.eighteen != '' && steps.sim.outputs.eighteen != steps.sim.outputs.newest }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.sim.outputs.eighteen != '' && steps.sim.outputs.eighteen != steps.sim.outputs.newest }}
         env:
           UDID: ${{ steps.sim.outputs.eighteen }}
         run: bash Tools/quick-open-sim.sh "$UDID" "$RUNNER_TEMP/dd"
