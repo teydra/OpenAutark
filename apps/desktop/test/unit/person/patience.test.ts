@@ -106,19 +106,22 @@ test('what a stolen device owes is not the matter of the others', () => {
   assert.ok(patience.left('new 40', false) > FIRST_MS, 'but one that sent a wrong one waits until the account has something again');
 });
 
-test('a device that cannot be kept in the record waits longer each time, and the first list that is kept ends it', () => {
+test('a list this device cannot keep is not the other one\'s fault: it waits the short time, however often that happens', () => {
   const { clock, patience, list } = rig();
   const waits: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    assert.equal(list('honest', 0, 'failed'), false);
+  for (let i = 0; i < 6; i++) {
+    assert.equal(list('honest', 0, 'failed'), false, 'the line ends: the next one begins with the whole list');
     waits.push(patience.left('honest', false) / MINUTE);
     clock.at += patience.left('honest', false);
   }
-  assert.deepEqual(waits, [1, 2, 4]);
+  assert.deepEqual(waits, [1, 1, 1, 1, 1, 1]);
   assert.equal(list('honest', 0, 'fine'), true);
-  clock.at += CALM * BACK_MS;
-  assert.equal(list('honest', 0, 'failed'), false);
-  assert.equal(patience.left('honest', false), FIRST_MS);
+  // Nor does it end the longer wait of one that sent wrong signatures.
+  for (let i = 0; i < 3; i++) { list('stolen', WRONG, 'stopped'); clock.at += patience.left('stolen', false); }
+  assert.equal(list('stolen', 0, 'failed'), false);
+  clock.at += patience.left('stolen', false);
+  list('stolen', WRONG, 'stopped');
+  assert.ok(patience.left('stolen', false) >= 8 * MINUTE);
 });
 
 test('a removal lifts the wait, and a device that is out always waits the short time', () => {

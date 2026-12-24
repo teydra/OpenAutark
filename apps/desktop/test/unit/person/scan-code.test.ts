@@ -53,7 +53,7 @@ test('the field for a company\'s code and installed apps do not take it for one'
   for (let i = 0; i < 200; i++) {
     const value = crypto.getRandomValues(new Uint8Array(16));
     const text = scanText({ ...code, value });
-    assert.equal(readCode(text).digits, undefined);
+    assert.deepEqual(readCode(i % 2 ? text : ` ${text}\n`), { problem: 'This code belongs to a My ID.' });
     assert.notEqual(codeDigits(text).length, 9);
     assert.equal(typedCode(text), text);
     // As installed phones read it: a pair link they know, or nine digits after the last "#" once spaces and dashes are gone.

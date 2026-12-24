@@ -40,7 +40,7 @@ async function heard(long: string, { name, guards, knows = ['B', 'C'], events, u
   return withChance({ bytes: () => drawnBytes(drawn++), port: OWN_PORT, socket: (made) => sockets.push(made), dialled: (url) => urls.push(url) }, async () => {
     const fps = knows.map((one) => ({ one, fp: fpOf(known(one)) }));
     const near = new Near({ clock: time as never, timers: time.timers, may: () => Promise.resolve(true), targets: () => [EVERYBODY] }, {
-      long: Promise.resolve(long), self: fpOf(known('A')), known: () => fps.map(({ fp }) => fp), incoming: () => undefined,
+      long: Promise.resolve(long), self: fpOf(known('A')), known: () => fps.map(({ fp }) => fp), incoming: () => Promise.resolve(false),
       found: () => {
         for (const { one, fp } of fps) {
           urls.length = 0;
@@ -89,8 +89,8 @@ export async function near(): Promise<object[]> {
     { name: 'it asks at once and once more after a second, with the same value', events: [start], until: 10_000 },
     { name: 'it asks anew with another value when it wakes', events: [start, { after: 60_000, refresh: true }], until: 70_000 },
     { name: 'it wakes before the second question has gone out: that one does not go out any more', events: [start, { after: 400, refresh: true }], until: 5_000 },
-    one('a question of a device it keeps in touch with: the answer goes back where it came from', right, {}, 'locked-out'),
-    one('the question came from a port of its own', right, { from: { address: '192.168.1.21', port: 61_000 } }),
+    one('a question of a device it keeps in touch with: the answer goes back where it came from', right),
+    one('the question came from a port of its own', right, { from: { address: '192.168.1.21', port: 61_000 } }, 'locked-out'),
     one('the answer to its own question', word(long, 'B', { t: 'a', n: NONCES[0] })),
     one('an answer to a question it never asked', word(long, 'B', { t: 'a' }), {}, 'stranger'),
     { name: 'an answer to the question before the last one, then one to the last', events: [start, { after: 5_000, refresh: true }, { after: 100, gets: word(long, 'B', { t: 'a', n: NONCES[0] }), from }, { after: 100, gets: word(long, 'B', { t: 'a', n: NONCES[1] }), from }] },

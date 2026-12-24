@@ -12,6 +12,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { WebSocket } from 'ws';
+import { fromUtf8 } from '../../../shared/bytes.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { wrapWs, type SocketLike } from '../../devices/channel.ts';
 import { lanSource } from '../../devices/discovery.ts';
@@ -79,7 +80,7 @@ function carry(wire: SocketLike, other: (word: Record<string, unknown>) => boole
   const close = (): void => { if (gone) return; gone = true; wire.close(1000); };
   const talk = new Talk({ say: (c) => send({ t: 'say', c }), end: (code) => { send({ t: 'end', ...(code === undefined ? {} : { code }) }); close(); } });
   wire.onMessage((data, text) => {
-    const word = text && data.length <= MAX_WORD ? json(data.toString('utf8')) : undefined;
+    const word = text && data.length <= MAX_WORD ? json(fromUtf8(data)) : undefined;
     if (word?.t === 'say' && typeof word.c === 'string') talk.came(word.c);
     else if (word?.t === 'end') { talk.ended(typeof word.code === 'string' ? word.code.slice(0, 20) : undefined); close(); }
     else if (!word || !other(word)) { talk.ended('unavailable'); close(); }

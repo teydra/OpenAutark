@@ -10,7 +10,8 @@ import { connectSecure, type SecureChannel, type SocketLike } from '../../../src
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { HEAVY, KNOCKS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
-import { BACK_MS, CALM, FIRST_MS, LONGEST_MS } from '../../../src/runtime/person/patience.ts';
+import { MAX_WAITING } from '../../../src/runtime/person/line.ts';
+import { BACK_MS, CALM, FIRST_MS, LONGEST_MS, OPENING } from '../../../src/runtime/person/patience.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { BEGIN, joins, pc, removes, type Pc } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
@@ -43,7 +44,7 @@ for (const name of ['digest', 'importKey', 'exportKey', 'generateKey', 'deriveBi
 }
 
 /** The network of a test: who can be dialled, by fingerprint. */
-interface Net { time: FakeTimers; at: Map<string, (wire: SocketLike) => void>; pass(ms: number): Promise<void>; settle(): Promise<void> }
+interface Net { time: FakeTimers; at: Map<string, (wire: SocketLike, from?: 'near' | 'meeting') => void>; pass(ms: number): Promise<void>; settle(): Promise<void> }
 
 function net(): Net {
   const time = fakeTimers(BEGIN);
@@ -75,7 +76,7 @@ function site(t: TestContext, { time, at }: Net, one: Pc): Site {
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
     changed: () => { seen.changed++; links.tell(); }, noted: () => undefined, others: () => undefined,
   });
-  at.set(fpOf(one.me), (wire) => void links.answer(wire));
+  at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));
   t.after(() => links.stop());
   return { pc: one, links, seen, fails, notes };
 }
@@ -158,12 +159,16 @@ test('a thousand changes and a thousand true messages at once: one list for all 
   b.links.stop();
   at.at.delete(fpOf(laptop.me));
   await at.pass(5 * MINUTE);
-  const line = (await mad.open(office))!;
-  for (let i = 0; i < 1_000; i++) line.channel.send(mad.says(list(laptop)));
-  await at.pass(10_000);
-  assert.ok(line.closed());
+  const { takes } = a.seen;
+  // The line ends when too many wait, so it may open a few more until its account is empty. Then it has to wait.
+  for (let line = await mad.open(office); line; line = await mad.open(office)) {
+    for (let i = 0; i < (mad.lines === 1 ? 1_000 : 30); i++) line.channel.send(mad.says(list(laptop)));
+    await at.pass(10_000);
+    assert.ok(line.closed());
+  }
+  assert.ok(mad.lines >= 1 && mad.lines <= CALM / (OPENING + MAX_WAITING) + 2, `${mad.lines} lines`);
+  assert.ok(a.seen.takes - takes < CALM, `${a.seen.takes - takes} lists`);
   assert.equal(office.speaker.trusts(laptop.me), true, 'still one of the person\'s devices');
-  assert.equal(await mad.open(office), undefined, 'not at once');
   const again = site(t, at, laptop);
   again.links.reach();
   await at.pass(3 * MINUTE);
@@ -227,6 +232,28 @@ test('opening lines without end: only so many handshakes, no list read for them,
   b.links.reach();
   for (const end = at.time.at + 5 * MINUTE; at.time.at < end; await at.pass(5_000)) for (let i = 0; i < 150; i++) { const [, other] = socketPair(); at.at.get(fpOf(office.me))!(other); }
   assert.ok(a.links.online(laptop.me));
+});
+
+test('whoever fills one way with lines that prove nothing does not close the other', async (t) => {
+  const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
+  const at = net();
+  const a = site(t, at, office);
+  const laptopAt = async (from: 'near' | 'meeting') => {
+    const [mine, other] = socketPair();
+    at.at.get(fpOf(office.me))!(other, from);
+    try { (await connectSecure(mine, { deviceId: 'my-id', publicKey: fromB64url(laptop.me), sign: (data: Uint8Array) => fromB64url(laptop.speaker.sign(data)) }, fpOf(office.me))).close(); return true; } catch { return false; }
+  };
+  const silent = (from: 'near' | 'meeting') => { let closed = false; const [mine, other] = socketPair(); mine.onClose(() => { closed = true; }); at.at.get(fpOf(office.me))!(other, from); return () => closed; };
+  for (const [full, free] of [['near', 'meeting'], ['meeting', 'near']] as const) {
+    const filled = Array.from({ length: KNOCKS }, () => silent(full));
+    const more = silent(full);
+    await at.settle();
+    assert.deepEqual([filled.some((closed) => closed()), more()], [false, true], `${full} is full`);
+    assert.equal(await laptopAt(full), false);
+    assert.equal(await laptopAt(free), true, `over ${free} it comes in`);
+    await at.pass(MINUTE);
+  }
+  assert.equal(a.seen.takes, 0);
 });
 
 test('new keys that a stolen device lets in are no new beginning', async (t) => {
@@ -321,19 +348,18 @@ test('a list that cannot be told or written down now: the others hear theirs, an
   await at.pass(5 * MINUTE);
   assert.ok(a.links.online(laptop.me) && has(laptop, first));
 
-  // The disk of the laptop is full for half an hour: it does not try without end, and then it has everything. Each of the two
-  // others gets a line after 1, 2, 4 and 8 minutes. In between they knock, once a minute at most and quicker for the first five
-  // times; the laptop answers each knock with one signature and looks at no list.
+  // The disk of the laptop is full for half an hour: each of the two others gets a line once a minute, no more and no less, and
+  // knocks a few times in between, which costs the laptop one signature each. With room on the disk it has everything soon.
   assert.equal(await joins(second, office), 'in');
   b.fails.take = true;
   a.links.tell();
   const { takes, signs } = b.seen;
   await at.pass(30 * MINUTE);
   assert.equal(has(laptop, second), false);
-  assert.ok(b.seen.takes - takes <= 2 * 6, `${b.seen.takes - takes} lists in half an hour`);
-  assert.ok(b.seen.signs - signs <= 2 * (30 + 5 * 6), `${b.seen.signs - signs} handshakes in half an hour`);
+  assert.ok(b.seen.takes - takes <= 2 * 31, `${b.seen.takes - takes} lists in half an hour`);
+  assert.ok(b.seen.signs - signs <= 2 * (30 + 5 * 30), `${b.seen.signs - signs} handshakes in half an hour`);
   b.fails.take = false;
-  await at.pass(65 * MINUTE);
+  await at.pass(3 * MINUTE);
   assert.ok(has(laptop, second) && b.links.online(office.me) && b.links.online(tablet.me));
 });
 

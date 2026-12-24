@@ -18,12 +18,13 @@
 //             `cards` and `agents` (who signed, by entry id), `heard` (a removed device that knows it, since when), `told` (when a
 //             device last got the list), `knows` (removals of mine, by entry id, and who has them). It has been in for a day.
 //             A step is one event at `at`: `tell` (the line opened or the list changed), `gets` (a message) or `line: "new"` (the
-//             line before is over, this is the next one). Out come `says` (its answers, in order), `open` (the line stays) and
+//             line before is over, this is the next one). A message gets its turn at once, but with `waits` it only lies there until
+//             the step `turn`, where all that lie there get theirs, one after the other. Out come `says` (its answers, in order), `open` (the line stays) and
 //             `changed` (what the screen shows is another one now); `then`: what it holds and has noted after the last step
 // - patience  what one device may cost another. `of` is only a word for a device here, no key of `keys`; `out`: it is out by the own
 //             list. `spend`: a message came. `messages` (1 when it is not there) and `useless` (signatures looked at for nothing,
-//             0 when not there) are its price; `how`: "fine" (a list without fault), "failed" (this device could not keep it) or
-//             "stopped" (too many wrong signatures in one). `times`: so many of them at the same moment. `may`: whether signatures
+//             0 when not there) are its price; `how`: "fine" (a list without fault), "failed" (this device could not write it down)
+//             or "stopped" (too many wrong signatures in one). `times`: so many of them at the same moment. `may`: whether signatures
 //             of that device are looked at now. Out come `open` (the line stays) and `wait`: how long there is no new line with
 //             it, in whole ms, rounded
 // - draws     the value by which two devices are drawn for a turn of ten minutes: SHA-256, in hex
@@ -33,8 +34,9 @@
 //             there is a turn
 // - dial      `me` holds `list` and wants a line with `other`; `smaller` is the one whose fingerprint comes first. Events: `start`;
 //             `way`: from now on a dial of mine "works", "fails" (no connection) or there is "none" (no address); `theirs`: a line
-//             comes in that ends with a proof for this key; `knocks`: so many sockets come in and say nothing; `breaks`: every
-//             line that stands breaks; `wake`: the device woke or has another network; `learns`: its list grew. Out comes what
+//             comes in that ends with a proof for this key; `knocks`: so many sockets come in and say nothing, before `theirs` of
+//             the same event; `over`: the way these come, "near" (the own network, also when it is not there) or "meeting" (the
+//             meeting server); `breaks`: every line that stands breaks; `wake`: the device woke or has another network; `learns`: its list grew. Out comes what
 //             `happens` until `until`: "dials", "opens" (line number, by whom), "ends", "refuses" (a socket is closed: `code`, or
 //             none). The other side answers a dial at once
 // - near      the device A listens on the own network, with `long` as the long form of the My ID and `port` for its own web socket

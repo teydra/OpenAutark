@@ -13,12 +13,13 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
 import { longOf, personNumberOf, type ScanCode } from '../../shared/person/index.ts';
 import type { Clock, Logger } from '../contracts.ts';
+import type { Host } from '../host.ts';
 import type { SocketLike } from '../devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import { entryId } from './line.ts';
-import type { Entered } from './join/desk.ts';
+import type { DeskState, Entered } from './join/desk.ts';
 import type { Target } from './join/run.ts';
 import { Joining, type NearFind } from './joining.ts';
 import { Links, type Way } from './links.ts';
@@ -27,6 +28,7 @@ import { PersonMeeting } from './meeting.ts';
 import type { Near, NearHear } from './near.ts';
 import { Notes, type Card } from './notes.ts';
 import { isPress, type Press } from './own-screen.ts';
+import { Said } from './said.ts';
 import type { PersonStore } from './store.ts';
 import type { Speaker } from './speaker.ts';
 import { fallsOf, viewOf } from './view.ts';
@@ -56,8 +58,8 @@ export interface MyIdDeps {
   near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
   /** Who has a number on the own network (join/near-ask.ts). */
   nearFind?: NearFind;
-  /** A new device asks here: whatever tells the person when no menu is open. */
-  ring?(): void;
+  /** Tells the person that a new device asks while no menu is open (notice.ts). */
+  host?: Pick<Host, 'notify' | 'unnotify'>;
   relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
 }
 
@@ -71,6 +73,8 @@ function onlyAPress(press: Press): void {
 const newer = () => new WorkforceError('conflict', 'A newer version of Autark wrote the list of your devices. Update Autark on this PC.');
 
 export class MyIdService {
+  /** What the person said here lately; an agent takes digits and a number from nowhere else. */
+  readonly said: Said;
   readonly #deps: MyIdDeps;
   readonly #notes: Notes;
   readonly #joining: Joining;
@@ -80,6 +84,8 @@ export class MyIdService {
   /** Who began that request, and who typed digits here last. */
   #joins: Press | undefined;
   #types: Press | undefined;
+  /** Counts connect, again and cancel: what still waits for its turn is overtaken by the next of them. */
+  #asked = 0;
   #sealed: 'sealed' | 'copied' | undefined;
   #sealedAt = 0;
   #busy = false;
@@ -95,9 +101,10 @@ export class MyIdService {
 
   constructor(deps: MyIdDeps) {
     this.#deps = deps;
+    this.said = new Said(deps.clock);
     this.#notes = new Notes(deps.store.notes);
     this.#joining = new Joining(deps, this.#notes, {
-      speaker: () => this.#forJoining(),
+      speaker: (resumes) => this.#forJoining(resumes),
       leave: () => this.#next(async () => { if (this.#look().is === 'in') await this.#leave(this.#joins!); }),
       came: () => {
         const speaker = this.#speaking?.speaker ?? this.#joiner!;
@@ -141,11 +148,15 @@ export class MyIdService {
     const look = this.#look();
     const kept = this.#notes.read();
     const number = look.root && kept.number === look.root ? await personNumberOf(await longOf(look.root)) : undefined;
-    const { asking, quiet, run } = this.#joining;
+    const elsewhere = this.#busy && !now;
+    const { quiet, run } = this.#joining;
+    // The other window's word that somebody asks there; past its time that window may be gone.
+    const there = kept.asking && kept.asking.until > this.#deps.clock.now() ? kept.asking : undefined;
+    const asking: DeskState | undefined = elsewhere ? there : this.#joining.asking;
     const { digits, ...joining } = run.state() ?? {};
     const view = viewOf({
       look, kept, number, card: card(), companies: companies(), alone: alone(),
-      silent: this.#sealed, opened: this.#opened, elsewhere: this.#busy && !now, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
+      silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
     return {
       ...view, ...(asking ? { asking: { count: asking.count, kind: asking.kind, until: asking.until, ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}) } } : {}),
@@ -199,13 +210,16 @@ export class MyIdService {
   // ---------------------------------------------------------------- joining
 
   /** This device asks to join the My ID typed or scanned. It comes back at once; the digits and the rest show in `get`. */
-  join(to: Target, { instead = false }: { instead?: boolean }, press: Press): Promise<void> {
-    return this.#next(async () => {
-      onlyAPress(press);
+  async join(to: Target, { instead = false }: { instead?: boolean }, press: Press): Promise<void> {
+    onlyAPress(press);
+    const mine = ++this.#asked;
+    await this.#next(async () => {
+      if (mine !== this.#asked) return;
       const { is, root } = this.#look();
       if (is === 'newer') throw newer();
       if (is === 'in' && !this.#sealed) {
         const own = root && await personNumberOf(await longOf(root));
+        if (mine !== this.#asked) return;
         if (own === ('number' in to ? to.number : to.code.number)) throw new WorkforceError('conflict', 'This device is in this My ID already.');
         if (!instead) throw new WorkforceError('conflict', 'This device already has a My ID.');
       }
@@ -215,16 +229,19 @@ export class MyIdService {
   }
 
   /** "New numbers", or once more for a list that never came. */
-  joinAgain(press: Press): Promise<void> {
-    return this.#next(async () => {
-      onlyAPress(press);
+  async joinAgain(press: Press): Promise<void> {
+    onlyAPress(press);
+    const mine = ++this.#asked;
+    await this.#next(async () => {
+      if (mine !== this.#asked) return;
       this.#joins = press;
       const { joining } = this.#look();
       if (joining?.by) await this.#joining.run.resume(joining); else await this.#joining.run.again();
     });
   }
 
-  joinCancel(press: Press): void { onlyAPress(press); this.#joining.run.cancel(); }
+  /** Also what has not begun yet, because it waits for its turn or for the key. */
+  joinCancel(press: Press): void { onlyAPress(press); this.#asked++; this.#joining.run.cancel(); }
 
   /** Two digits a new device shows, 0-9 (the field turns other scripts' digits into these). */
   async enter(digits: string, press: Press): Promise<Entered> {
@@ -241,11 +258,11 @@ export class MyIdService {
   openCode(): ScanCode | undefined { return this.#joining.number ? this.#joining.code() : undefined; }
   codeClosed(): void { this.#joining.codeClosed(); }
 
-  async #forJoining(): Promise<Speaker> {
+  async #forJoining(waits = false): Promise<Speaker> {
     if (this.#speaking) return this.#speaking.speaker;
     if (this.#joiner) return this.#joiner;
     const { is } = this.#look();
-    const speaker = await this.#lock({ anew: true, wait: this.#joins?.agent !== undefined });
+    const speaker = await this.#lock({ anew: true, waits, wait: this.#joins?.agent !== undefined });
     try { if (is === 'lost' || is === 'damaged') speaker.startOver(); } catch (error) { speaker.release(); throw error; }
     this.#sealed = undefined;
     return this.#joiner = speaker;
@@ -281,7 +298,8 @@ export class MyIdService {
     const leaving = is === 'left' && list?.find((entry) => entry.t === 'leave' && entry.by === me);
     const untold = leaving && Object.hasOwn(kept.knows, entryId(leaving));
     if (is !== 'in' && !untold && !joins && !(is === 'none' && this.#deps.alone())) return;
-    const speaker = await this.#deps.store.speak({ anew: joins && is !== 'in' }); // a silent key in a list stays silent
+    const goesOn = joins && is !== 'in'; // a silent key in a list stays silent, and one whose word went out is waited for
+    const speaker = await this.#deps.store.speak({ anew: goesOn, waits: goesOn });
     if (typeof speaker === 'string') {
       const before = `${this.#busy} ${this.#sealed} ${this.#opened}`;
       this.#opened = true;
@@ -300,11 +318,11 @@ export class MyIdService {
     if (joins && !this.#stopped) await this.#joining.run.resume(joining);
   }
 
-  async #lock({ anew = false, wait = false }): Promise<Speaker> {
+  async #lock({ anew = false, waits = false, wait = false }): Promise<Speaker> {
     const { store, clock } = this.#deps;
     const until = clock.now() + HAND_OVER_MS;
-    let speaker = await store.speak({ anew });
-    for (; speaker === 'busy' && wait && clock.now() < until; speaker = await store.speak({ anew })) {
+    let speaker = await store.speak({ anew, waits });
+    for (; speaker === 'busy' && wait && clock.now() < until; speaker = await store.speak({ anew, waits })) {
       try { fs.writeFileSync(this.#wanted, ''); } catch { /* the next round */ }
       await new Promise<void>((resolve) => { this.#deps.timers.set(resolve, WANTED_MS / 4); });
     }
@@ -322,7 +340,7 @@ export class MyIdService {
     this.#busy = false;
     this.#opened = true;
     this.#held = 0;
-    notes.change((kept) => { kept.company = this.#deps.company; });
+    notes.change((kept) => { kept.company = this.#deps.company; delete kept.asking; }); // left by a window that broke off
     const noted = () => this.#deps.changed();
     const ways: Way[] = [];
     const links = new Links({
@@ -330,16 +348,18 @@ export class MyIdService {
       changed: () => { links.tell(); meeting.refresh(); this.#joining.listed(); this.#gone(); noted(); }, // telling the others needs nothing that can fail
       others: () => meeting.refresh(),
     });
-    const incoming = (wire: SocketLike) => void links.answer(wire);
     const meeting = new PersonMeeting({
-      store, speaker, notes, clock, timers, log, ...relay, incoming, changed: noted,
+      store, speaker, notes, clock, timers, log, ...relay, incoming: (wire) => { void links.answer(wire, 'meeting'); }, changed: noted,
       ask: (knock) => { this.#joining.hear(knock); }, full: this.#joining.full,
       pins: () => links.pins(), presence: () => links.wake(),
       other: () => { this.#quiet({ keep: true }); this.#speak(speaker); },
     });
     const { me, root } = this.#look();
     if (me && root) this.#joining.open({ speaker, meeting, root, me });
-    const own = me && root ? near?.({ asks: this.#joining.asks, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(), incoming, found: () => links.wake() }) : undefined;
+    const own = me && root ? near?.({
+      asks: this.#joining.asks, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
+      incoming: (wire) => links.answer(wire, 'near'), found: () => links.wake(),
+    }) : undefined;
     this.#joining.near(own);
     if (own) ways.push(own.way);
     ways.push(meeting.way);

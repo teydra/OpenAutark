@@ -19,7 +19,6 @@ import { signedBy } from '../../../shared/person/keys.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { Talk } from '../../devices/rendezvous/talk.ts';
-import { entryId } from '../line.ts';
 import { cardOf, type Card } from '../notes.ts';
 import { verify } from '../own.ts';
 import type { Speaker } from '../speaker.ts';
@@ -31,7 +30,7 @@ import { MISSED, type Tries } from './tries.ts';
 import { againText, CODES, isKind, JOIN_MS, OPEN_MS, OTHERS_MS, VERSION, WAY } from './words.ts';
 
 export interface DeskState { count: number; kind: MyDeviceKind | 'both'; until: number; scanned?: true; full?: true; quiet?: true }
-export type Entered = { ok: true; key: string; entry: string; name?: string; kind: MyDeviceKind } | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' };
+export type Entered = { ok: true; key: string; name?: string; kind: MyDeviceKind } | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' };
 /** `address`: who sent it, on the own network; the server counts addresses itself and names none. */
 export interface Knocked { talk: Talk; e: string; c: string; address?: string }
 
@@ -47,7 +46,7 @@ export interface DeskDeps {
   /** What the code says beside its value; undefined: there is no number yet. */
   place(): Omit<ScanCode, 'value'> | undefined;
   /** `met`: a device that was let in while this one was off stands in the list now. */
-  events: { changed(): void; ring(): void; came(add: Add, card: Card | undefined, kind: MyDeviceKind): void; met(key: string): void };
+  events: { changed(): void; ring(kind: MyDeviceKind): void; came(add: Add, card: Card | undefined, kind: MyDeviceKind): void; met(key: string): void };
 }
 
 type Place = 'server' | 'near' | 'scan';
@@ -142,9 +141,10 @@ export class Desk {
     this.#forgetCode();
     const value = new Uint8Array(randomBytes(SCAN_BYTES));
     this.#code = { value };
-    this.#deps.tries.loud();
     this.#wrong = 0;
-    this.#deps.events.changed();
+    const { quiet } = this;
+    this.#deps.tries.loud();
+    if (quiet) this.#deps.events.changed(); // told only then: a screen that asks again at every change would ask for ever
     return { ...place, value: value.slice() };
   }
 
@@ -225,7 +225,7 @@ export class Desk {
       sealed.say({ t: 'here' });
     }
     this.#deps.events.changed();
-    if (rings && this.#held.includes(one)) this.#deps.events.ring();
+    if (rings && this.#held.includes(one)) this.#deps.events.ring(one.kind);
   }
 
   /** The same request by the other way: on the own network it can still be tried when strangers have taken the server's places. */
@@ -369,7 +369,7 @@ export class Desk {
     this.#forgetScan();
     this.#deps.events.came(add, card, one.kind);
     this.#deps.events.changed();
-    return { ok: true, key: proven.peer, entry: entryId(add), kind: card?.kind ?? one.kind, ...(card ? { name: card.name } : {}) };
+    return { ok: true, key: proven.peer, kind: card?.kind ?? one.kind, ...(card ? { name: card.name } : {}) };
   }
 
   /** Nobody comes in, and all of them are closed. The person has to start again on the new device. */

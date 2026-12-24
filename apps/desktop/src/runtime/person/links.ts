@@ -23,7 +23,10 @@ const LONGEST_MS = 60_000;
 /** Two lines opened at each other at the same moment. */
 const SAME_MOMENT_MS = 10_000;
 const SEEN_MS = 1_000;
-/** Lines others may open here, whoever they are: this many at once, then one each KNOCK_MS. The own ones do not count. */
+/** How a line came here: over the own network, or over the meeting server. */
+export type From = 'near' | 'meeting';
+/** Lines others may open here on each way, whoever they are: this many at once, then one each KNOCK_MS. The own ones do not count.
+ *  Each way has its own account, so whoever fills one of them does not close the other. */
 export const KNOCKS = 20;
 const KNOCK_MS = 50;
 /** A message costs one more for each of these. The longest list there can be still fits into what a device has at once. */
@@ -50,7 +53,7 @@ export class Links {
   /** How long the last rest before a try was; a line that stands ends the count. */
   readonly #waited = new Map<string, number>();
   readonly #patience: Patience;
-  readonly #knocks: Account;
+  readonly #knocks: Record<From, Account>;
   readonly #turns: Turns;
   /** What waits for its turn already and need not wait twice. */
   readonly #due = new Set<Line | typeof OWN>();
@@ -62,7 +65,7 @@ export class Links {
     this.#deps = deps;
     const now = () => deps.clock.now();
     this.#patience = new Patience(now);
-    this.#knocks = new Account(now, KNOCKS, KNOCK_MS);
+    this.#knocks = { near: new Account(now, KNOCKS, KNOCK_MS), meeting: new Account(now, KNOCKS, KNOCK_MS) };
     this.#turns = new Turns(deps.timers, now);
   }
 
@@ -96,17 +99,19 @@ export class Links {
     this.reach();
   }
 
-  /** A device opened a line to this one. */
-  async answer(wire: SocketLike): Promise<void> {
+  /** A device opened a line to this one. True once it has proved a key this one knows. */
+  async answer(wire: SocketLike, from: From): Promise<boolean> {
+    const knocks = this.#knocks[from];
     try {
-      if (this.#stopped || this.#knocks.left() > 0) { wire.close(); return; }
-      this.#knocks.spend(1);
+      if (this.#stopped || knocks.left() > 0) { wire.close(); return false; }
+      knocks.spend(1);
       const channel = await acceptSecure(wire, this.#self(), (pub) => {
         const key = b64url(pub);
         return this.#pin(key) && this.#patience.left(key, this.#out(key)) === 0 ? key : undefined;
       });
       this.#keep(channel, wire, false);
-    } catch { try { wire.close(); } catch { /* gone */ } }
+      return true;
+    } catch { try { wire.close(); } catch { /* gone */ } return false; }
   }
 
   stop(): void {

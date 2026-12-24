@@ -25,6 +25,7 @@ import { nearFor } from './join/near-ask.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
+import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
 import { personStore } from './index.ts';
 
@@ -108,7 +109,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     if (!store) return;
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
     s.myId = new MyIdService({
-      store, clock: s.clock, timers, log: s.log, company, card, changed,
+      store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed,
       alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
@@ -120,7 +121,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     void s.myId.start();
   };
 
-  s.tools.register(removeMine());
+  for (const tool of [addMine(), removeMine()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];
