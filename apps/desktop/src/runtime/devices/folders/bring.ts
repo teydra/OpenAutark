@@ -6,7 +6,7 @@
 import { errorText } from '../basics.ts';
 import { linkLost } from '../send-resume.ts';
 import type { Piece } from '../files/index.ts';
-import type { Head } from './core.ts';
+import type { Head, Row } from './core.ts';
 import { limited } from './allowance.ts';
 import { SAID } from './said.ts';
 import { WHY, type Source } from './source.ts';
@@ -62,15 +62,28 @@ export class Bringer {
   /** What lay ready stands in its place. */
   placed(sha: string): void { this.begun.delete(sha); this.have(sha); }
 
+  /** Whether one of my files has this content. */
+  has(sha: string): boolean { return this.near.has(sha); }
+
+  /** The others who have this content at a path with these rows. */
+  holders(rows: ReadonlyMap<string, Row>, sha: string): string[] {
+    return [...rows].filter(([member, row]) => row.sha === sha && member !== this.o.store.me).map(([member]) => member);
+  }
+
+  /** Why nothing of a content can come from others now, as far as it is known already: there is no room, or nobody to ask for the rest. */
+  waits({ sha, size }: Pick<Head, 'sha' | 'size'>, holders: string[]): string | undefined {
+    const ready = this.begun.get(sha);
+    return this.o.room?.(size - (ready ?? 0)) || (ready !== undefined && ready < size && holders.every((member) => this.silent.has(member)) ? SAID.away : undefined);
+  }
+
   /** Has the content of `head` here, whole. Returns why not; '' = its turn is over. */
   async bring(rel: string, { sha, size }: Head, atOnce = false): Promise<string | undefined> {
     const { store, source } = this.o;
     const copies = atOnce || this.near.has(sha) ? store.holding(sha) : [];
-    const full = copies.length ? undefined : this.o.room?.(size - (this.begun.get(sha) ?? 0)); // before the first step: thousands may wait for the same
-    if (full) return full;
+    const holders = this.holders(store.rows(rel), sha);
+    const waits = copies.length ? undefined : this.waits({ sha, size }, holders);
+    if (waits) return waits;
     let why: string = SAID.away;
-    const holders = [...store.rows(rel)].filter(([member, row]) => row.sha === sha && member !== store.me).map(([member]) => member);
-    if (!copies.length && (this.begun.get(sha) ?? size) < size && holders.every((member) => this.silent.has(member))) return why; // nobody to ask for the rest: the disk is not asked either
     let held = await source.held(sha, size);
     if (held === 'full') return WHY.full;
     if (!held) for (const copy of copies) if (await source.copy(copy, sha)) { this.begun.set(sha, size); return undefined; }
