@@ -1,6 +1,7 @@
 // Owns: what an ended app left in its temporary folder (24.12.2026): the copy for a share sheet that was open when the app
 // ended (autark-save-…, PageBridge) and an interface file on its way (autark-ui-…, PhoneUi). They go a day later, at a start.
-// Never: anything else there – a dictation not sent yet (autark-dictation.wav) stays.
+// Never: anything else there – above all no dictation not sent yet: KeptDictations keeps those in a folder of their own, and one an
+// earlier version left here (autark-dictation.wav) stays until the dictation sheet takes it over.
 import Foundation
 
 public enum TempLeftovers {
