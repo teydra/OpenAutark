@@ -1,0 +1,91 @@
+# Throwaway proof for the phone app's fast start: browser test, unit tests with each repair taken out once, types. Three jobs, so that each log is there at once.
+name: phone fast start proof
+on:
+  push:
+    branches: ['ci/phone-fast-start']
+permissions:
+  contents: read
+concurrency:
+  group: phone-fast-start-proof
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node node_modules/playwright/cli.js install --with-deps chromium
+      - run: node scripts/build.mjs --only ui
+      - name: Browser test
+        timeout-minutes: 8
+        run: |
+          set -o pipefail; mkdir -p ../../fast-start-out
+          node --test --test-concurrency=1 --test-reporter=spec --import ./test/ui/lib/env.mjs test/ui/phone-fast-start.test.mjs 2>&1 | tee ../../fast-start-out/browser-test.txt
+      - name: What stands on the page
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          set -o pipefail; mkdir -p ../../fast-start-out
+          node ../../.github/phone-fast-start/look.mjs . ../../fast-start-out 2>&1 | tee ../../fast-start-out/look.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: phone-fast-start-browser
+          path: fast-start-out
+          retention-days: 5
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: The unit tests of the interface
+        run: node --test --test-concurrency=2 --test-reporter=spec "test/unit/ui/**/*.test.ts"
+      - name: Each rule taken out once
+        if: ${{ !cancelled() }}
+        run: |
+          cp ../../.github/phone-fast-start/p1-counter.test.ts test/unit/ui/p1-counter.test.ts
+          node --test --test-reporter=spec test/unit/ui/p1-counter.test.ts
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run typecheck
+      - if: ${{ !cancelled() }}
+        run: node scripts/check-boundaries.mjs
