@@ -18,7 +18,7 @@ export interface SecretInfo {
   /** Chat in which the human captured this secret. */
   conversationId?: string;
   label: string; // "Company Visa", "YouTube login"
-  kind: 'api_key' | 'password' | 'card' | 'token' | 'note' | 'totp' | 'text' | 'input-sequence'; // X05: totp = a 2FA setup key (fills the current code), text = a group's non-secret part; input-sequence = touches or clicks the person recorded on a device (owner 06.12.2026), replayed only by phone.enter_input / computer.enter_input
+  kind: 'api_key' | 'password' | 'card' | 'token' | 'note' | 'totp' | 'text' | 'input-sequence' | 'app-key'; // X05: totp = a 2FA setup key (fills the current code), text = a group's non-secret part; input-sequence = touches or clicks the person recorded on a device (owner 06.12.2026), replayed only by phone.enter_input / computer.enter_input; app-key = a key the app made and holds for one agent (owner 24.12.2026, GOTCHA): its handle works nowhere, only the app sends it
   hint?: string; // e.g. last 4 digits
   /** Local status only: this PC cannot open the stored value. Its ciphertext is kept until replaced. */
   unreadable?: true;

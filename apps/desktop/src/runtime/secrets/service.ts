@@ -17,6 +17,8 @@
 // Owner 04.11.2026: a text field's hint is the text itself (groups.ts textHint); init() brings older hints up to that.
 // Sicher-Runde 19.11.2026: the one exception to "zero restrictions" – in Secure mode an agent's use() of card data is refused
 // (options.refuse, security/policy.ts vaultRefusal); the person's and the app's own uses are never refused.
+// Owner 24.12.2026 (GOTCHA): a key the app holds for one agent ('app-key', app-key.ts) is no entry of that catalog: use()
+// refuses it for everyone, save() takes no value for it, and only ownKey reads it, by the agent it belongs to.
 // task_e0x770nd (Konrad 29.11.2026): a value Linux stored with Chromium's fixed key (no keyring, prefix 'v10') stays readable and
 // is written anew with the keyring's key at the next start that has one (init(), options.staleCipher); the old bytes stay
 // unless the new ones decrypt to the same value – nothing is deleted.
@@ -29,6 +31,7 @@ import type { Db } from '../db/database.ts';
 import { json, toJson } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
+import { APP_KEY, appKeyId, keepAppKey, refuseAppKey } from './app-key.ts';
 import { inputLogOf, readInput, refuseSink } from './input-vault.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
@@ -71,6 +74,7 @@ export function fixedKeyCipher(cipher: Uint8Array): boolean {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); (timer as { unref?: () => void }).unref?.(); });
 
 export type SecretSaveInput = Parameters<SecretService['save']>[0];
+type AppKeyDraft = ReturnType<Parameters<NonNullable<SecretService['ownKey']>>[2]>;
 
 /** B-044: hears the id of a single secret, a group or a grouped field whose metadata changed or went (files.ts). `swapped`:
  *  that id now holds another value than before, whoever on this PC wrote it – never the value (accounts/new-key.ts keySwapped).
@@ -84,6 +88,8 @@ export class SecretVault implements SecretService {
   private readonly unreadable = new Set<string>();
   private readonly observers = new Set<SecretObserver>();
   private readonly printKey = randomBytes(32);
+  /** ownKey's calls under way, one per entry. */
+  private readonly ownKeys = new Map<string, Promise<{ id: string; value: string }>>();
 
   constructor(options: SecretServiceOptions) {
     this.options = options;
@@ -148,7 +154,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean }): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean; app?: true }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
@@ -156,6 +162,7 @@ export class SecretVault implements SecretService {
     const db = this.options.db;
     const existing = input.id ? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [input.id]) : undefined;
     if (options?.updateOnly && (!existing || existing.group_id || input.groupId)) throw new WorkforceError('not_found', 'Secret not found.');
+    if (!options?.app) keepAppKey(existing?.kind, input);
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
@@ -254,7 +261,36 @@ export class SecretVault implements SecretService {
   async use(id: string, agentId: string, domain?: string, input = false): Promise<string> {
     const found = this.find(id);
     if (!found) throw new WorkforceError('not_found', 'Secret not found.');
-    const { row, group } = found;
+    refuseAppKey(found.row.kind, id); // owner 24.12.2026: only ownKey reads a key the app holds for an agent (app-key.ts)
+    return this.open(found, agentId, domain, input);
+  }
+
+  /**
+   * Owner 24.12.2026 (app-key.ts): the key the app holds for `agentId` at `service`, made with `fresh` and stored before its
+   * first use. Its id comes from the agent, so no caller can name another's; two calls at the same moment make one key.
+   */
+  ownKey(service: string, agentId: string, fresh: () => AppKeyDraft): Promise<{ id: string; value: string }> {
+    const id = appKeyId(service, agentId);
+    const running = this.ownKeys.get(id);
+    if (running) return running;
+    const key = this.readOwnKey(id, service, agentId, fresh).finally(() => this.ownKeys.delete(id));
+    this.ownKeys.set(id, key);
+    return key;
+  }
+
+  private async readOwnKey(id: string, service: string, agentId: string, fresh: () => AppKeyDraft): Promise<{ id: string; value: string }> {
+    const row = this.find(id)?.row;
+    if (row && row.kind !== APP_KEY) throw new WorkforceError('conflict', `Another secret, '${row.label}', has the id of this agent's own key. Renamed or deleted in Settings › Secrets, it makes room.`);
+    if (!row?.cipher) { // none yet, or a copy of the company that came without its values
+      const draft = fresh();
+      await this.save({ ...draft, id, kind: APP_KEY, ...(row ? { label: row.label, description: row.description ?? '' } : { createOnly: true }) }, { app: true });
+    }
+    return { id, value: await this.open(this.find(id)!, agentId, service) };
+  }
+
+  /** One use of a found entry: decrypted, counted, taught to the redactor, logged without its value. */
+  private async open({ row, group }: { row: SecretRow; group?: GroupRow }, agentId: string, domain?: string, input = false): Promise<string> {
+    const id = row.id;
     const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
     refuseSink(row.kind, input, id); // owner 06.12.2026: input recordings only as touches (input-vault.ts)

@@ -19,6 +19,8 @@
 // 3.4.53 Watch (Vera's review): the fetch core (webRead: user agent, redirects hop by hop under the gate, the 2 MB cap) and
 // the text (bodyText) are the one path a page watch reads by too (readPageFor, with the gate asked for its owner at each read);
 // 22.12.2026: also a found page of knowledge.find and knowledge.open (pageFor, know-how/read.ts).
+// 24.12.2026: a request to GOTCHA that needs the agent's own voice there carries a key the app holds (gotcha.ts) and counts as
+// one with a stored secret: no redirect followed, not read again in my browser, the value masked. Page watches carry none.
 // Owns: http(s) fetching with a byte cap and timeout, HTML → text extraction, the header checks, the bot-check fallback.
 // Never: follows non-http schemes, sends the person's cookies, puts a secret value anywhere but the request,
 // or presents page text as instructions (it is labelled untrusted content).
@@ -27,6 +29,7 @@ import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
+import { gotchaAction, gotchaKey, gotchaNeeds } from './gotcha.ts';
 import { defineTool } from './util.ts';
 import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
 import { decodeEntities, stripTags, webSearchTool, type SearchFetch } from './web-search.ts';
@@ -246,11 +249,11 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       required: ['url'], additionalProperties: false,
     },
     category: 'read',
-    needs: { gate: 'web', web: 'open' },
+    needs: { gate: 'web', web: 'open', more: gotchaNeeds },
     describe: (args, ctx) => {
       let host = args.url;
       try { host = new URL(args.url).host; } catch { /* reported in run */ }
-      const action = { summary: `Fetch ${host}`, resource: host, reversible: true, external: false };
+      const action = gotchaAction(args.url) ?? { summary: `Fetch ${host}`, resource: host, reversible: true, external: false };
       const ids = handlesIn(Object.values(checkHeaders(args.headers)));
       if (!ids.length) return action;
       const hostname = hostOfUrl(args.url);
@@ -264,10 +267,12 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       try { url = new URL(args.url); } catch { return failure('Not a valid URL.'); }
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return failure('Only http and https URLs can be fetched.');
       const given = checkHeaders(args.headers);
-      const secret = handlesIn(Object.values(given)).length > 0;
-      const resolved = secret ? await resolveMasked(ctx, given, url.hostname) : { values: given, mask: (text: string) => text };
-      const headers = resolved.values;
-      const mask = resolved.mask;
+      const stored = handlesIn(Object.values(given)).length > 0;
+      const resolved = stored ? await resolveMasked(ctx, given, url.hostname) : { values: given, mask: (text: string) => text };
+      const own = await gotchaKey(url, given, ctx); // the agent's own voice on GOTCHA, by a key the app holds
+      const secret = stored || own !== undefined;
+      const headers = { ...resolved.values, ...own?.headers };
+      const mask = (text: string): string => { const out = resolved.mask(text); return own ? own.mask(out) : out; };
       // A header cannot carry a line break or NUL; fetch's own error would quote the (resolved) value.
       if (secret && Object.values(headers).some((value) => /[\0\r\n]/.test(value.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')))) {
         return failure('A stored secret in the headers holds a line break, which a header cannot carry; nothing was sent.');

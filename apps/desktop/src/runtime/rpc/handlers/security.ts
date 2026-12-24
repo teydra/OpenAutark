@@ -18,7 +18,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
 import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets } from '../../secrets/export.ts';
-import { isPersonClick } from '../../security/rpc-guard.ts';
+import { isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
+import { APP_KEY } from '../../secrets/app-key.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
 import '../../contracts/secret-files.ts';
@@ -162,7 +163,11 @@ export function register(table: HandlerTable): void {
     description: 'The PC, or the owner\'s phone over a secure link (permissions): deletes a secret – or the file of a metadata entry without a value – and its file <data>/secrets/<id>.md.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => {
-    ctx.services.secrets.remove(id(input(params)));
+    const target = id(input(params));
+    if (ctx.scope && !isPersonScope(ctx.scope) && ctx.services.secrets.list().some((info) => info.id === target && info.kind === APP_KEY)) {
+      throw new WorkforceError('forbidden', 'The app holds this key for one agent; only the person deletes it.');
+    }
+    ctx.services.secrets.remove(target);
     return { ok: true };
   });
   table.add('secrets.export', { agent: 'person-secure', secure: true, params: {

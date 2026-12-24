@@ -114,6 +114,7 @@ function InputRecordingLog(props: { id: string }) {
 export function SecretForm(props: { target?: SecretTarget; onDone: () => void; onCancel: () => void }) {
   const { target } = props;
   const single = target?.type === 'single' ? target.info : undefined;
+  const appKey = single?.kind === 'app-key'; // made and used by the app for one agent: only its name and purpose change
   const group = target?.type === 'group' ? target : undefined;
   const file = target?.type === 'missing' ? target.file : undefined;
   const fileKind = file && NEW_KINDS.some((option) => option.value === file.kind) ? file.kind : undefined;
@@ -157,6 +158,8 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
         )}
         {single?.kind === 'input-sequence'
           ? <InputRecordingLog id={single.id} />
+          : appKey
+          ? <p class="secret-field-hint">Autark made this key for one agent and uses it by itself. Delete the entry and that agent gets a new one.</p>
           : grouped
           ? <GroupFields draft={draft} onChange={(next) => { if (next.fields) setFields(next.fields); if (next.removed) setRemoved(next.removed); }} />
           : (
@@ -166,7 +169,7 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
             </>
           )}
       </div>
-      <BandFoot line={form.error || blocked || 'Stored encrypted; agents use it by its handle'} tone={form.error ? 'error' : 'muted'}>
+      <BandFoot line={form.error || blocked || (appKey ? 'Stored encrypted; no agent sees it' : 'Stored encrypted; agents use it by its handle')} tone={form.error ? 'error' : 'muted'}>
         <Button variant="primary" class="small" busy={form.busy} disabled={Boolean(blocked)} onClick={submit}>Save</Button>
         <Button variant="secondary" class="small" onClick={props.onCancel}>Cancel</Button>
       </BandFoot>

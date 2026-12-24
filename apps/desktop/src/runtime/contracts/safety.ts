@@ -31,14 +31,21 @@ export interface SecretService {
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
    * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one. `synced`: the device sync
    * brings the value from the CEO's other PC, so no account here takes it for a swapped key (3.1.44).
+   * `app`: the app itself stores a key it holds for an agent (kind 'app-key') – ownKey and the device sync; without it such an entry takes no value.
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly?: true; synced?: boolean }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly?: true; synced?: boolean; app?: true }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
    * goes) is recorded in the log for the person, never judged. A 2FA key gives its current code.
    */
   use(id: string, agentId: string, domain?: string, input?: boolean): Promise<string>;
+  /**
+   * Owner 24.12.2026: the key the app holds for `agentId` at `service` (GOTCHA), made with `fresh` when there is none yet – the
+   * only way to its value, for the one tool that sends it (tools/builtin/gotcha.ts). `agentId` comes from the call's own
+   * context (localAgentId), never from an argument. Optional so simple fakes stay valid.
+   */
+  ownKey?(service: string, agentId: string, fresh: () => { label: string; description: string; value: string; source?: string; route?: string }): Promise<{ id: string; value: string }>;
   /** owner 06.12.2026: an input recording's log (never its points or labels), for Settings › Secrets. */
   inputLog(id: string): Promise<import('../../shared/model/security.ts').SecretInputLog>;
   /**

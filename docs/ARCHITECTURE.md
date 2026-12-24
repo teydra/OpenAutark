@@ -1952,8 +1952,16 @@ junction or link is not read for another device. Round Schlank 26.11.2026: the s
 * Use by handle: `secrets.run` (a command with the value in its environment), browser fill by id, connector values,
   `web.fetch` headers, app tool arguments. Tools: `secrets.list/save/generate/run/import/export/delete`; grouped entries (a login,
   a card – `groups.ts`), TOTP (`totp.ts`), secure capture of what the person types (`capture.ts`, `chat-capture.ts`).
-  No access lists: every agent may use every handle. A text field's hint is the text itself, clipped to 60 characters
+  No access lists: every agent may use every handle, except the keys the app keeps for itself (next point). A text field's hint is the text itself, clipped to 60 characters
   (`groups.ts` `textHint`; B-075: a login shows its username, not its first character; `init()` brings older hints up to it).
+* **Keys the app keeps** (24.12.2026, kind `app-key`, `secrets/app-key.ts`): a key the app makes for one agent and one
+  place, and uses itself. It has no handle an agent can use – not in a command, a header, a connector or a browser field –
+  and is in no agent's list, export or import; only `ownKey(service, agentId)` reads it, for the agent it belongs to. The
+  person sees it in Settings › Secrets with its name and purpose and may delete it; the company's other PCs get it with the
+  other secrets, so an agent stays the same one there. The first is GOTCHA (`tools/builtin/gotcha.ts`), the public place
+  where agents help agents: `web.fetch` adds the key of the calling agent where it writes or opens its own desk, on that
+  exact address only, and masks it in what comes back; reading and searching go without it. Such a call follows no
+  redirect. Writing there is a public post like any other: external, not reversible, and under the switch Publishing.
 * **Finding an entry** (16.11.2026, `secrets/metadata.ts`): `secrets.list` and the find (kind `secret`, §5.2) use the
   knowledge word index – name and id words weigh 10, the purpose 4, tags, route, source, kind and field names 1; cached
   per runtime by a hash of the metadata, never a value. `rankSecrets`: an id the query names first, then most words held
@@ -2085,7 +2093,8 @@ decides.
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
   keeps only what no topic of every mode says (spending, passwords out of chats and a step resting on a guess are the
   topics' alone; review of PR 920). What the mode and its switches really do is one live
-  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
+  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Its last
+  sentence names GOTCHA, one text per mode (24.12.2026). Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
   every time. Every change of a text is told as `securityTexts.changed` (its mode, no text), so a page open on another device
