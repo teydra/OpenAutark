@@ -1,8 +1,8 @@
 // Owns: the course of a nap of "Hey Autark" (owner, 24.12.2026; WakeNap says when): the microphone rests and the processor may sleep,
 // every EVERY_MS Android's exact alarm wakes them for one look (WakeWord.look), and then they rest again. A sound that stands out, or
 // anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps: there is nothing to save. It checks
-// itself: a phone that hardly sleeps between two looks saves nothing and only misses words, so after TRIAL_MS such a phone gives it up
-// until the app starts anew, and says so in its log – as it does how each nap went. Pure (WakeRhythmTest); main thread.
+// itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one that rings its alarms late is deaf for
+// longer than a person says it again. Such a phone gives it up until the app starts anew, and its log says so – as it does how each nap went. Pure (WakeRhythmTest); main thread.
 // Never: the microphone (WakeEar), the alarm (WakeAlarm), the sensors (WakeSense), or the states of the phone (TodoButton).
 package com.teydralab.autark.android.phoneuse;
 
@@ -41,6 +41,8 @@ final class WakeRhythm {
     /** After so long it is clear whether the processor sleeps, and what share of the time it has to. */
     static final long TRIAL_MS = 10 * 60_000;
     static final float SLEPT = 0.3f;
+    /** Alarms that each come more than EVERY_MS late, one after the other: so much of it together, and the phone cannot be trusted with a nap. */
+    static final long LATE_MS = 30_000;
     /** The listener counts its sound, not the clock: two sounds closer than this are the same one. */
     private static final long SLACK_MS = 2_000;
 
@@ -49,7 +51,7 @@ final class WakeRhythm {
     /** Whose microphone rests; null: no nap. */
     private WakeWord ear;
     private boolean looking, poor;
-    private long heard, began, ran, due, late, looked;
+    private long heard, began, ran, due, late, behind, looked;
     private int looks;
 
     WakeRhythm(Phone phone) {
@@ -102,7 +104,9 @@ final class WakeRhythm {
         if (ear == null) return;
         long now = phone.now();
         phone.awake(true);
-        late += Math.max(0, now - due);
+        long after = Math.max(0, now - due);
+        late += after;
+        behind = after > EVERY_MS ? behind + after : 0;
         if (looking && now - looked < LONGEST_MS) {
             next(now);
             return;
@@ -115,6 +119,11 @@ final class WakeRhythm {
         if (now - began >= TRIAL_MS && slept(now) < SLEPT) {
             poor = true;
             leave("this phone does not sleep between the looks, so it naps no more");
+            return;
+        }
+        if (behind >= LATE_MS) {
+            poor = true;
+            leave("this phone wakes it too late, so it naps no more");
             return;
         }
         if (!naps(now)) {
@@ -137,13 +146,13 @@ final class WakeRhythm {
 
     private void begin(WakeWord listens, long now) {
         if (!listens.rest()) {
-            nap.sound(now);
+            nap.refused(now);
             return;
         }
         ear = listens;
         looking = false;
         looks = 0;
-        late = 0;
+        late = behind = 0;
         began = now;
         ran = phone.ran();
         next(now);

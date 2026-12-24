@@ -29,6 +29,11 @@ final class WakeNap {
     /** The microphone heard something stand out from the room. */
     void sound(long now) {
         if (naps) passing = true;
+        refused(now);
+    }
+
+    /** It could not begin, as something was to be heard just then: no nap ended there, so it waits as long as before. */
+    void refused(long now) {
         since = Math.max(since, now);
         naps = false;
     }

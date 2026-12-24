@@ -309,6 +309,7 @@ public final class WakeWordTest {
         check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeDoze.java").replace("\r", "").contains("if (on) held.acquire(HELD_MS);\n        else if (held.isHeld()) held.release();")
                 && button.contains("if (doze.naps()) stayAwake(2 * WakeLook.CHECK_MS);"),
                 "in a nap each short look holds the processor itself, by a time limit, and words heard in it hand it to the bubble");
+        check(follow.contains("doze.follow(wake, on, !dark)"), "a nap learns no hour while the switch is off, whoever uses the phone then");
         quietDark(button, follow, hotword);
         withoutPc(button, follow, begins);
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note

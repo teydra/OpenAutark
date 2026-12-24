@@ -54,11 +54,12 @@ final class WakeDoze implements WakeRhythm.Phone {
         this.sense = new WakeSense(context, main, rhythm::stir);
     }
 
-    /** Each look of the bubble: whether its listener naps, so that the processor may sleep. `used`: the phone is unlocked – a display that
-     *  a message lit up says nothing about anybody being there. */
-    boolean follow(WakeWord listens, boolean used) {
-        hour();
-        if (used) habit.saw(WakeHabit.TOUCHED);
+    /** Each look of the bubble: whether its listener naps, so that the processor may sleep. `on`: the switch – switched off the bubble looks
+     *  too rarely to say that nobody was there, so no hour is learned. `used`: the phone is unlocked – a display that a message lit up says
+     *  nothing about anybody being there. */
+    boolean follow(WakeWord listens, boolean on, boolean used) {
+        if (on) hour(); else learn(-1);
+        if (on && used) habit.saw(WakeHabit.TOUCHED);
         sense.on(listens != null && alone());
         return rhythm.follow(listens);
     }
@@ -85,8 +86,11 @@ final class WakeDoze implements WakeRhythm.Phone {
 
     private void hour() {
         Calendar now = Calendar.getInstance();
-        if (habit.at(WakeHabit.slot(now.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY, now.get(Calendar.HOUR_OF_DAY))))
-            kept.edit().putString(HOURS, habit.save()).apply();
+        learn(WakeHabit.slot(now.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY, now.get(Calendar.HOUR_OF_DAY)));
+    }
+
+    private void learn(int slot) {
+        if (habit.at(slot)) kept.edit().putString(HOURS, habit.save()).apply();
     }
 
     @Override public long now() { return SystemClock.elapsedRealtime(); }

@@ -53,6 +53,8 @@ public final class WakeRhythmTest {
     private static final class Phone implements WakeRhythm.Phone {
         long now = 1_000_000, ran = 500_000, rings = WakePace.NONE;
         boolean alone = true, dim = true, awake, sleeps = true, gone;
+        /** How long after its time an alarm rings. */
+        long late = 30;
         /** TodoButton's own hold on the processor: whenever nothing naps. */
         boolean held = true;
         float need = 0;
@@ -93,10 +95,10 @@ public final class WakeRhythmTest {
             return -1;
         }
 
-        /** The alarm, a little late, and a still look of 1.4 s. */
+        /** The alarm and a still look of 1.4 s. */
         void still() {
             check(rings != WakePace.NONE, "a nap has its next alarm");
-            passes(rings + 30 - now);
+            passes(rings + late - now);
             rhythm.rang();
             if (ear.quiet == null) return;
             passes(1_400);
@@ -124,6 +126,7 @@ public final class WakeRhythmTest {
         sounds();
         somebody();
         poorSleep();
+        lateAlarms();
         broken();
         replaced();
         lies();
@@ -152,6 +155,12 @@ public final class WakeRhythmTest {
         loud.ear.still = Long.MAX_VALUE / 4;
         loud.ear.rests = false;
         check(loud.untilNap(20 * MINUTE) == -1, "a listener that does not rest: none");
+        Phone refused = phone();
+        refused.ear.rests = false;
+        check(refused.untilNap(WakeNap.SURE_MS) == -1, "something was to be heard as it wanted to begin");
+        refused.ear.rests = true;
+        long later = refused.untilNap(30 * MINUTE);
+        check(later >= WakeNap.SURE_MS - 4 * SECOND && later <= WakeNap.SURE_MS + 4 * SECOND, "no nap ended there: it waits as long as before, " + later);
     }
 
     private static void night() {
@@ -232,6 +241,26 @@ public final class WakeRhythmTest {
         check(phone.held && phone.ear.open && looks > 60 && looks < 200, "a phone that stays up: given up after " + looks + " looks");
         phone.sleeps = true;
         check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("no more"), "for good, and the log says so: " + phone.log);
+    }
+
+    private static void lateAlarms() {
+        Phone now = napping();
+        for (int i = 0; i < 300; i++) {
+            now.late = i % 6 < 3 ? 9 * SECOND : 30;
+            now.still();
+            check(!now.held, "a few late alarms cost no nap");
+        }
+        for (long late : new long[] { 6 * SECOND, 20 * SECOND, 9 * MINUTE }) {
+            Phone phone = napping();
+            phone.still();
+            phone.late = late;
+            long began = phone.now;
+            for (int i = 0; i < 10 && !phone.held; i++) phone.still();
+            check(phone.held && phone.ear.open && phone.rings == WakePace.NONE && !phone.awake, "alarms that come " + late + " ms late: it listens as ever");
+            check(phone.now - began <= WakeRhythm.LATE_MS + late + 40 * SECOND, "and soon: after " + (phone.now - began));
+            phone.late = 30;
+            check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("too late"), "for good, and the log says so: " + phone.log);
+        }
     }
 
     private static void broken() {

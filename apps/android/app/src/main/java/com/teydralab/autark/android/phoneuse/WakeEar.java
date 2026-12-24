@@ -148,7 +148,12 @@ final class WakeEar implements WakeWord {
             resting = false;
             look = next;
         }
-        return mic.start(hears, goes);
+        if (mic.start(hears, goes)) return true;
+        synchronized (this) { // none to be had: it still rests, so whoever wakes it tries again and is told, instead of a listener that hears nothing
+            resting = true;
+            if (look == next) look = null;
+        }
+        return false;
     }
 
     private void over(Look mine, boolean stirred) {

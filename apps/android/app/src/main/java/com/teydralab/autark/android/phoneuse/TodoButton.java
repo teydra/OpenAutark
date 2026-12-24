@@ -3789,7 +3789,7 @@ final class TodoButton {
         boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN, hold = wakePace.awake(now, reached) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives && state != WakeWhen.BUSY)); // an open microphone keeps the processor on: the link tries by itself
         boolean opening = wake != null && !wake.sounds() && !wake.mute(); // it gives sound soon, turns mute or is lost
-        boolean naps = doze.follow(wake, on && !dark);
+        boolean naps = doze.follow(wake, on, !dark);
         long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), doze.due()));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);

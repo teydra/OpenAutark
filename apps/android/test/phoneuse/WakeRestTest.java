@@ -216,6 +216,12 @@ public final class WakeRestTest {
         ear.rest();
         mic.refuses = true;
         check(!ear.look(() -> { }, () -> { }), "a microphone that cannot be had: it says so");
+        check(!ear.wake() && mic.to == null && ear.sounds(), "somebody is there and it still cannot be had: it says so too, and never that it listens");
+        check(!ear.wake() && !ear.look(() -> { }, () -> { }), "each time");
+        mic.refuses = false;
+        check(ear.wake() && mic.to != null && mic.opens == 4, "there again: it opens");
+        before = spotter.heard;
+        check(mic.gives(5 * SECOND, 5) == 5 * SECOND && spotter.heard > before && told[0] == 0 && told[1] == 0, "and listens, with nothing left of the looks before");
     }
 
     private static void silent() {

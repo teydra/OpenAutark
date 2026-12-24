@@ -42,7 +42,7 @@ final class WakeHabit {
         return all.toString();
     }
 
-    /** `day` 0 to 6, `hour` 0 to 23. */
+    /** `day` 0 to 6, `hour` 0 to 23; at(-1): from here on nobody looks. */
     static int slot(int day, int hour) { return day * HOURS + hour; }
 
     /** Each look says which hour it is, before saw(). True: the one before is over and learned, so the numbers are to be saved. An hour that

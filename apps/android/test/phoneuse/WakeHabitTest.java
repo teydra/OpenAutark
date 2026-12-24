@@ -73,6 +73,15 @@ public final class WakeHabitTest {
         hour(turn, 6, 23, 0);
         check(hour(turn, 0, 0, 0), "Sunday 23:00 ends with Monday 0:00");
 
+        // switched off for a while: nobody looked, so no hour is learned as empty, but what was seen before counts
+        WakeHabit off = new WakeHabit(null);
+        hour(off, 2, 1, 0);
+        hour(off, 2, 2, 0);
+        check(!off.at(-1) && !off.at(-1) && off.need() == WakeHabit.UNKNOWN, "in the middle of an hour nobody was seen in");
+        check(!hour(off, 2, 4, 0) && !off.save().contains("0"), "nor is the hour it is switched on again");
+        off.saw(WakeHabit.TOUCHED);
+        check(off.at(-1) && off.save().contains("50"), "somebody was there before it was switched off");
+
         // saved and back; anything else begins anew
         WakeHabit back = new WakeHabit(calls.save());
         back.at(WakeHabit.slot(3, 2));
