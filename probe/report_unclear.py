@@ -12,7 +12,7 @@ def page(rows):
     for row in sorted(rows, key=lambda row: (row['n'], row['round'])):
         left = '; '.join(f'{one["kind"]} {one.get("to") or ""} {one.get("text", "")}'[:260] for one in row.get('deeds') or [])
         waits = '; '.join(f'{way}: {text}'[:200] for way, text in row.get('new') or [])
-        why = '; '.join(row['wrong'] + [f'{"while he spoke" if one["amid"] else "at a pause"}: asked {one["asked"]} s, answered {one["answered"]} s from the last sound, {one["read"]}' for one in row.get('again') or []]) or ('' if row.get('outcome') == 'heard' else row.get('outcome', ''))
+        why = '; '.join(row['wrong'] + ['NOBODY was called, not the second name either'] * bool(row.get('nobody')) + [f'{"while he spoke" if one["amid"] else "at a pause"}: asked {one["asked"]} s, answered {one["answered"]} s from the last sound, {one["read"]}' for one in row.get('again') or []]) or ('' if row.get('outcome') == 'heard' else row.get('outcome', ''))
         print('| ' + ' | '.join(map(cell, [row['what'], row['lang'], row['round'], row['expect'], row['verdict'], why, left, waits, '; '.join(row.get('said') or []), ', '.join(row.get('signals') or [])])) + ' |')
 
 

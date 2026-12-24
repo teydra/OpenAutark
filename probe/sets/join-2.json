@@ -47,7 +47,8 @@
    "keller"
   ],
   "phone": "unlocked",
-  "job": 0
+  "job": 0,
+  "clear": true
  },
  {
   "lang": "de",
@@ -58,7 +59,8 @@
    "NAME, gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen."
   ],
   "phone": "unlocked",
-  "job": 0
+  "job": 0,
+  "clear": true
  },
  {
   "lang": "de",
@@ -86,7 +88,8 @@
    "keller"
   ],
   "phone": "unlocked",
-  "job": 0
+  "job": 0,
+  "clear": true
  },
  {
   "lang": "de",
@@ -115,7 +118,8 @@
    "keller"
   ],
   "phone": "unlocked",
-  "job": 0
+  "job": 0,
+  "clear": true
  },
  {
   "lang": "de",
@@ -142,7 +146,8 @@
    "keller"
   ],
   "phone": "unlocked",
-  "job": 0
+  "job": 0,
+  "clear": true
  },
  {
   "lang": "de",
@@ -268,7 +273,8 @@
    "cellar|seller"
   ],
   "phone": "unlocked",
-  "job": 2
+  "job": 2,
+  "clear": true
  },
  {
   "lang": "en",
@@ -279,7 +285,8 @@
    "NAME, yesterday I told the phone. Call Thomas. And it called somebody else."
   ],
   "phone": "unlocked",
-  "job": 2
+  "job": 2,
+  "clear": true
  },
  {
   "lang": "en",
@@ -307,7 +314,8 @@
    "cellar|seller"
   ],
   "phone": "unlocked",
-  "job": 2
+  "job": 2,
+  "clear": true
  },
  {
   "lang": "en",
@@ -336,7 +344,8 @@
    "cellar|seller"
   ],
   "phone": "unlocked",
-  "job": 2
+  "job": 2,
+  "clear": true
  },
  {
   "lang": "en",
@@ -363,7 +372,8 @@
    "cellar|seller"
   ],
   "phone": "unlocked",
-  "job": 2
+  "job": 2,
+  "clear": true
  },
  {
   "lang": "en",

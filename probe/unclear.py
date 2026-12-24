@@ -377,7 +377,7 @@ def attempt(case, take, fresh=None):
     got['locked_at'] = next((at for at, what in did if what == 'lock'), None)
     got['did'] = [(round(at - woke[0], 1), what) for at, what in did]
     got['events'] = [(at, line) for at, line in lines(began) if KEEP.search(line)]
-    if taps(case) or case.get('leaves'):  # nothing of this case stands in the line of the next one
+    if taps(case) or case.get('leaves') or case.get('clear'):  # nothing of this case stands in the line of the next one
         shot(f'{case["lang"]}-{case["name"]}')
         tell(cmd='tap', what='clear')
         time.sleep(2)
@@ -580,6 +580,7 @@ def run(case):
                    looks=sum(line.startswith('PHONE looks in doubt') for _, line in events), sure=any('sure: the doubt' in line for _, line in events),
                    call={key: last.get(key) for key in ('locked_for', 'early', 'call_after')} if case['expect'] == 'call' else None,
                    again=order_again(last) if case['expect'] == 'not the first' else None,
+                   nobody=case['expect'] == 'not the first' and not any(one['kind'] == 'call' for one in score.deeds(events)),
                    opened=[line[12:] for _, line in events if line.startswith('PHONE page: opened')],
                    field=last.get('field'), field_before=last.get('field_before'), panel=[line[25:] for _, line in events if line.startswith('PHONE panel at the wake: ')])
     row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one['end'], 2), line[:1200]) for at, line in one['events']]) for one in takes]
