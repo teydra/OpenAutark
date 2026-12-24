@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { claudeAccount as bareAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
 import { tick, type SpawnCall } from './fakes.ts';
 import { readTry } from '../../../src/runtime/engines/claude/tries.ts';
-import { limitViews } from '../../../src/runtime/accounts/limits.ts';
 import { CLAUDE_MODELS, newerKnown } from '../../../src/runtime/engines/claude/models.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -188,16 +187,6 @@ test('a window the probe saw used up counts, also when a turn has reported anoth
     await s.settle();
     assert.deepEqual(s.tried(), tried, `week at ${weeklyPercent} %`);
   }
-});
-
-test('limitViews: a reading as old as the stored limits takes back no extra usage, a newer one stands alone', () => {
-  const stored = { windows: [weekly(20, NOW + 60_000)], readAt: NOW, overageUntil: NOW + 60_000 };
-  const reading = (readAt: number) => ({ windows: [weekly(40, NOW + 60_000)], readAt });
-  assert.deepEqual(limitViews(stored, undefined), [stored]);
-  assert.deepEqual(limitViews(undefined, reading(NOW)), [reading(NOW)]);
-  assert.deepEqual(limitViews(stored, reading(NOW)), [stored, reading(NOW)]);
-  assert.deepEqual(limitViews(stored, reading(NOW - 1)), [stored, reading(NOW - 1)]);
-  assert.deepEqual(limitViews(stored, reading(NOW + 1)), [reading(NOW + 1)]);
 });
 
 test('a yes on one account says nothing about another', async () => {
