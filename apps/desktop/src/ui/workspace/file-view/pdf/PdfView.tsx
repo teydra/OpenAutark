@@ -53,7 +53,7 @@ export default function PdfView({ file }: ViewProps) {
   return (
     <>
       <Pages pdf={doc.pdf} first={doc.first} />
-      {(cut || partly) && <p class="pdf-partly pane-note" role="status">{cut ? 'This PDF is incomplete. Parts of it may be missing.' : "A part of this PDF can't be shown."}{way ? ` ${way}` : ''}</p>}
+      {(cut || partly) && <p class="pdf-partly pane-note" role="status">{cut ? 'This PDF is incomplete. Parts of it may be missing.' /* another app has no more of it */ : `A part of this PDF can't be shown.${way ? ` ${way}` : ''}`}</p>}
     </>
   );
 }
