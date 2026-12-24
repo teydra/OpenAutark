@@ -23,6 +23,7 @@ export interface Node {
   mesh: DeviceMesh;
   db: ReturnType<typeof memoryDb>;
   events: Array<{ event: string; data: unknown }>;
+  bus: ReturnType<typeof recordingBus>['bus'];
   timers: ManualTimers; clock: ManualClock;
   /** What its links carry, by the way they run over. */
   traffic: LinkTraffic;
@@ -132,7 +133,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
     },
   });
   mesh.updateSelf({ addresses: [address] });
-  const node: Node = { name, address, identity, mesh, db, events, timers, clock, traffic: counts, accepted: [], down: false };
+  const node: Node = { name, address, identity, mesh, db, events, bus, timers, clock, traffic: counts, accepted: [], down: false };
   nodes.set(address, node);
   return node;
 }

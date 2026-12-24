@@ -35,14 +35,28 @@ export interface MicrophoneOptions {
   /** An open stream to listen to instead of opening the microphone; close() leaves its tracks running. */
   stream?: MediaStream;
   /** Plain capture without echo cancellation, noise suppression and gain control. On Android these make the WebView record
-   *  as a call (VOICE_COMMUNICATION: the phone switches to call mode and dims other apps); dictation only needs the voice. */
-  plain?: boolean;
+   *  as a call (VOICE_COMMUNICATION: the phone switches to call mode and dims other apps); dictation only needs the voice.
+   *  'echo': without the echo cancellation only. */
+  plain?: boolean | 'echo';
   /** The caller watches that blocks come (live-microphone.ts): do not wait for the audio graph to run. */
   watched?: boolean;
   /** The blocks do not hang on the loudspeaker (shared/voice/capture.ts): for a recording, which plays nothing. */
   sinkless?: boolean;
   /** More audio constraints, e.g. a chosen device (blocks/ui/recorder.ts). */
   constraints?: MediaTrackConstraints;
+}
+
+/**
+ * How a recording made beside a running call opens the microphone (`plain`): it takes in the voice of that call too
+ * (1.1.49, 23.12.2026: a take recorded in a call on the phone was silent). The echo canceller takes out
+ * exactly that, as the device's own sound. On Android any of the three makes the WebView record as a call, so all stay off; a
+ * PC keeps noise suppression and gain control, which a quiet laptop microphone needs. An iPhone's page has one microphone
+ * for all its streams, so there the recording leaves it as the call has it.
+ */
+export function recordingPlain(nav: { userAgent: string; maxTouchPoints?: number } | undefined = typeof navigator === 'undefined' ? undefined : navigator): MicrophoneOptions['plain'] {
+  const agent = nav?.userAgent ?? '';
+  if (/iPhone|iPad|iPod|AutarkIOS/.test(agent) || (/Macintosh/.test(agent) && (nav?.maxTouchPoints ?? 0) > 1)) return false; // an iPad may call itself a Mac
+  return /Android/.test(agent) ? true : 'echo';
 }
 
 /** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */

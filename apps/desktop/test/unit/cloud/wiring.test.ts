@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { bindWorkStop, type WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { cloudAccount, createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
 import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
@@ -52,7 +53,7 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(seen.map((one) => [one.name, one.state, one.url]), [['Cloud machine', 'ready', 'https://claude.ai/code/session_fake']]);
   assert.doesNotMatch(JSON.stringify(seen), /fake-key/);
   assert.match((await phone.request('cloud.start')).error!.message, /Start it in Autark on the PC/);
-  for (const [method, params] of [['cloud.start', undefined], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
+  for (const [method, params] of [['cloud.start', undefined], ['cloud.start', { id: 'cm_one' }], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
     assert.equal((await agent.request(method, params)).error?.code, 'forbidden', method);
   }
   await person.call('events.subscribe', { topics: ['system'] });
@@ -62,6 +63,39 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(await person.call('cloud.list'), []);
   assert.equal((await person.request('cloud.check', { id: 'cm_one' })).error?.code, 'not_found');
   assert.match((await person.request('cloud.start')).error!.message, /Sign in to Claude Code first/);
+});
+
+test('Try again on a machine that is there leaves it, and one that is gone is said to be gone', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
+  const person = new TestClient(f.server, OWNER);
+  assert.equal((await person.call<CloudMachineView>('cloud.start', { id: 'cm_one' })).state, 'ready');
+  assert.equal((await person.request('cloud.start', { id: 'cm_gone' })).error?.code, 'not_found');
+  assert.equal(f.calls(), 0);
+});
+
+test('the person removes the only machine: a job that waits for it ends as failed', async (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ state: 'signed_out', since: now }), now);
+    kv.set('cloud.jobs', 'cj_wait', jobRow('cj_wait'), now);
+  });
+  assert.equal(f.services.cloud!.jobs.get('cj_wait')!.state, 'queued');
+  await new TestClient(f.server, OWNER).call('cloud.remove', { id: 'cm_one' });
+  const { state, why } = f.services.cloud!.jobs.get('cj_wait')!;
+  assert.deepEqual([state, why], ['failed', 'gone']);
+});
+
+test('a further machine that had no job for half an hour is gone after a start of Autark; the person\'s own stays', async (t) => {
+  const f = app(t, (kv, now) => {
+    for (const [i, id] of ['cm_one', 'cm_two', 'cm_new'].entries()) kv.set('cloud.machines', id, machineRow({ id, addedAt: i, since: now - 31 * 60_000, ...(id === 'cm_new' ? { activeAt: now - 60_000 } : {}) }), now);
+  });
+  assert.deepEqual(f.services.cloud!.machines.list().map((one) => one.id), ['cm_one', 'cm_new']);
+  const { further } = f.services.cloud!;
+  assert.match((further.start(0, String) as { none: string }).none, /signed out/, 'their plan is not here');
+  f.accounts.push(claude('acc_one'));
+  assert.match((further.start(0, String) as { none: string }).none, /is free/);
+  const stop = new AbortController(); stop.abort();
+  bindWorkStop(f.services, { signal: stop.signal } as WorkStop);
+  assert.equal((further.start(0, String) as { none: string }).none, 'No further cloud machine was started: The person stopped all agent work.');
 });
 
 test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with quota left first', () => {
@@ -83,6 +117,24 @@ test('STATUS.md says how the machine stands, and devices.list keeps it apart fro
   assert.deepEqual(out.devices.map((one) => one.name), ['Tower'], 'no device');
   assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes. Check again looks once more; Try again starts a new one.' }], 'and no number that a tool could take');
   assert.match(out.cloudNote, /is no device/);
+});
+
+test('a plan the person switches off in Settings: STATUS.md, cloud.list and devices.list say it, and its machine gets no job until it is on again', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
+  const plan = claude('acc_one'); f.accounts.push(plan);
+  const turn = (enabled: boolean) => { plan.enabled = enabled; f.services.bus.emit('account.upserted', plan as Account); };
+  const seen = async () => (await new TestClient(f.server, OWNER).call<CloudMachineView[]>('cloud.list')).map((one) => [one.state, one.off !== undefined]);
+  const free = () => f.services.cloud!.jobs.line.counts(f.services.cloud!.jobs.open()).free;
+  turn(true);
+  assert.deepEqual([await seen(), free()], [[['ready', false]], 1]);
+  turn(false);
+  assert.deepEqual([await seen(), free()], [[['ready', true]], 0]);
+  assert.deepEqual(statusLines(statusFacts(f.services)).filter((one) => one.part === 'Cloud machine').map((one) => one.reason), ['Cloud machine: This Claude plan is switched off in Settings › Models']);
+  const self = { id: 'dev_self', name: 'Tower', kind: 'pc', self: true, status: 'online', caps: {} };
+  const ctx = { agent: { id: 'ag_one' }, signal: new AbortController().signal, services: Object.assign(Object.create(f.services), { devices: { self: () => self, list: () => [self] } }) } as unknown as ToolContext;
+  assert.deepEqual(((await devicesList().run({}, ctx)).structured as { cloud: unknown }).cloud, [{ name: 'Cloud machine', state: 'ready', why: 'This Claude plan is switched off in Settings › Models' }]);
+  turn(true);
+  assert.deepEqual([await seen(), free()], [[['ready', false]], 1]);
 });
 
 test('an end nobody was told of wakes its agent once after a start, on its task', (t) => {

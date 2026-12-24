@@ -27,6 +27,7 @@ final class SoundGate implements WakeEar.Spotter {
     private final float[] strong = new float[ROWS];
     private final float[] sorted = new float[WordEar.MELS];
     private int next, open;
+    private float sure;
     /** The rows so far, those the net was given, and how often the gate opened. The microphone's thread alone writes them. */
     private volatile int seen, given, opened;
 
@@ -40,6 +41,7 @@ final class SoundGate implements WakeEar.Spotter {
 
     @Override public boolean heard(short[] block, int count) {
         boolean heard = false;
+        sure = 0;
         for (int i = 0; i < count; i++) {
             float[] numbers = words.add(block[i]);
             if (numbers != null) heard |= row(numbers);
@@ -62,9 +64,12 @@ final class SoundGate implements WakeEar.Spotter {
         open--;
         given++;
         boolean heard = words.heard(rows, at, missed);
+        sure = Math.max(sure, words.sure());
         missed = 0;
         return heard;
     }
+
+    @Override public float sure() { return sure; }
 
     private boolean standsOut(float[] numbers) {
         System.arraycopy(numbers, 0, sorted, 0, sorted.length);

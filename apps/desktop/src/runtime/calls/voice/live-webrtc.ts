@@ -15,6 +15,7 @@ import type { SocketFactory } from '../realtime/engine.ts';
 import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastTurn, type LastAsk } from './last-turn.ts';
 import { LastWords, later, type Later } from './last-words.ts';
+import { peakOf } from './mic-level.ts';
 import { Asked, BEGIN_WAIT_MS, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
 import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
@@ -96,7 +97,7 @@ async function postCall(route: LiveRoute, offer: string, session: Record<string,
   let response;
   try {
     response = await fetch(codex ? CODEX_CALLS_URL : LIVE_SESSIONS_URL, { method: 'POST', headers: { ...route.headers, ...ids, 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual', signal });
-  } catch (error) { throw new LiveCallError(0, redactSecrets((error as Error).message || 'no connection', route.secrets)); }
+  } catch (error) { throw new LiveCallError(0, redactSecrets([(error as Error).message || 'no connection', (error as { cause?: { code?: string } }).cause?.code].filter(Boolean).join(' '), route.secrets)); }
   const text = await response.text().catch(() => '');
   if (response.status < 200 || response.status >= 300) throw new LiveCallError(response.status, redactSecrets(errorText(text) || `HTTP ${response.status}`, route.secrets));
   const json = parseJson(text);
@@ -140,7 +141,7 @@ export interface SidebandOptions {
 
 /**
  * The runtime's side of one Live call (transport webrtc): the sideband socket, the event mapping to
- * LiveVoiceEvents and the controls. Audio never passes here – it runs on the media leg.
+ * LiveVoiceEvents and the controls. Audio runs on the media leg; the person's own, sent back here, is only measured (micLevel).
  */
 export class LiveSideband implements LiveVoiceSession {
   readonly transport = 'webrtc' as const;
@@ -267,6 +268,7 @@ export class LiveSideband implements LiveVoiceSession {
         if (lost) this.tell(sayAgain(lost));
         return;
       }
+      case 'session.input_audio.append': events.micLevel?.(peakOf(event.audio ?? event.delta)); return;
       case 'session.closed': case 'session.ended': case 'call.ended': this.end(String(event.reason ?? '') || undefined); return;
       default: return;
     }

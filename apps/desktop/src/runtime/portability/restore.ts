@@ -1,4 +1,6 @@
-// Restore = put a backup back, in two steps: system.restore stages it (a marker file in the data folder) and
+// Restore in place = put a backup back over a company's data. Since 24.12.2026 nothing in the app starts one (a backup opens as a
+// new company beside the others, new-company.ts) and host/company-ownership.ts replacementPolicy keeps it closed. Two steps:
+// stageRestore notes it (a marker file in the data folder) and
 // applyPendingRestore applies it at the next start, BEFORE the database is opened (compose/lifecycle.ts
 // restoreAtStart). Every entry the backup carries replaces the live one, which moves aside into
 // <data>/before-restore-<time>/ (nothing is deleted); settings.json, theme.css, agents/ and memory/ always move aside, so the
@@ -7,7 +9,7 @@
 // <workspace>/skills and workspace-agent-skills/<slug>/ to <workspace>/agents/<slug>/skills (the agents' skills folders
 // there move aside first). This PC's own identity and keys
 // are carried over from the database that was live (machine-bound.ts), so a restore on another PC keeps that
-// PC's identity; where none was live (16.11.2026: an imported company's new folder, portability/company.ts) the backup's
+// PC's identity; where none was live the backup's
 // own are dropped and that start makes new ones. An export's secrets.csv never goes into the data folder.
 // The outcome lands in restore-result.json (system.restoreStatus); interrupted swaps stay marked for recovery.
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
@@ -15,7 +17,7 @@
 
 import { persistChanges, persistCompletion } from '../../host/replacement-durability.ts';
 import { replaceDatabase } from '../db/replacement.ts';
-import { companyOwnership, privateFile, REPLACING, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
+import { companyOwnership, privateFile, REPLACING, RESTORE_FORMAT, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
 import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -28,8 +30,8 @@ import { carryOver, forgetBound, newSyncFeed } from './machine-bound.ts';
 
 export { RESTORE_MARKER };
 const RESTORE_FAILED = 'restore-failed.json';
-const RESULT_FILE = 'restore-result.json';
-const MARKER_FORMAT = 'workforce-restore';
+export const RESULT_FILE = 'restore-result.json';
+const MARKER_FORMAT = RESTORE_FORMAT;
 /**
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start).
@@ -37,10 +39,10 @@ const MARKER_FORMAT = 'workforce-restore';
 const ALWAYS = ['settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
-const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
+export const NOT_DATA: ReadonlySet<string> = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
 
 interface Marker { format: typeof MARKER_FORMAT; version: 1; path: string; stagedAt: number }
-interface Result { ok: boolean; at: number; from: string; backupAt?: number; error?: string }
+interface Result { ok: boolean; at: number; from: string; backupAt?: number; error?: string; reentry?: NonNullable<RestoreStatus['last']>['reentry'] }
 
 /** Writes the marker (atomically) after the caller checked the backup folder. */
 export function stageRestore(dataDir: string, folder: string, now: number): void {
@@ -68,9 +70,8 @@ export function stagedRestore(dataDir: string): { path: string; stagedAt: number
   }
 }
 
-/** system.restoreStatus: a staged restore, the last one a start applied or refused, and whether the app can restart itself. */
+/** system.restoreStatus: the backup this company was opened from (or the last restore an older version applied or refused), and whether the app can restart itself. */
 export function restoreStatusOf(dataDir: string, canRestart: boolean): RestoreStatus {
-  const staged = stagedRestore(dataDir);
   let last: Result | undefined;
   try {
     // A prepared result is not visible until the live intent is gone.
@@ -78,8 +79,7 @@ export function restoreStatusOf(dataDir: string, canRestart: boolean): RestoreSt
     last = JSON.parse(readFileSync(path.join(lease.dir, RESULT_FILE), 'utf8')) as Result;
   } catch { last = undefined; }
   return {
-    ...(staged ? { staged } : {}),
-    ...(last && typeof last.at === 'number' ? { last: { ok: last.ok === true, at: last.at, from: String(last.from ?? ''), ...(last.backupAt ? { backupAt: last.backupAt } : {}), ...(last.error ? { error: last.error } : {}) } } : {}),
+    ...(last && typeof last.at === 'number' ? { last: { ok: last.ok === true, at: last.at, from: String(last.from ?? ''), ...(last.backupAt ? { backupAt: last.backupAt } : {}), ...(last.error ? { error: last.error } : {}), ...(last.reentry ? { reentry: last.reentry } : {}) } } : {}),
     canRestart,
   };
 }
@@ -108,7 +108,7 @@ function present(file: string): boolean {
 }
 
 // Refuse a partial copy even if the copier returned without an error.
-function verifyCopy(source: string, target: string): void {
+export function verifyCopy(source: string, target: string): void {
   const from = lstatSync(source);
   const to = lstatSync(target);
   if (from.isDirectory() && to.isDirectory()) {

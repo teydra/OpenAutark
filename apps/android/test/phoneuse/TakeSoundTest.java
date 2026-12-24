@@ -59,6 +59,34 @@ public final class TakeSoundTest {
         for (Thread one : writers) check(one != Thread.currentThread() && one == writers.get(0), "one writing thread, not the microphone's");
         check(!take.silent(), "there was sound");
 
+        // somebody speaks on while the words so far are read: no word is cut in two, and nothing of it is lost
+        List<short[]> cuts = Collections.synchronizedList(new ArrayList<>());
+        TakeSound talk = new TakeSound((pcm, count) -> cuts.add(java.util.Arrays.copyOf(pcm, count)), most);
+        int gap = 0, all = 0;
+        for (int i = 0; i < 40; i++) {
+            short[] block = new short[BLOCK];
+            boolean quiet = i == 36; // the edge of the last word
+            if (quiet) gap = all;
+            for (int n = 0; n < BLOCK; n++) block[n] = (short) (quiet ? 1 : n % 2 == 0 ? 6_000 : -6_000);
+            talk.heard(block, BLOCK);
+            all += BLOCK;
+        }
+        talk.cut(true);
+        talk.written();
+        check(cuts.size() == 1 && cuts.get(0).length > gap && cuts.get(0).length < gap + BLOCK, "running talk is cut between two words: " + cuts.get(0).length + " of " + gap);
+        talk.cut(false);
+        talk.written();
+        check(cuts.size() == 2 && cuts.get(0).length + cuts.get(1).length == all, "the rest of it opens the next piece, and a pause takes all of it");
+        talk.cut(true);
+        talk.written();
+        check(cuts.size() == 2, "nothing new, no piece");
+        for (int i = 0; i < 40; i++) talk.heard(new short[BLOCK], BLOCK);
+        talk.cut(true);
+        talk.rest();
+        int later = 0;
+        for (int i = 2; i < cuts.size(); i++) later += cuts.get(i).length;
+        check(cuts.size() == 4 && cuts.get(2).length >= 40 * BLOCK - SpokenAudio.samples(TakeSound.AMID_MS) && later == 40 * BLOCK, "never more than the last second is left for later");
+
         TakeSound silent = new TakeSound((pcm, count) -> { }, 2 * SpokenAudio.RATE);
         boolean full = false;
         for (int i = 0; i < 40; i++) full |= silent.heard(new short[BLOCK], BLOCK);

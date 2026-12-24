@@ -91,7 +91,7 @@ async function soon<T>(read: () => T, ok: (value: T) => boolean, what: string): 
 }
 
 async function stage(relayUrl: string) {
-  const [desk, lap, away] = [await makePc('Desk', relayUrl, real), await makePc('Lap', relayUrl, real), await makePc('Away', relayUrl, real)];
+  const [desk, lap, away] = [await makePc('Desk', relayUrl, { timers: real }), await makePc('Lap', relayUrl, { timers: real }), await makePc('Away', relayUrl, { timers: real })];
   link(desk, away); link(lap, away);
   for (const pc of [desk, lap, away]) pc.meeting.start();
   /** What the meeting server tells the PC elsewhere about `pc`. It sees every PC on 127.0.0.1 here: only the port counts. */

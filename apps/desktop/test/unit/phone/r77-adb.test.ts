@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { sentTo } from './fakes.ts';
+import { sentTo, utf8 } from './fakes.ts';
 
 const DEVICES = 'List of devices attached\nR58N123 device model:Pixel_6 transport_id:3\n\n';
 const NODE = (i: number) => `<node index="${i}" text="Row ${i}" class="android.widget.TextView" package="com.example" bounds="[0,${i * 100}][1080,${i * 100 + 90}]" />`;
@@ -15,8 +15,8 @@ function fakeAdb(dump = '') {
   const exec = async (_command: string, line: string[], options?: { stdin?: string }): Promise<ExecResult> => {
     const args = sentTo(line, options);
     calls.push(args);
-    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
-    if (args.includes('cat')) return { code: 0, stdout: Buffer.from(dump), stderr: '' };
+    if (args[0] === 'devices') return { code: 0, stdout: utf8(DEVICES), stderr: '' };
+    if (args.includes('cat')) return { code: 0, stdout: utf8(dump), stderr: '' };
     return { code: 0, stdout: new Uint8Array(), stderr: '' };
   };
   const phone = new AdbPhone({ log: new MemoryLogger(), exec, finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) } });

@@ -37,7 +37,8 @@ import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
-import { settingsNeed } from '../../security/rpc-needs.ts';
+import { paidPart, settingsNeed } from '../../security/rpc-needs.ts';
+import { ASIDE_CLICK, asideScope, clickDue } from '../../security/person-click.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
 import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { offerMoment } from '../../offers/offers.ts';
@@ -108,6 +109,7 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   }
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
+  if (asideScope(ctx.scope) && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', ASIDE_CLICK); // the guard looks at owner sessions only
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse is a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
@@ -274,8 +276,8 @@ export function register(table: HandlerTable): void {
 
   // MM7: Settings › About › Backup – the restore's state and the in-app restart (paths and the runtime of this PC; 16.11.2026
   // the owner's own phone on a secure transport too, like system.backup).
-  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'staged/last restore, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
-  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime (applies a staged restore); \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
+  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'the backup this company was opened from, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
+  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime; \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
   // B-044: where <data> and its generated README.md map are (paths of this PC – 16.11.2026 for whoever reads its paths:
   // the owner and the phone's pane on a secure transport). B-081: with `device` that
   // linked CEO PC's (files.path 'root', devices/sync/paths.ts) – the new-tab page's Files cell of that PC.

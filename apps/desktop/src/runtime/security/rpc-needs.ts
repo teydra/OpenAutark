@@ -80,7 +80,7 @@ export const crossCompany: RpcNeed = (_params, agentId) => (agentId ? { kind: 's
 export const settingsNeed: RpcNeed = (params) => (Object.hasOwn(params, 'security') ? { kind: 'person', always: true } : { kind: 'switch', capability: 'setup', ...paidPart(params) });
 
 /** `routing.allowPaidFallback` switched on in a settings patch. Off, back to the default (null) and every other setting: nothing. */
-function paidPart(params: Record<string, unknown>): { click?: ClickNeed; ask?: AskAbout } {
+export function paidPart(params: Record<string, unknown>): { click?: ClickNeed; ask?: AskAbout } {
   const routing = params.routing && typeof params.routing === 'object' ? params.routing as Record<string, unknown> : {};
   const value = routing.allowPaidFallback;
   if (value === undefined || value === null || value === false) return {};

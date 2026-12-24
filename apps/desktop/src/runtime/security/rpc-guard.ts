@@ -13,7 +13,8 @@
 //   an agent's `wf` through the same gate (open, or the approval request and its wait, or closed); a session without an
 //   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens everything but a feedback set to no;
 // - paid use switched on (settings.update) is the person's click in every mode while it is off: an agent's `wf` puts the
-//   request to them, a session without an agent's name is refused (22.12.2026, 3.1.44; person-click.ts).
+//   request to them, a session without an agent's name is refused (22.12.2026, 3.1.44; person-click.ts). The person's own
+//   phone does it on its own screen, not from the app on another display, where an agent may be the one who taps (23.12.2026).
 // 02.12.2026 (task_52zcqqxn): while a running turn of the calling agent works on a task someone else ended or gave away
 // (tasks/taken.ts), its `wf` makes no change that is not open – the same stop as the tool registry's (tools/task-taken.ts):
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
@@ -28,7 +29,7 @@ import { SECURITY_LABELS, type ApprovalAnswer } from '../../shared/model/securit
 import { securityOf } from '../../shared/model/system.ts';
 import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
-import { clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
+import { asideScope, clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
@@ -42,6 +43,9 @@ export function isPersonScope(scope: ClientScope): boolean {
   if (scope.kind === 'owner') return scope.person === true && scope.agentId === undefined;
   return scope.kind === 'device';
 }
+
+/** The person's own click on what costs money: their session, and on a phone the app on the phone's own screen – beside it an agent may be the one who taps. */
+export const isPersonClick = (scope: ClientScope): boolean => isPersonScope(scope) && !asideScope(scope);
 
 /** An owner session that is not the person (an agent's wf, a runtime.json token) – the only sessions this guard looks at. */
 const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);

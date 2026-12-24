@@ -36,8 +36,10 @@ test('every device tool exists with the right category, remote flag and visibili
     'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
+    'phone.shortcuts', // what the phone can open in one step (14.1.7)
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
     'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', 'phone.ask_use', // 8-1.2, 5A2, 6A1, 4A13
+    'phone.script', // an agent's own code in the Autark app (24.12.2026)
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
     'folders.sync', 'folders.list', 'folders.settle', 'folders.end', // synced folders (devices/folders/tools.ts)

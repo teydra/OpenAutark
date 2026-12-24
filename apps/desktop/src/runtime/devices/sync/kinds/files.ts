@@ -258,7 +258,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
  * (`lane`) stops when that is used up.
  */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
-  if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
+  if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files go only to the PCs of the company\'s CEOs.');
   const asked = (params ?? {}) as Record<string, unknown>;
   const allowance = allowanceOf(s);
   if (!allowance.far(from)) return pieceFor(s, asked, from);

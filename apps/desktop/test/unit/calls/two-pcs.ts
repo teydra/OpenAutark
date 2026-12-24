@@ -22,6 +22,8 @@ import { reportToApp, voiceSignals } from '../../../src/ui/boot/voice-live.ts';
 import type { LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { staying } from '../../../src/ui/chat/call/stay.ts';
+import { LOST_TEXT, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 export const PHONE = 'dev_phone';
@@ -66,23 +68,33 @@ function pc(id: 'dev_a' | 'dev_b', time: Time) {
   const services = h.services as RuntimeServices;
   const calls = createCalls(services, { timers: time.timers as never });
   const rpc = new RpcServer({ services: () => services, extras: () => ({}) as never, log: services.log });
-  const links = new PhoneLinks({ rpc, scope: () => ({ kind: 'device', deviceId: PHONE, secure: true }) as never, bus: h.bus, log: services.log, timers: time.timers as never });
+  const links = new PhoneLinks({ rpc, scope: () => ({ kind: 'device', deviceId: PHONE, secure: true }) as never, gone: () => false, bus: h.bus, log: services.log, timers: time.timers as never });
   return { id, h, services, log: calls.log, rings: calls.rings, rpc, links };
 }
 
-/** The messages of the two PCs, each change carried by the sync's own table (devices/sync/tables.ts). */
+/** The messages of the two PCs, each change carried by the sync's own table (devices/sync/tables.ts); of two versions of one row the
+ *  newer stands on both, by the sync's rule (apply.ts newer: logical time, then clock, then PC). `hold`: what this PC writes stays on
+ *  its way until the returned release. */
 function synced(a: Pc, b: Pc) {
+  type Version = { l: number; at: number; by: string; row: string };
+  const held = new Map<Pc, Array<() => void>>(), versions = new Map<Pc, Map<string, Version>>([[a, new Map()], [b, new Map()]]);
   const table = TABLE.get('messages')!;
   const queue: Array<() => void> = [];
   const same = (row: Record<string, unknown> | undefined) => JSON.stringify(row && { ...row, seq: 0, client_id: null });
-  const carry = (from: Pc, to: Pc) => (message: { id: string }) => queue.push(() => {
-    const row = readRow(from.services, table, message.id, from.id);
-    const there = readRow(to.services, table, message.id, to.id);
-    if (!row || same(row) === same(there)) return;
-    const ctx = { s: to.services, first: false };
-    table.write!(row, ctx, there !== undefined);
-    table.emit!(message.id, ctx, there !== undefined);
-  });
+  const newer = (one: Version, two: Version) => (one.l - two.l || one.at - two.at || (one.by > two.by ? 1 : -1)) > 0;
+  const carry = (from: Pc, to: Pc) => (message: { id: string }) => {
+    const mine = versions.get(from)!, theirs = versions.get(to)!, row = same(readRow(from.services, table, message.id, from.id));
+    if (mine.get(message.id)?.row === row) return; // it came from the other PC, or nothing changed
+    mine.set(message.id, { l: (mine.get(message.id)?.l ?? 0) + 1, at: from.h.clock.now(), by: from.id, row });
+    (held.get(from) ?? queue).push(() => {
+      const version = mine.get(message.id)!, there = theirs.get(message.id), sent = readRow(from.services, table, message.id, from.id);
+      if (!sent || there?.row === version.row || (there && !newer(version, there))) return;
+      theirs.set(message.id, version);
+      const ctx = { s: to.services, first: false };
+      table.write!(sent, ctx, there !== undefined);
+      table.emit!(message.id, ctx, there !== undefined);
+    });
+  };
   for (const [from, to] of [[a, b], [b, a]] as const) {
     from.h.bus.on('message.created', carry(from, to));
     from.h.bus.on('message.updated', carry(from, to));
@@ -90,6 +102,7 @@ function synced(a: Pc, b: Pc) {
   let going = false;
   const pump = () => { if (going) return; going = true; try { for (let one = queue.shift(); one; one = queue.shift()) one(); } finally { going = false; } };
   for (const one of [a, b]) for (const event of ['message.created', 'message.updated'] as const) one.h.bus.on(event, () => { queueMicrotask(pump); });
+  return { hold: (from: Pc) => { held.set(from, []); return async () => { queue.push(...(held.get(from) ?? [])); held.delete(from); pump(); await settle(); }; } };
 }
 
 /** One channel of the phone's link: what PhoneLinks needs of a SecureChannel, and the phone's end of it. */
@@ -135,7 +148,7 @@ class PhoneApp {
     const next = [this.holder, this.page, ...this.channels.keys()].find((one) => one && this.channels.has(one));
     if (next === this.page) return;
     this.page = next;
-    for (const wait of this.waits.values()) wait.reject(Object.assign(new Error('lost'), { code: 'unavailable' }));
+    for (const wait of this.waits.values()) wait.reject(new RpcError({ code: 'unavailable', message: LOST_TEXT }));
     this.waits.clear();
     if (!next) return;
     await this.call('events.subscribe', { topics: this.topics });
@@ -147,9 +160,11 @@ class PhoneApp {
     if (typeof frame?.id === 'number') {
       const wait = this.waits.get(frame.id);
       this.waits.delete(frame.id);
-      if (frame.error) wait?.reject(Object.assign(new Error(frame.error.message), { code: frame.error.code })); else wait?.resolve(frame.result);
+      if (frame.error) wait?.reject(new RpcError(frame.error)); else wait?.resolve(frame.result);
     } else if (frame?.event && from === this.page) for (const fn of this.listeners.get(frame.event) ?? []) fn(frame.data);
   }
+  /** As the page asks: with its stay in the call (ui/chat/call/stay.ts); an old app has none. */
+  readonly asPage = staying(((method: string, params?: unknown) => this.call(method, params)) as never) as unknown as (method: string, params?: unknown) => Promise<any>;
   call = (method: string, params?: unknown): Promise<any> => new Promise((resolve, reject) => {
     const id = ++this.ids;
     this.waits.set(id, { resolve, reject });
@@ -174,7 +189,7 @@ export async function world({ room = false } = {}) {
   for (const [table, where] of [['conversations', 'id'], ['members', 'conversation_id']] as const) {
     for (const row of a.h.db.all<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${where} = ?`, [chat.id])) upsert(b.h.db, table, row, table === 'members' ? ['conversation_id', 'member_id'] : ['id']);
   }
-  synced(a, b);
+  const { hold } = synced(a, b);
   const phone = new PhoneApp();
   phone.topics = [...TOPICS.slice(0, 2), `chat:${chat.id}`];
   await phone.open(a);
@@ -182,7 +197,7 @@ export async function world({ room = false } = {}) {
   assert.equal(phone.page, a);
   const record = (on: Pc, callId: string) => on.log.record(chat.id, callId)!;
   return {
-    time, a, b, chat, phone, record,
+    time, a, b, chat, phone, record, hold,
     running: (on: Pc) => on.rings.live().map((one) => one.callId),
     holder: (on: Pc, callId: string) => callHolder(record(on, callId)),
     devices: (on: Pc, callId: string) => callDevices(record(on, callId)).map((one) => callHolder(one)),
@@ -197,7 +212,7 @@ export async function talking() {
   const words: string[] = [];
   let ids = 0;
   const rpc = {
-    call: async (method: string, params: any) => (method === 'voice.transcribe' ? { text: words.shift() ?? '' } : method === 'agents.activity' ? [] : w.phone.call(method, params)),
+    call: async (method: string, params: any) => (method === 'voice.transcribe' ? { text: words.shift() ?? '' } : method === 'agents.activity' ? [] : w.phone.asPage(method, params)),
     on: w.phone.on, subscribe: async () => () => undefined,
   } as unknown as ConversationRpc;
   const read: string[] = [];
@@ -239,7 +254,7 @@ export async function live() {
   const track = { kind: 'audio', enabled: true, stop: () => undefined, clone: () => track };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   const deps = {
-    call: async (method: string, params: unknown) => (method === 'calls.voiceOffer' ? { sdp: 'v=0\r\n' } : w.phone.call(method, params)),
+    call: async (method: string, params: unknown) => (method === 'calls.voiceOffer' ? { sdp: 'v=0\r\n' } : w.phone.asPage(method, params)),
     on: w.phone.on, peer: () => peer as unknown as LegPeer, mic: async () => stream, audio: () => ({ srcObject: null, volume: 1, muted: false, play: async () => undefined, pause: () => undefined }),
     meter: () => () => 0, calls: () => calls, watchCalls: (fn: () => void) => { looking = fn; return () => { looking = undefined; }; },
     now: () => w.time.now, wait: async () => undefined,

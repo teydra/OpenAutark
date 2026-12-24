@@ -7,8 +7,10 @@ import type { CloudMachine, MachineWhy } from '../../shared/model/cloud-machine.
 import type { Transcript } from './claude/transcript.ts';
 
 export interface MachineChannel {
-  /** Opens a machine from the repository in `folder` and answers with its session once it exists. The person may have to answer questions meanwhile. */
-  start(machine: CloudMachine, folder: string, first: string): Promise<string>;
+  /** Opens a machine from the repository in `folder` and answers with its session once it exists. The person may have to answer questions meanwhile.
+   *  `quiet`: nobody asked for it just now, so it keeps out of the person's way until it needs them. `still`: whether it is wanted yet,
+   *  asked as the last thing before anything opens; if not, nothing was started and the answer is undefined. */
+  start(machine: CloudMachine, folder: string, first: string, quiet?: boolean, still?: () => boolean): Promise<string | undefined>;
   /** Hands over one message; it is queued there when this resolves. */
   send(machine: CloudMachine, text: string): Promise<void>;
   /** What the machine has proved so far. Wakes nothing and costs nothing. */
@@ -23,11 +25,14 @@ export class CloudError extends Error {
   readonly why?: MachineWhy;
   /** When a used-up plan is free again. */
   readonly freeAt?: number;
-  constructor(fault: CloudFault, message: string, more: { why?: MachineWhy; freeAt?: number } = {}) {
+  /** Provably nothing left this PC. Without it the machine may have taken the message all the same. */
+  readonly unsent?: true;
+  constructor(fault: CloudFault, message: string, more: { why?: MachineWhy; freeAt?: number; unsent?: true } = {}) {
     super(message);
     this.name = 'CloudError';
     this.fault = fault;
     this.why = more.why;
     this.freeAt = more.freeAt;
+    this.unsent = more.unsent;
   }
 }

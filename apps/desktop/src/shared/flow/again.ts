@@ -14,6 +14,8 @@ export interface Pace {
 }
 
 export const PACE = {
+  /** A Stop the engine cannot take yet, because the turn is only just starting (engines/codex/interrupt.ts). */
+  stop: { first: 10, max: 500 },
   /** A page or phone link in front of the person, reconnecting after a drop (owner 27.11.2026: "it simply reconnects fast by itself"; Again.FRONT in Java). */
   front: { first: 500, max: 2_000 },
   /** A page a person looks at, reconnecting to its PC: fast, never long (hidden, or refused by its PC). */

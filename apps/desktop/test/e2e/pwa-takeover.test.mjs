@@ -109,7 +109,10 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
     body: `Sign in please [[tool:browser.open {"url":"${pageUrl}"}]] [[tool:tasks.add ${JSON.stringify({ title: 'Sign in to the test shop', for: 'person', notes, ask: widget })}]]`,
   });
   const todo = await until(async () => (await owner.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id), 'the confirm to-do', 120_000);
-  assert.ok((await owner.call('browser.list')).some((entry) => entry.agentId === manager.id), 'the agent browser is open');
+  const open = (await owner.call('browser.list')).some((entry) => entry.agentId === manager.id);
+  // a browser that did not start says why only in the run's own lines
+  const why = open ? [] : (await owner.call('runs.items', { runId: (await owner.call('agents.runs', { id: manager.id, limit: 1 }))[0].id })).filter((item) => item.kind === 'tool_result');
+  assert.ok(open, `the agent browser is open ${JSON.stringify(why).slice(0, 2000)}`);
 
   // ---------------------------------------------------------------- the phone takes it over
   browser = await chromium.launch({ channel, headless: true });
