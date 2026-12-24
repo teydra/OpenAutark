@@ -325,7 +325,7 @@ watcher's ring and morning-pass timers §4.3).
   a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
   notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
   is planned: `run-state.json` says `by: "rest"`, linked PCs keep `away.rests` and start it when it has to act (`devices/rest-wake.ts`).
-  A Linux PC without a screen never rests: its virtual screen may end with the app, and the helper would start it on none.
+  A Linux PC without a screen never rests: its virtual screen may end with the app, and the helper would start it on none. The same holds for the screen of an SSH session.
   Nor does an AppImage: the wake helper is a file inside it and could not go on without the app.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since

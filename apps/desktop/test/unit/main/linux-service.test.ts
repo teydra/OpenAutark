@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { isServiceCgroup, onVirtualScreen, serviceArgs } from '../../../src/main/linux-service.ts';
+import { isServiceCgroup, onPassingScreen, serviceArgs } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -32,21 +32,35 @@ test('the service leaves alone what it started, and its command line names only 
   assert.ok(!serviceArgs('/bin/sh', [], env).join(' ').includes('ELECTRON_RUN_AS_NODE'), 'the app itself never starts as Node');
 });
 
-test('a virtual screen is told by its server, whoever started it and wherever it is; any other screen is a real one', () => {
-  const pc = (files: Record<string, string>) => (file: string) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; };
-  const own = { '/tmp/.X99-lock': '       812\n', '/proc/812/comm': 'Xvfb\n' };
-  assert.equal(onVirtualScreen('linux', ':99', pc(own)), true);
-  assert.equal(onVirtualScreen('linux', ':99.0', pc(own)), true);
-  const others: Array<[string, string | undefined, Record<string, string>]> = [
-    ['the desktop\'s own X server', ':99', { ...own, '/proc/812/comm': 'Xorg\n' }],
-    ['the desktop\'s own server for X apps', ':99', { ...own, '/proc/812/comm': 'Xwayland\n' }],
-    ['a server that is gone', ':99', { '/tmp/.X99-lock': '       812\n' }],
-    ['no lock file', ':0', own],
-    ['no X screen', undefined, own],
-    ['a screen on another PC', 'desk:99', own],
+test('a screen that may be gone after the app: a virtual one, told by its server, and one outside this PC; the desktop\'s own stays', () => {
+  const lock = { '/tmp/.X99-lock': '       812\n' }, xvfb = { '/proc/812/comm': 'Xvfb\n' }, desktop = { '/proc/7/comm': 'Xorg\n' };
+  const on = (display: string | undefined, files: Record<string, string>, platform = 'linux') => onPassingScreen(platform, display,
+    (file) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; },
+    (dir) => ['self', 'uptime', ...Object.keys(files).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.split('/')[2]!)]);
+  const passing: Array<[string, string, Record<string, string>]> = [
+    ['Xvfb', ':99', { ...lock, ...xvfb }],
+    ['Xvfb, with the screen\'s number', ':99.0', { ...lock, ...xvfb }],
+    ['Xvfb without a lock file (-displayfd)', ':0', { ...desktop, ...xvfb }],
+    ['Xvfb beside a lock file whose server is gone', ':99', { '/tmp/.X99-lock': '       44\n', ...xvfb }],
+    ['an SSH session', 'localhost:10.0', desktop],
+    ['another PC', 'desk:0', desktop],
   ];
-  for (const [name, display, files] of others) assert.equal(onVirtualScreen('linux', display, pc(files)), false, name);
-  assert.equal(onVirtualScreen('win32', ':99', pc(own)), false);
+  for (const [name, display, files] of passing) assert.equal(on(display, files), true, name);
+  const lasting: Array<[string, string | undefined, Record<string, string>]> = [
+    ['the desktop\'s own X server', ':99', { ...lock, '/proc/812/comm': 'Xorg\n' }],
+    ['the desktop\'s own server for X apps', ':99', { ...lock, '/proc/812/comm': 'Xwayland\n' }],
+    ['the desktop\'s own, while an Xvfb runs beside it', ':0', { '/tmp/.X0-lock': '         7\n', ...desktop, ...xvfb }],
+    ['no lock file and no Xvfb', ':0', desktop],
+    ['no X screen', undefined, { ...lock, ...xvfb }],
+  ];
+  for (const [name, display, files] of lasting) assert.equal(on(display, files), false, name);
+  assert.equal(on(':99', { ...lock, ...xvfb }, 'win32'), false);
+  assert.equal(on('localhost:10.0', {}, 'darwin'), false);
+});
+
+test('the app asks for its own screen before it lets a still company rest', () => {
+  const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
+  assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\)/);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;

@@ -3,9 +3,9 @@
 // (sleeper.ts) and the start after a quit (app-relaunch.ts), runs as a service of its own. 24.12.2026: a virtual screen (Xvfb: the
 // launcher's, launcher-tasks.ts HEADLESS_DISPLAY, or a person's own xvfb-run) may end with the app. The service it is in is no
 // sure sign: Electron moves its own process into a scope at its start, newer ones the processes below it as well.
-// Owns: whether this process is in a service, the start outside it, and whether the screen is virtual. Never: decides what is started.
+// Owns: whether this process is in a service, the start outside it, and whether its screen may go. Never: decides what is started.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from '../host/child-process.ts';
 
 /** Runs a program outside the systemd service this app runs as; false: there is none, or it could not. */
@@ -31,11 +31,15 @@ export const inServiceOfItsOwn: ServiceRun = (exe, args, set) => {
   return spawnSync('systemd-run', serviceArgs(exe, args, process.env, set), { stdio: 'ignore', timeout: 5000 }).status === 0;
 };
 
-/** Whether the X screen this app shows itself on is a virtual one (Xvfb), which nobody sees and which may end with the app. */
-export function onVirtualScreen(platform: string = process.platform, display: string | undefined = process.env.DISPLAY, read: (file: string) => string = readText): boolean {
-  const screen = platform === 'linux' ? /^:(\d+)/.exec(display ?? '')?.[1] : undefined;
-  if (!screen) return false;
-  try {
-    return read(`/proc/${read(`/tmp/.X${screen}-lock`).trim()}/comm`).trim() === 'Xvfb';
-  } catch { return false; } // no lock file, or its server is gone
+/** Whether the X screen this app shows itself on may be gone after the app: a virtual one (Xvfb), or one outside this PC, such as
+ *  that of an `ssh -X` session. In doubt yes: a wrong yes only costs the rest, a wrong no a company that cannot come back. */
+export function onPassingScreen(platform: string = process.platform, display: string | undefined = process.env.DISPLAY, read: (file: string) => string = readText, list: (dir: string) => string[] = readdirSync): boolean {
+  if (platform !== 'linux' || !display) return false;
+  const screen = /^:(\d+)/.exec(display)?.[1];
+  if (!screen) return true;
+  const server = (pid: string) => { try { return read(`/proc/${pid}/comm`).trim(); } catch { return ''; } };
+  let own = '';
+  try { own = server(read(`/tmp/.X${screen}-lock`).trim()); } catch { /* a server that chose its number itself (-displayfd) writes no lock file */ }
+  if (own) return own === 'Xvfb';
+  try { return list('/proc').some((name) => /^\d+$/.test(name) && server(name) === 'Xvfb'); } catch { return false; }
 }
