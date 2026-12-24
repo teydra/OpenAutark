@@ -105,7 +105,7 @@ public final class Hotword {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
         if (ear instanceof SoundGate) ear = new VoiceGate(ear, () -> new VoiceEar(net(context, R.raw.silero_vad)), (line) -> android.util.Log.i("autark", "Hey Autark: " + line)); // before anything vibrates
-        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
+        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate);
     }
 
     /** One of the app's own small nets, as WordEar and VoiceEar read it. */

@@ -214,6 +214,7 @@ public final class WakeWordTest {
         String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
         check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("check.after(text, firstSaid)") && takes.contains("called ? check.after(text(), firstSaid) : held.words()"),
                 "the take keeps what its check heard and cuts its text by it");
+        check(takes.contains("void deaf(boolean on) { deaf = on; mic.own(on); }"), "the microphone is told when the phone itself speaks: a soft call's lift does not follow it (Lift)");
         // 23.12.2026: the name written down as other words – near them, so the PC's model is asked (WakeCheck.holds)
         for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick.", "Her Otter ruft die anderen Maya an." }) {
             check(!WakeWord.heard(near) && WakeWord.near(near), "“" + near + "” does not hold the words and is near them");
@@ -235,7 +236,7 @@ public final class WakeWordTest {
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
+        check(hotword.contains("new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate)") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
         check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && on(context) && always();")
                 && hotword.contains("static boolean always() { return false; }"), "without the words: off for everybody, whatever an earlier build stored (24.12.2026)");
         String manifest = source("app/src/main/AndroidManifest.xml");

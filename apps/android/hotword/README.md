@@ -164,6 +164,53 @@ The calls and sounds lay over the quiet of a real phone, at a loudness of 120, 5
 and faster ones). The sounds are 570 clips of FSD50K (Zenodo 4060432) under CC0 or CC BY, used to measure only; the one hiss in the tests is
 CC0. Not measured: a real person's whisper, breath by breath beside the phone, and the time on a phone.
 
+## Soft calls
+
+The net sets every sound against the room around it, so in a quiet room it knows a very soft call. The word check behind it asked for a
+fixed loudness: `SpokenAudio.voicedSpan` finds nobody below -48 dBFS. So the phone started, heard no voice and folded away again
+(24 December 2026). Since then a take that began with a soft call is made louder from its first sample on (`Lift`), by as much as the call
+lacked to -34 dBFS, 30 dB at most. The net, its two gates and the limits hear the sound as it is, so nothing starts more often, and a
+call of ordinary loudness is not touched at all.
+
+37 calls of the owner, played softer and softer into even noise, with the app's own classes and the locked phone's limit. The last column says
+in how many of the starts the word check got a voice to look at, before → with the lift:
+
+| Room | Call | Started | With a voice |
+|---|---|---|---|
+| -54 dBFS | -24 dBFS | 36 | 36 → 36 |
+| -54 | -44 | 34 | 34 → 34 |
+| -66 | -46 | 36 | 30 → **36** |
+| -66 | -56 | 32 | 0 → **32** |
+| -78 | -48 | 36 | 15 → **36** |
+| -78 | -58 | 34 | 0 → **34** |
+| -78 | -68 | 30 | 0 → **30** |
+| -90 | -70 | 34 | 0 → **34** |
+| -90 | -80 | 17 | 0 → **5** |
+
+A voice is not yet a name: a recognizer has to write it. 45 calls of computer voices, read by Parakeet TDT 0.6b v3, kept by the word check
+before → with the lift. In brackets those that were only near the name, about which the phone asks the PC:
+
+| Call | Room -78 dBFS | Room -66 dBFS |
+|---|---|---|
+| -30 dBFS | 44 → 44 | 42 → 42 (2) |
+| -50 | 1 → **43** (1) | 0 → **38** (4) |
+| -55 | 0 → **41** (3) | 0 → **25** (14) |
+| -60 | 0 → **39** (5) | 0 → **12** (14) |
+| -65 | 0 → **35** (8) | 0 → **0** (1) |
+
+So what is left to lose is no matter of loudness any more but of the room: a call less than about 10 dB above it is started for, and not
+understood.
+
+A soft sigh is louder behind the listener now too. Two sighs, a cough, a sneeze and a whispered sentence, at three speeds and six loudnesses
+from -61 to -24 dBFS, played 720 times into both rooms: 164 started, the same number with the lift and without, and the word check kept none of
+them either way. The whispered sentence, no name in it, counted as near the name 55 times instead of 39, and then the PC is asked.
+
+The lift follows the person, by the fifth loudest 32 ms of the last second and a half. When he speaks up it goes at once. It comes back by 2 dB in
+a second of sound, and only for sound that is within 6 dB of his call and stands out of the room as `voicedSpan` asks it. Without the first
+condition a television grew as loud as him and his turn did not end. Without the second an even room, climbing by itself in a long pause,
+passed for a voice. While the phone itself speaks the lift stays as it is.
+
+Not measured: a real person's soft voice across a room, and a television other than a made one.
 ## A real voice
 
 Nothing of this leaves the person's own PC. About ten minutes:

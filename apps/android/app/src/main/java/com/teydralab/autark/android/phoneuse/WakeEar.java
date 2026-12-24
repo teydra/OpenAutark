@@ -5,6 +5,7 @@
 // is lost, and there is never a second recorder to wait for. Until the words the microphone is read a few times a second only,
 // from then on at once (LiveMic, quick). stop() returns once the microphone is released: whatever opens it next finds it free.
 // On a phone left alone it may nap (WakeNap says when): the microphone closes and opens again for a short look every few seconds.
+// A take whose words were spoken softly gets its sound louder (Lift); the Spotter always hears it as it is.
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
 
@@ -63,6 +64,7 @@ final class WakeEar implements WakeWord {
     private final MicSource mic;
     private final Spotter spotter;
     private final int back;
+    private final boolean lifts;
     /** Guarded by this, as all below: the last sound, a ring; `kept` samples end at `at`. */
     private final short[] ring = new short[KEEP];
     private int at, kept;
@@ -70,6 +72,8 @@ final class WakeEar implements WakeWord {
     private int hit;
     /** So much was said while the Spotter still made sure of the words: the phone answers them that much later. */
     private int late;
+    /** What makes the take louder; null: the words were loud enough. */
+    private Lift lift;
     private Phase phase = Phase.OVER;
     private int zeros;
     private boolean sounded;
@@ -87,18 +91,23 @@ final class WakeEar implements WakeWord {
     /** So many samples stood out since it was last calm for MORE, and so many are calm since. That thread's alone. */
     private int loud, calm;
 
-    /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). */
-    WakeEar(MicSource mic, Spotter spotter, int back) {
+    /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). `lifts`: a take whose
+     *  words were soft is made louder – only where words start it: where any voice does, a far one would seem near. */
+    WakeEar(MicSource mic, Spotter spotter, int back, boolean lifts) {
         this.mic = mic;
         this.spotter = spotter;
         this.back = back;
+        this.lifts = lifts;
     }
+
+    WakeEar(MicSource mic, Spotter spotter, int back) { this(mic, spotter, back, false); }
 
     @Override public boolean start(Runnable heard, Runnable lost, Runnable turned) {
         synchronized (this) {
             phase = Phase.LISTENING;
             zeros = 0;
             sounded = resting = false;
+            lift = null;
             hears = (block, count) -> sound(block, count, heard, turned);
             goes = () -> gone(lost);
         }
@@ -112,7 +121,7 @@ final class WakeEar implements WakeWord {
         return why != null || !mute() ? why : sounded ? "fell silent" : "gave only silence";
     }
 
-    @Override public String tally() { return spotter.tally(); }
+    @Override public synchronized String tally() { return spotter.tally() + (lift == null ? "" : ", a soft call lifted by " + lift.decibels() + " dB"); }
 
     @Override public synchronized boolean mute() { return zeros >= MUTE; }
 
@@ -210,6 +219,7 @@ final class WakeEar implements WakeWord {
             phase = Phase.HEARD;
             hit = kept;
             late = SpokenAudio.samples((int) ((System.nanoTime() - asked) / 1_000_000));
+            lift = lifts ? Lift.of(last(Lift.look()), hit + late + SpokenAudio.samples(VoiceEar.HUM_MS)) : null;
         }
         mic.quick(); // what is said now is a take's
         heard.run();
@@ -257,9 +267,15 @@ final class WakeEar implements WakeWord {
     /** What is kept, oldest first; nothing is kept afterwards. */
     private short[] said() {
         if (kept == 0) return null;
-        short[] out = new short[kept];
-        for (int i = 0, from = (at + KEEP - kept) % KEEP; i < out.length; i++) out[i] = ring[(from + i) % KEEP];
+        short[] out = last(kept);
         kept = 0;
+        return out;
+    }
+
+    /** The last `most` samples of what is kept, oldest first; fewer when there are not so many. */
+    private short[] last(int most) {
+        short[] out = new short[Math.min(kept, most)];
+        for (int i = 0, from = (at + KEEP - out.length) % KEEP; i < out.length; i++) out[i] = ring[(from + i) % KEEP];
         return out;
     }
 
@@ -290,7 +306,12 @@ final class WakeEar implements WakeWord {
         if (phase != Phase.HEARD || gone) return null;
         phase = Phase.TAKEN;
         int words = hit, after = late;
+        Lift louder = lift;
         return new MicSource() {
+            private volatile boolean own;
+
+            @Override public void own(boolean on) { own = on; }
+
             @Override public int words() { return words; }
 
             @Override public int late() { return after; }
@@ -299,7 +320,7 @@ final class WakeEar implements WakeWord {
                 synchronized (WakeEar.this) {
                     if (gone || phase != Phase.TAKEN) return false;
                     lost = end;
-                    sink = to;
+                    sink = louder == null ? to : (block, count) -> to.heard(louder.raised(block, count, own), count);
                     return true;
                 }
             }
