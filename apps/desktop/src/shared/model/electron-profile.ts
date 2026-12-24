@@ -1,7 +1,7 @@
 // Electron's own entries in a company's data folder: on the desktop the data folder IS Electron's userData
 // (main/app-paths.ts), and Chromium keeps these open – caches and this PC's browser state, never company data. A backup
 // leaves them out (runtime/portability/backup.ts), a backup that carries one opens without it (runtime/portability/new-company.ts:
-// the new company's window has its own open by then, and Windows deletes no open file), and removing the first company keeps
+// the new company's window may have its own open by then, and Windows deletes no open file), and removing the first company keeps
 // them where they are (main/company-remove.ts), because the first company's folder is the app's own.
 // Owns: that list and its rule. Never: reads or touches a folder.
 

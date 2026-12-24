@@ -4,7 +4,8 @@
 // Only on GitHub's machines: an app without a test profile would meet the real network and, on Windows, the real company
 // folders. On Linux everything lies in a throwaway XDG_CONFIG_HOME; on Windows Electron takes the account's own AppData, so
 // there the whole machine is the throwaway (build.yml, native-tcp-windows) and a folder that already exists is left alone.
-// Windows has its own run because it deletes no file another window holds open (24.12.2026: Chromium's "Extension State").
+// Windows has its own run because it deletes no file another window holds open. That case itself is in
+// test/unit/portability/new-company.test.ts: here the backup opened without that guard too (24.12.2026).
 // The meeting server is off, and only processes started here are ended.
 // Run: npm run test:ui on CI   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -81,7 +82,7 @@ test('Restore opens the backup as a second company beside the running one', { ti
   const chat = await one.call('chats.create', { title: 'Brought along', agentIds: [manager.id] });
   step('the backup is made');
   const backup = await one.call('system.backup', { dir: path.join(base, 'snapshot') });
-  // Backups made up to 0.3.76-beta.7 carry this folder of Chromium's, and the new company's window holds its own open.
+  // Backups made up to 0.3.76-beta.7 carry this folder of Chromium's, and the new company's window may hold its own open.
   const state = 'Extension State';
   t.diagnostic(`${state}: ${existsSync(path.join(first, state)) ? 'in the company folder' : 'not in the company folder'}, ${existsSync(path.join(backup.path, state)) ? 'in the backup' : 'not in the backup'}`);
   if (existsSync(path.join(first, state))) cpSync(path.join(first, state), path.join(backup.path, state), { recursive: true });

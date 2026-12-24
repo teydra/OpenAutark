@@ -167,7 +167,7 @@ function ownerWritable(entry: string): void {
   if (info.isDirectory()) for (const name of readdirSync(entry)) ownerWritable(path.join(entry, name));
 }
 
-/** The backup's files, then its database as `part`. What an interrupted start left of them goes first. An older backup can carry a folder of Chromium's; the new window holds its own open. */
+/** The backup's files, then its database as `part`. What an interrupted start left of them goes first. An older backup can carry a folder of Chromium's; the new window may hold its own open. */
 function copyIn(folder: string, dir: string, part: string, workspace: string, now: number): Reentry {
   if (!exists(folder)) throw new WorkforceError('not_found', 'The backup folder is not there any more. Connect its drive or put the folder back, then try again.');
   checkSnapshot(folder);
