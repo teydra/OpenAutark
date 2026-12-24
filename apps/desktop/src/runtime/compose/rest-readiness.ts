@@ -27,7 +27,7 @@ import { DevicesRepo } from '../devices/repo.ts';
 import { firesHere, homeElsewhere, links, ownRow } from '../devices/sync/home.ts';
 import { HAS_NS, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
-import { wakeable } from '../devices/wake-sign.ts';
+import { parseWakeFile, wakeable } from '../devices/wake-sign.ts';
 import { SERVICE_ACCOUNT_IDS } from '../feedback/receive.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { GRANT_MS } from '../security/approvals.ts';
@@ -113,12 +113,25 @@ export const CHECKS: readonly Check[] = [
     || phones(s).some((phone) => phone.personId || !ownRow(s.db, phone.id))],
   ['old-pc', ({ s }) => links(s.db).some(({ record, link }) => link.kind === 'ceo' && record.caps?.restWakes !== true)],
   ['no-helper', ({ s }) => currentWakeFile(s) === undefined],
-  // 12.1.21: the file is there without a linked device too, for what is open or due. Where one is linked, its helper must also hear it: not without a meeting server
-  ['unreachable', ({ s }) => { const file = currentWakeFile(s); return file !== undefined && !wakeable(file) && (links(s.db).length > 0 || phones(s).length > 0); }],
+  ['unreachable', ({ s }) => unreachable(s)],
   // Under way
   ['setup', ({ s }) => !isSetUp(s)],
   ['linking', (from) => { const state = from.remote.state(); return state.incoming.length > 0 || !!state.outgoing || !!state.enter || !!state.adding || from.peerHeld() || from.remote.invites().some(({ status }) => status === 'open'); }],
 ];
+
+/** With no peers the helper only starts what is open or due. Otherwise every peer of mine needs a pin the helper
+ * actually accepts: a missing key, a bad fingerprint or the pin limit can leave just one of them out. */
+function unreachable(s: RuntimeServices): boolean {
+  const file = currentWakeFile(s);
+  if (!file) return false; // no-helper
+  const pcs = links(s.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record);
+  const peers = [...pcs, ...phones(s).filter((phone) => !phone.personId)];
+  if (!peers.length) return false;
+  const helper = parseWakeFile(JSON.stringify(file));
+  return peers.some((peer) => (!helper || !wakeable(helper)
+    || !helper.pins.some((pin) => pin.fp === peer.fingerprint && pin.pub === peer.publicKey))
+    && ownRow(s.db, peer.id)); // other people's devices already count under 'people'
+}
 
 /** The phones paired with this company. */
 const phones = (s: RuntimeServices) => new DevicesRepo(s.db).list({ kinds: ['phone'] }).filter((phone) => !phone.revokedAt && phone.status !== 'revoked');

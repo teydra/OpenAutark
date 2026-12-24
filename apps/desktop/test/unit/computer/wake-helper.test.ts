@@ -23,12 +23,14 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { generateKeyPairSync, randomBytes, sign as signature } from 'node:crypto';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { CLOSED } from '../../../src/runtime/devices/sleeper.ts';
+import { DUE_TICK_MS } from '../../../src/runtime/devices/sleeper-life.ts';
 import { signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
@@ -560,15 +562,14 @@ for (const twin of ['native', 'node'] as const) {
     await startedOnce(open);
     const later = await session(t, { twin, unlinked: true });
     put(later, 'run-state.json', { state: 'quit', by: 'person', at: LONG_AGO }); // a due time waits five minutes after the person's quit
-    put(later, 'work-state.json', workState(false));
-    startHelper(later);
-    await waitFor('its mark', () => existsSync(path.join(later.data, 'sleeper.json')), 20_000);
-    const due = Date.now() + 5_000; // written while it runs, so a slow start of the helper takes nothing of it
+    const due = Date.now() + 5_000;
     put(later, 'work-state.json', workState(false, due));
-    await sleep(1_000);
-    assert.deepEqual(later.stubLog(), [], 'not before its time');
+    startHelper(later);
     await startedOnce(later);
-    assert.ok(Date.now() >= due);
+    // Both helpers log immediately before starting the app. A pause in this test must not hide an early start.
+    const launch = /^(\S+) scheduled work of (\S+): starting the app/m.exec(logOf(later));
+    assert.equal(launch?.[2], new Date(due).toISOString(), logOf(later));
+    assert.ok(Date.parse(launch![1]!) >= due, logOf(later));
     assert.deepEqual([open.relay.connections, later.relay.connections], [0, 0]);
   });
 
@@ -815,6 +816,36 @@ test('no name lookup (node helper): the right certificate opens a session at the
   await sleep(300);
   assert.equal(relay.connections, 1, 'only the first session');
   other.helper!.kill();
+});
+
+test('Windows Node helper: a single failed read of open work is retried without a file change', { skip: process.platform !== 'win32' }, async (t) => {
+  const s = await session(t, { twin: 'node', unlinked: true });
+  put(s, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+  put(s, 'work-state.json', workState(true));
+  // Only in the helper: fail its first read, record that outside the watched folder and shorten its minute timer.
+  const fault = path.join(s.dir, 'fault.mjs');
+  writeFileSync(fault, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+delete process.env.NODE_OPTIONS;
+const read = fs.readFileSync;
+fs.readFileSync = (file, ...args) => {
+  if (typeof file === 'string' && path.basename(file) === 'work-state.json') {
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+    fs.writeFileSync(process.env.STUB_OUT + '.miss', '');
+    throw new Error('temporarily unreadable');
+  }
+  return read(file, ...args);
+};
+syncBuiltinESMExports();
+const timer = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === ${DUE_TICK_MS} ? 250 : ms, ...args);
+`);
+  startHelper(s, undefined, undefined, { NODE_OPTIONS: `--import=${pathToFileURL(fault).href}` });
+  await startedOnce(s);
+  assert.ok(existsSync(`${s.out}.miss`), 'the helper missed the first read');
+  assert.equal(s.relay.connections, 0);
 });
 
 test('no linked device, nothing planned: the native helper stays small and sees what comes, the app starting and the company going; the Node helper ends by itself where no broker starts the next one', async (t) => {

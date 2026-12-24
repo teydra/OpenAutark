@@ -84,9 +84,14 @@ export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['k
 
 /** Writes (owner-only file mode where the system has one) or removes <dir>/wake.json; true when written. Never throws. */
 export function writeWakeFile(dir: string, file: WakeFile | undefined): boolean {
+  return applyWakeFile(dir, file) && Boolean(file);
+}
+
+/** For the keeper, removing the file (or finding it already gone) is a success too. */
+export function applyWakeFile(dir: string, file: WakeFile | undefined): boolean {
   const target = path.join(dir, WAKE_FILE);
   try {
-    if (!file) { rmSync(target, { force: true }); return false; }
+    if (!file) { rmSync(target, { force: true }); return true; }
     const temp = `${target}.${process.pid}.tmp`;
     writeFileSync(temp, `${JSON.stringify(file)}\n`, { encoding: 'utf8', mode: 0o600 });
     try { chmodSync(temp, 0o600); } catch { /* Windows: the profile folder's own rights */ }

@@ -3,7 +3,7 @@
 // by the broker service the same way, as the person, whenever neither the app nor a helper runs – resources/broker/Waker.cs).
 // It reads the helper's file, ends at once when the app is running already (run-state.json 'running' with a live pid,
 // sleeper-life.ts) or another helper holds this data folder (sleeper.json), and otherwise runs the helper (sleeper.ts)
-// until a wake starts the app, the app starts by itself (run-state.json turns 'running': a directory watch, no polling)
+// until a wake starts the app, the app starts by itself (run-state.json turns 'running': a directory watch)
 // or another helper takes its key over. 12.1.3 (23.12.2026): it also starts the app when its company is needed – AI work was
 // still open or a due time came, also one that passed while the PC was off (work-state.json, next-due.json of an older version;
 // the rule: shared/model/company-need.ts). It looks at its start and when work-state.json or run-state.json changes, and arms one
@@ -35,7 +35,7 @@ import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type Next
 import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
 import { resting } from '../../shared/model/company-rest.ts';
-import { appRunning, companyGone, dueDelay, launchOnce, otherHelper } from './sleeper-life.ts';
+import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from './sleeper-life.ts';
 import { parseWakeFile, wakeable } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
 
@@ -132,7 +132,9 @@ function look(): void {
     armed = need && { at: need.at, what: need.why === 'open' ? 'open work' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
   }
   if (!armed) {
-    if (wakeable(wake!) || process.platform === 'win32') return;
+    // The Windows broker sees a live helper and leaves it alone. A failed read need not be followed by a file change.
+    if (process.platform === 'win32') { lookIn(DUE_TICK_MS); return; }
+    if (wakeable(wake!)) return;
     if (idle) { sleeper.end(); return; }
     clearTimeout(timer);
     timer = setTimeout(() => { idle = true; look(); }, IDLE_MS); // a change of a file looks again instead

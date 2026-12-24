@@ -298,6 +298,22 @@ test('a PC that was taken out of the company does not rest: it has no wake helpe
   assert.deepEqual(c.busy(), []);
 });
 
+test('a meeting server and one pinned phone are not enough: every linked phone and PC must be able to wake it', (t) => {
+  const c = stillCompany(t);
+  c.device('dev_second', 'phone');
+  c.tower();
+  assert.deepEqual(c.busy(), [], 'all three pinned');
+  for (const id of ['dev_second', 'dev_tower']) {
+    const key = c.repo.get(id)!.publicKey!;
+    c.f.db.run('UPDATE devices SET public_key = NULL WHERE id = ?', [id]);
+    assert.deepEqual(c.busy(), ['unreachable'], id);
+    c.f.db.run('UPDATE devices SET public_key = ? WHERE id = ?', [key, id]);
+    assert.deepEqual(c.busy(), [], 'key restored');
+  }
+  c.f.db.run("UPDATE devices SET public_key = 'bad' WHERE id = 'dev_second'");
+  assert.deepEqual(c.busy(), ['unreachable'], 'the helper discards an invalid pin');
+});
+
 test('without a meeting server a linked phone or PC could not start it again, so it does not rest; with no device linked it may', (t) => {
   const c = stillCompany(t);
   c.s.settings.update({ devices: { relay: '' } } as never);

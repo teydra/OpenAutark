@@ -244,8 +244,7 @@ test('a call starts a company that rests, in the background and once for two cal
   const jotIn = (id: string) => registryA.call('tools.call', { name: 'notes.jot', args: { text: id }, company: 'Side Shop' }, base(), id);
   servicesA.host = { ...host, openCompany: async (input: unknown) => {
     opened.push(input);
-    state({ state: 'running', at: 2, pid: process.pid });
-    setTimeout(() => writeFileSync(runtime, up), 1_500);
+    // The host returns before the child writes either file.
     return { ok: true, id: 'company-2' };
   } } as unknown as RuntimeServices['host'];
   try {
@@ -262,12 +261,36 @@ test('a call starts a company that rests, in the background and once for two cal
     stopped.abort();
     await assert.rejects(callResting(servicesA.host, { id: 'company-2', dir: second }, 'companies.list', undefined, { signal: stopped.signal }), /does not run/);
     assert.deepEqual(opened, [], 'a stopped turn starts nothing');
-    const answers = [jotIn('r2')];
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    answers.push(jotIn('r3')); // it is starting by now
+    const company = { id: 'company-2', dir: second };
+    const failed = { openCompany: async () => { throw new Error('spawn failed'); } };
+    await assert.rejects(callResting(failed, company, 'companies.list', undefined), /spawn failed/);
+
+    const caller = new AbortController();
+    const waiting = callResting(servicesA.host, company, 'companies.list', undefined, { signal: caller.signal });
+    const other = callResting(servicesA.host, company, 'companies.list', undefined);
+    const answers = [jotIn('r2'), jotIn('r3')];
+    await new Promise((resolve) => setImmediate(resolve));
+    caller.abort();
+    await assert.rejects(waiting, /Stopped before/);
+    assert.equal(companyRests(second), true, 'both calls arrived before the child wrote running');
+    state({ state: 'running', at: 2, pid: process.pid });
+    writeFileSync(runtime, up);
+    await other;
     for (const [at, answer] of (await Promise.all(answers)).entries()) assert.equal(textOf(answer), `In Side Shop:\njotted r${at + 2} in Side Shop with [masked]`);
     assert.deepEqual(opened, [{ id: 'company-2', background: true }], 'once, without a window');
     assert.deepEqual(seen.map(({ args }) => args.text).sort(), ['r2', 'r3'], 'each ran once');
+
+    rmSync(runtime);
+    state({ state: 'quit', at: 3, by: 'person' });
+    assert.match(textOf(await jotIn('r4')), /^Side Shop: That company does not run right now, so nothing ran there\./);
+    assert.equal(opened.length, 1, 'a successful start is not permission to wait across a later quit');
+
+    state({ state: 'quit', at: 4, by: 'rest' });
+    const interrupted = callResting(servicesA.host, company, 'companies.list', undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(opened.length, 2, 'a new rest needs a new start');
+    state({ state: 'quit', at: 5, by: 'person' });
+    await assert.rejects(interrupted, /nothing ran there/);
   } finally {
     servicesA.host = host;
     writeFileSync(runtime, up);
