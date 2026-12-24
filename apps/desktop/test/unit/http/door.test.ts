@@ -11,6 +11,7 @@ import { connectSecure, wrapWs, type SecureChannel, type SocketLike } from '../.
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { createPhoneNets, type PhoneNet, type PhoneNets } from '../../../src/runtime/devices/phone-nets.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
+import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { ADDRESS_SOCKETS, DOOR_ASKERS, DOOR_ASKS, DOOR_MS, DOOR_TRIES, Door } from '../../../src/runtime/http/door.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
@@ -25,7 +26,7 @@ const NOTHING = { addresses: [] };
 /** The runtime inside phone A with its door, and the phones of its company that may ask. */
 async function runtime(t: TestContext, options: { list?: PhoneNet[]; openMs?: number; pc?: boolean; silentApp?: boolean } = {}) {
   const own = await identity('Phone A');
-  const accepted = new Map<string, NonNullable<ReturnType<ConstructorParameters<typeof PhoneBridge>[0]['phone']>>>();
+  const accepted = new Map<string, DeviceRecord>();
   const linked: string[] = [];
   const bridge = new PhoneBridge({
     identity: own, log: silentLog, phone: (fingerprint) => accepted.get(fingerprint),
@@ -223,8 +224,8 @@ test('a phone whose own time is over gets in no more, although the door still st
   assert.equal((await c.ask()).addresses[0], address);
   let sent = 0; // its hello is in time, its proof is not
   const slow = (socket: SocketLike): SocketLike => ({ ...socket, send: (data) => { if (sent++) setTimeout(() => socket.send(data), 400); else socket.send(data); } });
-  const late = await b.dial(address!, slow).then((channel) => new Promise((resolve) => { channel.onClose(() => resolve('closed')); }), () => 'refused');
-  assert.ok(late === 'closed' || late === 'refused');
+  const late = await b.dial(address!, slow).then((channel) => soon(new Promise<string>((resolve) => { channel.onClose(() => resolve('closed')); })), () => 'refused');
+  assert.ok(late === 'closed' || late === 'refused', 'its channel stands');
   assert.deepEqual(a.linked, [], 'it was never linked');
 });
 

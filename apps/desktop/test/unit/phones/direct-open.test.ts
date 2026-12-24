@@ -12,7 +12,7 @@ import { phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { Door } from '../../../src/runtime/http/door.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
-import type { ClientScope } from '../../../src/shared/api/core.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { openSocket } from '../http/fixture.ts';
@@ -69,7 +69,8 @@ test('the key is the one of the channel: another phone cannot ask for it, nor us
 test('whoever is no phone on a tunnel gets an empty list: a PC, the window, a phone on its own way', async (t) => {
   const a = await phoneA(t), handset = await pairedPhone(a);
   const phone = phoneScope({ db: a.db, numbers: () => undefined }, PHONE_ID)!;
-  for (const scope of [{ kind: 'owner', person: true }, phone] satisfies ClientScope[]) {
+  const scopes: ClientScope[] = [{ kind: 'owner', person: true }, phone];
+  for (const scope of scopes) {
     const { server, client } = memoryConnection();
     a.rpc.attach(server, scope);
     const answer = new Promise((resolve) => { client.onFrame((data) => { if ((data as { id?: number }).id === 1) resolve(data); }); });
