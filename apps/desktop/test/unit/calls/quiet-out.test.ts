@@ -136,6 +136,36 @@ test('my phone on my other PC has my sound and hangs up by its note: my quiet ta
   assert.ok(h.legs().includes(WINDOW), 'Ben talks on');
 });
 
+/** My phone has my sound through my second PC, my tablet sits quiet in the call on the PC that holds it; my third PC is there too. */
+function myPhoneAndTablet(t: { after: (fn: () => void) => void }) {
+  const h = setup(t, 'group'), repo = new DevicesRepo(h.s.db);
+  for (const id of ['dev_second', 'dev_third']) repo.upsert(pcRecord(id));
+  const phone = { participant: 'device:mine', name: 'my phone', pc: 'dev_second', personId: 'user:1', stay: 'my-phone' };
+  h.note(BEN_WINDOW);
+  h.log.attach(h.chat.id, h.callId, { key: 'tablet', name: 'tablet', personId: 'user:1', stay: 'my-tablet' }, { handoff: false });
+  h.mine({ device: phone, handoff: { from: AVA_LEG } });
+  assert.deepEqual(h.sound(), [WINDOW, 'dev_second/device:mine'].sort());
+  return { h, phone, tablet: 'dev_ava/device:tablet', again: 'dev_third/device:mine' };
+}
+
+test('my phone hung up and is in again through another PC by a new stay before its hang-up is told: that leg stays in with my sound, the quiet tablet goes', (t) => {
+  const { h, phone, tablet, again } = myPhoneAndTablet(t);
+  h.mine({ device: { ...phone, pc: 'dev_third', stay: 'my-phone-2' } });
+  h.mine({ device: phone, left: true, hungUp: true });
+  assert.equal(h.legs().includes(tablet), false, h.legs().join(', '));
+  assert.ok(h.legs().includes(again), h.legs().join(', '));
+  assert.deepEqual(h.sound(), [WINDOW, again].sort());
+});
+
+test('my phone went on through another PC, which tells the end of its earlier stay: nobody hung up, so the quiet tablet stays in', (t) => {
+  const { h, phone, tablet, again } = myPhoneAndTablet(t);
+  h.mine({ device: { ...phone, pc: 'dev_third', next: 'my-phone-2' }, left: true, hungUp: true });
+  assert.equal(h.legs().some((leg) => leg.startsWith('dev_second/')), false, h.legs().join(', '));
+  assert.ok(h.legs().some((leg) => leg.startsWith(again)), h.legs().join(', '));
+  assert.ok(h.legs().some((leg) => leg.startsWith(tablet)), h.legs().join(', '));
+  assert.equal(h.log.live(h.chat.id, h.callId, 'tablet'), true, 'its leg here');
+});
+
 test('my windows on two PCs, each with a stay of its own: my hang-up on the one with my sound takes the quiet one along', (t) => {
   const h = setup(t, 'group');
   h.mine({ device: { participant: 'device:pc', name: 'second', pc: 'dev_second', personId: 'user:1', stay: 'second-window' } });

@@ -299,6 +299,8 @@ test('7.1.16: hung up while a Join still opens its microphone: it is closed agai
   assert.deepEqual(d.done, [], 'nothing is asked before it is open');
   stopRealtime(CHAT);
   opens({ close: () => { d.done.push('closed'); } });
+  await flush();
+  for (const asked of d.starts) asked.answer('call_run'); // none; a start asked all the same fails below instead of waiting for ever
   await joining;
   await flush();
   assert.deepEqual(d.done, ['closed']);
