@@ -19,7 +19,7 @@ import type { Refusal } from '../lib/refusal.ts';
 import { logTime, time } from '../lib/format.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
-import { storeFilled } from '../lib/local-store.ts';
+import { storeFilled, storeRead } from '../lib/local-store.ts';
 import { platform } from '../lib/platform.ts';
 import { shownConversationId, cachedAt, loadError, loaded, systemInfo, updateState } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
@@ -200,8 +200,8 @@ export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists while they are empty (NotLoaded.tsx), or null once data is shown. */
-export const notLoaded = computed(() => (loaded.value && storeFilled.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
+/** unloadedText for the lists while they are empty (NotLoaded.tsx), or null once data is shown; no words while a phone still reads its own store. */
+export const notLoaded = computed(() => (!storeRead.value ? '' : loaded.value && storeFilled.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
 export function unsentToast(titles: readonly string[]): { title: string; body: string; tone: 'info' } | null {

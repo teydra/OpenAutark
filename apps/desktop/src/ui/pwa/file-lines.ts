@@ -5,6 +5,8 @@
 //    are played or opened: their line says how long or how big they are;
 //  - a file leaves the phone with the last line that names it: a deleted message, a chat this person lost, an attachment
 //    taken out of a line. The names stand beside the file, so a deletion that arrives at a later start still finds it.
+// While the page still reads its store at start (lib/local-store.ts storeRead) the lists hold the first screen only: nothing is
+// named or looked for from them then, and what a deletion finds there is noted for the moment all of them stand.
 // Owns: these two rules and their queue. Never: keeps or cleans (kept-files.ts), reads bytes itself (lib/files.ts), or runs
 // outside a phone app (device-copy.ts starts it beside the page's units).
 
@@ -13,6 +15,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { messages } from '../lib/chat-lines.ts';
 import { fileFacts, FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
+import { storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { viewKind } from '../workspace/media-facts.ts';
 import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine, saveAhead, savedAhead } from './kept-files.ts';
@@ -78,7 +81,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
   const tried = new Set<string>();
   /** Kept a moment ago, not named yet. */
   const unnamed = new Set<string>();
-  /** Files of lines that went while they may still have been on their way here. */
+  /** Files of lines that went while they may still have been on their way here, or were not named yet. */
   const leaving = new Set<string>();
   let count: Ahead = { since: 0, files: 0, bytes: 0 };
   /** The count of the last start was asked for. */
@@ -91,7 +94,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     for (const [chat, list] of messages) for (const line of list.peek()) look(line, chat);
   };
 
-  /** The files kept a moment ago get the lines that name them, from the chats as they stand. */
+  /** The files kept a moment ago get the lines that name them, from the chats as they stand – all of them (storeRead). */
   const nameNow = () => {
     if (!unnamed.size) return;
     const found = new Map<string, Array<[string, string]>>();
@@ -116,7 +119,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     for (const id of ids) unnamed.add(id);
     if (naming || !unnamed.size) return;
     naming = true;
-    void wait(GATHER_MS).then(() => { naming = false; if (!stopped) nameNow(); });
+    void wait(GATHER_MS).then(whenStoreRead).then(() => { naming = false; if (!stopped) nameNow(); });
   };
 
   const want = (line: Message) => {
@@ -192,18 +195,19 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
       else if (k === 'conversations' && !s) chats.add(id);
     }
     if (!lines.size && !chats.size) return;
-    nameNow(); // from the lists as they were: a file kept a moment ago is named before its line goes
+    const whole = storeRead.peek();
+    if (whole) nameNow(); // from the lists as they were: a file kept a moment ago is named before its line goes
     const lost = (id: string, chat: string, file: string) => chats.has(chat) || (lines.has(id) && !names(lines.get(id), file));
     if (chats.size || [...lines.values()].includes(null)) {
       each((line, chat) => {
-        for (const { id } of filesOf(line)) if (lost(line.id, chat, id) && !keptFor(id).length) { leaving.add(id); wanted.delete(id); }
+        for (const { id } of filesOf(line)) if (lost(line.id, chat, id) && keptFor(id).every((held) => unnamed.has(held))) { leaving.add(id); wanted.delete(id); }
       });
     }
     void linesGone(lost).catch(() => undefined);
     for (const line of lines.values()) {
       if (!line) continue;
       for (const { id, ref } of filesOf(line)) for (const held of keptFor(id)) { fileNamed(held, [[line.id, line.conversationId]]); if (ref) rememberFromLine(ref); }
-      want(line);
+      if (whole) want(line); // else connected() finds it, or finds it gone again
     }
     fetchSoon();
   };
@@ -212,6 +216,8 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
   const connected = async () => {
     if (!(await filesReady()) || stopped) return;
     nameSoon(filesWithoutLines());
+    await whenStoreRead();
+    if (stopped) return;
     let left = await pictureRoom();
     const from = now() - AHEAD_MS;
     each((line) => {

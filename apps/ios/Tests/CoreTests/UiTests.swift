@@ -64,6 +64,11 @@ final class FakeUiNet: UiNet {
     }
 }
 
+/// A connection that never leaves the test.
+private struct NoRelay: WebSocketConnector {
+    func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink { throw AutarkError("no network in this test") }
+}
+
 func tempDir(_ name: String) -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("autark-ui-\(name)-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -201,6 +206,40 @@ final class EntranceTests: XCTestCase {
         XCTAssertEqual(source.pages, 1)
         XCTAssertEqual(door.origin, "http://127.0.0.1:\(door.port)")
         XCTAssertEqual(Entrance.originOf(47921), "http://127.0.0.1:47921")
+    }
+
+    /// 24.12.2026: the page learns from its own document under which pairing it runs (ui/pwa/pairing.ts reads the same name and form).
+    func testTheDocumentNamesThePairingItIsServedForAndNoOtherFileDoes() throws {
+        let mark = PhoneConnection.mark(Bytes(repeating: 7, count: 32))
+        XCTAssertEqual(mark, "e0d27de6b5f8d4612ded3237985e9999", "the same key gives the mark the Android app gives (test/relay/OwnUiTest.java)")
+        XCTAssertNotEqual(mark, PhoneConnection.mark(Bytes(repeating: 8, count: 32)))
+        XCTAssertFalse(Crypto.fingerprint(Bytes(repeating: 7, count: 32)).contains(mark), "it is no part of the fingerprint")
+        let source = MemoryUi(["index.html": Crypto.utf8("<!doctype html><head><title>Ä</title></head>"), "main.js": Crypto.utf8("const text = '<head>'")])
+        let door = try Entrance(port: 0, gate: "gate-secret", ui: UiFiles(source: source), pairing: mark)
+        defer { door.close() }
+        let page = "<!doctype html><head><meta name=\"autark-pairing\" content=\"\(mark)\"><title>Ä</title></head>"
+        for target in ["/", "/index.html", "/chat/1"] {
+            let reply = EntranceTests.fetch(door.port, "GET \(target) HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n")
+            XCTAssertTrue(reply.hasSuffix("\r\n\r\n" + page) && reply.contains("Content-Length: \(page.utf8.count)\r\n"), reply)
+        }
+        XCTAssertTrue(EntranceTests.fetch(door.port, "GET /main.js HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n").hasSuffix("const text = '<head>'"))
+        let html = Crypto.utf8("<head></head>")
+        for odd in [nil, "", "\"><script>", mark + "\n"] as [String?] {
+            XCTAssertEqual(UiFiles.marked(html, odd), html, "no mark, or one of another form: the document as it is")
+        }
+    }
+
+    /// The connection the app opens for a pairing: its page gets the mark of that pairing's own key.
+    func testTheConnectionsPageNamesTheConnectionsOwnPairing() throws {
+        let seed = Bytes(repeating: 7, count: 32), pub = Crypto.ed25519Public(seed: Bytes(repeating: 8, count: 32))
+        let pc = Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: "PC A", deviceId: "dev_a")
+        let paired = Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(seed), deviceId: "dev_phone", pcs: [pc])
+        let connection = PhoneConnection(paired: paired, connector: NoRelay(), status: { _, _ in })
+        defer { connection.stop() }
+        let origin = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi(["index.html": Crypto.utf8("<head></head>")])))
+        let port = try XCTUnwrap(Int(origin.split(separator: ":").last ?? ""))
+        let page = EntranceTests.fetch(port, "GET / HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n")
+        XCTAssertTrue(page.hasSuffix("<head><meta name=\"autark-pairing\" content=\"\(PhoneConnection.mark(Crypto.ed25519Public(seed: seed)))\"></head>"), page)
     }
 
     func testWithoutOrWithAWrongGateCookieNothingPasses() throws {

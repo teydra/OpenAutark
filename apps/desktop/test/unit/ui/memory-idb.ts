@@ -63,7 +63,8 @@ export function memoryIdb(): MemoryIdb {
         settle();
       });
       const held = idb.late?.(key);
-      if (held) void held.then(answer, (error: unknown) => { req.error = error; req.onerror?.(); }); else answer();
+      // A request that fails is heard by its transaction too, which then keeps nothing, as in a browser.
+      if (held) void held.then(answer, (error: unknown) => { req.error = error; req.onerror?.(); tx.onerror?.({ target: req }); end(error); }); else answer();
       return req;
     };
     const keys = (range: Range | string) => [...mine.keys()].filter(inRange(range)).sort();

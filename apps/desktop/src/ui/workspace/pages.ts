@@ -22,6 +22,7 @@ import { newId } from '../../shared/ids.ts';
 import { GLOBAL_SPACE, isSpace, omniboxUrl, remoteTabId, type SideSpaces, type WorkspaceBrowserCommand, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
 import { bridge, openExternal } from '../lib/platform.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
+import { holdsCopies } from '../pwa/pairing.ts';
 import { appTabId, appTabsOf, chosenAfterClose, fromSideSpace, isAppTab, restoredTabId, shownId, toSideSpace, type AppTab, type TabEntry } from './browser-model.ts';
 
 const CHOSEN_KEY = 'wf.workspaceTab';
@@ -39,7 +40,7 @@ function readDeviceSpaces(): Record<string, SpaceTabs> {
   }));
 }
 
-const spaces = signal<Record<string, SpaceTabs>>(bridge?.workspaceBrowser ? {} : readDeviceSpaces());
+const spaces = signal<Record<string, SpaceTabs>>(bridge?.workspaceBrowser || !holdsCopies() ? {} : readDeviceSpaces()); // a new pairing starts with none (pwa/pairing.ts)
 /** A space's tabs and the tab it shows (read in a render, they follow). */
 export const tabsOf = (space: string): TabEntry[] => spaces.value[space]?.tabs ?? [];
 export const shownOf = (space: string): string => spaces.value[space]?.shown ?? '';

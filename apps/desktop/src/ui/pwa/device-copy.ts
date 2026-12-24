@@ -51,6 +51,7 @@ import { forgetFiles } from './kept-files.ts';
 import { forgetPictures } from './kept-pictures.ts';
 import { onPhoneLink } from './phone-link.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
+import { holdsCopies, marked, ownRow } from './pairing.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
  *  list (4: one agent list; drafts are the fields' own; 3: Einfach-Runde 29.11.2026 – one version for all three kinds, list rows without a preview
@@ -191,11 +192,11 @@ export interface CopyStore {
   forget(): Promise<void>;
 }
 
-export const idbCopyStore: CopyStore = {
-  readApp: async () => (await idbGet<unknown>(APP_KEY)) ?? idbGet<unknown>(LEGACY_APP_KEY),
+export const idbCopyStore: CopyStore = { // 24.12.2026: only this page's pairing reads its snapshot, and a tab of an earlier pairing writes nothing more (pairing.ts)
+  readApp: async () => ownRow((await idbGet<unknown>(APP_KEY)) ?? await idbGet<unknown>(LEGACY_APP_KEY)),
   readChats: () => idbEntries(CHAT_PREFIX),
-  writeApp: (copy) => idbSet(APP_KEY, copy),
-  writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
+  writeApp: async (copy) => { if (holdsCopies()) await idbSet(APP_KEY, marked(copy)); },
+  writeChat: async (id, copy) => { if (holdsCopies()) await idbSet(CHAT_PREFIX + id, copy); },
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
   // Side by side: one that fails leaves nothing of the others.
   forget: async () => { await Promise.all([idbDelete(LEGACY_APP_KEY), idbDelete(APP_KEY), idbSweep(CHAT_PREFIX, () => true), forgetPictures(), forgetFiles()]); },
@@ -204,14 +205,17 @@ export const idbCopyStore: CopyStore = {
 /**
  * At start (main.tsx, before a PC answers): the snapshot and the chats written last come back into the store, never over what is
  * live or a chat's list that has lines. A record of another version is removed. Never throws. Returns what came back.
+ * In a phone app `shown` is called as soon as the first screen stands (24.12.2026: the page draws then; the rest follows).
  */
-export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
+export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage(), shown?: () => void): Promise<{ app: boolean; chats: number }> {
   if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
     readLocal();
     if (onPhoneLink()) watchFileLines(phone); // before the page takes a change itself: a deletion is looked up in the lists as they were
-    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
+    let app = false;
+    const along = store.readApp().then(readAppCopy, () => null).then((copy) => () => { app = copy !== null && applyCopy(copy); });
+    const chats = await phone.start({ along, shown }).catch(() => 0);
     void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
-    return { app: app ? applyCopy(app) : false, chats };
+    return { app, chats };
   }
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
@@ -286,10 +290,10 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
     changed = false;
     dirty.clear();
     void store.forget().catch(() => undefined);
-    void phone?.units.forget().catch(() => undefined); // the units of the window too: one store
+    void phone?.forget().catch(() => undefined); // the units of the window too, and their first screen: one store
   });
   const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
-  const leave = () => { saveApp(); flushChats(); };
+  const leave = () => { saveApp(); flushChats(); void phone?.leave(); };
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
   if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', leave); }
   return () => {

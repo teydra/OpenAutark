@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { us
 const idb = memoryIdb();
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { messages, messagesFor } = await import('../../../src/ui/lib/chat-lines.ts');
+const { storeRead } = await import('../../../src/ui/lib/local-store.ts');
 const { fileFacts, readStored, PREVIEW_MAX } = await import('../../../src/ui/lib/files.ts');
 const { filesReady, forgetFiles, holdsFile, keepFile, rememberCopy, restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
 const { AHEAD_BYTES, AHEAD_DAY_MS, AHEAD_FILES, filesOf, watchFileLines } = await import('../../../src/ui/pwa/file-lines.ts');
@@ -279,6 +280,31 @@ test('a message deleted while the app was closed takes its files along at the ne
   on.gone('m1');
   await settle();
   assert.deepEqual([await filesReady(), holdsFile('p1')], [true, false]);
+});
+
+test('while the page still reads its store, the first screen’s few lines name nothing and fetch nothing; a line deleted then still takes its file along', async (t) => {
+  const on = phone(t);
+  t.after(() => { storeRead.value = true; });
+  const shown = (id: string) => keepFile(id, new Blob([new Uint8Array(SIZE)], { type: 'image/png' }));
+  await shown('before'); // kept just before the app was stopped: no line stands beside it yet
+  on.restart();
+  storeRead.value = false;
+  for (const id of ['p1', 'p2', 'before']) on.put(row(`m-${id}`, 'c1', [picture(id)]));
+  on.connect();
+  await settle();
+  for (const id of ['p1', 'p2']) await shown(id);
+  await settle();
+  on.lines(row('new', 'c2', [picture('p3')]));
+  on.gone('m-p1', 'm-p2', 'm-before');
+  await settle();
+  assert.deepEqual(on.pc.asked, [], 'what to fetch is chosen from the whole history');
+  assert.deepEqual(['p1', 'p2', 'before'].map(holdsFile), [true, true, true], 'another line may name them');
+  on.put(row('older', 'c3', [picture('p2')])); // behind the first screen, still there
+  storeRead.value = true;
+  await settle();
+  assert.deepEqual(['p1', 'p2', 'before'].map(holdsFile), [false, true, false], 'the deleted lines were the last ones of two of them');
+  assert.deepEqual((idb.rows.get('file-facts:p2') as { lines: object }).lines, { older: 'c3' });
+  assert.deepEqual(on.pc.asked, ['p3'], 'the line that came meanwhile brings its picture now');
 });
 
 test('an attachment taken out of its line goes; an edited text leaves it', async (t) => {

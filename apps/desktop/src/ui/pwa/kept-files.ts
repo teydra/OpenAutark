@@ -16,7 +16,7 @@
 
 import type { FileRef } from '../../shared/model/system.ts';
 import { serialQueue } from '../../shared/serial.ts';
-import { idbClear, idbDeleteAll, idbEntries, idbGet, idbSet, idbSetAll, isFull, onFullDisk } from './idb.ts';
+import { idbEntries, idbForget, idbGet, idbPut, idbSet, isFull, onFullDisk } from './idb.ts';
 import { AHEAD, BYTES, FACTS, keysOf, readable, REF, SILENT, usable, within, type Ahead, type Facts } from './kept-file-rows.ts';
 import { onPhoneLink } from './phone-link.ts';
 
@@ -194,7 +194,7 @@ export async function keepFile(id: string, blob: Blob, more: { ref?: FileRef } =
     if (rows.get(id) !== row) return; // it went while it waited
     const ref = refs.get(row.of ?? id);
     try {
-      await idbSetAll([[BYTES + id, blob], [FACTS + id, row], ...(ref ? [[REF + id, ref] as const] : [])]);
+      await idbPut([[BYTES + id, blob], [FACTS + id, row], ...(ref ? [[REF + id, ref] as const] : [])]);
       kept = true;
     } catch (error) {
       if (rows.get(id) === row) { if (had) rows.set(id, had); else rows.delete(id); }
@@ -281,7 +281,7 @@ export async function dropFiles(ids: readonly string[]): Promise<boolean> {
   return serial(async () => {
     // One that was kept anew while this waited stays.
     const gone = mine.filter((id) => !rows.has(id));
-    await idbDeleteAll(gone.flatMap(keysOf));
+    await idbForget(gone.flatMap(keysOf));
     if (gone.length) cleared++;
     return true;
   }).catch(() => false);
@@ -417,7 +417,7 @@ export async function forgetFiles(): Promise<void> {
   owed = 0;
   known = true;
   slow = false;
-  const clear = async () => { for (const prefix of [BYTES, FACTS, REF, AHEAD]) await idbClear(prefix); };
+  const clear = () => idbForget([], [BYTES, FACTS, REF, AHEAD]);
   await clear().catch(() => undefined);
   await serial(clear); // a write that was already under way
 }

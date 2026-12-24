@@ -74,6 +74,12 @@ export function newId(prefix: IdPrefix, now: number = Date.now()): string {
   return SHORT.has(prefix) ? `${prefix}_${randomPart(8)}` : `${prefix}_${encodeTime(now)}${randomPart(8)}`;
 }
 
+/** When a time-sortable id was made (`newId` of a message, a run …); undefined for a short id or one made from a hash. */
+export function madeAt(id: string): number | undefined {
+  const time = /^[a-z]+_([0-9a-hjkmnp-tv-z]{9})[0-9a-hjkmnp-tv-z]{8}$/.exec(id)?.[1];
+  return time ? [...time].reduce((value, char) => value * 32 + ALPHABET.indexOf(char), 0) : undefined;
+}
+
 /** True when `value` looks like an id with the given prefix. */
 export function isId(value: unknown, prefix?: IdPrefix): value is string {
   if (typeof value !== 'string' || value.length > 64) return false;

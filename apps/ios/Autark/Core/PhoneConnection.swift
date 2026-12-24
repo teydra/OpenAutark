@@ -96,7 +96,7 @@ public final class PhoneConnection: RelayEvents {
     /// Opens the local entrance (127.0.0.1:`port` – the company's port never changes, a taken one is an error; 0: any free one) with
     /// the app's own interface `ui`, and starts connecting; returns its origin.
     public func start(port: Int, gate: String, ui: UiFiles) throws -> String {
-        let door = try Entrance(port: port, gate: gate, ui: ui)
+        let door = try Entrance(port: port, gate: gate, ui: ui, pairing: mark)
         state.lock(); entrance = door; state.unlock()
         spawn("autark-connection") { [self] in self.run() }
         return door.origin
@@ -227,6 +227,14 @@ public final class PhoneConnection: RelayEvents {
 
     /// This phone's own fingerprint.
     public var selfFingerprint: String { Crypto.fingerprint(Crypto.ed25519Public(seed: seed)) }
+
+    /// The mark of this pairing for the page (24.12.2026, UiFiles): every pairing makes a new device key, so another pairing has
+    /// another mark. One way from the key's public half under a name of its own – no name, no fingerprint, no key can be read from it.
+    var mark: String { PhoneConnection.mark(Crypto.ed25519Public(seed: seed)) }
+
+    static func mark(_ devicePublic: Bytes) -> String {
+        String(Crypto.hex(Crypto.sha256(Crypto.utf8("autark-pairing|" + Crypto.b64url(devicePublic)))).prefix(32))
+    }
 
     /// While the meeting server's daily limit holds for this phone, when it ends at the latest (the next 00:00 UTC after it was seen);
     /// 0 otherwise. The page's 'status' carries it.

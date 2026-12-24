@@ -60,7 +60,8 @@ public final class CompaniesTest {
         equal(47921, companies.port());
         equal(2, companies.size());
 
-        // Pairing again with a PC that c1 already has replaces c1's keys and keeps its id, port and card.
+        // Pairing again with a PC that c1 already has replaces c1's keys and keeps its id, port, name and logo; whose name and
+        // picture the card had is not kept: another person may have paired it.
         check(companies.setCurrent("c1"));
         companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA", " Sam ", "data:image/png;base64,BBBB");
         companies.setCurrent("c2");
@@ -71,8 +72,7 @@ public final class CompaniesTest {
         equal("seed1b", companies.current().seed);
         check(companies.listJson(null).contains("\"name\":\"Teydra Lab\""));
 
-        check(companies.listJson(null).contains("\"person\":\"Sam\""));
-        check(companies.listJson(null).contains("\"avatar\":\"data:image/jpeg;base64,AAAA\""));
+        check(!store.get("list").contains("Sam") && !store.get("list").contains("data:image/jpeg;base64,AAAA"), "the person before is not in the record any more");
         check(companies.listJson(null).contains("\"logo\":\"data:image/png;base64,BBBB\""));
 
         // Cards: name is trimmed and capped; a picture over 16 KB or not data:image is dropped.
