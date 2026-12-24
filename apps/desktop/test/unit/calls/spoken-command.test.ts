@@ -564,13 +564,13 @@ test('a badly heard name behind a "no", itself misheard or not: it is asked abou
   const clara = { conversationId: 'c-clara', name: 'Clara' }, thomas = { conversationId: 'c-thomas', name: 'Thomas' };
   const among = [...chats, chat('c-clara', 'Clara', ['clara'])];
   const call = says('call', 'Thomas', { sure: 0.86 });
-  for (const words of ['Gruv Thomas an. Nie klarwarte.', 'Kald Thomas. No var det klarer.', 'Ruf Thomas an. Mein klarote.', 'Ruf Thomas an. Nie, klarwarte.', 'Call Thomas no var det klarer', 'Ruft Thomas an. Ni klawate.']) {
+  for (const words of ['Gruv Thomas an. Nie klarwarte.', 'Kald Thomas. No var det klarer.', 'Ruf Thomas an. Mein klarote.', 'Ruf Thomas an. Nie, klarwarte.', 'Call Thomas no var det klarer', 'Ruft Thomas an. Ni klawate.', 'E- Autor ruft Thomas an. Nie klar warte.', 'Ruf Thomas an. Ni klar, warte.', 'Ruf Thomas an. Ne klar warte.', 'Ruf Thomas an, ne, klar, warte.', 'Ruf Thomas an. Ne klarwarte.']) {
     const found = await read({ words, places: true }, call, [], among);
     assert.deepEqual([found.kind, 'among' in found && found.among], ['ask', [clara, thomas]], words);
     assert.deepEqual(await read({ words, places: true, amid: true }, call, [], among), { kind: 'more' }, words);
   }
   for (const words of ['Call Thomas. No rush.', 'Call Thomas. No problem if he is busy.', 'Zadzwoń do Thomas. Nie ma pośpiechu.', 'Ruf Thomas an, es ist alles klar.', 'Call Thomas. Now is a good time.', 'Ruf Thomas an. Mein Auto ist kaputt.',
-    'Ruf Thomas an. Mein Handy ist leer.', 'Ruf Thomas an, na klar.', 'Ruf Thomas an. Nun klappt es.']) {
+    'Ruf Thomas an. Mein Handy ist leer.', 'Ruf Thomas an, na klar.', 'Ruf Thomas an. Nun klappt es.', 'Ruf Thomas an. Nun klappt es, warte.', 'Ruf Thomas an, na dann warte ich.', 'Ruf Thomas an. Nun, ich warte.', 'Ruf Thomas an. Ne, der wartet schon.', 'Ruf Thomas an, ne klar.']) {
     assert.equal((await read({ words, places: true }, call, [], among)).kind, 'call', words);
   }
   // a longer reason: nobody can be asked there, so a chance likeness would drop the order without a word
