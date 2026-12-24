@@ -39,6 +39,8 @@ final class LiveController {
     /// The activity Core/BehindWatch looks after (nil: none, or this build has push), and the background time held for it.
     private var watched: Activity<AutarkAgentActivityAttributes>?
     private var task = UIBackgroundTaskIdentifier.invalid
+    /// Background time that close() still holds, until iOS has taken the activity off.
+    private var closing = Set<UIBackgroundTaskIdentifier>()
     private lazy var behindWatch = BehindWatch(
         behind: UIApplication.shared.applicationState == .background,
         after: { ms, work in DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { work() } },
@@ -164,9 +166,17 @@ final class LiveController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(held) } }
     }
 
+    /// iOS wants the time back. Also what close() holds, from before or from just now: ending the activity can hang, and iOS closes an app that
+    /// keeps its background time.
     private func expired() {
         behindWatch.limit()
         release()
+        let late = closing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { late.forEach { self.closed($0) } } }
+    }
+
+    private func closed(_ held: UIBackgroundTaskIdentifier) {
+        if closing.remove(held) != nil { UIApplication.shared.endBackgroundTask(held) }
     }
 
     /// iOS is about to suspend Autark and no `done` came: the activity goes at once. It does not say "ended" – the run may still go on, and its
@@ -178,9 +188,10 @@ final class LiveController {
         ending.insert(gone.id)
         let held = task
         task = .invalid
+        if held != .invalid { closing.insert(held) }
         Task { @MainActor in
             await gone.end(nil, dismissalPolicy: .immediate)
-            if held != .invalid { UIApplication.shared.endBackgroundTask(held) }
+            self.closed(held)
         }
     }
 
