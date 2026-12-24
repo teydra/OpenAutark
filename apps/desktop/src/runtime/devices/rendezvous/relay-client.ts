@@ -25,7 +25,7 @@ import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 import { proxied } from '../../http/env-proxy.ts';
-import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
+import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, socketError, today } from './relay-wire.ts';
 
 export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -153,24 +153,12 @@ export class RelayClient {
 
   /** Devices accepting requests under this code (box key signed by its key; P5: the caller checks the certificate proves the code). */
   async find(code: string, signal?: AbortSignal): Promise<RelayEntry[]> {
-    const reply = await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal);
-    const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
-    const out: RelayEntry[] = [];
-    for (const entry of entries) {
-      if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
-      const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
-      out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
-    }
-    return out;
+    return entriesIn(await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal));
   }
-  /**
-   * My ID (23.12.2026): `take` = "I take this number", `have` = "I have it, I am set up"; `person` shows that this device was let
-   * in (shared/person/proof.ts). Without `yes` the answer is neither yes nor no: why, and the seconds the server asks to wait.
-   */
+  /** My ID (23.12.2026): `take` = "I take this number", `have` = "I have it, I am set up"; `person` shows that this device was let
+   * in (shared/person/proof.ts). */
   async number(command: 'take' | 'have', person: object): Promise<NumberReply> {
-    const reply = await this.ask({ t: command, person }, 'number', NUMBER_TIMEOUT_MS);
-    if (reply.t === 'number' && typeof reply.yes === 'boolean') return { yes: reply.yes };
-    return { code: typeof reply.code === 'string' ? reply.code.slice(0, 20) : 'unreadable', ...(Number.isFinite(reply.wait) ? { wait: reply.wait as number } : {}) };
+    return numberIn(await this.ask({ t: command, person }, 'number', NUMBER_TIMEOUT_MS));
   }
   turn(): Promise<Record<string, unknown>> { return this.ask({ t: 'turn' }, 'turn', OPEN_TIMEOUT_MS); } // a login at its media relay, unchecked (shared/model/media-relay.ts)
 

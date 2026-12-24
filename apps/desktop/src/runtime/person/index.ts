@@ -6,8 +6,14 @@
 // - lock.ts     one process at a time
 // - own.ts      the key while the process runs: made, sealed, opened
 // - seal.ts     how the private key lies on the disk
-// The rule itself is shared/person. Nothing uses this folder yet.
-// Owns: the door to them. Never: screens, connections, loading a company.
+// The rule itself is shared/person. What runs on top of them, and who uses what:
+// - start.ts       turns it on for one company of the PC (main.ts); alone.ts and beside.ts: whether this PC is alone
+// - service.ts     My ID while Autark runs, for the calls (rpc/handlers/my-id.ts) and the agents' tool; view.ts: what the menu sees
+// - own-screen.ts  who may sign: the one check for every step in the person's name; agents.ts and remove-tool.ts: an agent's way
+// - meeting.ts     the person's own connection to our server; number.ts: how the number is taken
+// - links.ts       the lines to the person's other devices, line.ts: what is said on them, near.ts: finding them on this network
+// - notes.ts       names, and which removal has not reached whom: beside the signed list, never deciding anything
+// Owns: the door to the key, the list and the Speaker. Never: screens, connections, loading a company.
 
 export { personStore, PersonStore, type PersonDeps } from './store.ts';
 export type { Is, Look } from './look.ts';

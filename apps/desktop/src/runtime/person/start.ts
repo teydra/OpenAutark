@@ -24,7 +24,7 @@ import { Near, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
 import { removeMine } from './remove-tool.ts';
-import { personStore } from './store.ts';
+import { personStore } from './index.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {

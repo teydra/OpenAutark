@@ -2,7 +2,9 @@
 
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { createSocket } from 'node:dgram';
+import { createSocket, Socket } from 'node:dgram';
+import { EventEmitter } from 'node:events';
+import type { IncomingMessage } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -181,4 +183,43 @@ test('a stranger with a key of his own gets no channel, not only no words', asyn
   await new Promise((resolve) => ws.once('open', resolve));
   const self = { deviceId: 'my-id', publicKey: rawPublic(publicKey), sign: (data: Uint8Array) => signEd25519(privateKey, data) };
   await assert.rejects(connectSecure(wrapWs(ws), self, hear!.self, 3_000));
+});
+
+test('whoever does not sit in the own network gets no answer to a right question, and no line', async (t) => {
+  const net = network();
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  let hear: NearHear | undefined;
+  await office.restart({ near: (given) => { hear = given; return net.near(HOSTS[0]!).near!(given); } });
+  const n = 'B'.repeat(22);
+  // The question of a device it knows, so that only the address is left to decide.
+  const friend = 'c'.repeat(64);
+  hear!.known = () => [friend];
+  let found = 0;
+  hear!.found = () => { found++; };
+  const long = await hear!.long;
+  const question = (p: number) => JSON.stringify({ v: 1, t: 'q', n, p, m: createHmac('sha256', long).update(`wf-my-id-near-v1|q|${n}|${p}|${friend}`).digest('base64url') });
+  const answers = await until('it listens', async () => { const heard = await asks(t, net.port, question(2_000)); return heard.length ? heard : undefined; });
+  assert.equal(answers.length, 1);
+  const line = async () => {
+    const ws = new WebSocket(`ws://${HOSTS[0]}:${(JSON.parse(answers[0]!) as { p: number }).p}/`);
+    const came = await new Promise((resolve) => { ws.once('open', () => resolve(true)); ws.once('error', () => resolve(false)); });
+    ws.terminate();
+    return came;
+  };
+  assert.equal(await line(), true);
+  assert.equal(found, 1);
+  // From here on everything that reaches this PC says that it comes from an address of the internet.
+  const far = { address: '203.0.113.5', remoteAddress: '203.0.113.5' };
+  const from = (one: object) => new Proxy(one, { get: (at, name) => { const value = Reflect.get(far, name) ?? Reflect.get(at, name, at) as unknown; return typeof value === 'function' ? (value as () => unknown).bind(at) : value; } });
+  const emit = EventEmitter.prototype.emit;
+  t.after(() => { EventEmitter.prototype.emit = emit; });
+  EventEmitter.prototype.emit = function (this: EventEmitter, name: string | symbol, ...args: unknown[]) {
+    if (name === 'message' && this instanceof Socket) return emit.call(this, name, args[0], from(args[1] as object));
+    if (name === 'upgrade') { const socket = (args[0] as IncomingMessage).socket; return emit.call(this, name, new Proxy(args[0] as IncomingMessage, { get: (at, key) => key === 'socket' ? from(socket) : Reflect.get(at, key, at) as unknown }), args[1], args[2]); }
+    return emit.call(this, name, ...args);
+  };
+  await asks(t, net.port, question(2_001));
+  assert.equal(found, 1); // it neither notes where that was nor answers there
+  assert.equal(await line(), false);
 });
