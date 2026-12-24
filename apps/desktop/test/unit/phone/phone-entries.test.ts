@@ -346,8 +346,15 @@ test('through the Autark app: it is asked for the known pages, opens one entry w
   assert.deepEqual([page.request.op, page.request.args, page.told], ['open', { shortcut: { kind: 'settings', action: NOTIFY, package: CHAT } }, SETTINGS]);
   const own = await send(phones.open(APP, { shortcut: { kind: 'shortcut', package: CHAT, id: 'new_chat', intent: 'intent:#Intent;end' } }), { result: { opened: CHAT, front: 'org.example.other' } });
   assert.deepEqual([own.request.args, own.told], [{ shortcut: { kind: 'shortcut', package: CHAT, id: 'new_chat' } }, { opened: CHAT, front: 'org.example.other' }], 'the app starts it by its id');
-  const place = await send(phones.open(APP, { shortcut: { kind: 'place', place: 'quick_settings' } }), { result: { key: 'quick_settings' } });
-  assert.deepEqual([place.request.op, place.request.args], ['key', { key: 'quick_settings' }]);
+  const place = async (state: Parameters<typeof answer>[0]) => {
+    const opening = phones.open(APP, { shortcut: { kind: 'place', place: 'home' } });
+    const asked = [await answer({ result: { key: 'home' } }), await answer(state)].map(({ op, args }) => [op, args]);
+    assert.deepEqual(asked, [['key', { key: 'home' }], ['state', { aside: false, place: true }]]);
+    return opening;
+  };
+  assert.deepEqual(await place({ result: { interactive: true, locked: false, biometric: false, home: true } }), { opened: 'home' });
+  assert.deepEqual(await place({ result: { interactive: true, locked: true, biometric: false } }), { opened: 'home', behind: true }, 'the lock screen still shows');
+  assert.deepEqual(await place({ error: { code: 'unavailable', message: 'No answer.' } }), { opened: 'home', stateUnknown: true });
   const old = await send(phones.entries(APP), { error: { code: 'bad_request', message: 'Unknown step shortcuts.' } });
   assert.equal(old.told, NEEDS_SHORTCUTS_APP);
 });

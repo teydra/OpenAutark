@@ -30,7 +30,7 @@ import { realTimers } from '../flow/timers.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
-import { entriesOf, forApp, openedOf } from './entries.ts';
+import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
@@ -246,7 +246,10 @@ export class AppPhones implements PhoneDriver {
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
-    if (target.shortcut?.kind === 'place') { await this.key(serial, target.shortcut.place, step); return { opened: target.shortcut.place }; }
+    if (target.shortcut?.kind === 'place') { // the state is asked with `place`: what the person wrote stays for my next wait
+      await this.key(serial, target.shortcut.place, step);
+      return placeOf(target.shortcut.place, await this.ask(this.pick(serial), 'state', { aside: false, place: true }, step, 6_000).catch(() => undefined));
+    }
     const args = target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
     return openedOf(await this.ask(this.pick(serial), 'open', args, step), url ?? target.package ?? target.app ?? '');
   }

@@ -51,6 +51,12 @@ export function openedOf(answer: unknown, asked: string): PhoneOpened {
   return named(told.front) ? { opened, front: told.front } : opened;
 }
 
+/** A place is a key, and a locked phone takes that too: `state` is what the phone says afterwards, when the lock screen may still show. */
+export function placeOf(opened: string, state: unknown): PhoneOpened {
+  const locked = (state as { locked?: unknown } | undefined)?.locked;
+  return typeof locked !== 'boolean' ? { opened, stateUnknown: true } : locked ? { opened, behind: true } : { opened };
+}
+
 /** Both lists of one phone: what the Autark app has stays as it says it; the rest opens only over ADB. */
 export function joinEntries(app: PhoneEntries, adb: PhoneEntries): PhoneEntries {
   const more = <T extends object>(own: T[], other: T[], key: (item: T) => string): T[] => {
