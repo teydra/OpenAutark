@@ -43,7 +43,8 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 public final class PlanHearing {
-    public static final String ENDPOINT = "https://chatgpt.com/backend-api/transcribe";
+    /** THROWAWAY: the test server's door, which hears through probe/reader.ts. */
+    public static final String ENDPOINT = "http://10.0.2.2:8125/transcribe";
     /** One request's limit, as the PC's (PLAN_TRANSCRIBE_MS). */
     static final int REQUEST_MS = 45_000;
     /** The hearing model may think that long before its answer goes on (the PC's LISTEN_TIMEOUT_MS). */
@@ -158,7 +159,7 @@ public final class PlanHearing {
         String place = pc.place();
         Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
         if (login == null) throw new Missed("no login at hand"); // nor is there one while the direct way rests (ask)
-        return text(send(login, audio, "audio/wav", "dictation.wav", timeoutMs), login.token);
+        return text(send(login, audio, "audio/wav", "name.wav", timeoutMs), login.token); // THROWAWAY: the door tells the name alone from a piece by this
     }
 
     /**
