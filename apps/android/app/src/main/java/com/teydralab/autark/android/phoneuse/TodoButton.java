@@ -131,6 +131,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
+import com.teydralab.autark.android.OwnIntent;
 import com.teydralab.autark.android.PhoneRoutes;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
@@ -4955,7 +4956,7 @@ final class TodoButton {
         callPanel = look == Look.PANEL;
         collapse();
         if (spokenCall && guarded()) WakeTalk.tell(service, language(), "Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf.");
-        Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute);
+        Intent intent = OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute));
         DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();

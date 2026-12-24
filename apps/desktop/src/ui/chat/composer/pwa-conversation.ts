@@ -25,6 +25,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
 import { leaveCall, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
@@ -85,7 +86,7 @@ export class PageConversation {
     this.meter = meter;
     deps.rpc.on('message.created', (message) => meter.seen(message));
     deps.rpc.on('message.updated', (message) => meter.seen(message));
-    const call = deps.rpc.call.bind(deps.rpc) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+    const call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
     this.sessions = new VoiceSessions({
       rpc: {
         call: (async (method: string, params?: unknown, timeoutMs?: number) => {
@@ -166,7 +167,7 @@ export class PageConversation {
     if (problem) throw new Error(problem);
     const capture = new ConversationCapture(
       { utterance: (micId, fileId, session) => this.sessions.utterance(micId, fileId, session), listening: () => this.sessions.sessions()[0]?.id, bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
-      (error) => { if (this.capture === capture) this.stopAll(error instanceof Error ? error.message : 'The utterance could not be sent.'); },
+      (error, session) => { if (this.capture === capture) this.takeLost(error instanceof Error ? error.message : 'The utterance could not be sent.', session); },
       { ...this.deps.capture, upload: (blob, name) => throughBreak(() => this.deps.capture.upload(blob, name), this.overSince()) },
     );
     this.capture = capture;
@@ -180,6 +181,13 @@ export class PageConversation {
     this.releases.push(this.deps.onHide(() => { if (this.capture === capture) this.stopAll(); }));
     this.releases.push(watchLostPc(() => { if (this.capture === capture) this.stopAll(CALL_LOST); }));
     this.keepAwake(capture);
+  }
+
+  /** A take that cannot be uploaded ends the conversation it was said to, never another one (7.1.9); one that is over already: nothing. */
+  private takeLost(error: string, session: string | undefined): void {
+    if (session === undefined) { this.stopAll(error); return; }
+    const chat = this.sessions.sessions().find((entry) => entry.id === session);
+    if (chat) this.sessions.stop(chat.conversationId, error);
   }
 
   /** Tells later whether the talk of now is over: this microphone closed or, with a chat, that chat's conversation ended. */
