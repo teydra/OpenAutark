@@ -1,0 +1,59 @@
+# Owns: the first Google scan of a release's two Android files. Google Play Protect asks for "Scan app" on every phone until one phone
+# has scanned exactly that file, so a new emulated phone does it for everybody, once per file (apps/android/tools/first-scan).
+# When: publish-release.yml starts it for the tag it just published; a pull request that changes it runs it on the newest release.
+# Red: the file is public all the same, but phones may still be asked, or Google blocks it. Look at the pictures, then rerun the job.
+# Never: uses a secret, signs in to Google, or changes a release.
+name: Android first scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release vX.Y.Z or vX.Y.Z-beta.N
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/android-first-scan.yml
+      - apps/android/tools/first-scan/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-first-scan-${{ inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [autark-android-lite.apk, autark-android.apk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50 # the phone's start 9, the Play Store's 2, three tries of 9 and the pauses between them
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Start a new phone with the Google Play Store
+        run: bash apps/android/tools/first-scan/start-phone.sh
+      - name: Install the file as a person does, and tap "Scan app" when Google asks
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # reads the release; without it GitHub limits the runner's shared address
+          RELEASE_TAG: ${{ inputs.tag }}
+          FILE: ${{ matrix.file }}
+        run: node apps/android/tools/first-scan/scan.mjs --file "$FILE" --tag "$RELEASE_TAG" --out "$RUNNER_TEMP/scan"
+      - name: The phone's screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screens-${{ matrix.file }}
+          path: |
+            ${{ runner.temp }}/scan
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
+          retention-days: 14

@@ -6,7 +6,8 @@ name: Publish release (an official version needs Stanislaus's approval)
 #   teydra) approves this run on github.com or in the GitHub app. An agent never approves this run itself (.github/release-ci/README.md).
 # - Beta vX.Y.Z-beta.N: the job `beta` runs at once, without his review.
 # In both, apps/desktop/scripts/release-publish.mjs then checks RELEASE_LOCK, "the tag is on main" and the draft with its
-# prerelease mark, for an official version that approval too, and publishes.
+# prerelease mark, for an official version that approval too, and publishes. Then `scan` starts android-first-scan.yml, so that a
+# phone of ours answers Google's "Scan app" before people's phones do; whatever comes of it, the release stays published.
 # Never: builds, signs, uploads assets, creates or moves a tag, or runs on any ref other than main.
 on:
   workflow_dispatch:
@@ -74,3 +75,18 @@ jobs:
         run: |
           if [ "$DRY_RUN" = "true" ]; then dry=--dry-run; else dry=; fi
           node apps/desktop/scripts/release-publish.mjs --tag "$RELEASE_TAG" $dry
+  scan: # a run of its own on main: it needs neither the right to publish nor this run's time
+    needs: [publish, beta]
+    if: ${{ !cancelled() && !inputs.dry_run && (needs.publish.result == 'success' || needs.beta.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # start android-first-scan.yml, nothing else
+    steps:
+      - name: Let an emulated phone do Google's first scan of the two Android files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          gh workflow run android-first-scan.yml --ref main -R "$GITHUB_REPOSITORY" -f tag="$RELEASE_TAG" \
+            || echo "::warning::The first Google scan did not start. Start it by hand: gh workflow run android-first-scan.yml --ref main -f tag=$RELEASE_TAG"
