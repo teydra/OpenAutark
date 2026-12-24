@@ -75,6 +75,17 @@ test('how it ended stays: done is not made dropped, and the call says how the re
   assert.deepEqual([h.tasks.get(h.id)!.status, h.result().summary], ['done', 'Pushed, not merged yet']);
 });
 
+test('3.1.77: an agent does not open its closed to-do again, with a result beside it or without; the call says who does and how the result is replaced', async () => {
+  const h = await closed();
+  const out = await h.save({ status: 'open', result: 'Not merged after all' });
+  assert.equal(out.error, true);
+  assert.match(out.text, /^Nothing was changed: .* is already done\. Only a person opens it again; more work is a new to-do\. Its result I replace with result alone, without status\.$/);
+  assert.deepEqual([h.tasks.get(h.id)!.status, h.result().summary], ['done', 'Pushed, not merged yet']);
+  await assert.rejects(async () => { await h.save({ status: 'open' }); }, /new work is a new task/);
+  h.tasks.update(h.id, { status: 'open' }, HUMAN_ID);
+  assert.equal(h.tasks.get(h.id)!.status, 'open');
+});
+
 test('what a person or a colleague ended, and an answer, stays; the call says that nothing changed', async () => {
   const h = setup();
   const byPerson = h.tasks.create({ conversationId: h.chat.id, title: 'Write the notes', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
