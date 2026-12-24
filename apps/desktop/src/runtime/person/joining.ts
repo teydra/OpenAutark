@@ -14,6 +14,7 @@ import type { Found } from './join/request.ts';
 import { JoinRun, type Came } from './join/run.ts';
 import { ServerLine } from './join/server-line.ts';
 import { Tries } from './join/tries.ts';
+import { entryId } from './line.ts';
 import type { PersonMeeting } from './meeting.ts';
 import type { Near, NearHear } from './near.ts';
 import { Notice } from './notice.ts';
@@ -83,6 +84,7 @@ export class Joining {
         changed: () => { notice.look(desk.state()); changed(); },
         ring: (kind) => notice.ring(kind),
         came: (add, other) => {
+          this.#host.signed(entryId(add)); // before the others hear of it, so that they hear which agent it was
           if (other) this.#notes.change((kept) => { kept.cards[add.key] = other; });
           this.#host.listChanged();
         },
@@ -125,10 +127,7 @@ export class Joining {
   get asking(): ReturnType<Desk['state']> { return this.#desk?.state(); }
   get quiet(): boolean { return this.#desk?.quiet ?? false; }
   async enter(digits: string): Promise<Entered> {
-    if (!this.#desk) return { no: 'none' };
-    const entered = await this.#desk.enter(digits);
-    if ('ok' in entered) this.#host.signed(entered.entry);
-    return entered;
+    return this.#desk ? this.#desk.enter(digits) : { no: 'none' };
   }
   async decline(): Promise<void> { await this.#desk?.decline(); }
   code(): ReturnType<Desk['openCode']> | undefined { return this.#desk?.openCode(); }

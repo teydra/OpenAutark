@@ -19,7 +19,6 @@ import { signedBy } from '../../../shared/person/keys.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { Talk } from '../../devices/rendezvous/talk.ts';
-import { entryId } from '../line.ts';
 import { cardOf, type Card } from '../notes.ts';
 import { verify } from '../own.ts';
 import type { Speaker } from '../speaker.ts';
@@ -31,7 +30,7 @@ import { MISSED, type Tries } from './tries.ts';
 import { againText, CODES, isKind, JOIN_MS, OPEN_MS, OTHERS_MS, VERSION, WAY } from './words.ts';
 
 export interface DeskState { count: number; kind: MyDeviceKind | 'both'; until: number; scanned?: true; full?: true; quiet?: true }
-export type Entered = { ok: true; key: string; entry: string; name?: string; kind: MyDeviceKind } | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' };
+export type Entered = { ok: true; key: string; name?: string; kind: MyDeviceKind } | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' };
 /** `address`: who sent it, on the own network; the server counts addresses itself and names none. */
 export interface Knocked { talk: Talk; e: string; c: string; address?: string }
 
@@ -370,7 +369,7 @@ export class Desk {
     this.#forgetScan();
     this.#deps.events.came(add, card, one.kind);
     this.#deps.events.changed();
-    return { ok: true, key: proven.peer, entry: entryId(add), kind: card?.kind ?? one.kind, ...(card ? { name: card.name } : {}) };
+    return { ok: true, key: proven.peer, kind: card?.kind ?? one.kind, ...(card ? { name: card.name } : {}) };
   }
 
   /** Nobody comes in, and all of them are closed. The person has to start again on the new device. */
