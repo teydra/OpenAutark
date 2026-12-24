@@ -87,10 +87,12 @@ final class PersonPlacesTests: XCTestCase {
         XCTAssertTrue(try home.site.online(other))
     }
 
-    /// It asks twice on each new network and is in one place there: its line stands each time, opened once.
+    /// It asks twice on each new network and is in one place there: its line stands each time, opened once. After it left, the place where it was
+    /// heard again since then is tried once more, and then no more.
     func testADeviceThatMovesNowAndThenHasItsLineEachTime() throws {
         let home = try Home(), other = try home.other()
         home.start()
+        var before = [Int]()
         for place in 0..<6 {
             home.stands(at: place)
             home.own.hears(home.a.key, at: place)
@@ -98,9 +100,11 @@ final class PersonPlacesTests: XCTestCase {
             XCTAssertTrue(try home.site.online(other), "network \(place)")
             home.own.hears(home.a.key, at: place)
             home.net.pass(60_000)
-            XCTAssertEqual(home.own.dials.map(\.place), Array(0...place))
+            XCTAssertEqual(home.own.dials.map(\.place), before + [place])
             home.leaves()
             home.net.pass(60_000)
+            before += [place, place]
+            XCTAssertEqual(home.own.dials.map(\.place), before)
         }
     }
 

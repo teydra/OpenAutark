@@ -353,8 +353,11 @@ final class PersonServiceTests: XCTestCase {
     func testAfterARemovalTheAppEndedInNobodyWhoHeardItIsShownAsBehind() throws {
         let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2])
         XCTAssertTrue(done(try a.phone.removes(try c.phone.me)))
+        a.service.front(true) // the app starts again; until its key was looked at it shows only itself
         XCTAssertEqual(try a.shows(b)["behind"] as? Bool, true)
-        for one in [a, b] { one.service.front(true) }
+        time.run(minute)
+        XCTAssertEqual(try a.shows(b)["behind"] as? Bool, true, "it is not there")
+        b.service.front(true)
         time.run(minute)
         XCTAssertFalse(try b.phone.there.contains(try c.phone.me), "it heard it")
         XCTAssertNil(try a.shows(b)["behind"])
