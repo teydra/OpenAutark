@@ -3,7 +3,7 @@
 // running low, a chat block that did not go out. It waits here and comes with the turn's next result of an Autark tool, as a
 // text of its own before the output (turn-attempt.ts callTool, mcp/hub.ts). A note the turn never got is lost with the turn's
 // attempt (`lost` runs then); the next turn's live prompt shows the state again. A fresh note (my live block after a compaction,
-// live-again.ts) is written only when it is taken, so it says how things are then.
+// live-again.ts; my context's size, turn-attempt.ts) is written only when it is taken, so it says how things are then.
 // The person's and colleagues' lines, a part's origin and a phone line still go into the running turn as its input
 // (dispatch-steer.ts) – they are somebody's words.
 // Owns: the per-run queue. Never: steers an engine, posts a chat line.
@@ -32,16 +32,17 @@ export function addAppNote(runId: string, text: string, lost?: () => void): bool
 }
 
 /** A note for the running turn `runId` that `build` writes at the moment it is taken; under the same `name` one waits, however often
- *  it is asked for. '' or an error: no note. `outdated`: waiting notes that no longer hold now, they go. False when no attempt of it runs. */
+ *  it is asked for. '' or an error: no note. `outdated`: waiting notes (a fresh one by its name) that no longer hold now, they go.
+ *  False when no attempt of it runs. */
 export function addFreshNote(runId: string, name: string, build: () => string, outdated?: (text: string) => boolean): boolean {
-  const queue = queues.get(runId)?.filter((note) => note.build || !outdated?.(note.text));
+  const queue = queues.get(runId)?.filter((note) => !outdated?.(note.text));
   if (!queue) return false;
   queues.set(runId, queue);
   if (!queue.some((note) => note.build && note.text === name)) queue.push({ text: name, build });
   return true;
 }
 
-/** The waiting notes as the turn reads them, and as the run log names them (a fresh one by its name and size: it repeats what the app holds). */
+/** The waiting notes as the turn reads them, and as the run log names them (a long fresh one by its name and size: it repeats what the app holds). */
 function take(runId: string): Array<{ text: string; log: string }> {
   const queue = queues.get(runId);
   if (!queue?.length) return [];
@@ -50,7 +51,7 @@ function take(runId: string): Array<{ text: string; log: string }> {
     if (!build) return [{ text, log: text }];
     let built = '';
     try { built = build(); } catch { /* a note that cannot be written never costs the turn its tool's output */ }
-    return built.trim() ? [{ text: built, log: `${text} (${built.length} characters)` }] : [];
+    return built.trim() ? [{ text: built, log: built.length > 200 ? `${text} (${built.length} characters)` : built }] : [];
   });
 }
 

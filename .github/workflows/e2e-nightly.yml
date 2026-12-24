@@ -1,0 +1,66 @@
+# Owns: the nightly run of the end-to-end tests on main (apps/desktop/test/e2e): the built headless runtime with its fake engine, and
+# the runtime's own page in the Chrome that is installed on the runner. Each file runs by itself (apps/desktop/scripts/e2e-night.mjs);
+# the run's summary names the red ones. No pull request waits for it: the files take about an hour together, and a pull request has
+# the unit and window tests.
+# Who hears of a red night: the Runtime Builder's to-do 6.1.32 watches the failed runs of this file and hands each red test to its area.
+# Never: uses a secret, a model account or a person's data, or publishes anything.
+name: End-to-end tests
+
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  workflow_dispatch:
+    inputs:
+      files:
+        description: 'Only files whose name holds one of these words (empty: all)'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUTARK_NO_COUNT: '1'
+
+jobs:
+  e2e:
+    name: ${{ matrix.job }}
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [headless, browser]
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: |
+            apps/desktop/package-lock.json
+            services/remote-relay/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm ci --no-fund --no-audit
+        working-directory: services/remote-relay
+      - run: node scripts/build.mjs
+      # The agent browser is a real window (runtime/browser/launch.ts, never headless), and the runner has no screen:
+      # the browser files get a virtual one (xvfb comes with the image).
+      - name: The files, one after another
+        env:
+          JOB: ${{ matrix.job }}
+          FILES: ${{ inputs.files }}
+        run: |
+          screen=()
+          if [ "$JOB" = browser ]; then screen=(xvfb-run -a -s '-screen 0 1600x1000x24'); fi
+          "${screen[@]}" node scripts/e2e-night.mjs "$JOB" $FILES

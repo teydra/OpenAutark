@@ -1,7 +1,7 @@
 // The pane between PCs (shared/model/pane.ts) on the mesh: pane.put (show a tab in this PC's pane), pane.remove (take it
-// out again), pane.share (the CEO's own PCs ask the origin of a tab to share it) and pane.relay (the company's PC passes
+// out again), pane.share (the person's own PCs ask the origin of a tab to share it) and pane.relay (the company's PC passes
 // an employee's call on to a colleague's PC, relay.ts). Who may put what: my own PCs and – on an employee's PC – the
-// company's PC anything; an employee's PC only what runs on that PC itself (its websites and paths as views, or a web
+// company's PC anything; an employee's PC and another CEO's only what runs on that PC itself (its websites and paths as views, or a web
 // address that opens here anew), never an agent's browser or a tab of another PC, and it takes out only such tabs. Every
 // entry is checked here: a plain object with an id, small, and a website only by an http(s) address.
 // Owns: these registrations, the entry check and who may put or remove what. Never: decides what a caller may see of a
@@ -11,13 +11,12 @@ import { browserUrl, type SideEntry } from '../../shared/api/workspace-browser.t
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
+import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { linkOf } from '../devices/sync/home.ts';
+import { linkOf, ownPc } from '../devices/sync/home.ts';
 import { receive, shareOn, takeBackHere, type PaneBy, type PaneServices, type ShareChange } from './put.ts';
 import { RELAY_METHOD, relayHandler } from './relay.ts';
 
-type LinkKind = 'ceo' | 'employer' | 'employee';
-const EVERY: readonly LinkKind[] = ['ceo', 'employer', 'employee'];
 const MAX_ENTRY = 4000;
 const ID = /^[^\u0000-\u001f]{0,700}$/;
 const NOT_YOURS = 'A tab of another PC or an agent\'s browser is not that PC\'s to give.';
@@ -52,33 +51,38 @@ export function shareChangeOf(p: Record<string, unknown>, by?: PaneBy): ShareCha
   return { entry: entryOf(p.entry), ...(people ? { people } : {}), ...(add ? { add } : {}), ...(remove ? { remove } : {}), ...(pcs ? { pcs } : {}), ...(by ? { by } : {}) };
 }
 
-/** Whether an employee's PC (`from`) names only itself: a view of its own website or path, or a web address to open. */
+/** Whether another person's PC (`from`) names only itself: a view of its own website or path, or a web address to open. */
 export function namesOnly(entry: SideEntry, from: string): boolean {
   if (entry.panel === undefined) return !/^web-/.test(entry.id);
   return (entry.panel === 'remote' || entry.panel === 'file' || entry.panel === 'folder' || entry.panel === 'media') && entry.device === from;
 }
 
-/** A tab id an employee's PC (`from`) takes out: only a view of its own tab. */
+/** A tab id another person's PC (`from`) takes out: only a view of its own tab. */
 const idNames = (id: string, from: string): boolean => id.startsWith(`remote:${from}:`) || id.includes(`@${from}:`);
 
 /** Registers the four methods once at startup (compose/network.ts). */
 export function registerPane(mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void }, services: () => RuntimeServices): void {
   const s = (): PaneServices => services();
   const o = (params: unknown) => (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
-  const employee = (from: string) => linkOf(new DevicesRepo(services().db).get(from))?.kind === 'employee';
+  const other = (from: string) => {
+    const { db } = services();
+    const record = new DevicesRepo(db).get(from);
+    const kind = linkOf(record)?.kind;
+    return kind === 'employee' || (kind === 'ceo' && !ownPc(db, record));
+  };
   mesh.register('pane.put', async (params, from) => {
     const p = o(params);
     const entry = entryOf(p.entry);
-    if (employee(from) && !namesOnly(entry, from)) throw new WorkforceError('forbidden', NOT_YOURS);
+    if (other(from) && !namesOnly(entry, from)) throw new WorkforceError('forbidden', NOT_YOURS);
     const by = byOf(p.by);
     return { id: await receive(s(), { entry, ...(typeof p.space === 'string' ? { space: p.space } : {}), ...(by ? { by } : {}) }) };
-  }, EVERY);
+  }, EVERY_LINK);
   mesh.register('pane.remove', async (params, from) => {
     const p = o(params);
     if (typeof p.id !== 'string' || !ID.test(p.id)) throw new WorkforceError('bad_request', 'id must be a tab id.');
-    if (employee(from) && !idNames(p.id, from)) throw new WorkforceError('forbidden', NOT_YOURS);
+    if (other(from) && !idNames(p.id, from)) throw new WorkforceError('forbidden', NOT_YOURS);
     return { ok: true, from: takeBackHere(s(), p.id, typeof p.space === 'string' ? p.space : undefined) };
-  }, EVERY);
+  }, EVERY_LINK);
   mesh.register('pane.share', async (params, _from, signal) => {
     const p = o(params);
     return { ok: true, people: await shareOn(s(), shareChangeOf(p, byOf(p.by)), signal) };

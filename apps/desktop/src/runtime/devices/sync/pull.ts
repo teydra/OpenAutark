@@ -27,7 +27,7 @@ import { Feed, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
-import { ASSIGNED } from './kinds/assigned.ts';
+import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { POSITION_NS, positionOf, type Position } from './position.ts';
@@ -294,7 +294,7 @@ export class DeviceSync {
     const h = state ? hashState(kind, state) : '';
     if (quiet) { this.feed.settle(kind.name, key, h); return; }
     const by = selfId(this.s.db);
-    const own = kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
+    const own = kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(this.s.db, key) + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
     if (this.feed.touch(kind.name, key, { gone, h, by }, own)) this.poke();
   }
 
