@@ -1,60 +1,48 @@
-// Which 32 bytes may stand as a point of Ed25519 in a person's device list (My ID): a point in its shortest form, of the main
-// group, and not the neutral one. A library decides such odd points by its own habit: with a point of small order as "key" anybody
-// can make a signature that fits, and with one added to a good point some libraries take the signature and some refuse it. Then two
-// devices would keep different lists for good. So the rule refuses them itself, before CryptoKit is asked; after that every
-// library that is right gives the same answer. CryptoKit offers no arithmetic for it, so the curve stands here (RFC 8032, 5.1).
+// Which 32 bytes may stand as a point of Ed25519 in a person's device list (My ID), and which of them lie in the main group, the one all
+// ordinary keys and signatures lie in: the desktop's apps/desktop/src/shared/person/keys.ts (isPlain) and main-group.ts. Beside the main
+// group there are eight points of small order, and points with one of those added. With a point of small order as "key" anybody can make
+// a signature that fits, so it is no key at all. On a point with a small part the libraries do not agree: some compare both sides of a
+// signature as they are, some times 8, where the small part is gone; then two devices would keep different lists for good. So
+// PersonKey.signed refuses these by itself. CryptoKit offers no arithmetic for it, so the curve stands here (RFC 8032, 5.1).
 // All of it is public, so nothing here has to take the same time for every value.
-// Owns: this one question, for a point and for the second half of a signature. Never: signs, checks a signature, sees a secret.
+// Owns: these questions, for a point and for the second half of a signature. Never: signs, checks a signature, sees a secret.
 import Foundation
 
 enum PersonPoint {
+    /// The y of every point of small order: 0, 1, -1 and the two of order 8.
+    private static let small = Set([
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    ].map(Crypto.fromHex))
+
+    /// Whether these 32 bytes are neither a point of small order nor a second spelling of a point. Whether they are a point at all
+    /// shows only when a signature of it is checked.
+    static func isPlain(_ point: Bytes) -> Bool {
+        guard point.count == 32, Field(point) != nil else { return false }
+        return !small.contains(point.dropLast() + [point[31] & 0x7f])
+    }
+
+    /// Whether these 32 bytes are a point of the main group. The neutral point is one too: that it is no key, `isPlain` says. The highest
+    /// bit is only the sign of x: a point and its mirror image share the answer.
+    static func isInMainGroup(_ point: Bytes) -> Bool {
+        guard point.count == 32, let y = Field(point), let x = xOf(y) else { return false }
+        return timesOrder(Point(x: x, y: y, z: .one, t: x * y)).isNeutral
+    }
+
     /// L, the order of the main group: 2^252 + 27742317777372353535851937790883648493, the highest 64 bits first.
     private static let order: [UInt64] = [0x1000_0000_0000_0000, 0, 0x14de_f9de_a2f7_9cd6, 0x5812_631a_5cf5_d3ed]
 
-    /// Whether these 32 bytes are the shortest form of a point of the main group, and not the neutral one. The highest bit is only
-    /// the sign of x: a point and its mirror image have the same order.
-    static func isPlain(_ point: Bytes) -> Bool {
-        guard point.count == 32 else { return false }
-        return memory.answer(point) {
-            guard let y = Field(point), let x = xOf(y) else { return false }
-            let start = Point(x: x, y: y, z: .one, t: x * y)
-            return !start.isNeutral && times(start).isNeutral
-        }
-    }
-
     /// Whether these 32 bytes, the lowest first, are a number below L.
-    static func isScalar(_ bytes: Bytes) -> Bool {
+    static func isBelowOrder(_ bytes: Bytes) -> Bool {
         guard bytes.count == 32 else { return false }
         for i in 0..<4 {
             let word = (0..<8).reduce(UInt64(0)) { $0 << 8 | UInt64(bytes[31 - 8 * i - $1]) }
             if word != order[i] { return word < order[i] }
         }
         return false
-    }
-
-    /// The answers of the last few thousand points: a list says the same keys again and again, and one answer costs far more than
-    /// looking it up. The longest list has about 1,200 points.
-    private static let memory = Memory(most: 4096)
-
-    private final class Memory {
-        private let most: Int
-        private let lock = NSLock()
-        private var known = [Bytes: Bool]()
-
-        init(most: Int) { self.most = most }
-
-        func answer(_ point: Bytes, _ work: () -> Bool) -> Bool {
-            lock.lock()
-            let held = known[point]
-            lock.unlock()
-            if let held = held { return held }
-            let answer = work()
-            lock.lock()
-            if known.count >= most { known.removeAll(keepingCapacity: true) }
-            known[point] = answer
-            lock.unlock()
-            return answer
-        }
     }
 
     // MARK: the curve -x^2 + y^2 = 1 + d x^2 y^2
@@ -93,7 +81,7 @@ enum PersonPoint {
     }
 
     /// L times `point`.
-    private static func times(_ point: Point) -> Point {
+    private static func timesOrder(_ point: Point) -> Point {
         var out = point // the highest bit of L, 2^252
         for bit in (0..<252).reversed() {
             out = out.doubled

@@ -23,7 +23,7 @@ final class PersonEntryTests: XCTestCase {
 
     func testTheFourEntriesHoldAsTheyAre() {
         for line in good {
-            for one in [line, overTheLine(line)] { XCTAssertEqual(PersonEntry(one).map { Json.write($0.json) }, Json.write(line), kind(line)) }
+            for one in [line, overTheLine(line)] as [Any?] { XCTAssertEqual(PersonEntry(one).map { Json.write($0.json) }, Json.write(line), kind(line)) }
         }
     }
 
@@ -161,49 +161,112 @@ final class PersonEntryTests: XCTestCase {
         XCTAssertNil(PersonEntry.join(String(repeating: "\u{212A}", count: 22)))
     }
 
-    /// 32 bytes with a small number in the lowest one, or that much below 2^255 (`from: 256`: 2^255 - 1 is `255`, 31 times 0xff, 0x7f).
+    // MARK: odd points and odd signatures
+
+    /// 32 bytes with a small number in the lowest one, or with this lowest byte just under 2^255.
     private func low(_ y: UInt8) -> Bytes { [y] + Bytes(repeating: 0, count: 31) }
     private func high(_ lowest: UInt8) -> Bytes { [lowest] + Bytes(repeating: 0xff, count: 30) + [0x7f] }
-    private func mirrored(_ point: Bytes) -> Bytes { point.dropLast() + [point[31] ^ 0x80] }
+    private func mirrored(_ point: Bytes) -> Bytes {
+        var point = point
+        point[31] ^= 0x80
+        return point
+    }
+    /// The library of another device, whatever it may say.
+    private let takesAll: PersonKey.Library = { _, _, _ in true }
 
-    /// Every one of these fits a signature that anybody can make, or is judged differently by the libraries of two devices.
-    private var oddPoints: [(String, Bytes)] {
-        let ofSmallOrder = ["0100000000000000000000000000000000000000000000000000000000000000", "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-                            "0000000000000000000000000000000000000000000000000000000000000000", "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"].map(hexBytes) + [high(0xec)]
-        // The key of A with each of the seven other points of small order added.
+    /// The points of small order: a signature that fits one of them anybody can make.
+    private var ofSmallOrder: [Bytes] {
+        ["26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05", "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"].map(hexBytes)
+            + [low(0), low(1), high(0xec)]
+    }
+    /// All of these pass as the spelling of a key, but nothing is signed with one.
+    private var outside: [(String, Bytes)] {
+        // The key of A with each of the seven others of small order added.
         let mixed = ["90281df965e49bcddc43d7004f6b857b2ff7df699fd2dfc865b470d0fed2feb2", "a51458013800809e061e494c1a0c0739f06462a61afcc952b39b0d4e9f9ddd0c",
                      "72a1a4786a62d11659ed4df1c73eaae503cf06c1f1c7c42359f8d29c12e6292c", "47551cb8acb1996c63f774fd53aed27fd27d890d178b0eb78aaa0519add8ab5e",
                      "5dd7e2069a1b643223bc28ffb0947a84d0082096602d20379a4b8f2f012d014d", "48eba7fec7ff7f61f9e1b6b3e5f3f8c60f9b9d59e50336ad4c64f2b1606222f3",
                      "7b5e5b87959d2ee9a612b20e38c1551afc30f93e0e383bdca6072d63ed19d6d3"].map(hexBytes)
-        return ofSmallOrder.map { ("of small order", $0) } + (0..<19).map { ("a second spelling: 2^255-19+\($0)", high(0xed + UInt8($0))) }
-            + mixed.map { ("a good one with one of small order added", $0) } + [3, 4, 5, 6, 9, 10].map { ("outside the main group", low($0)) }
-            + [0xe9, 0xea].map { ("outside the main group", high($0)) } + [2, 7, 8].map { ("no point", low($0)) } + [("no point", high(0xeb))]
+        let numbers: [UInt8] = [3, 4, 5, 6, 9, 10]
+        var out = mixed.map { ("a good one with one of small order added", $0) }
+        out += numbers.map { ("outside the main group", low($0)) }
+        out += [("outside the main group", high(0xe9)), ("outside the main group", high(0xea))]
+        out += [("no point", low(2)), ("no point", low(7)), ("no point", low(8)), ("no point", high(0xeb))]
+        return out
     }
 
-    func testAnOddPointIsNoKeyAndBeginsNoSignature() {
-        let rest = Bytes(A.sign("x").bytes[32...])
-        for (why, point) in oddPoints {
+    func testAPointOfSmallOrderIsNoKeyAndBeginsNoSignature() {
+        let rest = Bytes(A.sign("x").bytes.suffix(32))
+        let second = (0..<19).map { high(0xed + UInt8($0)) } // 2^255-19 and above: a second spelling of a small number
+        for point in ofSmallOrder + second {
             for one in [point, mirrored(point)] {
-                XCTAssertFalse(PersonPoint.isPlain(one), "\(why): \(Crypto.hex(one))")
-                XCTAssertNil(PersonKey(Crypto.b64url(one)), "\(why): \(Crypto.hex(one))")
-                XCTAssertNil(PersonSignature(Crypto.b64url(one + rest)), "\(why): \(Crypto.hex(one))")
+                XCTAssertNil(PersonKey(Crypto.b64url(one)), Crypto.hex(one))
+                XCTAssertNil(PersonSignature(Crypto.b64url(one + rest)), Crypto.hex(one))
             }
         }
-        let neighbour = hexBytes("c5176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a")
-        for point in [A.key.bytes, mirrored(A.key.bytes), neighbour, mirrored(neighbour)] {
-            XCTAssertNotNil(PersonKey(Crypto.b64url(point)))
-            XCTAssertNotNil(PersonSignature(Crypto.b64url(point + rest)))
+        for point in second { XCTAssertFalse(PersonPoint.isInMainGroup(point), Crypto.hex(point)) }
+        for one in [Bytes(), Bytes(A.key.bytes.dropLast()), A.key.bytes + [0]] {
+            XCTAssertFalse(PersonPoint.isPlain(one))
+            XCTAssertFalse(PersonPoint.isInMainGroup(one))
         }
-        for i in 0..<100 { XCTAssertNotNil(PersonSignature(Crypto.b64url(Crypto.sign(seed: A.seed, message: Crypto.utf8("plain \(i)"))))) }
-        XCTAssertFalse(PersonPoint.isPlain(Bytes(A.key.bytes.dropLast())))
-        XCTAssertFalse(PersonPoint.isPlain([]))
+        for near in ["c5176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc04"] {
+            XCTAssertNotNil(PersonKey(Crypto.b64url(hexBytes(near))), "one bit beside such a point")
+        }
+    }
+
+    func testNothingIsSignedWithAPointOutsideTheMainGroup() throws {
+        let text = PersonEntry.leaveText(R.key, by: A.key), good = A.sign(text)
+        XCTAssertTrue(A.key.signed(text, good, library: takesAll))
+        for (why, point) in outside {
+            for one in [point, mirrored(point)] {
+                XCTAssertFalse(PersonPoint.isInMainGroup(one), "\(why): \(Crypto.hex(one))")
+                let key = try XCTUnwrap(PersonKey(Crypto.b64url(one)), "a spelling it is, as on the PC")
+                for _ in 0..<2 { XCTAssertFalse(key.signed(text, good, library: takesAll), "\(why), as the key: \(Crypto.hex(one))") }
+                let signature = try XCTUnwrap(PersonSignature(Crypto.b64url(one + good.bytes.suffix(32))))
+                XCTAssertFalse(A.key.signed(text, signature, library: takesAll), "\(why), in the signature: \(Crypto.hex(one))")
+            }
+        }
+    }
+
+    /// The PC looks at the point of a key when the key signs. A phone that refused such a key while reading would miss a removal the PC keeps.
+    func testAKeyThatIsOnlyNamedMayLieOutsideTheMainGroup() throws {
+        for (why, point) in outside {
+            let key = try XCTUnwrap(PersonKey(Crypto.b64url(point)))
+            XCTAssertNotNil(PersonEntry(removeLine(R, A, [B.key, key].sorted())), why)
+            XCTAssertNotNil(PersonEntry(removeLine(R, A, [B.key], [key])), why)
+            let first: JSONObject = ["pub": key.text, "sig": R.sign(PersonEntry.openText(R.key, key)).text]
+            let proof: JSONObject = ["root": R.text, "links": [first]]
+            XCTAssertNotNil(PersonProof(proof, for: key), why)
+        }
+    }
+
+    func testNoOrdinaryKeyAndNoOrdinarySignatureIsRefused() {
+        for i in 0..<150 {
+            let one = person("ordinary \(i)"), signature = one.sign("text \(i)")
+            XCTAssertTrue(PersonPoint.isInMainGroup(one.key.bytes), one.text)
+            XCTAssertTrue(one.key.signed("text \(i)", signature), one.text)
+            XCTAssertFalse(one.key.signed("text \(i + 1)", signature), one.text)
+        }
+    }
+
+    /// Half of all numbers are no point, and of the points one in eight has no small part.
+    func testAPointAndItsMirrorImageShareTheAnswer() {
+        var inside = 0
+        for y in 2..<402 {
+            var point = low(UInt8(y & 255))
+            point[1] = UInt8(y >> 8)
+            let holds = PersonPoint.isInMainGroup(point)
+            XCTAssertEqual(PersonPoint.isInMainGroup(mirrored(point)), holds, "\(y)")
+            if holds { inside += 1 }
+        }
+        XCTAssertTrue((10...45).contains(inside), "\(inside) of 400, about 25 are expected")
+        XCTAssertTrue(PersonPoint.isInMainGroup(low(1)), "the neutral point, which is no key all the same")
     }
 
     /// L is the order of the group: s and s + L are two spellings of one signature.
-    func testTheSecondHalfOfASignatureIsBelowTheGroupOrder() {
+    func testTheSecondHalfOfASignatureIsBelowTheGroupOrder() throws {
         let order = hexBytes("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
-        let start = Bytes(A.sign("x").bytes[..<32])
-        func holds(_ s: Bytes) -> Bool { PersonSignature(Crypto.b64url(start + s)) != nil }
+        let text = PersonEntry.leaveText(R.key, by: C.key), good = C.sign(text).bytes
+        func holds(_ s: Bytes) -> Bool { PersonSignature(Crypto.b64url(Bytes(good.prefix(32)) + s)).map { C.key.signed(text, $0, library: takesAll) } == true }
         var below = order, above = order
         below[0] -= 1
         above[0] += 1
@@ -213,29 +276,38 @@ final class PersonEntryTests: XCTestCase {
         XCTAssertFalse(holds(above))
         XCTAssertFalse(holds(Bytes(repeating: 0xff, count: 32)))
         for at in 0..<32 { // each byte counts, the higher ones more
-            var s = order
-            if s[at] > 0 {
+            if order[at] > 0 {
+                var s = order
                 s[at] -= 1
-                XCTAssertTrue(holds(Bytes(repeating: 0xff, count: at) + s[at...]), "byte \(at) smaller")
+                for lower in 0..<at { s[lower] = 0xff }
+                XCTAssertTrue(holds(s), "byte \(at) smaller")
             }
-            s = order
+            var s = order
             s[at] += 1
-            XCTAssertFalse(holds(Bytes(repeating: 0, count: at) + s[at...]), "byte \(at) bigger")
+            for lower in 0..<at { s[lower] = 0 }
+            XCTAssertFalse(holds(s), "byte \(at) bigger")
         }
-        var real = A.sign(PersonEntry.leaveText(R.key, by: A.key)).bytes
-        var carry = 0
+        XCTAssertFalse(PersonPoint.isBelowOrder(Bytes(order.dropLast())))
+        var twice = good, carry = 0 // the group order added to a real one
         for i in 0..<32 {
-            let sum = Int(real[32 + i]) + Int(order[i]) + carry
-            real[32 + i] = UInt8(sum & 255)
+            let sum = Int(twice[32 + i]) + Int(order[i]) + carry
+            twice[32 + i] = UInt8(sum & 255)
             carry = sum >> 8
         }
-        XCTAssertNil(PersonEntry(but(leaveLine(R, A), "sig", Crypto.b64url(real))), "the group order added to a real one")
+        let signature = try XCTUnwrap(PersonSignature(Crypto.b64url(twice)), "a spelling it is, as on the PC")
+        XCTAssertFalse(C.key.signed(text, signature, library: takesAll))
+        let line = but(leaveLine(R, C), "sig", signature.text)
+        XCTAssertNil(PersonEntry(line))
+        XCTAssertEqual(listOf("R:A A+B A+C").take([line], me: B.key, from: A.key)?.refused, 1)
+        let held = listOf("R:A A+B A+C C!"), taken = held.take([line], me: B.key, from: A.key)
+        XCTAssertEqual(taken?.list, held)
+        XCTAssertEqual(taken?.refused, 0, "a known entry is not looked at again, so nothing is refused")
     }
 
     // MARK: the proof for the meeting server
 
     /// A lets in "row 0", that one "row 1" and so on: `count` devices in a row.
-    private func row(_ count: Int) -> [Named] { [A] + (0..<count - 1).map { person("row \($0)") } }
+    private func inARow(_ count: Int) -> [Named] { [A] + (0..<count - 1).map { person("row \($0)") } }
     private func chain(_ row: [Named]) -> PersonList { listOf([opens(R, row[0])] + zip(row, row.dropFirst()).map { lets(R, $0, $1) }) }
 
     func testEveryDeviceOfAListHasAProof() throws {
@@ -251,7 +323,7 @@ final class PersonEntryTests: XCTestCase {
     }
 
     func testThirtyTwoDevicesInARowAndNoMore() throws {
-        let row = row(PersonProof.maxLinks + 1), list = chain(row)
+        let row = inARow(PersonProof.maxLinks + 1), list = chain(row)
         let last = row[PersonProof.maxLinks - 1].key
         XCTAssertNotNil(PersonProof(try XCTUnwrap(PersonProof(of: last, in: list)).json, for: last))
         XCTAssertNil(PersonProof(of: row[PersonProof.maxLinks].key, in: list))
@@ -262,8 +334,9 @@ final class PersonEntryTests: XCTestCase {
             case .remove, .leave: return nil
             }
         }
-        XCTAssertNotNil(PersonProof(["root": R.text, "links": Array(links.dropLast())], for: last), "this way of writing it is right")
-        XCTAssertNil(PersonProof(["root": R.text, "links": links], for: row[PersonProof.maxLinks].key))
+        func holds(_ links: [JSONObject], _ key: PersonKey) -> Bool { PersonProof(["root": R.text, "links": links] as JSONObject, for: key) != nil }
+        XCTAssertTrue(holds(Array(links.dropLast()), last), "this way of writing it is right")
+        XCTAssertFalse(holds(links, row[PersonProof.maxLinks].key))
     }
 
     func testAProofThatIsChangedInAnyPlaceIsRefused() throws {
@@ -271,12 +344,15 @@ final class PersonEntryTests: XCTestCase {
         let links = try XCTUnwrap(proof["links"] as? [JSONObject])
         func holds(_ links: Any?, root: Any? = nil) -> Bool { PersonProof(but(but(proof, "links", links), "root", root ?? R.text), for: C.key) != nil }
         XCTAssertTrue(holds(links))
-        for (why, one) in [
-            ("another device's", Array(links[..<2])), ("a step left out", [links[0], links[2]]), ("the first step left out", Array(links[1...])),
-            ("steps the other way round", [links[1], links[0], links[2]]), ("no steps", []), ("a step that is nothing", [NSNull()] + links), ("the last one is nothing", links + [NSNull()]),
-            ("a signature by the device itself", [["pub": C.text, "sig": C.sign(PersonEntry.openText(R.key, C.key)).text]]),
-            ("a signature by a stranger", links[..<2] + [but(links[2], "sig", X.sign(PersonEntry.addText(R.key, by: B.key, key: C.key, join: joinOf("B C"))).text)]),
-        ] as [(String, [Any])] { XCTAssertFalse(holds(one), why) }
+        let bySelf: JSONObject = ["pub": C.text, "sig": C.sign(PersonEntry.openText(R.key, C.key)).text]
+        let byStranger = but(links[2], "sig", X.sign(PersonEntry.addText(R.key, by: B.key, key: C.key, join: joinOf("B C"))).text)
+        let wrongSteps: [(String, [Any])] = [
+            ("another device's", [links[0], links[1]]), ("a step left out", [links[0], links[2]]), ("the first step left out", [links[1], links[2]]),
+            ("steps the other way round", [links[1], links[0], links[2]]), ("no steps", []), ("a step that is nothing", [NSNull(), links[0], links[1], links[2]]),
+            ("the last one is nothing", [links[0], links[1], links[2], NSNull()]), ("a signature by the device itself", [bySelf]),
+            ("a signature by a stranger", [links[0], links[1], byStranger]),
+        ]
+        for (why, one) in wrongSteps { XCTAssertFalse(holds(one), why) }
         XCTAssertFalse(holds(["0": links[0]]), "links is no list")
         XCTAssertFalse(holds(nil), "no links")
         XCTAssertFalse(holds(links, root: X.text), "another person")
@@ -285,7 +361,8 @@ final class PersonEntryTests: XCTestCase {
         for (at, link) in links.enumerated() {
             for (field, value) in link {
                 let text = try XCTUnwrap(value as? String)
-                let wrong: [Any?] = [nil, NSNull(), 5.0, "", String(text.dropLast()), text + "A", text + "=", (text.hasPrefix("A") ? "B" : "A") + text.dropFirst(), String(repeating: "A", count: 500), [text], " "]
+                let (first, rest, shorter) = (text.hasPrefix("A") ? "B" : "A", String(text.dropFirst()), String(text.dropLast()))
+                let wrong: [Any?] = [nil, NSNull(), 5.0, "", shorter, "\(text)A", "\(text)=", "\(first)\(rest)", String(repeating: "A", count: 500), [text], " "]
                 for (i, other) in wrong.enumerated() {
                     var steps = links
                     steps[at] = but(link, field, other)
@@ -311,7 +388,7 @@ final class PersonEntryTests: XCTestCase {
         let links = try XCTUnwrap(json["links"] as? [JSONObject])
         func signed(_ join: String) -> PersonProof? {
             let last: JSONObject = ["pub": B.text, "join": join, "sig": A.sign(PersonEntry.addText(R.key, by: A.key, key: B.key, join: join)).text]
-            return PersonProof(["root": R.text, "links": [links[0], last]], for: B.key)
+            return PersonProof(["root": R.text, "links": [links[0], last]] as JSONObject, for: B.key)
         }
         XCTAssertNotNil(signed("x"), "the server takes it, the list does not")
         XCTAssertNotNil(signed(String(repeating: "x", count: 64)))

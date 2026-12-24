@@ -1,8 +1,9 @@
 // How a device shows that it was let in by a person's devices (My ID), with the same answers as the desktop's
 // apps/desktop/src/shared/person/proof.ts (vectors: Tests/CoreTests/PersonVectors.swift): R and the signatures from R down to its own key.
 // The meeting server checks it before the device may answer for the number, and a new device checks what the ones that answer show it. It
-// proves that the device was in once, never that it still is: only the list says that. The check takes and refuses exactly what the server
-// does: keys and signatures as in the list, only a join value may be shorter than the list takes.
+// proves that the device was in once, never that it still is: only the list says that. Keys and signatures are judged as in the list; only a
+// join value may be shorter than the list takes. The server takes all that this check takes, but it does not look for the small part of a
+// point (PersonPoint), so its yes says less than this one.
 // Owns: the proof, its check, the long form and the nine digits of R. Never: who is in, the server's commands.
 import Foundation
 

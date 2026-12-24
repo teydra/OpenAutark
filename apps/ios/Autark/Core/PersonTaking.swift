@@ -119,7 +119,7 @@ extension PersonList {
         }
         // The one that explains most: by a device that is still there, and one that names this key.
         let there = all.filter { standing.now.contains($0.by) }
-        guard let removal = there.first(where: { $0.out.contains(key) }) ?? there.first ?? all.first, let chain = chain(to: removal.by) else { return nil }
+        guard let removal = there.first(where: { $0.out.contains(key) }) ?? there.first ?? all.first, let chain = self.chain(to: removal.by) else { return nil }
         return Notice(chain: chain, removal: removal)
     }
 

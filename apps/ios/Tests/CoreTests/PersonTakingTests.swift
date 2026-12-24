@@ -18,6 +18,8 @@ final class PersonTakingTests: XCTestCase {
     }
     private func takes(_ held: PersonList, _ me: Named, from: Named, _ given: Any?) -> PersonList? { held.take(given, me: me.key, from: from.key)?.list }
     private func hears(_ held: PersonList, _ me: Named, from: Named, _ notice: Any?) -> PersonList? { held.hear(notice, me: me.key, from: from.key) }
+    /// What is said to a device that is out, whether it is true or not.
+    private func says(_ chain: [JSONObject], _ removal: JSONObject) -> JSONObject { ["chain": chain, "removal": removal] }
 
     // MARK: taking a list
 
@@ -32,9 +34,9 @@ final class PersonTakingTests: XCTestCase {
     func testAKickedOutDeviceThrowsNobodyOut() {
         let held = listOf("R:A A+B A+C A+T A-T")
         XCTAssertNil(takes(held, A, from: T, lines("R:A A+B A+C A+T A-T T-ABC")))
-        XCTAssertNil(hears(held, A, from: T, ["chain": lines("R:A A+T"), "removal": line("T-ABC")]), "nor by telling them that they are out")
-        XCTAssertNil(hears(held, A, from: U, ["chain": lines("R:A A+T T+U"), "removal": line("T-ABC")]), "nor by a new key it made for itself")
-        XCTAssertNil(hears(held, A, from: U, ["chain": lines("R:A A+T T+U"), "removal": line("U-A")]))
+        XCTAssertNil(hears(held, A, from: T, says(lines("R:A A+T"), line("T-ABC"))), "nor by telling them that they are out")
+        XCTAssertNil(hears(held, A, from: U, says(lines("R:A A+T T+U"), line("T-ABC"))), "nor by a new key it made for itself")
+        XCTAssertNil(hears(held, A, from: U, says(lines("R:A A+T T+U"), line("U-A"))))
     }
 
     func testAThiefWhoIsFasterStaysUntilHeIsRemovedThereToo() {
@@ -51,7 +53,8 @@ final class PersonTakingTests: XCTestCase {
 
     func testBadEntriesAreLeftOutAndTheGoodOnesTaken() throws {
         let held = listOf("R:A A+B")
-        let given: [Any] = held.entries.map(\.json) + [forged(line("A+X"), "yes"), NSNull(), "x", ["t": "add"] as JSONObject] + lines("B+C")
+        let bad: [Any] = [forged(line("A+X"), "yes"), NSNull(), "x", ["t": "add"]]
+        let given: [Any] = [held.entries.map(\.json) as [Any], bad, lines("B+C") as [Any]].flatMap { $0 }
         let got = try XCTUnwrap(held.take(given, me: A.key, from: B.key))
         XCTAssertEqual(names(got.list), "ABC")
         XCTAssertEqual(got.refused, 4)
@@ -68,7 +71,8 @@ final class PersonTakingTests: XCTestCase {
         XCTAssertEqual(names(got.list), "ABC")
         XCTAssertEqual(got.refused, 1)
         XCTAssertTrue(got.newer)
-        XCTAssertEqual(held.take([["t": 5.0] as JSONObject, ["kind": "add"], [line("B+C")]], me: A.key, from: B.key)?.newer, false, "that is no later kind")
+        let odd: [Any] = [["t": 5.0], ["kind": "add"], [line("B+C")]]
+        XCTAssertEqual(held.take(odd, me: A.key, from: B.key)?.newer, false, "that is no later kind")
     }
 
     func testWhatIsNoListIsRefused() {
@@ -156,7 +160,7 @@ final class PersonTakingTests: XCTestCase {
         let start = listOf("R:A A+B A+C"), other = start.joined(said("B+D D-C B+E"))
         let notice = try XCTUnwrap(other.notice(for: C.key))
         XCTAssertEqual(notice.chain.entries, said("R:A A+B B+D"), "the removal and the way to its signer, not a word more")
-        XCTAssertEqual([.remove(notice.removal)], said("D-C"))
+        XCTAssertEqual([PersonEntry.remove(notice.removal)], said("D-C"))
         let heard = try XCTUnwrap(hears(start, C, from: B, notice.json))
         XCTAssertEqual(names(heard), "ABD", "D was not known to C: the way to it shows that it is one of its own")
         XCTAssertFalse(heard.standing.ever.contains(person("E").key))
@@ -173,24 +177,24 @@ final class PersonTakingTests: XCTestCase {
 
     func testADeviceDoesNotBelieveThatItIsOutWithoutASignatureOfItsOwn() {
         let start = listOf("R:A A+B A+C"), chain = lines("R:A A+B"), removal = line("B-C"), other = person("Other")
-        XCTAssertNotNil(hears(start, C, from: B, ["chain": chain, "removal": removal]), "the truth")
+        XCTAssertNotNil(hears(start, C, from: B, says(chain, removal)), "the truth")
         let lies: [(String, Any?)] = [
-            ("nothing", nil), ("null", NSNull()), ("no chain", ["removal": removal]), ("no removal", ["chain": chain]), ("an add as removal", ["chain": chain, "removal": line("A+D")]),
-            ("a leave", ["chain": chain, "removal": line("B!")]),
-            ("a removal of somebody else that says C stays", ["chain": chain, "removal": line("B-A/C")]),
-            ("a removal by a stranger", ["chain": chain, "removal": line("X-C")]),
-            ("a removal by a stranger with a way that ends before it", ["chain": lines("R:A A+B X+Y"), "removal": line("Y-C")]),
-            ("a forged signature", ["chain": chain, "removal": forged(removal)]),
-            ("a forged step", ["chain": lines("R:A") + [forged(line("A+X"), "yes")], "removal": line("X-C")]),
-            ("a true one with a forged step beside it", ["chain": chain + [forged(line("A+X"), "yes")], "removal": removal]),
-            ("a true one that brings something else along", ["chain": chain + lines("A!"), "removal": removal]),
-            ("another beginning", ["chain": [opens(R, T).json], "removal": line("T-C")]),
-            ("another person", ["chain": said("R:A A+B", other).map(\.json), "removal": removes(other, B, [C.key]).json]),
-            ("too long", ["chain": [JSONObject](repeating: chain[0], count: PersonEntry.maxDevices + 1), "removal": removal]),
+            ("nothing", nil), ("null", NSNull()), ("no chain", ["removal": removal]), ("no removal", ["chain": chain]), ("an add as removal", says(chain, line("A+D"))),
+            ("a leave", says(chain, line("B!"))),
+            ("a removal of somebody else that says C stays", says(chain, line("B-A/C"))),
+            ("a removal by a stranger", says(chain, line("X-C"))),
+            ("a removal by a stranger with a way that ends before it", says(lines("R:A A+B X+Y"), line("Y-C"))),
+            ("a forged signature", says(chain, forged(removal))),
+            ("a forged step", says(lines("R:A") + [forged(line("A+X"), "yes")], line("X-C"))),
+            ("a true one with a forged step beside it", says(chain + [forged(line("A+X"), "yes")], removal)),
+            ("a true one that brings something else along", says(chain + lines("A!"), removal)),
+            ("another beginning", says([opens(R, T).json], line("T-C"))),
+            ("another person", says(said("R:A A+B", other).map(\.json), removes(other, B, [C.key]).json)),
+            ("too long", says([JSONObject](repeating: chain[0], count: PersonEntry.maxDevices + 1), removal)),
         ]
         for (why, notice) in lies { XCTAssertNil(hears(start, C, from: B, notice), why) }
-        XCTAssertNil(hears(start, C, from: X, ["chain": chain, "removal": removal]), "and hears nothing from a stranger, even the truth")
-        XCTAssertNotNil(hears(start, C, from: B, ["chain": [JSONObject](repeating: chain[0], count: PersonEntry.maxDevices), "removal": removal]), "the longest way")
+        XCTAssertNil(hears(start, C, from: X, says(chain, removal)), "and hears nothing from a stranger, even the truth")
+        XCTAssertNotNil(hears(start, C, from: B, says([JSONObject](repeating: chain[0], count: PersonEntry.maxDevices), removal)), "the longest way")
     }
 
     func testNobodyIsToldThatItIsOutWhenItIsNot() {
@@ -231,7 +235,7 @@ final class PersonTakingTests: XCTestCase {
     func testTheQuestionBeforeARemoval() {
         let list = listOf("R:A A+B B+C C+D B+E A+F B!")
         func falls(_ target: String, _ held: PersonList) -> [String] {
-            held.fallsWith(person(target).key, me: A.key).map { nameList([$0.by])[0] + ">" + nameList([$0.key])[0] }
+            held.fallsWith(person(target).key, me: A.key).map { "\(nameList([$0.by])[0])>\(nameList([$0.key])[0])" }
         }
         XCTAssertEqual(falls("B", list), ["B>C", "B>E", "C>D"], "B is out already, and what it let in is still in")
         XCTAssertEqual(falls("C", list), ["C>D"])
@@ -256,10 +260,11 @@ final class PersonTakingTests: XCTestCase {
 
     func testARemovalThatMakesNoSenseIsNotSigned() {
         let list = listOf("R:A A+B B+C A+D"), done = list.joined(said("A-BC"))
-        for (why, held, me, target, mine) in [
+        let cases: [(String, PersonList, Named, Named, Named?)] = [
             ("oneself", list, A, A, nil), ("a stranger", list, A, X, nil), ("by a stranger", list, X, A, nil), ("out and stay", list, A, B, B), ("oneself ticked", list, A, B, A),
             ("a tick for nobody", list, A, B, X), ("nothing is left to do", done, A, B, nil), ("a device that is out signs nothing", done, B, A, nil),
-        ] as [(String, PersonList, Named, Named, Named?)] {
+        ]
+        for (why, held, me, target, mine) in cases {
             XCTAssertNil(held.removal(of: target.key, me: me.key, mine: mine.map { [$0.key] } ?? []), why)
         }
         XCTAssertNotNil(list.joined(said("B!")).removal(of: B.key, me: A.key, mine: []), "one that went itself can still be removed, with what it let in")
