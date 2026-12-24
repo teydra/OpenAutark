@@ -1,7 +1,8 @@
 // Host tests of the question for a port (Door, OwnNets, PhoneConnection.upgrade): a page on the tunnel to a device without an address asks
 // once and moves to the port it is told, hearing nothing of it; an empty answer, an older runtime, an address elsewhere and silence leave
 // it on the tunnel; three questions without a link end the asking until the networks or the tunnel change; a small tunnel carries the
-// question before anything of the page; a port that opens and stays silent holds nobody for long, nor does a clock that is set back.
+// question before anything of the page; a port that opens and stays silent holds nobody for long, nor does a clock that is set back or a
+// second device that is online and silent.
 // The Swift side of apps/android/test/relay/DoorTest.java. Never a real network.
 import Foundation
 import XCTest
@@ -337,10 +338,10 @@ final class DoorTests: XCTestCase {
         r.direct.mute(hosted)
         r.relay.held = "quota"
         let home = try net("192.168.1.77")
-        let (connection, statuses) = try start(r, Door(nets: { [home] }, answerMs: 800))
+        let (connection, statuses) = try start(r, Door(nets: { [home] }, answerMs: 2_000))
         defer { connection.stop() }
         eventually(10, "the port is dialed") { r.direct.sockets.count == 1 }
-        eventually(2.2, "the page has the tunnel before the handshake's own 3 s") { statuses.value.last == self.onTunnel }
+        eventually(2.6, "the page has the tunnel before the handshake's own 3 s") { statuses.value.last == self.onTunnel }
         XCTAssertEqual(DirectRig.ping(connection), "Studio PC")
         XCTAssertEqual(asked.value.count, 1)
         XCTAssertEqual(r.relay.peers.count, 1)
@@ -358,6 +359,69 @@ final class DoorTests: XCTestCase {
         eventually(10, "asked on the next one") { r.relay.frameSides.count == 2 && r.relay.frameSides[1].calls(Door.method).count == 1 }
         try reply(r.relay.frameSides[1], answer([]))
         eventually(5, "the page has it") { statuses.value.last == self.onTunnel }
+    }
+
+    /// An answer at the last moment: the page has the tunnel, then the port gets the time of any other dial.
+    func testALateAnswerIsDialedWithItsFullTime() throws {
+        let r = DirectRig(addresses: [])
+        silent(r)
+        r.relay.held = "quota"
+        r.direct.host(hosted, pc: r.pc)
+        r.direct.openDelay = 1
+        let home = try net("192.168.1.77")
+        let (connection, statuses) = try start(r, Door(nets: { [home] }, answerMs: 3_000))
+        defer { connection.stop() }
+        eventually(10, "asked") { r.relay.frameSides.first?.calls(Door.method).count == 1 }
+        Thread.sleep(forTimeInterval: 2.4)
+        XCTAssertFalse(statuses.value.contains { $0.hasPrefix("+") }, "the page still waits")
+        try reply(r.relay.frameSides[0], answer(["http://" + hosted]))
+        eventually(5, "the port opens after a second") { statuses.value.last == self.directly }
+        XCTAssertEqual(statuses.value.filter { $0.hasPrefix("+") }, [onTunnel, directly], "the page did not wait for the dial")
+        XCTAssertEqual(r.relay.frameSides[0].calls(Door.method).count, 1, "asked once")
+        XCTAssertEqual(r.direct.attempts.count, 1, "dialed once")
+    }
+
+    func testASmallTunnelThatEndsDuringTheDialIsReplacedAfterAPause() throws {
+        let r = DirectRig(addresses: [])
+        _ = answering(r, ["http://" + hosted])
+        r.direct.mute(hosted)
+        r.relay.held = "quota"
+        let home = try net("192.168.1.77")
+        let (connection, _) = try start(r, Door(nets: { [home] }, answerMs: 2_500))
+        defer { connection.stop() }
+        connection.front(false) // the longer pause: 1 s
+        eventually(10, "the port is dialed") { r.direct.sockets.count == 1 }
+        r.relay.closeTunnels()
+        eventually(5, "the dial is over") { r.direct.sockets[0].isClosed }
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(r.relay.peers.count, 1, "not at once")
+        eventually(5, "after its pause") { r.relay.peers.count == 2 }
+    }
+
+    /// The second PC counts as online and never answers: opening it would hold the loop for 10 s, and the page with it.
+    func testASilentSecondDeviceDoesNotHoldThePage() throws {
+        let company = FakeCompany(), relay = FakeRelay()
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: company)
+        let laptop = FakeRelay.Pc(seed: Bytes(repeating: 0x27, count: 32), company: company, device: 4, name: "Laptop")
+        pc.onPeer = { _, frames in frames.hold.insert(Door.method) }
+        laptop.frozen = true
+        relay.held = "quota"
+        relay.addPc(pc)
+        relay.addPc(laptop)
+        let seed = Bytes(repeating: 0x11, count: 32), statuses = Locked([String]()), home = try net("192.168.1.77")
+        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phone",
+                            pcs: Paired.pcsOf([pc.attachRow, laptop.attachRow] as [Any]), company: company.membership(phoneSeed: seed))
+        let connection = PhoneConnection(paired: paired, connector: CombinedConnector(relay: relay, direct: FakeDirect()), again: DirectAgain(steps: [60_000]),
+                                         door: Door(nets: { [home] }, answerMs: 2_000)) { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } }
+        _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi([:])))
+        defer { connection.stop() }
+        eventually(10, "the first PC is asked") { relay.frameSides.first?.calls(Door.method).count == 1 }
+        connection.nudge() // the loop comes round while the question is out
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(relay.openAttempts(to: laptop.fingerprint), 0, "the second one waits")
+        eventually(4, "the page has the first PC when its time is up") { statuses.value.last == self.onTunnel }
+        eventually(4, "then the second one is opened, long before the loop's own 15 s") { relay.openAttempts(to: laptop.fingerprint) == 1 }
+        XCTAssertEqual(connection.pc, pc.fingerprint)
     }
 
     /// The company's laptop, which this phone does not pin, is asked while the pinned PC is offline; the PC is back before the answer.

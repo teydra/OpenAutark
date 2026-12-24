@@ -134,11 +134,12 @@ Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly
   (das Gerät antwortet auf seinem neuesten Kanal), dann schließt der Tunnel; die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
   (Direktweg zuerst, sonst Tunnel).
 - **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn.
-  Im Hintergrund hält iOS die Schleife an, ein fälliger Schritt läuft, sobald sie weiterläuft.
+  Im Hintergrund hält iOS die Schleife an, ein fälliger Schritt läuft, sobald sie weiterläuft. Die Schritte zählen wie `Door` auf einer Uhr, die nie zurückgestellt wird.
 - **Port auf Anfrage (`Door`):** Hat das Gerät keine Adresse (ein Handy, das Autark hält), fragt die App es über den Tunnel mit `direct.open {nets}` nach einem Port, einmal
   sobald der Tunnel steht, dann auf den Schritten, höchstens dreimal in denselben Netzen. `OwnNets` nennt nur WLAN, Kabel und den eigenen Hotspot. Gewählt werden nur Adressen
   in diesen Netzen, höchstens vier; sie bleiben im Speicher. Ein gefragter Port hat 1,5 s zum Öffnen und 3 s für den Handshake; so lange öffnet die Schleife kein anderes
-  Gerät. Gibt der Treffpunkt nur einen kleinen Tunnel, geht die Frage vor der Seite hinaus, die für Antwort, Wählen und Handshake zusammen höchstens 5 s wartet.
+  Gerät. Gibt der Treffpunkt nur einen kleinen Tunnel, geht die Frage vor der Seite hinaus, die für Antwort, Wählen und Handshake zusammen höchstens 5 s wartet;
+  so lange öffnet die Schleife kein weiteres Gerät. Ist davon weniger als 1 s übrig, nimmt die Seite erst den Tunnel, und der Port wird danach mit voller Zeit gewählt.
 - **Lebenszeichen:** URLSession beantwortet die Pings des PCs selbst und zeigt sie der App nicht; `DirectPipe.checkAlive()` pingt deshalb nach 25 s Stille (Pong zählt als Rahmen),
   `probe()` beendet den Socket, wenn binnen 2 s gar kein Rahmen kommt. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
 - **Woher die Adressen kommen:** aus der Zusage der Kopplung (die Geräte der Firma mit ihren Adressen) und aus der Antwort auf `phoneUse.attach` (bei jedem Link, wie Android;

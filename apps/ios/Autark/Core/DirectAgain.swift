@@ -2,7 +2,7 @@
 // moment later, so one try is not enough, and a page nobody touches stayed on the meeting server's slow way. The first try comes one
 // step after the tunnel took the page, the next ones after 1, 2 and 5 minutes, then every 5; the app coming forward or another network
 // starts over at once. An iPhone stops the connection's loop while the app is away: a step that fell due there is taken when it runs
-// again. Ported from relay/DirectAgain.java.
+// again. The caller names the time, always of a clock that is never set back (Door.now). Ported from relay/DirectAgain.java.
 // Never: dials anything (PhoneConnection.tryDirect does), or closes the tunnel.
 import Foundation
 

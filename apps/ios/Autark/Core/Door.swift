@@ -4,7 +4,7 @@
 // Owns: that question on a tunnel to a device without an address – once when the tunnel stands, then on DirectAgain's steps, at most
 // `tries` times in the same networks (a hotel Wi-Fi that keeps its guests apart would see a port every 5 minutes) –, which of the
 // answered addresses may be dialed and for how long, and the small tunnel (LinkPipe.small) kept from the page until the answer is in or
-// its time is up. Every time in here is upMs: a clock that the person or the network sets back must not hold the page.
+// its time is up. Every time in here, and DirectAgain's, is upMs: a clock that the person or the network sets back must not hold the page.
 // Never: holds the connection's thread for an answer (it comes on the channel's thread and wakes the loop), dials (PhoneConnection
 // does), decides trust (the pinned handshake does), or keeps, sends on or logs an address: they live in memory, for one dial.
 import Foundation
@@ -27,6 +27,8 @@ final class Door {
     static let openMs: Int64 = 20_000
     /// How long a dialed port may take to answer the handshake: the connection's loop stands still meanwhile and opens no other device.
     static let welcomeMs = 3_000
+    /// With less than this left the page takes the small tunnel first and the port is dialed after it.
+    static let leastMs: Int64 = 1_000
 
     /// What was asked on one tunnel and what came back.
     private final class Asked {
@@ -49,7 +51,8 @@ final class Door {
     private let nets: () -> [Net]
     private let answerMs: Int64
     private let calmMs: Int64
-    private let now: () -> Int64
+    /// The clock of every time in here and of DirectAgain's steps.
+    let now: () -> Int64
     private let lock = NSLock()
     private var calls: Calls = { _, _, _, _ in }
     private var wake: () -> Void = {}
@@ -134,6 +137,9 @@ final class Door {
 
     /// Milliseconds left until `by`, at most `most`.
     func left(_ by: Int64, most: Int) -> Int { Int(max(0, min(Int64(most), by - now()))) }
+
+    /// True while a dial that has to be over by `by` still has time to succeed.
+    func canDial(_ by: Int64) -> Bool { by - now() >= Door.leastMs }
 
     /// A port that was asked for gave the direct way.
     func linked() { lock.guarded { linkedAt = now() } }

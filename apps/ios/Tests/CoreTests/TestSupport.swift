@@ -512,6 +512,8 @@ final class FakeRelay: WebSocketConnector {
         let company: FakeCompany?
         /// The link protocol its welcome names.
         var linkProtocol = 3
+        /// Online at the server, but it never answers an open (a frozen device). Set before it is added.
+        var frozen = false
         var onPeer: ((FakePcPeer, FakePcFrames) -> Void)?
         /// The wake helper's side (sleeper.ts): the sealed wake request and the key of the phone that sent it; its answer.
         var wakeHandler: ((JSONObject, Bytes) -> JSONObject)?
@@ -691,6 +693,7 @@ final class FakeRelay: WebSocketConnector {
             if let to = Json.str(frame, "to") {
                 lock.lock(); attemptsByPc[to, default: 0] += 1; let refuse = failOpenTo.contains(to); lock.unlock()
                 if refuse { return error("unavailable") } // a device that is online but does not take the tunnel
+                if pcs[to]?.frozen == true { return }
             }
             guard let to = Json.str(frame, "to"), let pc = pcs[to], let device = socket.device, visible(device, pc), devices[to] != nil,
                   let e = Json.str(frame, "e"), let es = Json.str(frame, "es"), let eRaw = Crypto.fromB64url(e),

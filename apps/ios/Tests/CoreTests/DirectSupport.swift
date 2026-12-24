@@ -77,6 +77,8 @@ final class FakeDirect: WebSocketConnector {
     var sockets: [PipeSocket] { lock.lock(); defer { lock.unlock() }; return socketsStore }
     /// How long a refused connect takes before it fails (a silent address).
     var failDelay: TimeInterval = 0
+    /// How long a hosted address takes to open. Set before the connection starts, as failDelay.
+    var openDelay: TimeInterval = 0
 
     /// A PC listening on `address` ("192.168.1.20:47812"); `impostorSeed`: another device with another key answers there.
     func host(_ address: String, pc: FakeRelay.Pc, impostorSeed: Bytes? = nil) {
@@ -107,6 +109,7 @@ final class FakeDirect: WebSocketConnector {
             if delay > 0 { Thread.sleep(forTimeInterval: delay) }
             throw AutarkError("The connection was refused.")
         }
+        if openDelay > 0 { Thread.sleep(forTimeInterval: openDelay) }
         let (phoneEnd, pcEnd) = MemoryPipe.pair()
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
         let served = FakePcFrames(peer: peer, name: host.pc.remote.name)

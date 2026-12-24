@@ -13,8 +13,9 @@
 // its newest channel) and the old one closes. A phone paired before P5 asks for its certificate once (Enrol); onEnrolled hears the
 // pairing that gives. The direct way: a channel goes straight to the PC whenever one of its addresses answers (Route races them and
 // falls back to the tunnel, the same pinned handshake either way); a page on the tunnel tries it again on DirectAgain's steps, after
-// check() at once, and asks a device that has no address (another phone) for a port (Door). Those are the only two ways – no WebRTC on
-// phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
+// check() at once, and asks a device that has no address (another phone) for a port (Door); while the page waits for that answer on a
+// small tunnel, no other device is opened: a silent one would hold the loop, and the page, far longer. Those are the only two ways – no
+// WebRTC on phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
 // onLeft hears that this phone's person left the company on all their devices: from a pinned
 // PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
 // link never means that. startQuiet() is a connection without entrance and page (LeaveTeller). Ported from relay/PhoneConnection.java.
@@ -266,7 +267,8 @@ public final class PhoneConnection: RelayEvents {
                 for gone in links.prune(pinned: wanted) { gone.close() }
                 if links.usedChannel() == nil && links.live() > 0 { settle(wanted, current, nil) } // the page's device dropped: move now
                 var failure: String? = nil
-                for fp in links.toOpen(order: wanted.filter { !door.keeps($0) }, online: { current.online($0) }, now: Clock.nowMs()) {
+                let held = wanted.contains { door.keeps($0) } // the page waits for that device: no other one holds the loop meanwhile
+                for fp in links.toOpen(order: held ? [] : wanted, online: { current.online($0) }, now: Clock.nowMs()) {
                     if isStopped { break }
                     if links.usedChannel() == nil { say("Connecting to \(nameOf(fp))…", false) }
                     do { try openChannel(fp) } catch {
@@ -276,13 +278,13 @@ public final class PhoneConnection: RelayEvents {
                         failure = (error as? AutarkError)?.message ?? error.localizedDescription
                         continue
                     }
+                    if door.keeps(fp) { break } // the others after it (upgrade)
                     if links.usedChannel() == nil { settle(wanted, current, nil); askForPort(due: false) } // the first channel up takes the page now
                 }
                 settle(wanted, current, failure)
                 if let enrolled = update({ enrol.apply($0) }) { state.guarded { enrolledHandler }?(enrolled) } // P5: a re-enrolment's answer
                 if !isStopped { upgrade(wanted, current) }
-                let now = Clock.nowMs()
-                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(now), door.waitMs())))
+                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: Clock.nowMs()), directAgain.waitMs(door.now()), door.waitMs())))
                 current.checkAlive()
                 for open in links.all() { open.checkAlive() }
             } catch {
@@ -346,19 +348,21 @@ public final class PhoneConnection: RelayEvents {
     /// Nothing is planned while the page has the direct way or no page is up.
     private func upgrade(_ wanted: [String], _ current: RelayLink) {
         for (fp, tunnel, by) in door.through() { // a small tunnel kept until its question was over: the direct way, else the page takes it
-            if tunnel.isClosed { links.failed(fp, now: Clock.nowMs(), front: isFront) }
-            else if !wanted.contains(fp) { tunnel.close() } // left the order meanwhile: what links.prune does to a taken one
-            else if !tryDirect(fp, at: door.open(tunnel), by: by, instead: tunnel, wanted, current) { take(fp, tunnel, nil); settle(wanted, current, nil) }
+            nudge() // the devices held back for it are opened in the next round
+            if !wanted.contains(fp) { tunnel.close(); continue } // left the order meanwhile: what links.prune does to a taken one
+            if !tunnel.isClosed, door.canDial(by), tryDirect(fp, at: door.open(tunnel), by: by, instead: tunnel, wanted, current) { continue }
+            if tunnel.isClosed { links.failed(fp, now: Clock.nowMs(), front: isFront) } // also one that ended during the dial: its backoff
+            else { take(fp, tunnel, nil); settle(wanted, current, nil) } // a port named too late for that is dialed below, with its full time
         }
         guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct else { return directAgain.reset() }
         let known = addressesOf(fp)
-        let now = Clock.nowMs()
+        let now = door.now()
         directAgain.onTunnel(now)
         let due = directAgain.begin(now)
         let ask = known.isEmpty
         if tryDirect(fp, at: ask ? door.open(used) : due ? known : [], by: ask ? door.dialBy() : nil, instead: used, wanted, current) { return directAgain.reset() }
         askForPort(due: due)
-        if due { directAgain.failed(Clock.nowMs()) }
+        if due { directAgain.failed(door.now()) }
     }
 
     /// A page on the tunnel to a device without an address asks it for a port: a new tunnel at once, later when a step is `due`.

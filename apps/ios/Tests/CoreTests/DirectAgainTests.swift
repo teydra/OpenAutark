@@ -1,6 +1,6 @@
 // Host tests of the retry of the direct way (DirectAgain, PhoneConnection.upgrade): the steps themselves, a page left on the tunnel
-// that moves to the direct way at a later step although nobody touches the phone and that hears nothing of it, and a resume that
-// starts the steps over. The Swift side of apps/android/test/relay/DirectAgainTest.java. Never a real network.
+// that moves to the direct way at a later step although nobody touches the phone and that hears nothing of it, a resume that
+// starts the steps over, and the clock the steps run on. The Swift side of apps/android/test/relay/DirectAgainTest.java. Never a real network.
 import Foundation
 import XCTest
 @testable import AutarkCore
@@ -87,5 +87,30 @@ final class DirectAgainTests: XCTestCase {
         eventually(5, "one try at once and the next after the short step again") { r.direct.attempts.count == 5 }
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(r.direct.attempts.count, 5, "then the long step holds again")
+    }
+
+    /// No test can set the time of day back, so the steps get a clock moved by hand: they follow it alone, through every try.
+    func testTheStepsRunOnTheClockThatIsNeverSetBack() throws {
+        let r = DirectRig(addresses: [address])
+        let clock = Locked<Int64>(1_000), reads = Locked(0)
+        let door = Door(nets: { [] }, now: { reads.with { $0 += 1 }; return clock.value })
+        let (connection, statuses) = try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(steps: [60_000]), door: door, status: $2) }
+        defer { connection.stop() }
+        eventually(10, "connected through the tunnel") { statuses.value.contains("+Connected to Studio PC.") }
+        Thread.sleep(forTimeInterval: 0.5)
+        let before = reads.value
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertLessThan(reads.value - before, 20, "the loop sleeps until the step")
+        XCTAssertEqual(r.direct.attempts.count, 1, "the first link's own try")
+        for tries in 2...3 {
+            clock.with { $0 += 59_000 }
+            connection.nudge()
+            Thread.sleep(forTimeInterval: 0.3)
+            XCTAssertEqual(r.direct.attempts.count, tries - 1, "a second too early")
+            clock.with { $0 += 1_000 }
+            connection.nudge()
+            eventually(5, "the step is due") { r.direct.attempts.count == tries }
+            Thread.sleep(forTimeInterval: 0.3) // the try is over and the next step planned
+        }
     }
 }
