@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { ownChats } from '../../../src/runtime/chat/own-pair.ts';
+import { asPerson } from '../../../src/runtime/devices/sync/employee.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { ASSIGNED, deviceKey, noteGift } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import type { Page } from '../../../src/runtime/devices/sync/pull.ts';
@@ -110,6 +111,10 @@ test('her line wakes the agent on the first CEO\'s PC; its answer is told to her
   say(host, hers, 'The invoice is fine', AGENT);
   assert.deepEqual(host.h.notified.map((notice) => notice.conversationId), [his]);
   assert.deepEqual(host.h.of('person.notice').map((notice) => [notice.personId, notice.conversationId]), [[LENA, hers]]);
+
+  host.h.chats.update(hers, { settings: { notifications: 'off' } }, 'human');
+  say(host, hers, 'One more thing', AGENT);
+  assert.equal(host.h.of('person.notice').length, 1, 'muted: nothing more is told');
 });
 
 test('chats from before the mark belong to the CEO on whose PC they were made', async (t) => {
@@ -166,6 +171,32 @@ test('a PC that went to the other CEO: what was made on it before is nobody\'s f
   noteGift(db, deviceKey(moved.device), { from: 'human' }, 5000);
   new Feed(db, () => 5000).put(ASSIGNED, deviceKey(moved.device), { l: 1, at: 5000, by: '1' });
   assert.deepEqual([whose(4999), whose(5000)], [undefined, LENA]);
+});
+
+test('an old chat\'s id names a CEO only where nothing speaks against it', (t) => {
+  const { net, make } = company(t);
+  const [host, lena] = [make('dev_host', 1), make('dev_lena', 2)]; // devices 1 and 2
+  host.numbers.know({ list: 'devices', entry: lena.device });
+  host.numbers.know({ list: 'users', entry: { ...net.users.get(2)!, addedAt: 5000 } });
+  const members = [{ memberId: 'human', kind: 'human' }, { memberId: AGENT, kind: 'agent' }] as const;
+  const whose = (id: string, createdBy: string, createdAt: number, settings: ConversationSettings = {}) =>
+    ownChats(host.h.services)!.of({ id, createdBy, createdAt, settings }, members);
+  assert.deepEqual([whose('2.2.7', 'human', 6000), whose('2.2.7', AGENT, 6000)], [LENA, undefined], 'an agent on her PC may write to either CEO');
+  assert.deepEqual([whose('1.1.7', AGENT, 4999), whose('1.1.7', AGENT, 5000)], ['human', undefined], 'an agent on his: only he was there before she came');
+  assert.deepEqual([whose('1.1.7', 'human', 6000), whose('1.1.7', AGENT, 6000, { direct: true })], ['human', 'human']);
+  assert.equal(whose('ch_old', 'human', 1), 'human', 'from before the numbers');
+
+  noteGift(host.h.db, deviceKey(lena.device), { from: 'human' }, 5000); // this PC has not heard yet when it was given
+  assert.deepEqual([whose('2.2.7', 'human', 6000), whose('ch_old', 'human', 1)], [undefined, undefined]);
+});
+
+test('on an employee\'s PC and back the mark still names the same CEO', () => {
+  const mapped = (ownOf: string, toPerson: boolean): unknown => {
+    const unit = { t: 'conversations', id: '1.1.7', row: { settings: JSON.stringify({ ownOf }) } } as unknown as Parameters<typeof asPerson>[0];
+    return (JSON.parse(String(asPerson(unit, 'per_ben0000001', toPerson).row!.settings)) as ConversationSettings).ownOf;
+  };
+  assert.deepEqual([mapped('human', true), mapped(LENA, true)], ['owner', LENA], '`human` is the employee there');
+  assert.deepEqual([mapped('owner', false), mapped(LENA, false)], ['human', LENA]);
 });
 
 test('groups, voice rooms, the app\'s own chats and two agents are nobody\'s own', (t) => {

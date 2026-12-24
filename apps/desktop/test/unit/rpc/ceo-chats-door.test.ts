@@ -7,7 +7,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSettings, Message } from '../../../src/shared/model/chat.ts';
+import type { NowList } from '../../../src/shared/model/now-list.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { agent } from '../chat/harness.ts';
 import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
 import { OWNER, PHONE, rpcFixture, settle, TestClient } from './s1-helpers.ts';
@@ -18,7 +21,7 @@ const [OTTO, MARA] = ['ag_office', 'ag_mara'];
 
 /** The PC of the first CEO (1) or of Lena (2), with a chat of each, both holding a line of their CEO and an answer. */
 function pc(t: TestContext, user: 1 | 2, users: UserEntry[] = [FIRST, SECOND]) {
-  const f = rpcFixture();
+  const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   f.org.add(agent(OTTO, 'Otto'));
   f.org.add(agent(MARA, 'Mara'));
@@ -70,8 +73,10 @@ for (const user of [1, 2] as const) {
     const group = at.chats.create({ title: 'Office', agentIds: [OTTO, MARA], createdBy: 'human' }).id;
     const room = at.chats.create({ title: 'Voice', agentIds: [OTTO], createdBy: 'human', settings: { room: true } }).id;
     const task = at.tasks.create({ title: 'Count the chairs', assigneeKind: 'agent', assigneeId: OTTO, createdBy: 'human' });
-    const { id: thread } = await at.window.call<{ id: string }>('chats.thread', { taskId: task.id });
-    assert.equal(thread, task.id);
+    const elsewhere = user === 1 ? '2.2.50' : '1.1.50'; // made on the other CEO's PC: its room has the task's id
+    at.db.run('UPDATE tasks SET id = ? WHERE id = ?', [elsewhere, task.id]);
+    const { id: thread } = await at.window.call<{ id: string }>('chats.thread', { taskId: elsewhere });
+    assert.equal(thread, elsewhere);
     for (const client of [at.window, at.phone]) {
       const ids = await listed(client);
       assert.deepEqual([at.mine.id, group, room].filter((id) => !ids.includes(id)), []);
@@ -97,6 +102,29 @@ for (const user of [1, 2] as const) {
       assert.deepEqual([method, await code(at.window, method, params)], [method, olderNo.includes(method) ? 'conflict' : undefined]);
     }
     assert.equal(at.chats.get(at.mine.id), undefined, 'deleted, as asked');
+  });
+
+  test(`CEO ${user}: what waits for them, the ticks and a spoken name know only their own chat with the agent`, async (t) => {
+    const at = pc(t, user);
+    const rows = (await at.window.call<NowList>('tasks.now', {})).rows.map((row) => row.id);
+    assert.deepEqual([rows.includes(at.mine.id), rows.includes(at.theirs.id)], [true, false]);
+
+    const feed = new Feed(at.db, () => 1);
+    for (const { line } of [at.mine, at.theirs]) feed.put('messages', line.id, { l: 1, at: 1, by: '1' });
+    const ticks = async ({ id, line }: At['mine']) => Object.keys(await at.window.call<object>('sync.receipts', { conversationId: id, ids: [line.id] }));
+    assert.deepEqual(await ticks(at.mine), [at.mine.line.id], 'control: their own');
+    assert.deepEqual(await ticks(at.theirs), user === 1 ? [at.theirs.line.id] : [], 'the first CEO may read it, so its ticks too');
+
+    // Both chats are called Otto. With the other CEO's among them the name would fit two, and nobody would be called.
+    const said = JSON.stringify(await at.window.call('calls.said', { words: 'Call Otto.', final: true }));
+    assert.deepEqual([said.includes(at.mine.id), said.includes(at.theirs.id)], [true, false], said);
+    assert.equal((await at.window.call<{ conversationId: string } | null>('calls.auto', { words: 'Call Otto' }))?.conversationId, at.mine.id);
+  });
+
+  test(`CEO ${user}: a chat started in the window with one agent is their own, one with two agents is everybody's`, async (t) => {
+    const at = pc(t, user);
+    const ownOf = async (agentIds: string[]) => at.chats.get((await at.window.call<{ id: string }>('chats.create', { agentIds })).id)?.settings.ownOf;
+    assert.deepEqual([await ownOf([OTTO]), await ownOf([OTTO, MARA])], [user === 1 ? 'human' : LENA, undefined]);
   });
 }
 
@@ -130,6 +158,7 @@ test('a search finds no line of the other CEO\'s chat; the first CEO finds it wh
   assert.deepEqual(new Set(await found(his, { text: 'walrus' })), new Set([his.mine.id]), 'control: his own');
   assert.deepEqual(new Set(await found(hers, { text: 'zebra' })), new Set([hers.mine.id]), 'control: her own');
   assert.deepEqual([await found(his, { text: 'zebra' }), await found(hers, { text: 'walrus' })], [[], []]);
+  assert.deepEqual(await found(his, { text: 'question', limit: 1 }), [his.mine.id], 'her newer line does not take the place of his');
   assert.deepEqual(new Set(await found(his, { text: 'zebra', conversationId: his.theirs.id })), new Set([his.theirs.id]));
   assert.deepEqual(await found(hers, { text: 'walrus', conversationId: hers.theirs.id }).catch(() => []), []);
 });
@@ -161,10 +190,12 @@ test('the agent itself writes in the other CEO\'s chat from this PC', async (t) 
   assert.deepEqual([last?.authorId, last?.body], [OTTO, 'The invoice is paid']);
 });
 
-test('with one CEO no chat is held back, whichever device it was made on', async (t) => {
-  const at = pc(t, 1, [FIRST]);
-  const old = ['1.1.7', '2.2.7', '1.9.7'].map((id) => at.chats.create({ id, agentIds: [OTTO], createdBy: 'human' }).id);
-  const ids = await listed(at.window);
-  assert.deepEqual(old.filter((id) => !ids.includes(id)), []);
-  for (const id of old) assert.deepEqual([id, await code(at.window, 'messages.send', { conversationId: id, body: 'hello' })], [id, undefined]);
+test('with one CEO no chat is held back, whichever device it was made on, an employee\'s neither', async (t) => {
+  for (const users of [[FIRST], [FIRST, { ...SECOND, role: 'member' as const }]]) {
+    const at = pc(t, 1, users);
+    const old = ['1.1.7', '2.2.7', '1.9.7'].map((id) => at.chats.create({ id, agentIds: [OTTO], createdBy: 'human' }).id);
+    const ids = await listed(at.window);
+    assert.deepEqual(old.filter((id) => !ids.includes(id)), []);
+    for (const id of old) assert.deepEqual([id, await code(at.window, 'messages.send', { conversationId: id, body: 'hello' })], [id, undefined]);
+  }
 });
