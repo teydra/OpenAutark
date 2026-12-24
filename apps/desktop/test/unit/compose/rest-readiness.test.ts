@@ -16,6 +16,7 @@ import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/
 import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
@@ -183,11 +184,17 @@ test('a request to allow something keeps it awake until it is answered, a day at
   assert.ok(!c.busy().includes('approval'), 'answered');
 });
 
-test('on the way to a rest an older request ends here, and its to-do for the other PCs too', async (t) => {
+test('on the way to a rest an older request ends here, and the other PC hears so first', async (t) => {
   const c = stillCompany(t);
+  const feed = new Feed(c.f.db, c.now);
+  feed.watch(); // as it runs while the company syncs with another PC
   await askToRun(c);
   const { todoId } = c.s.security.requests()[0]!;
   const waiting = () => c.s.security.requests().length;
+  const { n } = c.tower();
+  const towerHas = (after: number) => c.kv.set(HAS_NS, String(n), { after }, c.now());
+  const before = feed.latest();
+  towerHas(before);
   c.f.clock.set(c.now() + GRANT_MS + 1);
   const { busy, mark } = c.read();
   assert.deepEqual([busy, waiting()], [[], 1], 'a first look only looks');
@@ -196,6 +203,9 @@ test('on the way to a rest an older request ends here, and its to-do for the oth
   c.from.isUsed = false;
   assert.deepEqual([c.read(true).busy, waiting()], [['approval'], 0]);
   assert.equal(c.f.tasks.get(todoId!)?.status, 'dropped');
+  assert.ok(feed.after(before, 50).some(({ kind, id }) => kind === 'tasks' && id === todoId), 'the end of its to-do is in the change list');
+  assert.deepEqual(c.read(true).busy, ['sync'], 'the other PC has not heard so yet');
+  towerHas(feed.latest());
   const after = c.read(true);
   assert.deepEqual(after.busy, []);
   assert.notEqual(after.mark, mark, 'the still time starts again');
