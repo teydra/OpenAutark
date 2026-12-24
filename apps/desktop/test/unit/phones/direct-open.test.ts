@@ -42,13 +42,14 @@ const straight = async (address: string, handset: DeviceIdentity, expects: strin
 test('a phone on its tunnel asks, dials and calls over the straight link, also after the port closed', async (t) => {
   const a = await phoneA(t), handset = await pairedPhone(a);
   const tunnel = await link(a, handset);
+  const who = await tunnel.call('test.who');
   const { addresses, forMs } = await tunnel.call('direct.open', NETS) as Opened;
   assert.equal(addresses.length, 1);
   assert.ok(forMs! > 0 && forMs! <= 20_000);
   const own = await straight(addresses[0]!, handset, a.identity.fingerprint);
-  await until(() => a.bridge.counts().some((count) => count.deviceId === PHONE_ID), 'the straight link');
+  await until(() => a.links.direct(PHONE_ID), 'the straight link');
   await assert.rejects(straight(addresses[0]!, handset, a.identity.fingerprint), 'the port is closed');
-  assert.deepEqual(await own.call('test.who'), await tunnel.call('test.who'), 'the same phone on both ways');
+  assert.deepEqual(await own.call('test.who'), who, 'the same phone on both ways');
   assert.deepEqual(await own.call('direct.open', NETS), { addresses: [] }, 'it has its own way already');
 });
 
