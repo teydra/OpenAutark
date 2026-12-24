@@ -18,6 +18,7 @@ import { CREATING_FILE } from '../../host/company-folder.ts';
 import { companyOwnership, opensNewCompany, privateFile, REPLACING, RESTORE_FORMAT, RESTORE_MARKER, SIDECARS } from '../../host/company-ownership.ts';
 import { persistChanges, persistCompletion } from '../../host/replacement-durability.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { stripJsonc } from '../../shared/jsonc.ts';
 import { LOCAL_PROFILE_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { Logger } from '../contracts.ts';
@@ -87,10 +88,11 @@ export function newCompanyPending(dataDir: string): boolean {
   return privateFile(path.join(dataDir, RESTORE_MARKER)) && opensNewCompany(dataDir);
 }
 
-/** The copy says in its name that it is one, so two companies of the same name are told apart. */
+/** The copy says in its name that it is one, so two companies of the same name are told apart. The app puts the comments back when it writes the file. */
 function markName(file: string): void {
   if (!exists(file)) return;
-  const settings = JSON.parse(readFileSync(file, 'utf8')) as { profile?: { company?: unknown } } | null;
+  let settings: { profile?: { company?: unknown } } | null;
+  try { settings = JSON.parse(stripJsonc(readFileSync(file, 'utf8'))); } catch { return; } // unreadable settings stay as they are: the app's start says so and uses its defaults
   const name = typeof settings?.profile?.company === 'string' ? settings.profile.company.trim() : '';
   if (!settings?.profile || !name || name.endsWith(NAME_MARK)) return;
   settings.profile.company = name.slice(0, NAME_MAX - NAME_MARK.length).trimEnd() + NAME_MARK;

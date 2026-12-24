@@ -37,7 +37,7 @@ function company(t: TestContext) {
   f.db.run("INSERT INTO tokens (id, device_id, kind, hash, scope, created_at) VALUES ('tok_1', 'dev_phone', 'device', 'h', 'client', ?)", [now]);
   remember(f, f.manager.id, 'Office', 'Berlin');
   fs.writeFileSync(path.join(f.paths.blobs, 'photo.bin'), 'bytes of a photo');
-  fs.writeFileSync(path.join(f.paths.data, 'settings.json'), '{ "profile": { "company": "Herb Shop" } }\n');
+  fs.writeFileSync(path.join(f.paths.data, 'settings.json'), '// Autark settings: a comment above each key, as the app writes them\n{\n  "profile": {\n    // the name\n    "company": "Herb Shop",\n  },\n}\n');
   fs.mkdirSync(path.join(f.paths.workspace, 'skills', 'voice'), { recursive: true });
   fs.writeFileSync(path.join(f.paths.workspace, 'skills', 'voice', 'SKILL.md'), '---\nname: voice\n---\n');
 
@@ -107,6 +107,16 @@ test('the copy waits for Start and has nothing to act as the original with: no k
   assert.deepEqual(status.last?.reentry, { accounts: 0, secrets: 1, devices: 1, homes: 0 }, 'the person is told what to set up again');
   for (const text of [fs.readFileSync(path.join(c.target, 'restore-result.json'), 'utf8'), JSON.stringify(c.log.entries)]) assert.ok(!text.includes(CIPHER));
   assert.deepEqual(rows(path.join(c.f.paths.data, 'workforce.db'), "SELECT status FROM devices WHERE id = 'dev_phone'"), [{ status: 'online' }], 'the original keeps its links');
+});
+
+test('settings nobody can read do not keep a backup closed: they come along as they are', async (t) => {
+  const c = company(t);
+  fs.writeFileSync(path.join(c.f.paths.data, 'settings.json'), '{ "profile": { "company": ');
+  const backup = await c.backup();
+  await c.f.portability.restore(backup.path);
+  assert.equal(c.start(), true);
+  assert.equal(fs.readFileSync(path.join(c.target, 'settings.json'), 'utf8'), '{ "profile": { "company": ');
+  assert.equal(same(c.target).length, 1);
 });
 
 test('a database that appeared before the first start: refused, and nothing in the folder is touched', async (t) => {
