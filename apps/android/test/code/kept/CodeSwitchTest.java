@@ -4,6 +4,11 @@ package com.teydralab.autark.android.code;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public final class CodeSwitchTest {
     private static final Context app = new Context();
@@ -40,6 +45,9 @@ public final class CodeSwitchTest {
         check(holds("a", false), "a company that left has no yes any more");
         SharedPreferences.full = false;
         check(CodeSwitch.asks(app, "a"), "and is told of anew when it comes back");
+
+        Set<String> waits = Arrays.stream(CodeSwitch.class.getDeclaredMethods()).filter(each -> Modifier.isSynchronized(each.getModifiers())).map(Method::getName).collect(Collectors.toSet());
+        check(waits.equals(Set.of("allow", "drop", "asks")), "whatever writes waits for the change before it: " + waits);
 
         System.out.println("CodeSwitchTest: " + checks + " checks passed");
     }

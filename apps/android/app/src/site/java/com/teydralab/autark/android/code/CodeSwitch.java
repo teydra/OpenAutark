@@ -26,7 +26,9 @@ final class CodeSwitch {
         return saved;
     }
 
-    private static boolean allow(Context context, String grant) {
+    // One change at a time, asks() too: one still on its way to the disk would write back what is gone since.
+
+    private static synchronized boolean allow(Context context, String grant) {
         if (kept(context).edit().putLong(grant, System.currentTimeMillis()).commit()) return true;
         kept(context).edit().remove(grant).commit(); // Android keeps in memory what it could not write
         return false;
@@ -34,7 +36,7 @@ final class CodeSwitch {
 
     /** Gone from the disk too. Without room for the new file Android keeps the old one, which says yes again at the app's next start. Then
      *  the file itself goes, which needs no room; the other companies are asked anew. */
-    private static boolean drop(Context context, String... names) {
+    private static synchronized boolean drop(Context context, String... names) {
         SharedPreferences.Editor change = kept(context).edit();
         for (String name : names) change.remove(name);
         return change.commit() || context.getApplicationContext().deleteSharedPreferences(FILE);

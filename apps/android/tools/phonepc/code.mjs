@@ -83,7 +83,7 @@ async function main() {
   const starts = phone.launch.bind(phone), opened = (text) => text.includes?.(APP) || /permissioncontroller/.test(text);
   phone.launch = async (extras) => {
     for (let go = 1; ; go++) {
-      await starts(extras);
+      await starts(extras).catch((error) => log(`starting the app: ${error.message}`)); // `am start -W` can hang on a slow emulator; what is in front decides
       const seen = await until(front, opened, 'the app in front', 20_000, 700).then(() => sleep(2500)).then(front).catch((error) => error.message);
       if (opened(seen)) return;
       if (go === 3) throw new Error(`the app does not stay in front: ${clip(seen, 200)}`);
