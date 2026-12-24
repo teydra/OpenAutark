@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { Entries, Entry } from '../../../src/shared/person/index.ts';
-import { asksList, deskOf, ended, word, type DeskRig } from './join-rig.ts';
+import { asksList, deskOf, type DeskRig, ended, someKey, word } from './join-rig.ts';
 import { entries, firstHome, knows, LIMITS, newcomer, online, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
@@ -113,6 +113,17 @@ test('no way that is not signed step by step from a device in this list brings a
     assert.deepEqual(sent(list()), was, why);
   }
   assert.deepEqual(rig.seen, []);
+});
+
+test('of a way only the steps down to its own key are kept', async (t) => {
+  const { rig, old, phone, list } = await three(t);
+  const more = await pc(t, 'more');
+  assert.equal(await joins(more, old), 'in');
+  const way = sent(phone.speaker.way()!) as Entry[];
+  const beside = old.store.look().list!.find((entry) => entry.t === 'add' && entry.key === more.me)!;
+  const made = { ...beside, key: someKey() };
+  const { list: given } = await word(await asksList(rig, phone, { way: sent([...way, beside, made]) }), 'list');
+  for (const kept of [list(), given as Entries]) assert.deepEqual(kept.flatMap((entry) => (entry.t === 'add' ? [entry.key] : [])).sort(), [old.me, phone.me].sort());
 });
 
 test('a removal in the way puts nobody out', async (t) => {

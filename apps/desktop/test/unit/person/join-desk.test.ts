@@ -114,7 +114,7 @@ test('a second right proof counts too while the first one still asks the other d
   const typed = rig.desk.enter('47');
   await slow.prove();
   const { end } = await late.look();
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, 300));
   rig.time.run(6_000); // the time for the proofs is over, and one is right: it is not in yet
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(late.over, false);

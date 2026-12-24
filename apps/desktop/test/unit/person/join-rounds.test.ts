@@ -72,6 +72,14 @@ test('waking begins the rests anew, but never two rounds within a minute', async
   await passes(one.time, 5 * MINUTE);
   for (let i = 1; i < one.at.length; i++) assert.ok(one.at[i]! - one.at[i - 1]! >= MINUTE, `round ${i}`);
   assert.ok(one.at.length - before >= 2, 'and it goes on');
+  const count = one.at.length;
+  for (let i = 0; i < 100; i++) { // right after each round it wakes
+    const was = one.at.length;
+    await passes(one.time, 5_000);
+    if (one.at.length > was) one.introduce.wake();
+  }
+  assert.ok(one.at.length - count >= 5);
+  for (let i = 1; i < one.at.length; i++) assert.ok(one.at[i]! - one.at[i - 1]! >= MINUTE, `round ${i}`);
 });
 
 test('stopped, it asks nobody any more, also in the middle of a round', async () => {

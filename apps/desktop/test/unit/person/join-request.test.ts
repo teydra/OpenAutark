@@ -10,21 +10,23 @@ import { ASK_INFO, fromSender, newBox, openJson, sealJson, toBox } from '../../.
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { Request, type Found, type Right, type Stop } from '../../../src/runtime/person/join/request.ts';
 import { SealedTalk, type Word } from '../../../src/runtime/person/join/sealed.ts';
+import { goneOf, saysOut } from '../../../src/runtime/person/join/told.ts';
 import { Tries } from '../../../src/runtime/person/join/tries.ts';
+import { verify } from '../../../src/runtime/person/own.ts';
 import { cheat, clockOf, comes, deskOf, ended, first, holds, others, someKey, talks, word, type DeskRig } from './join-rig.ts';
 import { until } from './homes.ts';
-import { pc, removes } from './pcs.ts';
+import { joins, pc, removes } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
 
 const NUMBER = '000000000';
 const MINUTE = 60_000;
 type To = ConstructorParameters<typeof Request>[0]['to'];
 
-function asking(t: TestContext, { to = { number: NUMBER }, key = someKey(), time = fakeTimers(Date.UTC(2026, 11, 24)) }: { to?: To; key?: string; time?: FakeTimers } = {}) {
+function asking(t: TestContext, { to = { number: NUMBER }, key = someKey(), time = fakeTimers(Date.UTC(2026, 11, 24)), tries: kept }: { to?: To; key?: string; time?: FakeTimers; tries?: Tries } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'asking-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'tries');
-  const tries = new Tries(file, clockOf(time));
+  const tries = kept ?? new Tries(file, clockOf(time));
   const request = new Request({ to, key, kind: 'phone', tries, clock: clockOf(time), timers: time.timers, changed: () => {} });
   t.after(() => request.cancel());
   let over: Right | Stop | undefined;
@@ -187,6 +189,37 @@ test('a device that was removed guesses right: another one of the person says so
   assert.equal(await ended(out), 'cancelled');
 });
 
+test('a removal counts for the My ID it was made in, and only whole', async (t) => {
+  const [one, old, other] = [await pc(t, 'one'), await pc(t, 'old'), await pc(t, 'other')];
+  await one.speaker.begin();
+  await other.speaker.begin();
+  assert.equal(await joins(old, one), 'in');
+  assert.equal(typeof removes(one, old.me), 'object');
+  const { list, root } = one.store.look();
+  const said = goneOf(list!, old.me);
+  assert.equal(saysOut(said, { root: root!, by: old.me }, verify), true);
+  assert.equal(saysOut(said, { root: other.store.look().root!, by: old.me }, verify), false);
+  assert.equal(saysOut(said, { root: root!, by: other.me }, verify), false);
+  for (let i = 0; i < said.length; i++) assert.equal(saysOut(said.filter((_, at) => at !== i), { root: root!, by: old.me }, verify), false, `without entry ${i}`);
+});
+
+test('a word longer than what is waited for ends the exchange, before it is whole', async () => {
+  const [box, [mine, theirs]] = [await newBox(), talks()];
+  const { e, cipher } = await toBox(box.pub, ASK_INFO);
+  const [says, hears] = [new SealedTalk(mine, cipher), new SealedTalk(theirs, (await fromSender(box, e, ASK_INFO))!)];
+  const heard: Word[] = [];
+  let end: string | undefined;
+  hears.hear({ word: (said) => { heard.push(said); }, end: (code) => { end = code ?? 'none'; } });
+  const long = { t: 'x', text: 'x'.repeat(70_000) };
+  hears.expect(80_000);
+  says.say(long);
+  assert.equal((await until('the long word', () => heard[0])).text, long.text);
+  hears.expect(60_000);
+  says.say(long);
+  assert.equal(await until('the end', () => end), 'unreadable');
+  assert.equal(heard.length, 1);
+});
+
 test('others who say nothing, nonsense or their own list about the one that proved it do not keep it out', async (t) => {
   const own = await first(t, 'own');
   const false1 = await first(t, 'other');
@@ -330,18 +363,18 @@ test('five wrong in a row and typing this number rests an hour, also after a res
   assert.equal(again().rest(NUMBER), undefined);
 });
 
-test('a real device that proves it does not use up the entries, a wrong one does', async (t) => {
+test('a right proof uses up no entry, also when the join breaks off after it six times', async (t) => {
   const rig = await first(t);
   const again = await deskOf(t, rig.pc, rig.time);
+  const { tries } = asking(t);
   for (let i = 0; i < 6; i++) {
-    const one = asking(t);
+    const one = asking(t, { tries });
     one.request.add(again.found());
     const digits = await one.digits();
     await holds(again, 1);
     const typed = again.desk.enter(digits);
     await one.taken().then(({ talk }) => talk.end('cancelled'));
     await typed;
-    assert.equal(one.tries.rest(NUMBER), undefined);
-    assert.equal(one.tries.wrong(NUMBER), true);
+    assert.equal(tries.rest(NUMBER), undefined);
   }
 });

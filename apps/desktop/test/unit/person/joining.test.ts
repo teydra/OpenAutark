@@ -120,6 +120,31 @@ test('its own number is refused; another My ID is left only once the new one let
   await until('the old one hears that it left', async () => (await tower.get()).devices.some(({ name, left }) => name === 'Laptop' && left !== undefined));
 });
 
+test('the device that would let it in was removed, and it knows that from before: it stays in the My ID it is in', async (t) => {
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = await firstHome(t, 'Office', server);
+  const old = await newcomer(t, 'Old', server);
+  await typed(old, office);
+  const laptop = await newcomer(t, 'Laptop', server);
+  await typed(laptop, office);
+  await knows(old, 'Laptop,Office,Old');
+  const number = await numberOf(office);
+  old.stop();
+  assert.deepEqual(await office.service.remove({ key: old.pc.me, asked: [], mine: [] }, press()), { ok: true });
+  await knows(laptop, 'Laptop,Office');
+  office.stop();
+  await laptop.service.first({ instead: true }, press());
+  const { root } = laptop.pc.store.look();
+  await old.restart(); // it was off, so it believes it is in
+  await laptop.service.join({ number }, { instead: true }, press());
+  const digits = await digitsOf(laptop);
+  await rings(old);
+  await old.service.enter(digits, press());
+  assert.equal(await stopOf(laptop), 'removed');
+  assert.equal((await laptop.get()).is, 'in');
+  assert.equal(laptop.pc.store.look().root, root);
+});
+
 test('a number needs the internet, and a number nobody has finds nobody', async (t) => {
   const none = await newcomer(t, 'Pocket', undefined, { timers: { ...quick, set: (run, ms) => quick.set(run, ms === 10_000 ? 200 : ms) } });
   await none.service.join({ number: NOBODYS }, {}, press());

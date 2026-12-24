@@ -6,7 +6,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { test, type TestContext } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
-import { ASK_PATH, nearFor } from '../../../src/runtime/person/join/near-ask.ts';
+import { ASK_PATH, hearAsker, nearFor } from '../../../src/runtime/person/join/near-ask.ts';
 import type { Found } from '../../../src/runtime/person/join/request.ts';
 import { Near, type NearHear } from '../../../src/runtime/person/near.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
@@ -81,9 +81,12 @@ test('the number typed without internet says so, although the device is on this 
   const net = network();
   const { one, number } = await office(t, net, await meetingServer(t, { limits: LIMITS }), NO_SERVER);
   const phone = await newcomer(t, 'Pocket', undefined, { ...net.on(NEW), timers: { ...timers, set: (run, ms) => setTimeout(run, ms === 10_000 ? 800 : ms) } }); // it tries the server 10 s long
+  let asked = 0;
+  const watch = setInterval(() => { void one.get().then(({ asking }) => { asked += asking?.count ?? 0; }); }, 10);
+  t.after(() => clearInterval(watch));
   await phone.service.join({ number }, {}, press());
   assert.equal(await stopOf(phone), 'offline');
-  assert.equal((await one.get()).asking, undefined);
+  assert.equal(asked, 0, 'and nobody was asked meanwhile');
   assert.equal((await joiningOf(phone))?.digits, undefined);
 });
 
@@ -141,6 +144,17 @@ test('who has the number hears which device this is and nothing of the person; n
   assert.equal((await one.get()).asking, undefined);
 });
 
+test('one connection has one request: a second one reaches nobody', async () => {
+  const hears: ((data: Buffer, text: boolean) => void)[] = [];
+  let closed = 0;
+  const wire = { send: () => {}, close: () => { closed++; }, onMessage: (hear: (typeof hears)[0]) => { hears.push(hear); }, onClose: () => {} } as unknown as Parameters<typeof hearAsker>[0];
+  let knocks = 0;
+  hearAsker(wire, Promise.resolve({}), { set: () => 0, clear: () => {} } as unknown as MyIdDeps['timers'], () => { knocks++; });
+  for (let i = 0; i < 2; i++) for (const hear of hears) hear(Buffer.from(JSON.stringify({ t: 'ask', e: 'A'.repeat(43), c: 'AAAA' })), true);
+  assert.equal(knocks, 1);
+  assert.equal(closed, 1);
+});
+
 test('a second request on one connection ends it, and so does anything before the first', async (t) => {
   const net = network();
   const { one, number } = await office(t, net, await meetingServer(t, { limits: LIMITS }));
@@ -175,8 +189,9 @@ test('where the firewall would ask, the new device sends no question and dials o
   assert.equal(heard, 0);
 });
 
-test('a place outside the own network is never dialled, and of many answers only eight are', async (t) => {
+test('a place outside the own network is never dialled, and nobody who answers without the number; of many answers only eight are', async (t) => {
   const number = '123456782';
+  let knows = true;
   const doors: WebSocketServer[] = [];
   let dialled = 0;
   for (let i = 0; i < 12; i++) {
@@ -191,7 +206,7 @@ test('a place outside the own network is never dialled, and of many answers only
   t.after(() => liar.close());
   liar.on('message', (line, from) => {
     const { n } = JSON.parse(line.toString()) as { n: string };
-    for (const door of doors) { const p = (door.address() as { port: number }).port; liar.send(JSON.stringify({ v: 1, t: 'h', n, p, m: tag(number, `h|${n}|${p}`) }), from.port, from.address); }
+    for (const door of doors) { const p = (door.address() as { port: number }).port; liar.send(JSON.stringify({ v: 1, t: 'h', n, p, m: tag(knows ? number : '123456790', `h|${n}|${p}`) }), from.port, from.address); }
   });
   await new Promise<void>((resolve) => { liar.bind(at, HERE, resolve); });
   const found: Found[] = [];
@@ -199,6 +214,9 @@ test('a place outside the own network is never dialled, and of many answers only
   await nearFor({ number }, deps, (one) => found.push(one));
   assert.equal(dialled, 8);
   assert.deepEqual(found, []);
+  knows = false;
+  await nearFor({ number }, deps, (one) => found.push(one));
+  assert.equal(dialled, 8, 'none of those was dialled');
 
   const began = Date.now();
   await nearFor({ number, at: ['8.8.8.8:4000', '203.0.113.9:4000'] }, { ...deps, may: () => Promise.resolve(false) }, (one) => found.push(one));
