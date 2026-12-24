@@ -399,16 +399,34 @@ test('the store of the version before has no first screen: everything still come
   assert.equal(bodies('ch_1').at(-1), 'line 99 of ch_1');
 });
 
-test('a first screen of another version, or a broken one, counts as none', async (t) => {
+test('a first screen of another version, or a broken one, counts as none; a broken entry costs only itself', async (t) => {
   const store = new Store();
   fill(store);
-  store.data.set('first:list', { v: 99, chats: 'x' });
-  store.data.set('first:chat/ch_1', { v: 1, ids: 'x' });
-  const { open } = phone(t, store, 'ch_1');
-  const { whole, stands } = open();
-  assert.equal(await stands(), true);
-  assert.equal(await whole, 3);
-  assert.equal(bodies('ch_1').length, 100);
+  const { open, usedBefore } = phone(t, store, 'ch_1');
+  await usedBefore();
+  const list = store.data.get('first:list') as { v: number; chats: Array<{ id: string }>; todos: unknown[] };
+  const lines = store.data.get('first:chat/ch_1') as { v: number; ids: string[] };
+  const entries = { ...list, chats: [null, { id: 5, members: [] }, { id: 'ch_0' }, ...list.chats.filter((chat) => chat.id === 'ch_2')], todos: [null, ...list.todos] };
+  for (const [what, badList, badLines, chats, newest, todo] of [
+    ['another version', { ...list, v: 99 }, { ...lines, v: 99 }, ['ch_1'], 0, false],
+    ['broken', { ...list, chats: 'x' }, { ...lines, ids: 'x' }, ['ch_1'], 0, false],
+    ['broken entries', entries, lines, ['ch_1', 'ch_2'], 40, true],
+  ] as const) {
+    store.data.set('first:list', badList);
+    store.data.set('first:chat/ch_1', badLines);
+    store.hold();
+    const { page, whole, stands } = open();
+    assert.equal(await stands(), true);
+    assert.deepEqual(conversations.peek().map((chat) => chat.id).sort(), chats, `${what}: the chats (the one on screen comes from its own row)`);
+    assert.equal(bodies('ch_1').length, newest, `${what}: the lines`);
+    assert.equal(taskViews.peek().has('tsk_0'), todo, `${what}: the tasks`);
+    store.release();
+    assert.equal(await whole, 3);
+    assert.equal(bodies('ch_1').length, 100);
+    await page.leave();
+    assert.equal((store.data.get('first:list') as typeof list).v, list.v, 'the next start has a good one');
+    assert.deepEqual(store.data.get('first:chat/ch_1'), lines);
+  }
 });
 
 test('what went away while the phone was off leaves the page with the store', async (t) => {
