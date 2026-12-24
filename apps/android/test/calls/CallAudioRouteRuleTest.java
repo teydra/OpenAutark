@@ -484,6 +484,16 @@ public final class CallAudioRouteRuleTest {
         check(CallAudioRouteRule.Levels.before(1, 0, false) == 1 && CallAudioRouteRule.Levels.before(1, 6, false) == 6, "the ear's own media level of 0 goes back as 1: a 0 there would mute the person's music on the loudspeaker");
         check(CallAudioRouteRule.Levels.before(1, 0, true) == 0, "... but media that was muted before the call is muted after it");
         check(CallAudioRouteRule.Levels.before(2, 0, false) == 0 && CallAudioRouteRule.Levels.before(3, 0, false) == 0, "... and where the person listens to media a 0 stays a 0");
+        CallAudioRouteRule.Levels old = new CallAudioRouteRule.Levels(other + "=0:11");
+        old.moved(other, 11, 10);
+        check(old.back(other, 10) == 0, "a 0 the ear is still owed from an earlier call goes back as 0 when media is muted as the next one begins");
+        old = new CallAudioRouteRule.Levels(other + "=0:11");
+        old.heard();
+        old.moved(other, 11, 10);
+        check(old.back(other, 10) == 1, "... and as 1 when it is not: at the end of that call it would mute the person's music");
+        old = new CallAudioRouteRule.Levels("0@1=0:11 3@1=6:11 3@2=0:14");
+        old.heard();
+        check("0@1=0:11 3@1=6:11 3@2=0:14".equals(old.toString()), "... and nothing else changes with it");
         CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
         late.arrived(music, 6);
         late.moved(music, 6, 11);

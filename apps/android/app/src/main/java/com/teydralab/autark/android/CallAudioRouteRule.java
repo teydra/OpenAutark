@@ -307,6 +307,12 @@ public final class CallAudioRouteRule {
          */
         static int before(int output, int was, boolean muted) { return was == 0 && !muted && output == BUILTIN_EARPIECE ? 1 : was; }
 
+        /** A call begins and media is not muted: a 0 the ear is still owed, from an earlier call or an older app, is no mute of today and goes back as 1 too. */
+        void heard() {
+            int[] one = owed.get(key(MUSIC, BUILTIN_EARPIECE));
+            if (one != null) one[0] = before(BUILTIN_EARPIECE, one[0], false);
+        }
+
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
         void moved(String key, int was, int now) {
             int[] one = owed.get(key);

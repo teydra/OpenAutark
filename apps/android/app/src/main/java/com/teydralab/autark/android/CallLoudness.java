@@ -95,7 +95,10 @@ final class CallLoudness {
         load(app);
         if (SystemClock.uptimeMillis() >= ours) levels.theirs();
         AudioManager audio = CallAudioRoute.audio(app);
-        if (audio != null) audio.registerAudioPlaybackCallback(PLAYBACK, MAIN);
+        if (audio != null) {
+            if (!audio.isStreamMute(AudioManager.STREAM_MUSIC)) levels.heard();
+            audio.registerAudioPlaybackCallback(PLAYBACK, MAIN);
+        }
         IntentFilter filter = new IntentFilter(VOLUME_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(VOLUME, filter, Context.RECEIVER_NOT_EXPORTED);
         else app.registerReceiver(VOLUME, filter);
