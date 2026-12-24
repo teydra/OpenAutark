@@ -74,6 +74,8 @@ export function helperRuns(helper: string | undefined, spawn: typeof spawnChild 
 }
 
 export interface SleeperStart {
+  /** An isolated test profile must not leave a detached helper running past the window test. */
+  testMode?: boolean;
   exe: string; // process.execPath
   script: string | undefined;
   helper?: string | undefined; // wakeHelperExe
@@ -87,6 +89,7 @@ export interface SleeperStart {
 
 /** Starts the helper detached; false when the build or the data folder has no helper. Never throws. */
 export function startSleeper(input: SleeperStart): boolean {
+  if (input.testMode) return false;
   const wakeFile = path.join(input.dataDir, WAKE_FILE);
   if ((!input.script && !input.helper) || !(input.exists ?? existsSync)(wakeFile)) return false;
   const service = input.service ?? inServiceOfItsOwn;
