@@ -251,7 +251,7 @@ export async function loadAll(): Promise<void> {
   clearTimeout(retryLoad); retryLoad = undefined;
   const received = settingsReceived;
   try {
-    await loadSession(rpc.call, attempt?.accept);
+    const identity = await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), finishedSince: finishedWindow(), local });
@@ -266,7 +266,7 @@ export async function loadAll(): Promise<void> {
       activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
-      seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
+      if (identity && identity === session.peek()) seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
       loadError.value = null;
       loadFailures = 0;
       loaded.value = true;

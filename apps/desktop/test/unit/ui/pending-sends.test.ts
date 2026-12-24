@@ -29,12 +29,13 @@ const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { addPending, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
+negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+rpc.status.value = 'open'; // the PC is there and has said whose page this is
 startChatOutbox();
 
 const lost = () => new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
-const reconnect = async () => { for (const fn of openers) fn(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+const reconnect = async () => { rpc.status.value = 'open'; for (const fn of openers) fn(); await new Promise((resolve) => setTimeout(resolve, 0)); };
 
 function stored(conversationId: string, id: string, body: string, extra: Partial<Message> = {}): Message {
   return {

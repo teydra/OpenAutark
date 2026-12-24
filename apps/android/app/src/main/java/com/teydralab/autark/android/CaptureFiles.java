@@ -1,7 +1,8 @@
 // Owns: the files the phone's camera app writes for a capture the page asked for (16.11.2026, F23: <input capture>,
 // PhoneChrome) or the bubble's plus menu asked for (phoneuse/BubblePick, its photo) – one new file per capture in cache/capture/, handed to the camera app as content://<package>.capture/<name>
 // with a one-time write grant (the app has no AndroidX FileProvider), read back by the WebView for the upload. Files
-// older than KEEP_MS go at the next capture. Never: exported, a name with a path in it, or any file outside cache/capture/.
+// older than KEEP_MS go soon after the app's start (MainActivity.tidy) or before its first capture, never one of the running
+// process (OldFiles). Never: exported, a name with a path in it, or any file outside cache/capture/.
 package com.teydralab.autark.android;
 
 import android.content.ContentProvider;
@@ -21,18 +22,20 @@ import java.io.IOException;
 public final class CaptureFiles extends ContentProvider {
     /** A capture the page has not uploaded within this long is gone (an upload reads it within minutes). */
     private static final long KEEP_MS = 24 * 60 * 60_000L;
+    private static final OldFiles OLD = new OldFiles(KEEP_MS, "", 1);
 
     /** A new empty file for one capture ("jpg" or "mp4") and its address for the camera app. */
     public static Uri create(Context context, String extension) throws IOException {
         File dir = dir(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no capture folder");
-        File[] old = dir.listFiles();
-        long now = System.currentTimeMillis();
-        if (old != null) for (File file : old) if (now - file.lastModified() > KEEP_MS) file.delete();
-        File file = new File(dir, "capture-" + now + "." + extension);
+        sweep(context);
+        File file = new File(dir, "capture-" + System.currentTimeMillis() + "." + extension);
         if (!file.createNewFile()) throw new IOException("capture file exists");
         return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".capture").appendPath(file.getName()).build();
     }
+
+    /** Old captures of an ended process go (OldFiles). Reads the folder: not on the main thread at the start. */
+    public static void sweep(Context context) { OLD.once(dir(context), System.currentTimeMillis()); }
 
     /** The bytes the camera app wrote under `uri` (0: nothing, the capture was cancelled or went elsewhere). */
     static long size(Context context, Uri uri) {

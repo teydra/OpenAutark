@@ -4,7 +4,7 @@
 // How much it takes the app says itself ('status' saveMax, 08.12.2026); one that does not takes PHONE_DOWNLOAD_MAX.
 // One file at a time: a second save waits for the first, so the app never sees two files' chunks interleaved.
 // identity-sync P8: a stored file of the company the page reads over the link itself, piece by piece – a lost connection
-// loses nothing (lib/files.ts piecesOverLink) – and hands each piece on as it arrives (streamToPhone), so the page never
+// loses nothing (lib/file-link.ts piecesOverLink) – and hands each piece on as it arrives (streamToPhone), so the page never
 // holds the whole file; the app fetches nothing of its own.
 // 18.12.2026 (a saved file had no way to open it): a stored file's chunks carry its id as `file`; an app that can open what
 // it saved says it back in 'saved' {name, file}, and `open {file}` is answered `opened {file}` or `{file, error, gone?}`.

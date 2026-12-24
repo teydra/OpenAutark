@@ -2,6 +2,8 @@
 // as audio chips, a recording where nothing can hear, and "Nothing heard" for a take that ended without words
 // (08.12.2026: such a take just ended, so nobody could tell whether it had worked). One toast in the status line,
 // gone by itself.
+// 16.1.20 (24.12.2026): a take can end before that in two ways, and they are not the same (TakeEnd). The person cancelled it: what
+// this device holds of it goes. Whoever recorded it left this page: all of it is held for them. Neither is told to whoever is here now.
 // Owns: those outcomes and their toasts. Never: starts, stops or cancels a take on the person's behalf (dropRecording
 // only discards one nothing can hear and the field cannot hold), or touches the draft.
 
@@ -12,21 +14,38 @@ import { toAttachment } from '../../lib/files.ts';
 import { heldAttachment, heldKey, takeStore, type HeldTake } from '../../lib/take-store.ts';
 import { pushToast } from '../../lib/toasts.ts';
 
+/** How a stopped take ended before its outcome was handed over: the person gave it up (the ×), or its author is not at this page any more. */
+export type TakeEnd = 'cancelled' | 'left';
+
 /**
  * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
  * `failed` (a toast said why). `sound`: all of it as one file; `recording`: that file as a chip, for the voice message it goes out as.
  */
-export interface DictationOutcome { text?: string; marks?: TextMarks; sound?: TakeFile; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ unheard?: true }
+export interface DictationOutcome { text?: string; marks?: TextMarks; sound?: TakeFile; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ unheard?: true; /** `failed` because its author left: the recording waits for them, and nobody was told. */ left?: true }
 
-/** The whole take as a chip held on this device (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
-export async function recordingChip(sound: TakeFile, owner: string): Promise<Attachment | undefined> {
-  return takeStore.hold(sound.blob, sound.name, owner).then(heldAttachment, () => undefined);
+/** The whole take as a chip held on this device for its author (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
+export async function recordingChip(sound: TakeFile, owner: string, author: string): Promise<Attachment | undefined> {
+  return takeStore.hold(sound.blob, sound.name, owner, author).then(heldAttachment, () => undefined);
 }
 
-/** A chip that goes nowhere: the piece this device held for it is deleted. */
-export function dropChip(chip: Attachment | undefined): void {
+/** A chip that goes nowhere: the piece this device held for its author is deleted. */
+export function dropChip(chip: Attachment | undefined, author: string): void {
   const key = chip && heldKey(chip.fileId);
-  if (key) void takeStore.drop(key);
+  if (key) void takeStore.drop(key, author);
+}
+
+/**
+ * The end of a take whose `answer` (dictation's finish or keep, or its error) came too late; `recording`: its chip, when it had one.
+ * Author left: all of it is held for them – `recording` is that already. Cancelled: whatever is held of it is deleted.
+ */
+export async function endedEarly(how: TakeEnd, answer: unknown, author: string, recording?: Attachment): Promise<DictationOutcome> {
+  if (how === 'left') {
+    if (!recording && typeof answer === 'object' && answer) await dictation.leave(answer);
+    return { failed: true, left: true };
+  }
+  for (const piece of (answer as { kept?: KeptPiece[] } | undefined)?.kept ?? []) if (piece.held) void takeStore.drop(piece.held.key, author);
+  dropChip(recording, author);
+  return { failed: true };
 }
 
 /** The take ended without words and without a recording to keep. */
@@ -52,19 +71,21 @@ export function keptOutcome(base: DictationOutcome, pieces: KeptPiece[], attach:
   return { ...outcome, kept: pieces.map(keptAttachment), ...(error ? { error } : {}) };
 }
 
-/** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. `cancelled`: the person cancelled meanwhile – nothing is attached or said, and held pieces are dropped. */
-export async function recordingOnly(cancelled: () => boolean): Promise<DictationOutcome> {
+/**
+ * Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. `ended`: it ended early meanwhile
+ * (endedEarly) – nothing is attached or said. `land` hands the outcome over in the same step as that check.
+ */
+export async function recordingOnly(ended: () => TakeEnd | undefined, author: string, land: (outcome: DictationOutcome) => DictationOutcome): Promise<DictationOutcome> {
   const hint = dictationNote();
-  const { kept: pieces, lost } = await dictation.keep();
-  if (cancelled()) {
-    for (const piece of pieces) if (piece.held) void takeStore.drop(piece.held.key);
-    return { failed: true };
-  }
-  const kept = pieces.map(keptAttachment);
+  const answer = await dictation.keep();
+  const how = ended();
+  if (how) return endedEarly(how, answer, author);
+  const { lost } = answer;
+  const kept = answer.kept.map(keptAttachment);
   if (lost) sayLost(); else if (!kept.length) sayNothingHeard();
-  if (!kept.length) return lost ? { lost } : {};
+  if (!kept.length) return land(lost ? { lost } : {});
   pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
-  return { kept, unheard: true, ...(lost ? { lost } : {}) };
+  return land({ kept, unheard: true, ...(lost ? { lost } : {}) });
 }
 
 /** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */

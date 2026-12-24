@@ -10,7 +10,7 @@ import { memoryIdb } from './memory-idb.ts';
 // inside the Android app (before the modules under test read it)
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
 const idb = memoryIdb();
-const { saveTake } = await import('../../../src/ui/pwa/idb.ts');
+const { saveTake } = await import('../../../src/ui/pwa/takes.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const store = await import('../../../src/ui/pwa/kept-files.ts');
 const { keepFile, keptFile, holdsFile, filesReady, dropFiles, fileNamed, linesGone, forgetFiles, restartFileStore, rememberRef, rememberCopy, keptFor, keptRef, pictureRoom, TIDY_FILES, UNUSED_MS } = store;

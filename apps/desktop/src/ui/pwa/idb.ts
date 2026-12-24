@@ -1,17 +1,22 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
 // Owns: the 'workforce-pwa' database with one 'kv' object store – this device's one store (in a phone app the units of
 // its window, units.ts: 'unit:<kind>/<key>' and 'units.seen', which the page reads – local-page.ts; device-copy.ts: the app
-// snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
+// snapshot 'offline-scoped' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), in a phone app the files of its chats theirs
 // ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', 'file-ahead', kept-files.ts) – and
-// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
-// TAKE_MAX_AGE_MS).
+// (F07, takes.ts) the unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>:<id>' one
+// that a newer take of the same draft found there; 'take-attached:<draftKey>|<id>' one that is a chip of the draft or of a line
+// that waits, until the message is confirmed; 'take-line:<draftKey>|chat:<line>' which of them a waiting line sends, an index
+// without words or files, complete for older lines once 'take-lines-indexed' is there). The composer's drafts not on a PC yet
+// are 'owner-draft:', 'person-draft:' and 'draft-answered:' (chat/composer/draft.ts). Two windows share all of it, so what
+// depends on another row is read and written in one transaction (idbChange).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
-// keeps a take after it was sent, retaken or discarded.
+// keeps a take after it was sent, retaken or discarded – or deletes one before (24.12.2026): it is the only copy.
 
-import { serialQueue } from '../../shared/serial.ts';
+import { indexLine, putOnly, unindexLine } from './take-rows.ts';
+import type { Needs } from './take-rows.ts';
 
 const DB_NAME = 'workforce-pwa';
 const STORE = 'kv';
@@ -39,7 +44,7 @@ export async function idbGet<T>(key: string): Promise<T | undefined> {
 }
 
 /** One readwrite transaction; resolves when it committed. */
-async function write(change: (store: IDBObjectStore) => void): Promise<void> {
+export async function write(change: (store: IDBObjectStore) => void): Promise<void> {
   const db = await open();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -62,33 +67,62 @@ let makeRoom: (bytes: number) => Promise<boolean> = async () => false;
 /** Who gives room on a full disk (kept-files.ts: files a PC can give again); its answer false: nothing could go. */
 export function onFullDisk(give: (bytes: number) => Promise<boolean>): void { makeRoom = give; }
 
-/** write() for what exists only on this device: on a full disk room is made for `bytes` and it is tried once more. */
-async function writeOnly(bytes: number, change: (store: IDBObjectStore) => void): Promise<void> {
+/** write() for what exists only on this device: on a full disk room is made for the sound `change` names, and it runs once more. */
+export async function writeOnly(change: (store: IDBObjectStore, needs: Needs) => void): Promise<void> {
+  let bytes = 0;
+  const run = () => {
+    bytes = 0;
+    return write((store) => change(store, (more) => { bytes += more; }));
+  };
   try {
-    await write(change);
+    await run();
   } catch (error) {
     if (!isFull(error) || !(await makeRoom(bytes))) throw error;
-    await write(change);
+    await run();
   }
 }
 
+/** Read related rows, then put (undefined: delete) or decline the change in the same transaction.
+ * In particular, a draft acknowledgement cannot race another window's write.
+ * What it puts exists only on this device, so a full disk makes room and `choose` is asked again, on the rows as they are then. */
+export async function idbChange(keys: string[], choose: (rows: unknown[]) => Array<[string, unknown]> | undefined): Promise<boolean> {
+  let changed = false;
+  await writeOnly((store, needs) => {
+    changed = false;
+    const reads = keys.map((key) => store.get(key));
+    reads[reads.length - 1].onsuccess = () => {
+      const edits = choose(reads.map((read) => read.result));
+      if (!edits) return;
+      for (const [key, value] of edits) {
+        if (value === undefined) store.delete(key);
+        else putRow(store, key, value, needs);
+      }
+      changed = true;
+    };
+  });
+  return changed;
+}
+
+/** One row. A chat line that waits brings the index of its recordings with it, whichever way it is written. */
+function putRow(store: IDBObjectStore, key: string, value: unknown, needs: Needs): void {
+  putOnly(store, value, key, needs);
+  if (key.startsWith('chat:')) indexLine(store, key, value, needs);
+}
+
 export function idbSet(key: string, value: unknown): Promise<void> {
-  return write((store) => { store.put(value, key); });
+  return write((store) => putRow(store, key, value, () => undefined));
 }
 
 /** idbSet for what exists only on this device: an unsent recording, a line or piece that waits for a PC. */
 export function idbSetOnly(key: string, value: unknown): Promise<void> {
-  return writeOnly(soundIn(value), (store) => { store.put(value, key); });
-}
-
-/** The bytes of sound in such a value: a recording or piece (`blob`), or what a waiting chat line was dictated with (`held`). */
-function soundIn(value: unknown): number {
-  const { blob, held } = (value ?? {}) as { blob?: unknown; held?: object };
-  return [blob, ...Object.values(held ?? {})].reduce<number>((sum, part) => sum + (part instanceof Blob ? part.size : 0), 0);
+  return writeOnly((store, needs) => putRow(store, key, value, needs));
 }
 
 export function idbDelete(key: string): Promise<void> {
-  return write((store) => { store.delete(key); });
+  return write((store) => {
+    if (key.startsWith('chat:')) unindexLine(store, key);
+    store.delete(key);
+  });
 }
 
 /** Several rows in one transaction: all of them are kept, or none (a disk that fills up between two leaves no half). */
@@ -141,63 +175,4 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
       cursor.continue();
     };
   });
-}
-
-// ------------------------------------------------------------------ unsent takes (F07)
-
-/** A record widget's take that was not sent yet ("Resume unsent recording"). */
-export interface StoredTake {
-  blob: Blob;
-  mime: string;
-  seconds: number;
-  /** When it was recorded (epoch ms). */
-  at: number;
-}
-
-const TAKE_PREFIX = 'take:';
-/**
- * Unsent takes hold the person's voice or face: one older than a week is deleted by the next
- * sweep – on every save and load of a take and at every start of the app (shell/Shell.tsx, sweepTakes).
- */
-export const TAKE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-/** A larger take is not copied into the store (it stays in memory only): no multi-GB copies. */
-export const TAKE_MAX_BYTES = 500 * 1024 * 1024;
-
-export function isStaleTake(value: unknown, now: number): boolean {
-  const at = (value as { at?: unknown } | null)?.at;
-  return typeof at !== 'number' || now - at > TAKE_MAX_AGE_MS;
-}
-
-// Take writes run one after another, so a quick Retake or Send never races the save before it.
-const serial = serialQueue();
-
-const sweepStale = () => idbSweep(TAKE_PREFIX, (value) => isStaleTake(value, Date.now()));
-
-/**
- * Keeps a take under its widget's draft key; storage that is blocked or full keeps nothing. A
- * take above TAKE_MAX_BYTES is not kept and clears the key, so no older take stands in for it.
- */
-export function saveTake(key: string, take: StoredTake): Promise<void> {
-  if (take.blob.size > TAKE_MAX_BYTES) return dropTake(key);
-  return serial(async () => {
-    await idbSetOnly(TAKE_PREFIX + key, take);
-    await sweepStale();
-  }).catch(() => undefined);
-}
-
-export function loadTake(key: string): Promise<StoredTake | undefined> {
-  return serial(async () => {
-    await sweepStale();
-    const value = await idbGet<StoredTake>(TAKE_PREFIX + key);
-    return value && value.blob instanceof Blob && value.blob.size > 0 ? value : undefined;
-  }).catch(() => undefined);
-}
-
-/** Deletes the takes older than a week, also those whose widget never mounts again. */
-export function sweepTakes(): Promise<void> {
-  return serial(sweepStale).catch(() => undefined);
-}
-
-export function dropTake(key: string): Promise<void> {
-  return serial(() => idbDelete(TAKE_PREFIX + key)).catch(() => undefined);
 }

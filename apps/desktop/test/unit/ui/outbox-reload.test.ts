@@ -1,8 +1,9 @@
 // A reload with chat lines waiting (src/ui/chat/pending-sends.ts startChatOutbox, review of Schlank 26.11.2026) against a
-// small in-memory IndexedDB: the lines the page before left (also those kept in the older shape) show again as 'sending' in
-// their chats' lists, go to the PC at the next connect under their own ids, oldest first, and leave the device's store; the
-// draft save no PC answered (its emptying at Send went down with the link, composer/draft.ts startDraftSaves) is the field
-// again and reaches the PC with the connect – so one tap cannot send the line a second time, and nothing compares saved
+// small in-memory IndexedDB: the lines the page before left show again as 'sending' in their chats' lists, go to the PC at the
+// next connect under their own ids, oldest first, and leave the device's store. A line of an older version does not say who
+// wrote it; when this device's copy is unreadable too (old-sends.ts), it stays in the store untouched, neither shown nor sent as
+// anybody's (16.1.20). The draft save no PC answered (its
+// emptying at Send went down with the link, composer/draft.ts startDraftSaves) is the field again and reaches the PC with the connect – so one tap cannot send the line a second time, and nothing compares saved
 // drafts with waiting lines any more (Einfach-Runde 29.11.2026); any other draft stays.
 // Owns: these assertions. Never: a real runtime or a real IndexedDB (rpc.call, rpc.on and rpc.onOpen are fakes).
 
@@ -60,16 +61,18 @@ Object.assign(globalThis, {
   },
 });
 
-/** A line as the page before this round kept it (params for the PC and a copy of the draft): still read, and written as a draft-shaped entry. */
+/** A line as an older page kept it (params for the PC and a copy of the draft): nothing in it says whose words they are. */
 const kept = (id: string, conversationId: string, at: number, text: string) =>
   ({ id, conversationId, at, params: { conversationId, body: text, mentions: [], priority: 'normal', clientId: id }, draft: { text, level: 'normal' } });
-/** A line as the page keeps it now: the sent Draft with its id, time and what goes out. */
+/** A line as the page keeps it now: the sent Draft with its author and chat, its id, time and what goes out. */
 const entry = (id: string, conversationId: string, at: number, text: string) =>
-  ({ id, conversationId, at, text, attachments: [], level: 'normal', body: text, mentions: [], as: 'normal' });
-data.set('chat:msg_0000000001reload01', kept('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
+  ({ id, recordKey: `composer:owner:${conversationId}`, conversationId, at, text, attachments: [], level: 'normal', body: text, mentions: [], as: 'normal' });
+const OLD = 'chat:msg_0000000000older00';
+data.set(OLD, kept('msg_0000000000older00', 'ch_old', 0, 'from an older version'));
+data.set('chat:msg_0000000001reload01', entry('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
 data.set('chat:msg_0000000002reload02', entry('msg_0000000002reload02', 'ch_other', 2, 'second line'));
 // The saved draft of ch_stale that no PC answered yet: the field emptied by the Send of the first line.
-data.set('draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
+data.set('owner-draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
 data.set('offline', { not: 'a line' });
 
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
@@ -87,6 +90,9 @@ const openers: Array<() => void> = [];
 };
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { openers.push(fn); return () => undefined; };
 (rpc as unknown as { on: unknown }).on = () => () => undefined;
+const { loadSession, session } = await import('../../../src/ui/lib/session.ts');
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+session.value = { kind: 'owner', secure: true, allowedMethods: [] };
 const { draftFor, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { cachedAt, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
@@ -99,7 +105,7 @@ test('a reload: the waiting lines show again as sending in their chats\' lists, 
   batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = 5; loaded.value = true; });
   startChatOutbox();
   await until(() => messagesFor('ch_stale').peek().length === 1 && messagesFor('ch_other').peek().length === 1);
-  assert.deepEqual(shown('ch_stale'), [['msg_0000000001reload01', 'hello world', 'sending', undefined]], 'a line of the older shape too');
+  assert.deepEqual(shown('ch_stale'), [['msg_0000000001reload01', 'hello world', 'sending', undefined]]);
   assert.deepEqual(shown('ch_other'), [['msg_0000000002reload02', 'second line', 'sending', undefined]]);
   assert.equal(sent.length, 0, 'no PC yet');
   await until(() => draftFor('ch_stale').peek().text === '');
@@ -108,13 +114,16 @@ test('a reload: the waiting lines show again as sending in their chats\' lists, 
   // The PC answers: its saved draft is still the old one – the emptying never reached it – and the entry says it again, then the lines go.
   batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = null; });
   rpc.status.value = 'open';
+  await connect();
   for (const fn of openers) fn();
   await until(() => sent.length === 2);
   assert.deepEqual(saves.filter((save) => save.conversationId === 'ch_stale').at(-1), { conversationId: 'ch_stale', text: '', attachments: [] }, 'emptied on the PC too');
   assert.equal(saves.some((save) => save.conversationId === 'ch_other'), false);
   assert.deepEqual(sent.map((params) => [params.clientId, params.body]), [['msg_0000000001reload01', 'hello world'], ['msg_0000000002reload02', 'second line']]);
   await until(() => messagesFor('ch_stale').peek().every((message) => message.state === 'final') && messagesFor('ch_other').peek().every((message) => message.state === 'final'));
-  await until(() => ![...data.keys()].some((key) => key.startsWith('chat:') || key.startsWith('draft:')));
+  await until(() => ![...data.keys()].some((key) => (key.startsWith('chat:') && key !== OLD) || key.startsWith('owner-draft:')));
+  assert.deepEqual(data.get(OLD), kept('msg_0000000000older00', 'ch_old', 0, 'from an older version'), 'a line nobody can be named for stays recoverable, byte for byte');
+  assert.deepEqual(shown('ch_old'), [], 'and nobody sees it as theirs');
   assert.deepEqual(messagesFor('ch_stale').peek().map((message) => message.id), ['msg_0000000001reload01'], 'the PC\'s row took the line\'s place: one line');
   assert.equal(draftFor('ch_stale').peek().text, '');
   assert.equal(draftFor('ch_other').peek().text, 'a new thought');

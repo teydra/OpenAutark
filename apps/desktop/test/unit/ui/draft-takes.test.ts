@@ -17,7 +17,10 @@ let uploads = 0;
 let best: (params: Params) => Promise<unknown> = async () => ({});
 let answer: (params: Params) => Promise<unknown> = async (params) => ({ ...stored(String(params.conversationId), String(params.clientId), String(params.body)) });
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Params) => {
-  if (method === 'files.upload') return { id: String(++uploads).padStart(64, 'f'), name: params.name, mime: 'audio/wav', size: 3 };
+  if (method === 'files.upload' || method === 'files.uploadChunk') {
+    const file = { id: String(++uploads).padStart(64, 'f'), name: params.name, mime: 'audio/wav', size: 3 };
+    return method === 'files.upload' ? file : { received: 3, file };
+  }
   if (method === 'voice.best') { asked.push(params); return best(params); }
   if (method !== 'messages.send') return { ok: true };
   sent.push(params);
@@ -32,8 +35,8 @@ const { markDictated } = await import('../../../src/ui/chat/composer/draft-speec
 const { holdField, placeOf, targets } = await import('../../../src/ui/chat/composer/take-targets.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
+negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 rpc.status.value = 'open'; // the PC is there
 
 function stored(conversationId: string, id: string, body: string): Message {
@@ -229,6 +232,23 @@ test('a refused line comes back with its takes: no chip in the field, and the ne
   const line = sent.at(-1)!;
   assert.equal((line.attachments as unknown[]).length, 1);
   assert.equal((line.marks as TextMarks).dictated![0]!.file, (line.attachments as Array<{ fileId: string }>)[0]!.fileId);
+});
+
+test('two people with a draft in the same chat: a new take of one leaves the recording of the other alone', async (t) => {
+  const before = session.peek();
+  t.after(() => { negotiated.value = session.value = before; });
+  const arrive = (id: string) => { negotiated.value = session.value = { kind: 'person', secure: true, allowedMethods: [], person: { id } } as unknown as NonNullable<typeof session.value>; };
+  arrive('per_a');
+  take('ch_shared', 'said by one');
+  arrive('per_b');
+  take('ch_shared', 'said by the other');
+  assert.deepEqual(spans('ch_shared'), [['Said by the other', true]]);
+  arrive('per_a');
+  assert.deepEqual(spans('ch_shared'), [['Said by one', true]]);
+  assert.equal(await send('ch_shared'), true);
+  const line = sent.at(-1)!;
+  assert.equal(line.body, 'Said by one');
+  assert.equal((line.attachments as unknown[] | undefined)?.length, 1, 'their sound goes along');
 });
 
 test('where another person reads, a dictated text is a text: its recording stays on this device, also beside an agent', async () => {

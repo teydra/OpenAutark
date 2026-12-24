@@ -1,7 +1,7 @@
 // File helpers for the UI: upload browser File/Blob objects to the blob store (inline for
 // small files, in ≤ 4 MB chunks above that – the PWA's /ws frame limit is 6 MB) and turn stored
 // file ids into object URLs for previews/avatars (cached; by itself a page loads at most PREVIEW_MAX – identity-sync P8: on
-// a phone's link read in 1 MiB pieces, files.piece; past PREVIEW_KEEP bytes the least recently
+// a phone's link read in 1 MiB pieces, file-link.ts; past PREVIEW_KEEP bytes the least recently
 // drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn). 08.12.2026: a
 // phone has no streaming route, so a bigger video, recording or picture (a 39 s 1080×1920 export, its light copy 12 MB)
 // is loaded when the person asks for it, up to PHONE_FILE_MAX (blocks/ui/media-link.tsx).
@@ -22,13 +22,14 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
-import { againIn, PACE } from '../../shared/flow/again.ts';
 import { isPersonSession } from './people.ts';
-import { fileSize } from './format.ts';
+import { FileTooLarge, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
 import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
+
+export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled } from './file-link.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
@@ -57,7 +58,7 @@ export function toBase64(bytes: Uint8Array): string {
  * Only one chunk is held in memory at a time, so long recordings never sit in RAM twice.
  * `onProgress` gets 0..1.
  */
-export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string): Promise<FileRef> {
+export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string, beforeCall?: () => void): Promise<FileRef> {
   if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const uploadId = newId('up');
   const mime = blob.type || undefined;
@@ -65,6 +66,7 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
   for (let index = 0; index < count; index++) {
     const part = new Uint8Array(await blob.slice(index * chunk, (index + 1) * chunk).arrayBuffer());
     const final = index === count - 1;
+    beforeCall?.(); // after each read: the next call must not send this chunk on a different person's link
     const result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
     onProgress?.((index + 1) / count);
     if (final) {
@@ -76,7 +78,11 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
-export interface UploadTarget { conversationId?: string }
+export interface UploadTarget {
+  conversationId?: string;
+  /** Check the intended recipient of the bytes immediately before every call, after the asynchronous read. */
+  beforeCall?: () => void;
+}
 
 /** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
@@ -84,8 +90,10 @@ export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
-  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat);
-  return keepSent(await via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) }), file, via);
+  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat, target?.beforeCall);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  target?.beforeCall?.();
+  return keepSent(await via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(bytes) }), file, via);
 }
 
 /** What a phone sent stays on it from the sending itself: its picture and its recording are not loaded back. */
@@ -113,16 +121,6 @@ export const PREVIEW_MAX = 8 * 1024 * 1024;
  */
 export const PHONE_FILE_MAX = 100 * 1024 * 1024;
 
-/** Bytes as whole megabytes, the number a size limit is named with. */
-export function megabytes(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
-}
-
-/** "25.5 MB, over the 25 MB limit" – the words every refusal for size uses. */
-export function overLimit(size: number, max: number): string {
-  return `${fileSize(size)}, over the ${megabytes(max)} MB limit`;
-}
-
 /**
  * 7-8.1 (a 25 MB and a 123 MB clip in a test chat showed as bare chips): why a picture or recording shows as a chip
  * instead of itself – its size over the preview limit, or its bytes not on this device. A click still opens it.
@@ -132,75 +130,10 @@ export function notShownWhy(size: number, error?: unknown, max = PREVIEW_MAX): s
   return 'Not loaded on this device – click to open';
 }
 
-/** A read refused for the file's size: asking again changes nothing. */
-export class FileTooLarge extends Error {
-  constructor(size: number, max: number) {
-    super(`This file is ${overLimit(size, max)}.`);
-    this.name = 'FileTooLarge';
-  }
-}
-
 /** Preview bytes the page keeps at most; past it the least recently drawn files that no mounted component holds go (their next draw loads them again). */
 export const PREVIEW_KEEP = 48 * 1024 * 1024;
 /** The cap trim() uses (PREVIEW_KEEP; a test sets a small one). */
 export const previewLimit = { bytes: PREVIEW_KEEP };
-
-/** A read over the link with no new byte for this long ends (the connection to the company's devices is lost). */
-export const GIVE_UP_MS = 120_000;
-type PieceRpc = { call(method: 'files.piece', params: ParamsOf<'files.piece'>): Promise<ResultOf<'files.piece'>> };
-/** What a read over the link waits with (tests give their own clock). `enough`: the file came another way, no further piece is asked for. */
-export interface PieceDeps { rpc: PieceRpc; wait(ms: number): Promise<void>; now(): number; enough?: () => boolean }
-/** The wait between two tries. The connection's return ends it: a file someone waits for does not come up to 30 s after it (24.12.2026). */
-const pause = (ms: number) => new Promise<void>((done) => {
-  const go = () => { clearTimeout(timer); off(); done(); };
-  const off = rpc.onOpen(go);
-  const timer = setTimeout(go, ms);
-});
-const PIECES: PieceDeps = { rpc, wait: pause, now: () => Date.now() };
-/** A refusal that asking again would not change (the file is not there, or not for this person). */
-export const settled = (error: unknown): boolean => ['not_found', 'forbidden', 'bad_request'].includes(String((error as { code?: unknown })?.code));
-
-/**
- * identity-sync P8: on a phone's link a stored file comes in pieces of at most 1 MiB (one frame each, files.piece), up to
- * `max` bytes, each handed to `take` as it arrives (false: no more wanted). A lost connection does not lose it (main
- * 1.12.2026, an 8 MiB attachment that never arrived): a piece that fails is asked for again at its offset after the one
- * waiting rule's link pace, what arrived stays, and only no new byte for GIVE_UP_MS – or a refusal – ends it. `progress`
- * hears the share that arrived.
- */
-export async function piecesOverLink(fileId: string, max: number, take: (bytes: Uint8Array<ArrayBuffer>, file: { mime: string; size: number }) => boolean | void,
-  progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<void> {
-  let tries = 0;
-  let moved = deps.now();
-  for (let offset = 0; ;) {
-    if (deps.enough?.()) throw new Error('The file came another way.');
-    let piece: ResultOf<'files.piece'>;
-    try {
-      piece = await deps.rpc.call('files.piece', { id: fileId, offset });
-    } catch (error) {
-      if (settled(error) || deps.now() - moved >= GIVE_UP_MS) throw error;
-      await deps.wait(againIn(++tries, PACE.link));
-      continue;
-    }
-    if (piece.size > max) throw new FileTooLarge(piece.size, max);
-    const binary = atob(piece.data);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    offset += bytes.length;
-    if (!bytes.length && offset < piece.size) throw new Error('The file ended early.');
-    tries = 0; moved = deps.now();
-    if (take(bytes, piece) === false) return;
-    progress?.(piece.size ? Math.min(1, offset / piece.size) : 1);
-    if (offset >= piece.size) return;
-  }
-}
-
-/** The whole file over the link as one Blob (each piece becomes a Blob at once, so the script's own memory holds one piece). */
-export async function readOverLink(fileId: string, max: number, progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<Blob> {
-  const parts: Blob[] = [];
-  let mime = '';
-  await piecesOverLink(fileId, max, (bytes, file) => { parts.push(new Blob([bytes])); mime = file.mime; }, progress, deps);
-  return new Blob(parts, { type: mime });
-}
 
 async function readBlob(fileId: string, max: number, progress: (ratio: number) => void, enough: () => boolean = () => false): Promise<Blob> {
   if (onPhoneLink()) return readOverLink(fileId, max, progress, { ...PIECES, enough });

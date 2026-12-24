@@ -27,7 +27,7 @@ const disk = new Map<string, unknown>();
 const slow = Promise.withResolvers<void>();
 const page = pageStorage!;
 Object.assign(page, {
-  async get(key: string) { if (key === 'dictation:slow') await slow.promise; return structuredClone(disk.get(key)); },
+  async get(key: string) { if (key === 'held-dictation:owner:slow') await slow.promise; return structuredClone(disk.get(key)); },
   async set(key: string, value: unknown) { disk.set(key, structuredClone(value)); },
   async remove(key: string) { disk.delete(key); },
   async values(prefix: string) { return [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value)); },
@@ -37,8 +37,9 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
+negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+rpc.status.value = 'open';
 startChatOutbox();
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -68,7 +69,7 @@ test('A: the same for a single missing piece – the field keeps the text and sa
 });
 
 test('E: a second Send in the chat waits behind the first one that still reads its recording', async () => {
-  disk.set('dictation:slow', { owner: 'chE', key: 'slow', name: 'Note.wav', size: 3, at: 1, blob: wav() });
+  disk.set('held-dictation:owner:slow', { owner: 'chE', key: 'slow', name: 'Note.wav', size: 3, at: 1, blob: wav() });
   updateDraft('chE', { text: 'first', attachments: [chip('slow')] });
   const first = send('chE');
   await tick();
@@ -84,7 +85,7 @@ test('E: a second Send in the chat waits behind the first one that still reads i
 test('E: a first Send whose recording cannot be read needs review – the second still goes, the first is back in the field', async () => {
   const gate = Promise.withResolvers<void>();
   const get = page.get.bind(page);
-  page.get = async (key: string) => { if (key === 'dictation:late') await gate.promise; return get(key); };
+  page.get = async (key: string) => { if (key === 'held-dictation:owner:late') await gate.promise; return get(key); };
   updateDraft('chF', { text: 'first', attachments: [chip('late')] }); // no piece 'late' on disk
   const first = send('chF');
   await tick();
