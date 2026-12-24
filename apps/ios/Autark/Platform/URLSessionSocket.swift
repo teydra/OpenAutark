@@ -8,6 +8,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Glibc)
+import Glibc
+#endif
 import AutarkCore
 
 public struct URLSessionConnector: WebSocketConnector {
