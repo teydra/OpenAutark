@@ -65,9 +65,9 @@ export async function handOver(way: Way): Promise<Marker> {
   }
   // Written before the script goes: Autark may end at any moment, and its time counts from the last send that may have arrived.
   return hand(way, messages[messages.length - 1], own, async (send) => {
-    const { unsent } = way.job();
+    const { sentAt, unsent } = way.job();
     way.save({ sentAt: way.clock.now(), unsent: undefined });
-    try { await send(); } catch (error) { if (unsent && error instanceof CloudError && error.unsent) way.save({ unsent }); throw error; }
+    try { await send(); } catch (error) { if (error instanceof CloudError && error.unsent) way.save({ sentAt, unsent }); throw error; }
   });
 }
 

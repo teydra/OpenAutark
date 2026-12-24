@@ -136,7 +136,7 @@ test('stopped when only its files are there: it is stopped at once, without a ca
 
 test('a script that may be there, plan off and no internet: it is looked for till its time is over, not for ever, and nobody calls it lost meanwhile', async () => {
   for (const restarts of [false, true]) {
-    const w = world(); w.at('cm_one').deaf = 1;
+    const w = world(undefined, { plan: () => ({ ms: 2 * MIN }) }); w.at('cm_one').deaf = 1;
     w.jobs.add(jobRow('cj_a', { minutes: 10, at: w.clock.at }));
     await w.clock.run(100);
     w.turn('acc_one', 'off');
@@ -168,8 +168,23 @@ test('after a send that may have arrived, one that left nothing out does not mak
   const w = world(); const machine = w.at('cm_one'); let sends = 0;
   machine.send = async () => { sends += 1; throw sends === 1 ? offline() : notInstalled(); };
   w.add('cj_a');
+  await w.clock.run(MIN);
+  assert.deepEqual([w.states(), w.jobs.get('cj_a')!.sentAt, sends > 2], [{ cj_a: 'sent' }, T0, true], 'its time counts from the one that may have arrived');
   await w.clock.run(HOUR);
-  assert.deepEqual([w.states(), w.wakes, why(w) === 'not_sent'], [{ cj_a: 'failed' }, ['cj_a'], false]);
+  assert.deepEqual([w.states(), w.wakes, why(w)], [{ cj_a: 'failed' }, ['cj_a'], 'no_answer']);
+  assert.ok(sends <= 8 && machine.looks > sends, `${sends} sends, ${machine.looks} looks`);
+});
+
+test('the machine took the script, the call broke off, and then Claude Code is missing here for minutes: the job is looked for, and the next one waits for it', async () => {
+  const w = world(); const machine = w.at('cm_one'); const send = machine.send.bind(machine); const look = machine.look.bind(machine); let sends = 0;
+  const missing = () => w.clock.at < T0 + 3 * MIN;
+  machine.send = async (to, text) => { sends += 1; if (sends === 1) { await send(to, text); throw offline(); } if (missing()) throw notInstalled(); return send(to, text); };
+  machine.look = async () => { if (w.clock.at > T0 + 6_000 && missing()) throw notInstalled(); return look(); }; // the first look is too early to find it
+  w.add('cj_a', 'cj_b');
+  await w.clock.run(4 * MIN);
+  assert.deepEqual([w.states(), w.wakes], [{ cj_a: 'running', cj_b: 'queued' }, []]);
+  await w.clock.run(HOUR);
+  assert.deepEqual([w.states(), w.ran('cj_a'), w.ran('cj_b'), w.wakes], [{ cj_a: 'done', cj_b: 'done' }, ['cm_one'], ['cm_one'], ['cj_a', 'cj_b']]);
 });
 
 test('the message that keeps the machine awake arrives, though its call fails: the job\'s end is found and told', async () => {

@@ -291,7 +291,7 @@ export class PartCommands {
 
   /** Its plan may be back by the time this is read, so it says when that was, not that it is. */
   private stoodStill({ heldAt }: Row): string {
-    const at = heldAt === undefined ? '' : ` at ${stampText(heldAt, profileZone(this.deps.services), this.deps.clock.now())}`;
+    const at = heldAt === undefined ? '' : ` at ${stampText(heldAt, profileZone(this.deps.services()), this.deps.clock.now())}`;
     return `stood still${at}, as only the person could bring its machine back (Settings › Models); its end still comes by itself`;
   }
 

@@ -1,7 +1,7 @@
 // 2.1.107, 6.1.18: the calls that a cloud job's way is made of (cloud/jobs.ts, cloud/hand-over.ts): a message goes out, a look says
 // what came of it. A send that seemed to fail may have arrived all the same – the call to it can break off after the machine took it.
-// So no message is repeated blindly: a look comes first, and only one that got through and found nothing lets it go again. A call that
-// provably left nothing out (CloudError.unsent) needs no look. While the machine starts, or its plan is signed out or used up, nothing is called.
+// So no message is repeated blindly: a look comes first, and only one that got through and found nothing lets it go again. That needs
+// no look only while every call so far provably left nothing out (CloudError.unsent). While the machine starts, or its plan is signed out or used up, nothing is called.
 // Owns: one call at a time to a machine, when it is repeated and when that ends, the pauses in between, the last look at each machine.
 // Never: what a message says or an answer means, or a job's row.
 
@@ -59,20 +59,20 @@ export class Calls {
    *  when it could not be sent while looks got through: then with the reason. Looks that never get through end it with their own fault. */
   async ask<T>(machine: CloudMachine, texts: () => string[], answer: (transcript: Transcript) => T | undefined, more: Sending = {}): Promise<T> {
     const { guard } = more; const till = more.till ?? this.deps.patience(machine.id);
-    for (let arrived = 0, failed = 0; ;) {
+    for (let arrived = 0, failed = 0, maybe = false; ;) { // maybe: one of them may have arrived, whatever the later ones say
       let fault: CloudError | undefined;
-      try { for (const text of texts()) await this.send(machine, text, more); arrived += 1; } catch (error) { if (!noWay(error)) throw error; fault = error; failed += 1; }
+      try { for (const text of texts()) { await this.send(machine, text, more); maybe = true; } arrived += 1; } catch (error) { if (!noWay(error)) throw error; fault = error; failed += 1; maybe ||= !error.unsent; }
       const last = fault ? failed >= TRIES && this.deps.clock.now() > till : arrived >= SENDS;
       const sent = this.deps.clock.now();
-      for (let look = 1; !fault?.unsent; look += 1) {
+      for (let look = 1; maybe; look += 1) {
         guard?.();
         await this.nap(machine.id, fault && look === 1 ? againIn(failed, PACE.send) : againIn(look, ANSWER_PACE));
         const found = answer(await this.look(machine, guard));
         if (found !== undefined) return found;
         if ((fault && !last) || this.deps.clock.now() - sent > ANSWER_MS) break; // judged after a look: a PC that slept meanwhile has just looked
       }
-      if (last) { guard?.(); if (fault) this.fault(machine, fault); throw fault?.unsent ? fault : new Silent(fault?.message); }
-      if (fault?.unsent) { guard?.(); await this.nap(machine.id, againIn(failed, PACE.send)); }
+      if (last) { guard?.(); if (fault) this.fault(machine, fault); throw fault && !maybe ? fault : new Silent(fault?.message); }
+      if (!maybe) { guard?.(); await this.nap(machine.id, againIn(failed, PACE.send)); }
     }
   }
 
