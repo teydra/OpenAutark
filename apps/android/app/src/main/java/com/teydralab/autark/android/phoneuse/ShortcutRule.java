@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 final class ShortcutRule {
     /** How many settings actions one question may name. */
     static final int ACTIONS = 500;
-    /** A shortcut's intent goes to the PC in words up to this long. */
+    /** A shortcut's intent goes to the PC in words up to this long; the PC offers none without its intent, which says the app it opens. */
     static final int INTENT = 4_000;
     /** Reading the shortcuts of many apps stops here with what it has: the step itself may take StepDeadline.STEP_MS. */
     static final long LIST_MS = 11_000;

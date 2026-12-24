@@ -29,8 +29,9 @@ export function entriesOf(answer: unknown): PhoneEntries {
     shortcuts: rows(told.shortcuts, 5000).flatMap((row) => {
       if (!named(row.package) || !isId(row.id)) return [];
       const read = typeof row.intent === 'string' && row.intent ? readIntent(row.intent) : undefined;
-      // An intent that is there but calls: the shortcut as a whole is none to offer. One into another app only the Autark app opens.
-      return row.intent && !read ? [] : [{ package: row.package, id: row.id, label: label(row.label) ?? row.id, ...(!read ? {} : read.package === row.package ? { intent: read.uri } : { opens: read.package }) }];
+      // One that calls, or does not say which app it opens (also one whose intent was too long to send), is none to offer: the person's yes is
+      // for that app. One into another app only the Autark app opens.
+      return read ? [{ package: row.package, id: row.id, label: label(row.label) ?? row.id, ...(read.package === row.package ? { intent: read.uri } : { opens: read.package }) }] : [];
     }),
     ...(told.cut === true ? { cut: true as const } : {}),
   };

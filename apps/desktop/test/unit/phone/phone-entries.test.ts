@@ -237,11 +237,11 @@ const ANSWER = {
 const READ: PhoneEntries = {
   apps: [{ package: CHAT, activity: `${CHAT}.Main`, label: 'Parrot Chat' }],
   settings: [{ action: BLUETOOTH, package: SETTINGS, activity: 'a.B', label: 'Bluetooth' }, { action: NOTIFY, package: SETTINGS, app: 'needs' }],
-  shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'long', label: 'Long' }, { package: CHAT, id: 'person', label: 'New person', opens: 'org.example.people' }],
+  shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'person', label: 'New person', opens: 'org.example.people' }],
   cut: true,
 };
 
-test('the Autark app\'s answer: only what has the shape and was asked for; no shortcut whose intent calls, and one into another app without it', () => {
+test('the Autark app\'s answer: only what has the shape and was asked for; no shortcut that calls or does not say which app it opens, and one into another app without its intent', () => {
   assert.deepEqual(entriesOf(ANSWER), READ);
   for (const nothing of [undefined, null, 'x', { apps: 'x', settings: 3 }]) assert.deepEqual(entriesOf(nothing), { apps: [], settings: [], shortcuts: [] });
 });
