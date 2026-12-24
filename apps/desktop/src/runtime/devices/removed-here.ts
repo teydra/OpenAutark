@@ -14,6 +14,8 @@ const NS = 'company';
 const KEY = 'removed-here';
 /** Why the work here ended, as its turns, commands and cloud jobs name it. */
 export const REMOVED_REASON = 'This device was removed from the company.';
+/** Why a call or a ring does not begin here. */
+export const NO_CALLS_HERE = 'This device was removed from the company, so it can make no calls there.';
 
 export type RemovedHere = Pick<Removal, 'key' | 'at' | 'by'>;
 

@@ -167,7 +167,7 @@ export class VoiceCalls {
     try {
       await this.begin(held, call.candidate, call.config, {}, { callId, conversationId, onAudio: (pcm) => { this.hangUps.sound(held, pcm.byteLength); call.onAudio(pcm); } }, call.signal, call.onInterrupt);
     } catch (error) {
-      if (previous?.own && !this.voice(callId)) this.put(previous); // a failed take-over leaves the running session as it was
+      if (previous?.own && !previous.closed && !this.voice(callId)) { this.put(previous); if (!this.running(callId)) this.end(callId); } // a failed take-over leaves the running session as it was; it ends with a call that ended meanwhile
       throw error;
     }
     const raw = held.raw!;

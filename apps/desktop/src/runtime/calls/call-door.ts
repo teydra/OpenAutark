@@ -7,7 +7,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { callState, type CallDevice, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { removedHere } from '../devices/removed-here.ts';
+import { NO_CALLS_HERE, removedHere } from '../devices/removed-here.ts';
 import { callRecordOf, quiet, thisPc } from './call-row.ts';
 import { personMayJoin } from './live/calls-chat.ts';
 
@@ -16,7 +16,7 @@ export type ListedCall = (conversationId: string) => { callId: string; state: 'r
 
 /** Refuses (forbidden) when the person may not be in this chat's call. Every leg here is theirs: window, paired devices, Audio Port. A device that was removed from the company has no calls of it any more. */
 export function admit(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string): void {
-  if (removedHere(s.db)) throw new WorkforceError('forbidden', 'This device was removed from the company, so it can make no calls there.', { details: { conversationId } });
+  if (removedHere(s.db)) throw new WorkforceError('forbidden', NO_CALLS_HERE, { details: { conversationId } });
   const refused = personMayJoin(s, conversationId);
   if (refused) throw new WorkforceError('forbidden', `You cannot be in this call: ${refused}.`, { details: { conversationId } });
 }

@@ -10,6 +10,7 @@ import { localSubs, ownKey, pushTo } from '../../pwa/held.ts';
 import { pushTarget, type PushFetch } from '../../pwa/push.ts';
 import '../../contracts/people.ts'; // services.people (module augmentation)
 import { chatWakeKey } from '../../chat/delivery.ts';
+import { NO_CALLS_HERE, removedHere } from '../../devices/removed-here.ts';
 import { busyNote, type Rings } from '../ring.ts';
 import { mayJoin } from './calls-chat.ts';
 import { callHub } from './hub-of.ts';
@@ -55,6 +56,7 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const isIn = (person: CallPersonState): boolean => person.state === 'in' && (person.id === member.memberId || person.name === known); // on a leg they go by their name (call-people.ts)
   if (call.people.some(isIn)) return { why: 'already in the call' };
   const own = await ownKey(services).catch(() => undefined);
+  if (removedHere(services.db)) return { why: NO_CALLS_HERE }; // asked after the wait: the removal may have come in it
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];
   const alert = options.alert ?? 'sound';
   const agent = quiet(() => services.org.get(agentId)?.name, undefined) ?? 'An agent';
@@ -82,7 +84,7 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
 function queueRing(services: RuntimeServices, rings: Rings, request: RingPersonRequest, callId: string, base: Pick<ChatCallResult, 'ringing' | 'skipped'>, note: string): ChatCallResult {
   rings.queue(async () => {
     const later = await ringPerson(services, rings, request);
-    if (later.state !== 'refused') return;
+    if (later.state !== 'refused' || removedHere(services.db)) return;
     const about = request.why.replace(/"/g, "'");
     services.wakes.wake({ agentId: request.agentId, reason: 'message', conversationId: request.conversationId, coalesceKey: chatWakeKey(request.conversationId), note: `My queued call about "${about}" did not ring: ${later.note}` });
   });
@@ -93,6 +95,7 @@ function queueRing(services: RuntimeServices, rings: Rings, request: RingPersonR
 export async function ringPerson(services: RuntimeServices, rings: Rings, request: RingPersonRequest, targets?: RingTarget[]): Promise<ChatCallResult> {
   // A direct call never joins another chat's ring or knocks in a group (which would expose its reason).
   const world = request.person ? { targets: targets ?? await ringTargets(services, request.person) } : await ringWorld(services, rings, targets);
+  if (removedHere(services.db)) return { callId: '', state: 'refused', ringing: [], skipped: [], note: NO_CALLS_HERE }; // asked after the wait: the removal may have come in it
   const plan = planRing({ agentId: request.agentId, devices: request.devices, alert: request.alert }, world);
   const base = { ringing: plan.devices, skipped: plan.skipped };
   switch (plan.outcome) {

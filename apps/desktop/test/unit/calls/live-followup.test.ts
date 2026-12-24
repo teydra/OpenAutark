@@ -10,6 +10,8 @@ import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
@@ -68,6 +70,28 @@ test("X-1: a live voice's call leaves its lines in the chat, the caller's never 
   assert.equal(s.executor.last().request.agentId, 'ag_ava');
   assert.match(notes(s.executor.last()), /book the venue for Friday/);
   assert.deepEqual(callRecord(s.chats.message(row.id)!)?.summary?.verdicts, { Ava: 'book the venue for Friday' });
+});
+
+test('5.1.22: a call that ends with the removal of its PC goes to no model and wakes nobody, also when the removal comes while the model reads', async () => {
+  for (const [removal, want] of [['none', [1, 1]], ['before the end', [0, 0]], ['while the model reads', [1, 0]]] as const) {
+    let asked = 0;
+    const removed = () => setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+    const s = liveSetup(() => ({ open: () => {}, say: async () => { asked++; if (removal === 'while the model reads') removed(); return { text: 'Ava: yes – book the venue for Friday\nBen: no' }; }, close: () => {} }) as unknown as ReturnType<ChatOpener>);
+    new DevicesRepo(s.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true });
+    const now = s.clock.now();
+    const record = { id: 'call_1', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc', lines: [], ring: { by: 'ag_ava', answeredAt: now, until: now + 45_000 } } as unknown as CallRecord;
+    const row = s.chats.send({ conversationId: s.call, body: 'Call', kind: 'status', silent: true, authorId: 'system', authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call: record } });
+    s.log.records.set('call_1', record);
+    s.log.start(s.call, 'call_1');
+    s.hub.attachVoice('call_1', fakeSession(), VOICE).heard('Book the venue for Friday', 'person-mic');
+    await s.flush();
+    if (removal === 'before the end') removed();
+    s.log.end(s.call, 'call_1');
+    await s.flush();
+    await s.flush();
+    assert.deepEqual([asked, s.executor.calls.length], want, `removal: ${removal}`);
+    assert.equal(callRecord(s.chats.message(row.id)!)?.summary !== undefined, removal === 'none', `a verdict on the row, removal: ${removal}`);
+  }
 });
 
 test("all a voice says stands in the call's transcript, its unasked fillers (\"one moment…\") too (2.1.211); the agents get no line of those (09.12.2026)", async () => {

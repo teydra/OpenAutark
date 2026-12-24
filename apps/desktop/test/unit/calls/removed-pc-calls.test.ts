@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { CALL_ENDED, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import { LAST_TURN, type LiveVoiceEngine, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import { meetingLink, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import { streamPath, voicePath } from '../../../src/shared/model/phone-answer.ts';
@@ -19,7 +19,7 @@ import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts'
 import { expectedSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
 import { UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
 import { endCallsHere } from '../../../src/runtime/calls/end-here.ts';
-import { callLogOf, createCalls, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { callLogOf, createCalls, realtimeOf, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { outsideSeatsOf } from '../../../src/runtime/calls/outside/wiring.ts';
 import { engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -160,6 +160,42 @@ test('5.1.22: a call without a voice ends too, and one whose voice is still open
   await assert.rejects(offer, /The call ended while its voice opened/);
   assert.deepEqual(heard, ['closed'], 'the voice that came after the end is closed');
   assert.deepEqual([log.here(), voices.sessionOf(callId)], [[], undefined]);
+});
+
+/** The person's laptop talks in a call; their phone takes it over, and the phone's voice still opens (`go` lets it). */
+async function takingOver(t: { after: (fn: () => void) => void }) {
+  const at = setup(t);
+  Object.assign(at.s, { catalog: { list: () => [{ provider: 'openai', model: 'gpt-realtime-mini', accounts: [] }] } });
+  const realtime = realtimeOf(at.s);
+  const laptop = await realtime.open(at.chat.id, { key: 'pc', name: 'Office PC', personId: 'user:1' });
+  const pulled = realtime.pull(laptop.sessionId, 'pc');
+  const [callId] = at.log.here();
+  const go = at.slow();
+  const phone = assert.rejects(realtime.open(at.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, callId));
+  await settle();
+  assert.deepEqual([at.log.here(), at.heard, at.voices.withVoice(), at.voices.sessionOf(callId)], [[callId], [], [callId], undefined], 'the laptop still talks, the phone\'s voice is on its way');
+  return { ...at, realtime, laptop, pulled, callId, go, phone };
+}
+
+test('5.1.22: a removal while another device takes the call over ends both voices, and the first one does not come back', async (t) => {
+  const { s, voices, heard, realtime, laptop, pulled, go, phone } = await takingOver(t);
+  endCallsHere(s, REMOVED_REASON);
+  assert.deepEqual(heard, ['closed'], 'the voice that talks closes at once');
+  assert.equal((await pulled).closed, REMOVED_REASON);
+  assert.throws(() => realtime.send(laptop.sessionId, 'pc', 'AAAA'), /The realtime session ended/);
+  go();
+  await phone;
+  assert.deepEqual([voices.withVoice(), heard], [[], ['closed', 'closed']], 'the phone\'s voice came too late and closed too');
+});
+
+test('a call hung up while another device takes it over: the voice that ran ends with it instead of coming back', async (t) => {
+  const { voices, heard, log, pulled, callId, go, phone } = await takingOver(t);
+  log.end(callId);
+  go();
+  await phone;
+  await settle();
+  assert.deepEqual([voices.withVoice(), heard], [[], ['closed', 'closed']]);
+  assert.equal((await pulled).closed, CALL_ENDED);
 });
 
 test('5.1.22: in a call another PC holds only the devices of the removed PC leave; the call is not ended from here', (t) => {
