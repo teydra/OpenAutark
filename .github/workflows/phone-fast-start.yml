@@ -1,0 +1,95 @@
+# Throwaway proof for the phone app's fast start: its browser test, and the cold start before and after on one machine.
+name: phone fast start proof
+on:
+  push:
+    branches: ['ci/phone-fast-start']
+permissions:
+  contents: read
+concurrency:
+  group: phone-fast-start-proof
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The state before (main this work stands on)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 182ca157f7c9fe07063da8784a2e96569f8773a5
+          path: before
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node node_modules/playwright/cli.js install --with-deps chromium
+      - name: Build both pages
+        run: |
+          cmp package-lock.json ../../before/apps/desktop/package-lock.json
+          ln -s "$PWD/node_modules" ../../before/apps/desktop/node_modules
+          mkdir -p ../../before/apps/desktop/test/ui/lib
+          cp test/ui/lib/phone-page.mjs ../../before/apps/desktop/test/ui/lib/phone-page.mjs
+          node scripts/build.mjs --only ui
+          (cd ../../before/apps/desktop && node scripts/build.mjs --only ui)
+          ls -l app/ui/main.js ../../before/apps/desktop/app/ui/main.js
+      - name: Browser test
+        timeout-minutes: 8
+        run: |
+          set -o pipefail; mkdir -p ../../fast-start-out
+          node --test --test-concurrency=1 --test-reporter=spec --import ./test/ui/lib/env.mjs test/ui/phone-fast-start.test.mjs 2>&1 | tee ../../fast-start-out/browser-test.txt
+      - name: Boundaries, changed files and texts
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/check-boundaries.mjs
+          node scripts/texts-manifest.mjs --check
+          for file in src/shared/ids.ts src/ui/chat/row-preview.ts src/ui/lib/chat-lines.ts src/ui/lib/local-store.ts src/ui/pwa/device-copy.ts src/ui/pwa/first-screen.ts src/ui/pwa/idb.ts src/ui/pwa/local-page.ts src/ui/pwa/unit-views.ts src/ui/pwa/units.ts src/ui/shell/connection-line.ts test/ui/lib/phone-page.mjs test/ui/phone-fast-start.test.mjs test/unit/ui/first-screen.test.ts test/unit/ui/idb-connection.test.ts test/unit/ui/phone-unread.test.ts; do node --check "$file"; done
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: npm run typecheck
+      - name: The unit tests of the interface
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=2 --test-reporter=spec "test/unit/ui/**/*.test.ts"
+      - name: Each rule taken out once
+        if: ${{ !cancelled() }}
+        run: |
+          cp ../../.github/phone-fast-start/p1-counter.test.ts test/unit/ui/p1-counter.test.ts
+          node --test --test-reporter=spec test/unit/ui/p1-counter.test.ts
+      - name: Before and after
+        timeout-minutes: 42
+        if: ${{ !cancelled() }}
+        run: |
+          node ../../.github/phone-fast-start/measure.mjs ../../before/apps/desktop . ../../fast-start-out 5
+      - name: Without the connection grace the browser test must fail at its own assertion
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          file=src/ui/chat/ChatView.tsx
+          cp "$file" "$RUNNER_TEMP/phone-original.tsx"
+          trap 'cp "$RUNNER_TEMP/phone-original.tsx" "$file"' EXIT
+          sed -i "s/readsLocal() && down.value/readsLocal() \&\& rpc.status.value !== 'open'/" "$file"
+          node scripts/build.mjs --only ui
+          if node --test --test-reporter=spec --test-name-pattern='a link still being made' --import ./test/ui/lib/env.mjs test/ui/phone-fast-start.test.mjs > "$RUNNER_TEMP/without-grace.log" 2>&1; then
+            echo "Green without the rule"
+            exit 1
+          fi
+          grep -E "not before the grace: [0-9]+ ms" "$RUNNER_TEMP/without-grace.log"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat ../../fast-start-out/numbers.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: phone-fast-start
+          path: fast-start-out
+          include-hidden-files: true
+          retention-days: 5
