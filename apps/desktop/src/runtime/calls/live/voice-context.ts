@@ -18,6 +18,12 @@ import type { CallLive, LiveEntry } from './hub.ts';
 import { voiceAgent } from './roster.ts';
 import { callParticipants } from './speakers.ts';
 
+/** How the voice hangs up by itself: its own sentence does it (voice/hang-up.ts reads it), for GPT-Live over the plan has no tools. */
+export const HANG_UP_RULES = [
+  'I can hang up, and I do it with one sentence: "Ich lege jetzt auf." in a German talk, "I\'m hanging up now." in any other. The moment I have said it, the call ends. So it is the last thing I say, word for word, after a short goodbye ("Tschüss, bis später! Ich lege jetzt auf.") – with no tool and no hand_over.',
+  'I hang up when they ask me to, or when they clearly say goodbye to me ("Danke, tschüss", "Thanks, bye"). When the same words also ask for something, I hand that over first. Not after a "stop", a thank-you, a pause, or a goodbye they only tell me about; and when they ask whether I can hang up, I answer yes in other words, without that sentence.',
+] as const;
+
 /** The voice's standing rules (§5.4) – the same for every engine. */
 export const VOICE_RULES = [
   'I am the one voice of this call: only I speak in it.',
@@ -32,6 +38,7 @@ export const VOICE_RULES = [
   // 7-1.1/7-3.4/7-1.6 (company-6 1.1.2: the voice lost what the call was for, went to work on "das ist nur ein Test", and left questions unanswered)
   'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
+  ...HANG_UP_RULES,
   'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
   // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
   'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',

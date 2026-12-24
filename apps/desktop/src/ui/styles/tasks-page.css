@@ -21,6 +21,14 @@
   .tasks-page[data-view=list] .tasks-side { display: none; }
   .tasks-page[data-view=calendar] .tasks-list { display: none; }
 }
+/* The same for a phone's WebView before Chrome 105, which knows no container queries. */
+@supports not (container-type: inline-size) { @media (max-width: 760px) {
+  .tasks-switch { display: flex; }
+  .tasks-list { flex: 1 1 0; padding: 12px 14px 24px; }
+  .tasks-side { border-left: 0; }
+  .tasks-page[data-view=list] .tasks-side { display: none; }
+  .tasks-page[data-view=calendar] .tasks-list { display: none; }
+} }
 
 /* ---------------------------------------------------------------- the input line */
 .task-input { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 6px 8px 6px 4px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-composer); }

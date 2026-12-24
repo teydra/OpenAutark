@@ -4,6 +4,8 @@
 
 /** calls.voiceControl event for a device's media leg: the live voice ended. */
 export const VOICE_ENDED = 'autark.voice_ended';
+/** Its reason when the voice said goodbye and left a call that goes on (runtime/calls/voice/voice-leaves.ts): no failure, nothing is shown. */
+export const VOICE_LEFT = 'The voice left the call.';
 /**
  * calls.voiceControl event for a media leg: its voice session stayed mute (it took a tell and started no answer) – the leg
  * offers again with a fresh peer connection (calls.voiceOffer {renew: true}); the call, its hub and its lines go on.
@@ -55,3 +57,11 @@ export interface VoiceHush { hush?(): void }
 
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;
+/**
+ * calls.voiceControl event for a media leg: the call is over for the people, but its voice gets a silent last turn
+ * (runtime/calls/voice/last-turn.ts). The leg keeps the connection for up to `ms` with no microphone and no playback; `ms: 0`:
+ * that turn is over, it closes. A leg that does not know it closes after LAST_WORDS_MS, and the voice ends with it.
+ */
+export const LAST_TURN = 'autark.last_turn';
+/** The shape of the LAST_TURN event, inside calls.voiceControl {callId, event}. */
+export interface LastTurnControl { type: typeof LAST_TURN; ms: number }

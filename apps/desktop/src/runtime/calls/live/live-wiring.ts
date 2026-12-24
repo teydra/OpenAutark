@@ -71,6 +71,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       }
     },
     ended: (entry, handOver) => bridge.end(entry, handOver),
+    settled: (entry) => bridge.settled(entry.state.callId),
     toolCall: (entry, name, args) => voiceTool({ hub, bridge, digest }, entry, name, args),
   };
   const untap = tapMessages(hub, () => services);

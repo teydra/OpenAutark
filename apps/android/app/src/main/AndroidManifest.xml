@@ -69,6 +69,8 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <!-- Google Play: without this line Android 11+ hides it from an app that did not come from there, and WebViewScreen would lead to the system update instead. -->
+        <package android:name="com.android.vending" />
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"
