@@ -1,0 +1,75 @@
+name: The bubble's switches on a locked phone (throwaway)
+on:
+  push:
+    branches: ['ci/hey-switches-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      API: '36'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2, persist-credentials: false }
+      - name: App
+        run: |
+          python3 -m py_compile probe/switches.py probe/voices.py
+          echo "tested: $(git rev-parse HEAD^)"; git diff --stat HEAD^ HEAD -- apps probe | tail -12
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -qE 'compilation error|error: ' /tmp/build.txt && exit 1; sleep 45; done; }
+          cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+      - name: KVM and sound
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils >/dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=room; pactl set-default-source room.monitor; pactl set-default-sink room
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy piper-tts
+          mkdir -p out ~/voice
+          # a room is never digitally silent; a null sink is, and the app rightly calls that a dead microphone
+          ~/v/bin/python -c "import numpy as np; np.random.default_rng(2).normal(0, 12, 16000 * 600).astype('<i2').tofile('/tmp/room.raw')"
+          nohup sh -c 'while :; do pacat --raw --device=room --rate=16000 --channels=1 --format=s16le /tmp/room.raw; done' >/dev/null 2>&1 &
+          get() { for end in onnx onnx.json; do curl -sfL --retry 3 -o ~/voice/$1.$end "https://huggingface.co/rhasspy/piper-voices/resolve/main/$2.$end" || { echo "no voice $1"; exit 1; }; done; }
+          ( get de de/de_DE/kerstin/low/de_DE-kerstin-low ) || get de de/de_DE/thorsten/medium/de_DE-thorsten-medium
+          get en en/en_GB/vctk/medium/en_GB-vctk-medium
+          ~/v/bin/python probe/voices.py ~/voice apps/android/test/phoneuse/hotword /tmp/voice
+      - name: Emulator
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
+          image=''; for kind in google_apis google_apis_ps16k google_apis_playstore google_apis_playstore_ps16k; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
+          echo "IMAGE $image"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\nhw.audioInput=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
+          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 20; adb shell getprop ro.build.fingerprint
+          adb root; sleep 3; timeout 60 adb wait-for-device; adb logcat -G 8M
+          for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+          adb install -g app.apk || { sleep 15; adb install -g app.apk; }
+          adb shell dumpsys deviceidle whitelist +com.teydralab.autark.android.preview
+          adb shell svc power stayon true; adb shell settings put system screen_off_timeout 1800000
+      - name: Switches
+        timeout-minutes: 35
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 probe/switches.py "$(cat probe/build.txt)" /tmp/voice out
+      - if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 60 adb logcat -d -v epoch > out/logcat.txt || true
+          grep -E 'AndroidRuntime| autark ' out/logcat.txt | tail -60 || true; grep -E ' (OK|NO)  ' out/drive.txt || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'switches', path: out, retention-days: 7 }
