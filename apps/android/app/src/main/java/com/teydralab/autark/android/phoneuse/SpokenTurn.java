@@ -403,9 +403,9 @@ final class SpokenTurn {
         } else if (last) { // quiet for long, and nothing that acts
             if (action != null && !read.isEmpty()) miss(); // no answer to the question back
             else if (read.isEmpty()) {
-                boolean before = !talked && unread(); // perhaps only the name
-                unsure |= talked || before;
-                finish(!locked ? null : before ? line("Autark does not answer. Anything you said is kept for the bubble.", "Autark antwortet nicht. Was du gesagt hast, ist für die Blase aufgehoben.")
+                boolean bare = !talked && unread(); // perhaps only the name
+                unsure |= talked || bare;
+                finish(!locked ? null : bare ? line("Autark does not answer. Anything you said is kept for the bubble.", "Autark antwortet nicht. Was du gesagt hast, ist für die Blase aufgehoben.")
                     : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
                     : line("Autark does not answer.", "Autark antwortet nicht."), "");
             }
