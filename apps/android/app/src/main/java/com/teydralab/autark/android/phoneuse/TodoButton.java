@@ -5138,6 +5138,7 @@ final class TodoButton {
         callRoute = route;
         agentInitial(link, chat);
         if (behind && MainActivity.callBehind(route)) {
+            TestLink.log("call way: behind"); // THROWAWAY
             if (look == Look.PANEL) {
                 endTyping();
                 if (pick.getVisibility() == View.VISIBLE) togglePick();
@@ -5194,7 +5195,15 @@ final class TodoButton {
     void testTap(String what) {
         if (what.equals("open")) { show(Look.PANEL); TestLink.log("tap open: panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant()); return; } // what a tap on the round bubble does
         if (what.equals("field")) { TestLink.log("field: " + currentText()); return; }
-        if (what.equals("clear")) { setText("", 0); show(Look.DOT); return; }
+        if (what.equals("clear")) { setText("", 0); if (!locked()) show(Look.DOT); return; }
+        if (what.startsWith("draft:")) { setText(what.substring(6)); if (!locked()) show(Look.DOT); TestLink.log("draft: panel " + (look == Look.PANEL) + ", field " + currentText()); return; } // an unfinished line in the closed bubble
+        if (what.equals("red")) { // where the red hang-up is: a real finger goes there (adb), since the panel looks at the touch itself (hangsUp)
+            boolean there = look == Look.PANEL && callIcon != null && callIcon.isShown() && DotCall.PHONE.active();
+            int[] at = new int[2];
+            if (there) callIcon.getLocationOnScreen(at);
+            TestLink.log("red: " + (there ? "at " + (at[0] + callIcon.getWidth() / 2) + " " + (at[1] + callIcon.getHeight() / 2) : "none") + ", panel " + (look == Look.PANEL) + ", call " + DotCall.PHONE.active());
+            return;
+        }
         View view = what.equals("mic") ? mic : sendIcon;
         boolean shown = view != null && view.isShown();
         TestLink.log("tap " + what + ": " + (view == null ? "not there" : shown ? "shown" : "not shown") + ", panel " + (look == Look.PANEL) + ", take " + (dictation != null) + ", unmeant " + unmeant());
@@ -5220,6 +5229,7 @@ final class TodoButton {
 
     /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
     private void callInApp() {
+        TestLink.log("call way: app"); // THROWAWAY
         callPanel = look == Look.PANEL && (!wakePanel || callAhead); // one the words opened does not come back: nobody had it open
         if (look == Look.PANEL) callWake = wakePanel;
         collapse();
