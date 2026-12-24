@@ -210,7 +210,8 @@ function valueFields(input: { provider: ProviderId; model: string; prior?: Prior
   const scores = input.priors.scoresOf(input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
   const listed = local || media ? undefined : input.feed?.get(feedKey(input.model));
-  const note = (local || media ? undefined : input.priors.noteOf(input.model)) ?? noteFor(input.prior, listed?.about, !local);
+  const note = local && input.priors.wrote(input.prior?.note) ? undefined // measured on the hosted model, not on the small copy on this PC
+    : (local || media ? undefined : input.priors.noteOf(input.model)) ?? noteFor(input.prior, listed?.about, !local);
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),

@@ -100,10 +100,10 @@ function num(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/** A model name an AI may read in a table: letters, digits and the usual marks – a longer or odder text is no name. */
+/** A model name an AI may read in a table: Latin letters, digits and the usual marks – a longer or odder text is no name. */
 function plainName(value: unknown): string | undefined {
   const name = typeof value === 'string' ? value.trim() : '';
-  return /^[\p{L}\p{N}][\p{L}\p{N} .+\-_/:,&()[\]]{0,79}$/u.test(name) ? name : undefined;
+  return /^[\p{Script=Latin}\d][\p{Script=Latin}\d .+\-_/:,&()[\]]{0,79}$/u.test(name) ? name : undefined;
 }
 
 const isDay = (value: string | undefined) => value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -407,6 +407,8 @@ export const FIRSTS = {
 /** One model of OpenRouter's public list: its list price in US dollars per 1M tokens and where people's blind votes rank it in Design Arena. */
 export interface Listed {
   name: string;
+  /** Who makes it, as the list's id says ("anthropic/…"). */
+  maker?: string;
   /** The day OpenRouter listed it. */
   released?: string;
   input: number;
@@ -415,7 +417,7 @@ export interface Listed {
   max?: true;
   /** What its API takes beside text, of INPUTS. */
   inputs: string[];
-  /** `of`: how many models the category ranks. */
+  /** `of`: how many models the category ranks at least. */
   places: Array<{ category: string; rank: number; of: number }>;
 }
 
@@ -452,7 +454,8 @@ export function readListed(text: string): Listed[] {
     const created = num(item.created), day = created !== undefined && created > 0 && created < 1e11 ? new Date(created * 1000).toISOString().slice(0, 10) : undefined;
     const places = (Array.isArray(item.places) ? item.places : []).map(record).flatMap(({ category, rank }) => (
       typeof category === 'string' && /^[a-z0-9-]{1,30}$/.test(category) && Number.isInteger(rank) && (rank as number) > 0 ? [{ category, rank: rank as number, of: 0 }] : []));
-    seen.set(name, { name, ...(day ? { released: day } : {}), input, output, ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
+    const maker = typeof item.id === 'string' ? /^([a-z0-9-]{1,40})\//.exec(item.id)?.[1] : undefined;
+    seen.set(name, { name, ...(maker ? { maker } : {}), ...(day ? { released: day } : {}), input, output, ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
       inputs: Object.entries(INPUTS).flatMap(([id, words]) => (Array.isArray(item.inputs) && item.inputs.includes(id) ? [words] : [])), places });
   }
   const listed = [...seen.values()];
@@ -520,20 +523,20 @@ const NUMBER = /\d+/g;
 /** The size of an open model ("397B-A17B", "120b", "8x7B") tells two models apart, not two versions. */
 const SIZE = /\b(?:\d+x)?a?\d+(?:\.\d+)?[bm]\b/g;
 /** A name as the line it belongs to and its version there. */
-export interface Version { line: string; version: number[]; released?: string }
+export interface Version { line: string; version: number[]; released?: string; maker?: string }
 /** "GPT-6.3 Astra" and "GPT-6 Astra" are two versions of one line; the date of a snapshot is no version. */
-export function lineOf(name: string, released?: string): Version {
+export function lineOf(name: string, released?: string, maker?: string): Version {
   const plain = name.toLowerCase().replace(/[- ](?:20\d{6}|\d{4})$/, ''), rest = plain.replace(SIZE, ' ');
   const parts = rest.replace(NUMBER, ' ').split(/[^a-z]+/).filter((word) => word && word !== 'v');
-  return { line: [...parts, ...plain.match(SIZE) ?? []].sort().join(' '), version: (rest.match(NUMBER) ?? []).map(Number), ...(released ? { released } : {}) };
+  return { line: [...parts, ...plain.match(SIZE) ?? []].sort().join(' '), version: (rest.match(NUMBER) ?? []).map(Number), ...(released ? { released } : {}), ...(maker ? { maker } : {}) };
 }
 function newer(a: readonly number[], b: readonly number[]): boolean {
   const at = a.findIndex((part, index) => part !== b[index]);
   return at >= 0 && a[at] > (b[at] ?? -1);
 }
-/** Is `a` a later version of `b`'s line? The later release day decides where both have one ("Grok 4.7" after "Grok 4.20"), else the numbers. */
+/** Is `a` a later version of `b`'s line, by the same maker? The later release day decides where both have one ("Grok 4.7" after "Grok 4.20"), else the numbers. */
 export function later(a: Version, b: Version): boolean {
-  if (a.line !== b.line || (!newer(a.version, b.version) && !newer(b.version, a.version))) return false;
+  if (a.line !== b.line || (a.maker && b.maker && a.maker !== b.maker) || (!newer(a.version, b.version) && !newer(b.version, a.version))) return false;
   return a.released && b.released && a.released !== b.released ? a.released > b.released : newer(a.version, b.version);
 }
 /** Sorts versions of one line, the latest first. */

@@ -167,6 +167,11 @@ export class Priors {
     return this.data.notes?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
+  /** Is an entry's note one of the feed's texts? Those speak of the hosted model; the entries carry them for apps from before 24.12.2026. */
+  wrote(note: string | undefined): boolean {
+    return note !== undefined && Object.values(this.data.notes ?? {}).includes(note);
+  }
+
   /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
   strengthOf(model: string): Strength {
     const smarts = (this.forModel(model) ?? this.forNewer(model))?.smarts;

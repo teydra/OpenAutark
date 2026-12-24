@@ -20,7 +20,5 @@
 {"id":"deepseek/deepseek-v4.1-flash","name":"DeepSeek: DeepSeek V4.1 Flash","created":1788912000,"input":"1.0000000000000001e-7","output":"4.0000000000000003e-7","efforts":null,"inputs":["text"],"places":[]},
 {"id":"openai/gpt-6-luna","name":"OpenAI: GPT-6 Luna","created":1793491200,"input":"4.0000000000000003e-7","output":"0.000002","efforts":["low","medium","high","xhigh","max"],"inputs":["text","image","file"],"places":[]},
 {"id":"amazon/ergo","name":"Amazon: Amazon Ergo","created":1796083200,"input":"0.000001","output":"0.000005","efforts":null,"inputs":["text","image","file"],"places":[]},
-{"id":"anthropic/claude-opus-4.7","name":"Anthropic: Claude Opus 4.7","created":1776297600,"input":"0.000005","output":"0.000025","efforts":["low","medium","high","xhigh","max"],"inputs":["text","image","file"],"places":[]},
-{"id":"openai/gpt-6.3-astra:batch","name":"OpenAI: GPT-6.3 Astra (batch)","created":1796947200,"input":"0.000004","output":"0.00002","efforts":["low","medium","high","xhigh","max"],"inputs":["text","image","file"],"places":[]},
-{"id":"~openai/gpt-astra-latest","name":"OpenAI: GPT Astra Latest","created":1796947200,"input":"0.000008","output":"0.00004","efforts":["low","medium","high","xhigh","max"],"inputs":["text","image","file"],"places":[]}
+{"id":"anthropic/claude-opus-4.7","name":"Anthropic: Claude Opus 4.7","created":1776297600,"input":"0.000005","output":"0.000025","efforts":["low","medium","high","xhigh","max"],"inputs":["text","image","file"],"places":[]}
 ] }
