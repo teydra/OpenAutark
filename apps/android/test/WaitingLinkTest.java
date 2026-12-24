@@ -52,7 +52,10 @@ public final class WaitingLinkTest {
 
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("private void resumed() {\n        optional(this::keepLink);\n        if (viewless)"), "kept whenever the app comes to the front, also without a WebView");
-        check(main.contains("if (!WebViewScreen.on(content)) followWaiting();"), "followed only where a WebView can show the pairing");
+        check(main.contains("boolean brought = arrivals.pass();\n            if (!brought && !paged && !WebViewScreen.on(content)) followWaiting();"), "followed only where a WebView can show the pairing, and never over what opened the app: a call, a notice, a share");
+        check(main.contains("boolean paged = state != null && state.getBoolean(PAGE);") && main.contains("out.putBoolean(PAGE, web != null && !setup && companies.screen() == null && !WebViewScreen.on(content));"), "nor over the page a person was in when Android made the screen anew (dark mode, font size)");
+        String arrive = main.substring(main.indexOf("private boolean arrive("), main.indexOf("private void toPage("));
+        check(arrive.contains("return followed || route != null || shared != null || upgrade;") && arrive.contains("return followed;"), "what counts as having opened the app");
         String follow = main.substring(main.indexOf("private void follow(String code) {"));
         check(follow.indexOf(".clear();") > 0 && follow.indexOf(".clear();") < follow.indexOf("showPair(code, "), "a followed link never waits for a second time");
         System.out.println(assertions + " waiting link assertions passed.");
