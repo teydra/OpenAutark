@@ -3,6 +3,7 @@
 // In touch are the devices that are in; those that are out and have not heard it; and, for a device that left by itself, the
 // ones that do not know yet. A key that is none of these gets no line, whatever it says: it is refused in the handshake,
 // before a single message, and so is a device this one has not heard of yet. That one is heard of from the device that let it in.
+// One that makes too much work gets no line for a while, whoever would open it (patience.ts).
 // Owns: these lines, and when to try again. Never: what is said on them (line.ts), how a way finds the other device.
 
 import { standingOf } from '../../shared/person/index.ts';
@@ -10,6 +11,7 @@ import type { Timers } from '../devices/mesh.ts';
 import { acceptSecure, connectSecure, type SecureChannel, type SocketLike } from '../devices/channel.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { entryId, Line, type LineDeps } from './line.ts';
+import { OPENING, Patience, type Purse } from './patience.ts';
 
 export interface Pin { fp: string; pub: string }
 /** Undefined: the device cannot be reached this way now. */
@@ -34,12 +36,17 @@ export class Links {
   readonly #deps: LinksDeps;
   readonly #lines = new Map<string, Open>();
   readonly #trying = new Set<string>();
-  readonly #rests = new Map<string, ReturnType<Timers['set']>>();
+  /** `out`: whether the device was out when the rest began. A removal ends the rest, because the device has to hear it. */
+  readonly #rests = new Map<string, { timer: ReturnType<Timers['set']>; out: boolean }>();
   /** How long the last rest before a try was; a line that stands ends the count. */
   readonly #waited = new Map<string, number>();
+  readonly #patience: Patience;
   #stopped = false;
 
-  constructor(deps: LinksDeps) { this.#deps = deps; }
+  constructor(deps: LinksDeps) {
+    this.#deps = deps;
+    this.#patience = new Patience(() => deps.clock.now());
+  }
 
   /** Whom this device keeps in touch with, those that are in first. */
   pins(): Pin[] {
@@ -62,10 +69,17 @@ export class Links {
     if (this.#stopped) return;
     const pins = this.pins();
     for (const [key, { line }] of this.#lines) if (!pins.some(({ pub }) => pub === key)) line.close();
-    for (const [key, timer] of this.#rests) if (!pins.some(({ pub }) => pub === key)) { this.#deps.timers.clear(timer); this.#rests.delete(key); }
+    const outside = this.#outside();
+    for (const [key, { timer, out }] of this.#rests) {
+      if (pins.some(({ pub }) => pub === key) && out === outside(key)) continue;
+      this.#deps.timers.clear(timer);
+      this.#rests.delete(key);
+    }
     for (const pin of pins) {
       if (this.#lines.has(pin.pub) || this.#trying.has(pin.pub) || this.#rests.has(pin.pub)) continue;
-      if (this.#first(pin.fp) || this.#waited.has(pin.pub)) void this.#open(pin); else this.#rest(pin.pub); // the other one opens it, unless it cannot
+      const out = outside(pin.pub);
+      const may = this.#patience.left(pin.pub, out) === 0;
+      if (may && (this.#first(pin.fp) || this.#waited.has(pin.pub))) void this.#open(pin); else this.#rest(pin.pub, out); // the other one opens it, unless it cannot
     }
   }
 
@@ -85,7 +99,10 @@ export class Links {
   /** A device opened a line to this one. */
   async answer(wire: SocketLike): Promise<void> {
     try {
-      const channel = await acceptSecure(wire, this.#self(), (pub) => { const key = b64url(pub); return this.pins().some((pin) => pin.pub === key) ? key : undefined; });
+      const channel = await acceptSecure(wire, this.#self(), (pub) => {
+        const key = b64url(pub);
+        return this.pins().some((pin) => pin.pub === key) && this.#patience.left(key, this.#outside()(key)) === 0 ? key : undefined;
+      });
       this.#keep(channel, false);
     } catch { try { wire.close(); } catch { /* gone */ } }
   }
@@ -98,7 +115,7 @@ export class Links {
   }
 
   #rested(): void {
-    for (const timer of this.#rests.values()) this.#deps.timers.clear(timer);
+    for (const { timer } of this.#rests.values()) this.#deps.timers.clear(timer);
     this.#rests.clear();
   }
 
@@ -127,21 +144,26 @@ export class Links {
     }
   }
 
-  #rest(pub: string): void {
+  #rest(pub: string, out = this.#outside()(pub)): void {
     if (this.#stopped || this.#rests.has(pub)) return;
     const ms = Math.min(LONGEST_MS, (this.#waited.get(pub) ?? FIRST_MS / 2) * 2);
     this.#waited.set(pub, ms);
-    this.#rests.set(pub, this.#deps.timers.set(() => { this.#rests.delete(pub); this.reach(); }, ms));
+    const timer = this.#deps.timers.set(() => { this.#rests.delete(pub); this.reach(); }, Math.max(ms, this.#patience.left(pub, out)));
+    this.#rests.set(pub, { timer, out });
   }
 
   #keep(channel: SecureChannel, mine: boolean): void {
     const key = b64url(channel.peerPub);
     const pin = this.pins().find(({ pub }) => pub === key);
-    if (this.#stopped || !pin) { channel.close(); return; }
+    const purse: Purse = {
+      may: () => this.#patience.may(key, this.#outside()(key)),
+      spend: (cost) => this.#patience.spend(key, this.#outside()(key), cost),
+    };
+    if (this.#stopped || !pin || !purse.spend({ messages: OPENING })) { channel.close(); return; }
     const now = this.#deps.clock.now();
     const old = this.#lines.get(key);
     if (old && old.mine !== mine && now - old.at < SAME_MOMENT_MS && old.mine === this.#first(pin.fp)) { channel.close(); return; } // both sides keep the same one of the two
-    const line = new Line(channel, this.#deps);
+    const line = new Line(channel, this.#deps, purse);
     const open: Open = { line, mine, at: now };
     this.#lines.set(key, open);
     this.#waited.delete(key);
@@ -154,6 +176,13 @@ export class Links {
     });
     this.#deps.noted();
     line.tell();
+  }
+
+  /** Who is out by this device's list as it is now. */
+  #outside(): (key: string) => boolean {
+    const { list } = this.#deps.store.look();
+    const there = list && standingOf(list).in;
+    return (key) => !there?.has(key);
   }
 
   /** Of two lines opened at the same moment the one of the device with the smaller fingerprint stays. */

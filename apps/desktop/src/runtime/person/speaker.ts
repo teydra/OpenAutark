@@ -14,7 +14,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import {
   addText, begun, cannotJoin, cannotLetIn, entryOk, fallsWith, firstList, firstText, give, hear, isJoin, isKey, joined, joinList, joinText, leaveText,
   openText, proofOf, removalOf, removeText, standingOf, take,
-  type Add, type Entries, type Entry, type Leave, type Notice, type NoRoom, type PersonProof, type Remove,
+  type Add, type Entries, type Entry, type Leave, type Notice, type NoRoom, type PersonProof, type Remove, type Verify,
 } from '../../shared/person/index.ts';
 import type { Clock } from '../contracts.ts';
 import { b64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
@@ -29,11 +29,16 @@ interface Deps { record: PersonRecord; lock: Lock; seal: Seal; clock: Clock; mar
 interface Keys { now?: Own; next?: Own; silent: boolean }
 
 const refuse = (message: string) => new WorkforceError('conflict', message);
+/** How many signatures stand in a list: an `open` and an `add` have two. */
+const signatures = (list: Entries): number => list.reduce((all, { t }) => all + (t === 'open' || t === 'add' ? 2 : 1), 0);
 
 export class Speaker {
   readonly #deps: Deps;
   #keys: Keys;
   #released = false;
+  #looks = 0;
+  /** The check of what another device sends, counted. */
+  readonly #verify: Verify = (key, text, sig) => { this.#looks++; return verify(key, text, sig); };
 
   constructor(deps: Deps, keys: Keys) {
     this.#deps = deps;
@@ -182,22 +187,39 @@ export class Speaker {
 
   // ---------------------------------------------------------------- with another device; the connection has proved its key
 
-  /** Takes the list of the device `from`. `news`: how many entries were new here; undefined: nothing is taken from that one. */
-  take(from: string, given: unknown): { news: number; refused: number; newer: boolean } | undefined {
+  /** How many signatures of other devices were checked so far. Each takes milliseconds. */
+  get looks(): number { return this.#looks; }
+
+  /**
+   * Takes the list of the device `from`. `news`: how many entries were new here; undefined: nothing is taken from that one.
+   * `stopped`: too many signatures in it did not hold, so the rest was not looked at. What held is kept all the same.
+   * `useless`: how many signatures were checked that brought nothing.
+   */
+  take(from: string, given: unknown): { news: number; refused: number; newer: boolean; stopped?: true; useless: number } | undefined {
     return this.#asMe((list, me, keep) => {
-      const taken = take(list, { me: me.key, from }, given, verify);
+      const before = this.#looks;
+      const taken = take(list, { me: me.key, from }, given, this.#verify);
       if (!taken) return undefined;
       keep(taken.entries);
-      return { news: taken.entries.length - list.length, refused: taken.refused, newer: taken.newer };
+      return { news: taken.entries.length - list.length, refused: taken.refused, newer: taken.newer, useless: this.#looks - before - signatures(taken.entries) + signatures(list), ...(taken.stopped ? { stopped: true } : {}) };
     });
   }
 
-  /** `from` says that this device is out. True: it holds, and this device is out from now on. */
-  hear(from: string, notice: unknown): boolean {
+  /**
+   * `from` says that this device is out. `holds`: it does, and this device is out from now on. When `from` is in by the own list,
+   * the way down to the signer is first taken like any list of that device: what is right in it stays, whatever becomes of the
+   * notice, and is not checked again with the next one.
+   */
+  hear(from: string, notice: unknown): { holds: boolean; news: number; useless: number; stopped?: true } {
     return this.#asMe((list, me, keep) => {
-      const next = hear(list, { me: me.key, from }, notice, verify);
-      if (next) keep(next);
-      return next !== undefined;
+      const before = this.#looks;
+      const who = { me: me.key, from };
+      const way = take(list, who, (notice as { chain?: unknown } | null | undefined)?.chain, this.#verify);
+      const wider = way?.entries ?? list;
+      const next = way?.stopped ? undefined : hear(wider, who, notice, this.#verify);
+      const kept = next ?? wider;
+      keep(kept);
+      return { holds: next !== undefined, news: kept.length - list.length, useless: this.#looks - before - signatures(kept) + signatures(list), ...(way?.stopped ? { stopped: true } : {}) };
     });
   }
 

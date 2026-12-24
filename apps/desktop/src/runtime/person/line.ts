@@ -6,6 +6,8 @@
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
 // - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
 // Anything else is passed over, so that later versions can say more.
+// Each of the four costs the sender something (patience.ts). A list with too many wrong signatures ends the line: what was right in
+// it is kept, everything beside it counts for nothing. One notice for each line is looked at.
 // Owns: these messages. Never: who is in (shared/person decides, through the Speaker), who dials whom (links.ts).
 
 import { createHash } from 'node:crypto';
@@ -14,6 +16,7 @@ import type { SecureChannel } from '../../shared/link/index.ts';
 import type { Clock } from '../contracts.ts';
 import { b64url } from '../devices/keys.ts';
 import { cardOf, plain, type Card, type Notes } from './notes.ts';
+import type { Cost, Purse } from './patience.ts';
 import type { PersonStore, Speaker } from './index.ts';
 
 export interface LineDeps {
@@ -42,15 +45,22 @@ export class Line {
   readonly peer: string;
   readonly #channel: SecureChannel;
   readonly #deps: LineDeps;
+  readonly #purse: Purse;
   /** The digest of what this device told last, and how often it told again since both held the same. */
   #told = '';
   #again = 0;
+  #noticed = false;
 
-  constructor(channel: SecureChannel, deps: LineDeps) {
+  constructor(channel: SecureChannel, deps: LineDeps, purse: Purse) {
     this.#channel = channel;
     this.#deps = deps;
+    this.#purse = purse;
     this.peer = b64url(channel.peerPub);
-    channel.onMessage((message) => { try { this.#hear(message); } catch { this.close(); } }); // the record cannot be read now: the next line tries again
+    channel.onMessage((message) => {
+      let cost: Cost | undefined;
+      try { cost = this.#hear(message); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
+      if (cost && !purse.spend(cost)) this.close();
+    });
   }
 
   close(): void { this.#channel.close(); }
@@ -74,18 +84,28 @@ export class Line {
 
   #say(message: object): void { try { this.#channel.send(message); } catch { this.close(); } }
 
-  #hear(message: unknown): void {
-    if (!isRecord(message)) return;
-    if (message.t === 'list') this.#list(message);
-    else if (message.t === 'have' && typeof message.h === 'string') this.#have(message.h);
-    else if (message.t === 'notice') this.#notice(message.notice);
+  /** What it cost; undefined: none of the four. */
+  #hear(message: unknown): Cost | undefined {
+    if (!isRecord(message)) return undefined;
+    if (message.t === 'list' || message.t === 'notice') {
+      if (!this.#purse.may()) { this.close(); return undefined; }
+      return message.t === 'list' ? this.#list(message) : this.#notice(message.notice);
+    }
+    if (message.t === 'have' && typeof message.h === 'string') this.#have(message.h);
     else if (message.t === 'heard') this.#heard();
+    else return undefined;
+    return {};
   }
 
-  #list(message: Record<string, unknown>): void {
+  #list(message: Record<string, unknown>): Cost {
     const { speaker, notes, store, clock } = this.#deps;
     const taken = speaker.take(this.peer, message.list);
-    if (!taken) { this.tell(); return; } // it is out here: it hears that and nothing else
+    if (!taken) { this.tell(); return {}; } // it is out here: it hears that and nothing else
+    const { useless } = taken;
+    if (taken.stopped) {
+      if (taken.news > 0) this.#deps.changed();
+      return { useless, how: 'stopped' };
+    }
     const list = store.look().list ?? [];
     const { ever } = standingOf(list);
     const mine = store.look().me;
@@ -108,6 +128,7 @@ export class Line {
     this.#say({ t: 'have', v: 1, h: digestOf(list) });
     if (taken.news > 0) this.#deps.changed();
     else if (noted) this.#deps.noted();
+    return { useless, ...(taken.refused === 0 ? { how: 'fine' } : {}) };
   }
 
   /** The other side holds exactly what this one does, so it knows every removal made here. Otherwise it hears the list once more. */
@@ -120,10 +141,13 @@ export class Line {
     } else if (this.#told !== mine && this.#again++ < 3) this.tell();
   }
 
-  #notice(notice: unknown): void {
-    if (!this.#deps.speaker.hear(this.peer, notice)) return;
-    this.#say({ t: 'heard', v: 1 });
-    this.#deps.changed();
+  #notice(notice: unknown): Cost {
+    if (this.#noticed) return {};
+    this.#noticed = true;
+    const { holds, news, useless, stopped } = this.#deps.speaker.hear(this.peer, notice);
+    if (holds) this.#say({ t: 'heard', v: 1 });
+    if (holds || news > 0) this.#deps.changed();
+    return { useless, ...(stopped ? { how: 'stopped' } : {}) };
   }
 
   /** Counts only from one that is out here; a device that is in cannot make this one forget to tell it. */
