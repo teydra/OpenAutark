@@ -111,6 +111,26 @@ test('what a PC that was out took out is not carried on, neither signed nor by t
   assert.equal(removalOf(a, keyOf(d)), undefined);
 });
 
+test('a PC that never met a device does not store it as one that left, on the lists of a PC that heard so from one that was out', async () => {
+  const { a, b, c } = await three();
+  await split(a, b);
+  await split(a, c);
+  const { key } = c.dev.numbers.device(await pair(c))!;
+  await level(b, c);
+  assert.deepEqual([a, b, c].map((pc) => listed(pc, key!)), [false, true, true], 'Alpha never met the phone');
+  later(HOUR, a, b, c);
+  a.dev.company.remove(keyOf(b));
+  await level(a, b, c);
+  later(HOUR, a, b, c);
+  b.dev.company.remove(key!);
+  await level(b, c);
+  assert.equal(listed(c, key!), false, 'Gamma believes Beta still');
+  await split(b, c);
+  await together(a, c);
+  assert.equal(listed(c, keyOf(b)), false);
+  assert.equal(a.dev.numbers.devices({ withRemoved: true }).find((device) => device.key === key)?.removedAt, undefined);
+});
+
 test('an end that a CEO\'s PC taken out says by a plain line of the sync reaches one PC at most', async () => {
   const { w, a, b, c } = await three();
   const phone = b.dev.numbers.device(await pair(b))!.key;

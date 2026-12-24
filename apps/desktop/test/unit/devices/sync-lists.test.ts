@@ -93,6 +93,18 @@ test('two PCs whose clocks are far apart give the same numbers, and the one that
   assert.ok(b.numbers.devices().every((one) => one.addedAt <= b.h.clock.now() + SKEW_MS));
 });
 
+test('a device dated ahead is stored in time by the lists alone, before any line of the sync', async () => {
+  const a = device('dev_a', 600_000, true);
+  const b = device('dev_b', 60_000, true); // nine minutes behind A
+  a.repo.upsert(record('dev_b', { pairedAt: a.h.clock.now() }));
+  b.repo.upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: b.h.clock.now() }));
+  a.numbers.put({ list: 'devices', entry: { n: 7, user: 1, kind: 'phone', name: 'Phone', key: 'phone-key', commOnly: false, addedAt: a.h.clock.now(), ref: 'dev_phone' } });
+  await takeLists(b.core, 'dev_a');
+  const phone = b.numbers.devices().find((one) => one.ref === 'dev_phone');
+  assert.ok(phone, 'the phone came with the lists');
+  assert.ok(phone.addedAt <= b.h.clock.now() + SKEW_MS, `${phone.addedAt - b.h.clock.now()} ms ahead`);
+});
+
 test('a PC\'s word on whose a device is counts only when it says what was decided and its own list says that it is a CEO\'s', async () => {
   const a = device('dev_a');
   const b = device('dev_b', 60_000);
