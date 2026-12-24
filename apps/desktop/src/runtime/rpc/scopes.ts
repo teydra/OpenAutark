@@ -12,7 +12,8 @@
 //   peer / agent – nothing (they never use the client RPC surface).
 // The same rules serve every transport: /ws and POST /rpc (http/ws.ts, http/rpc.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
-// changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
+// changed it – runtime listeners only; task.upserted carries every change to the lists), 'link.up' (a PC's link changed
+// under listeners that catch up; clients have device.upserted), phone use's own
 // 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached'. identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
 // the owner's window hears it (it can carry text to type).
 // Owns: topic syntax and the per-scope topic/event filter.
@@ -30,7 +31,7 @@ const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen', 'task.draft', 'screen.ask',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
-const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);
+const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'link.up', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {

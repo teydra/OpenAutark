@@ -1,9 +1,9 @@
 // A plan's limit readings as a kind of the version-vector sync (identity-sync P6b; owner 22.11.2026: the Codex plan's
 // usage stood greyed out on the PC where the agent worked – "es macht ja gar keinen Sinn, dass es ausgegraut ist … das
 // kann er direkt abrufen von dem PC"). A limit is the plan's, not a device's: one unit per plan account – its windows,
-// resets and the time it was read (accounts/monitor.ts, each device with its own CLI and login) –, so whichever device read
-// it last has the plan's current numbers and every device that shares the plan (access.ts planShared) shows them; greyed
-// out ("stale reading") then means no device of the company read the plan lately. The merge rule is in the write: the
+// resets, paid extra usage and the time it was read (accounts/monitor.ts, each device with its own CLI and login) –, so
+// whichever device read it last has the plan's current numbers and every device that shares the plan (access.ts planShared)
+// shows them; greyed out ("stale reading") then means no device of the company read the plan lately. The merge rule is in the write: the
 // newest reading time wins – an arriving reading's time is turned into this device's clock by the link's measured offset
 // (link-quality.ts; a clock behind never loses, one far ahead counts as now) and replaces the one here only when it is
 // newer; one read here later stays and travels with this device's next reading (no re-stamp: two clocks' offsets never
@@ -45,6 +45,8 @@ export function readingOf(value: unknown, now: number): Reading | undefined {
   if (!item || !short(item.account) || !limits || !finite(limits.readAt) || !Array.isArray(limits.windows) || limits.windows.length > 20) return undefined;
   const windows = limits.windows.map(windowOf);
   if (windows.some((w) => !w)) return undefined;
+  const { overageUntil } = limits; // 24.12.2026 (3.1.81): dropped until then, so the other devices' cost lock did not know of the extra usage
+  if (overageUntil !== undefined && !finite(overageUntil)) return undefined;
   let resets: AccountLimits['resets'];
   if (limits.resets !== undefined) {
     const r = limits.resets;
@@ -53,7 +55,7 @@ export function readingOf(value: unknown, now: number): Reading | undefined {
     if (credits?.some((c) => !c)) return undefined;
     resets = { available: Math.max(0, Math.round(r.available)), ...(credits ? { credits: credits as ResetCredit[] } : {}) };
   }
-  return { account: item.account, limits: { windows: windows as LimitWindow[], readAt: Math.min(limits.readAt, now + AHEAD_MS), ...(resets ? { resets } : {}) } };
+  return { account: item.account, limits: { windows: windows as LimitWindow[], readAt: Math.min(limits.readAt, now + AHEAD_MS), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) } };
 }
 
 /** A plan whose readings travel: it has a reading and is a plan (who gets them: plan-peers.ts). */

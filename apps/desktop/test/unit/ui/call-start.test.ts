@@ -26,6 +26,7 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
     realtime: async (_conversationId, _onEnd, _output, callId) => { done.push(`realtime ${callId}`); },
     realtimeOn: () => true,
     voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: (_conversationId, miss, callId) => { done.push(`miss ${miss.why} ${callId}`); },
     error: () => undefined,
     move: async () => true,
@@ -97,6 +98,30 @@ test('a join the runtime refuses starts nothing', async () => {
   assert.deepEqual(done, ['output']);
 });
 
+/** A microphone that says when it opens and closes. */
+const probe = (done: string[]): TalkDeps['microphone'] => async () => { done.push('microphone'); return { close: () => { done.push('closed'); } }; };
+
+test('7.1.16: a Join opens the microphone before it asks for the sound, and closes it before the voice opens its own', async () => {
+  const own = deps({}, { voice: CODEX_LIVE });
+  await joinCall('ch_a', 'call_x', { ...own.all, microphone: probe(own.done) });
+  assert.deepEqual(own.done, ['output', 'microphone', 'calls.start', 'closed', 'live call_x']);
+  const beside = deps({}, { joined: true });
+  await joinCall('ch_a', 'call_x', { ...beside.all, microphone: probe(beside.done) });
+  assert.deepEqual(beside.done, ['output', 'microphone', 'calls.start', 'closed', 'voice']);
+});
+
+test('7.1.16: a Join on a device whose microphone does not open asks for nothing and says why', async () => {
+  const { done, all } = deps({ discard: () => { done.push('no output'); }, microphone: async () => { throw new Error('No microphone here.'); } });
+  await assert.rejects(joinCall('ch_a', 'call_x', all), /No microphone here/);
+  assert.deepEqual(done, ['output', 'no output']);
+});
+
+test('7.1.16: a refused Join leaves no microphone open', async () => {
+  const { done, all } = deps({ call: (async () => { throw new Error('The call already ended.'); }) as TalkDeps['call'] });
+  await assert.rejects(joinCall('ch_a', 'call_x', { ...all, microphone: probe(done) }), /already ended/);
+  assert.deepEqual(done, ['output', 'microphone', 'closed']);
+});
+
 test('join: a device that cannot talk leaves again – never one that holds the call', async () => {
   const cannot: TalkDeps['voice'] = async () => false;
   const beside = deps({ voice: cannot }, { joined: true });
@@ -139,6 +164,16 @@ test('7.1.14: Call while the person\'s own other device has their sound opens no
   });
   await startCall('ch_a', undefined, all);
   assert.deepEqual([done, said], [['output'], [`Conversation could not start: ${ON_OTHER_DEVICE}`]]);
+});
+
+test('7.1.16: Call without a call\'s id says that the live voice did not start once another voice talks – and nothing of it when none opens here', async () => {
+  const engine: TalkDeps['engine'] = async () => ({ miss: { engine: 'codex-live', why: 'no live voice' } });
+  const talks = deps({ engine, realtimeOn: () => false });
+  await startCall('ch_a', undefined, talks.all);
+  assert.deepEqual(talks.done, ['output', 'voice', 'miss no live voice undefined']);
+  const elsewhere = deps({ engine, realtimeOn: () => false, voice: async () => false }); // the person's other device has their sound: the voice conversation said so
+  await startCall('ch_a', undefined, elsewhere.all);
+  assert.deepEqual(elsewhere.done, ['output']);
 });
 
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {

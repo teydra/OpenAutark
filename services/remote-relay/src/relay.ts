@@ -5,9 +5,11 @@
 // port, and shares it – with the box key – only between two devices that pinned each other
 // (presence). When no direct path answers, a tunnel forwards opaque binary frames (the devices'
 // own end-to-end-encrypted peer channel) as the last fallback – within a daily byte budget per device key, per client
-// source and in total. Past a budget, or while `tunnels` is off (the emergency stop, RELAY_TUNNELS=off), a tunnel still
-// opens but only as a small signalling tunnel (SIGNAL_BYTES, one per minute per key and source): enough for the devices
-// to agree on a direct (WebRTC) path through it, never enough to carry their data. Devices that accept connection
+// source and in total. Past the budget of a device or a source its tunnels stay and new ones open as before, but what it
+// sends goes through the slow lane (slow-lane.ts, 23.12.2026: nobody who needs the tunnel is cut off). Past the total, or
+// while `tunnels` is off (the emergency stop, RELAY_TUNNELS=off), a tunnel still opens but only as a small signalling
+// tunnel (SIGNAL_BYTES, one per minute per key and source): enough for the devices to agree on a direct (WebRTC) path
+// through it, never enough to carry their data. Devices that accept connection
 // requests are also found by their Remote ID (B-084: also by the codes their chains prove – Eine-ID 22.11.2026: up to two,
 // company ID and my ID; a found entry carries the chain that proves the code searched, the shortest chains first and PCs of the
 // same depth in turns – only PCs online and findable are listed, none is first for having connected or paired first), and
@@ -44,6 +46,7 @@ import {
   BEAT, DATA_HEADER, MAX_DATA_PAYLOAD, PROTOCOL, PROTOCOL_V2, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
   newChallenge, opaque, parseControl, peerList, remoteIdOf, signed, tunnelOf, type Frame, type Proven,
 } from './protocol.ts';
+import { SlowLane } from './slow-lane.ts';
 import { membershipOf, removedOf, type Membership } from './company.ts';
 import { TTL_SECONDS, type TurnIssuer } from './turn.ts';
 import { createNumbers, isPersonNumber, personOf, type NumberAnswer, type NumberStore, type PersonProof } from './numbers.ts';
@@ -78,7 +81,7 @@ export interface RelayOptions {
 export interface Relay {
   /** The port it listens on (0 when mounted). */
   port: number;
-  stats(): { connections: number; devices: number; tunnels: number; pairs: number; tunnelBytesToday: number; tunnelsOn: boolean; turnToday: number; turnOn: boolean; numbersOn: boolean };
+  stats(): { connections: number; devices: number; tunnels: number; pairs: number; tunnelBytesToday: number; slowTunnels: number; slowBytesToday: number; slowHeldBytes: number; budgetsReachedToday: number; tunnelsOn: boolean; turnToday: number; turnOn: boolean; numbersOn: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   close(): Promise<void>;
@@ -120,17 +123,33 @@ interface Conn {
   paused: boolean;
   /** Waits for a lagging receiver (its send-callback resumes it; stallMs closes that tunnel). */
   stalled?: { on: Conn; tid: number; timer: ReturnType<typeof setTimeout> };
+  /** Frames that wait for their turn in the slow lane, per tunnel in the order they came; the tunnel that goes next is first. */
+  held: Map<number, Buffer[]>;
+  heldBytes: number;
+  /** As much of it waits there as may: nothing more is read from it. */
+  full: boolean;
   /** Senders that wait for this connection's send buffer to drain. */
   waiters: Set<Conn>;
   alive: boolean;
   helloTimer?: ReturnType<typeof setTimeout>;
 }
 
+/** `left`: a signalling tunnel's remaining bytes (absent: a full tunnel). `closing`: its sender closed it, what waits goes first. */
+interface Tunnel { a: Conn; b: Conn; left?: number; closing?: boolean }
+
 interface Pending { from: Conn; ref: number; to: Conn; timer: ReturnType<typeof setTimeout> }
 
 const ERROR_CODE = /^[a-z_]{1,20}$/;
 /** Bytes a signalling tunnel carries (opened past a budget or while tunnels are off): handshake and WebRTC offer/answer. */
 export const SIGNAL_BYTES = 64 * 1024;
+/** What a frame that waits in the slow lane costs beside its bytes: a flood of tiny ones may not fill the memory either. */
+const FRAME_COST = 256;
+/** A device may fill this part of what is still free of the slow lane's memory, and always this part of all of it (128 KiB). */
+const HELD_OF_FREE = 1 / 4;
+const HELD_AT_LEAST = 1 / 512;
+/** How often the slow lane looks whose turn it is; at every tenth look the devices that wait in it hear a sign of life. */
+const TURNS_MS = 100;
+const SIGN_EVERY = 10;
 
 export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const Server = options.WebSocketServer ?? (await import('ws')).WebSocketServer;
@@ -145,8 +164,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const byCompany = new Map<string, Set<Conn>>();
   /** How often each ID was searched: PCs of the same chain depth take turns at the front of the answer (see find). */
   const searchesOf = new Map<string, number>();
-  /** `left`: a signalling tunnel's remaining bytes (absent: a full tunnel within the budgets). */
-  const tunnels = new Map<number, { a: Conn; b: Conn; left?: number }>();
+  const tunnels = new Map<number, Tunnel>();
   const pairs = new Map<number, Pending>();
   const registrations = new KeyedBuckets(limits.registrationsPerMinute, now);
   const finds = new KeyedBuckets(limits.findsPerMinute, now);
@@ -154,7 +172,13 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const pairsIn = new KeyedBuckets(limits.pairsInPerMinute, now);
   const tunnelsOn = options.tunnels !== false;
   const signals = new KeyedBuckets(1, now); // signalling tunnels: one per minute per key and per source
-  const day = new DayCounter(now); // tunnel bytes today: per `k:<key>`, per `s:<source>` and under '*' in total
+  const day = new DayCounter(now); // tunnel bytes today: per `k:<key>`, per `s:<source>` and under '*' in total; 'slow': those of the slow lane, 'reached': budgets used up
+  const lane = new SlowLane(limits, now);
+  /** The devices with frames that wait in the slow lane, the one that goes next first; all their bytes; the clock of it. */
+  const holding = new Set<Conn>();
+  let heldBytes = 0;
+  let turning: ReturnType<typeof setInterval> | undefined;
+  let looks = 0;
   const logins = new DayCounter(now); // media relay logins today, under the same keys
   let spentLogged = '';
   const secret = randomBytes(32); // per process: tags cannot be linked across restarts
@@ -225,6 +249,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     tunnels.delete(tid);
     tunnel.a.tunnels.delete(tid);
     tunnel.b.tunnels.delete(tid);
+    for (const end of [tunnel.a, tunnel.b]) while (end.held.has(tid)) unhold(end, tid);
     for (const end of [tunnel.a, tunnel.b]) if (end === notify || notify === undefined) send(end, { t: 'closed', tid, code });
   }
 
@@ -281,10 +306,13 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     if (conn.removed.size) refreshCompany(member?.company); // its removed list may hide devices of its company from each other
   }
 
-  /** Over today's tunnel budget: this device key, its client source, or all devices together. */
-  function overBudget(conn: Conn): boolean {
-    return day.get(`k:${conn.fp}`) >= limits.tunnelBytesPerDay || day.get(`s:${conn.source}`) >= limits.tunnelBytesPerDay || day.get('*') >= limits.tunnelBytesPerDayTotal;
-  }
+  /**
+   * Whose place in the slow lane a device has: its own once its own budget is used up, that of its address while only that
+   * one is (so new keys behind one address bring no place of their own); undefined: within its budgets.
+   */
+  const slowed = (conn: Conn) => keysOf(conn).find((key) => day.get(key) >= limits.tunnelBytesPerDay);
+  /** All devices together used up the day's total: the cost ceiling. */
+  const spent = () => day.get('*') >= limits.tunnelBytesPerDayTotal;
 
   function open(conn: Conn, frame: Frame): void {
     const ref = frame.ref;
@@ -292,7 +320,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const other = isFingerprint(frame.to) ? byFp.get(frame.to) : undefined;
     if (!other || !visible(conn, other)) return fail(conn, 'unavailable', ref);
     if (conn.tunnels.size >= limits.maxTunnelsPerConnection || other.tunnels.size >= limits.maxTunnelsPerConnection) return fail(conn, 'limit', ref);
-    const held = !tunnelsOn ? 'off' : overBudget(conn) || overBudget(other) ? 'quota' : undefined;
+    const held = !tunnelsOn ? 'off' : spent() ? 'quota' : undefined;
     if (held && !signals.takeAll(keysOf(conn))) return fail(conn, held, ref);
     if (frame.e !== undefined && !opaque(frame.e, 64)) return fail(conn, 'bad_request', ref);
     if (frame.es !== undefined && !opaque(frame.es, 128)) return fail(conn, 'bad_request', ref);
@@ -451,6 +479,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   function control(conn: Conn, data: Buffer): void {
     if (!conns.has(conn)) return; // replaced or gone: what still comes until its socket is closed counts no more
     conn.alive = true; // traffic proves the connection (a paused reader may read its pong late)
+    if (conn.fp && data.length < 32 && parseControl(data)?.t === BEAT) return; // the echo of a beat: nothing to answer, and not counted in its rate
     if (!conn.control.take()) { fail(conn, 'rate_limited'); return; }
     const frame = parseControl(data);
     if (!frame) { fail(conn, 'bad_request'); return; }
@@ -485,7 +514,10 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       case 'open': return open(conn, frame);
       case 'close': {
         const tunnel = Number.isInteger(frame.tid) ? tunnels.get(frame.tid as number) : undefined;
-        if (tunnel && (tunnel.a === conn || tunnel.b === conn)) closeTunnel(frame.tid as number, tunnel.a === conn ? tunnel.b : tunnel.a);
+        if (tunnel && (tunnel.a === conn || tunnel.b === conn)) {
+          if (conn.held.has(frame.tid as number)) tunnel.closing = true; // what it sent before still arrives
+          else closeTunnel(frame.tid as number, tunnel.a === conn ? tunnel.b : tunnel.a);
+        }
         return;
       }
       case 'find': return find(conn, frame);
@@ -496,14 +528,16 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       case 'ask': return asks.ask(conn, frame);
       case 'say': return asks.say(conn, frame);
       case 'end': return asks.end(conn, frame);
-      case BEAT: return; // the echo of the beat: its traffic is counted above, nothing to answer
       default: return fail(conn, 'bad_request');
     }
   }
 
-  /** Reads from a sender only while it has byte tokens and its receiver keeps up (backpressure, nothing dropped). */
+  /** Not read right now: out of byte tokens, its receiver lags, or as much as may waits in the slow lane. */
+  const unread = (conn: Conn) => conn.paused || conn.full || Boolean(conn.stalled);
+
+  /** Reads from a sender only while nothing of that holds (backpressure, nothing dropped). */
   function flow(conn: Conn): void {
-    try { if (conn.paused || conn.stalled) conn.ws.pause(); else conn.ws.resume(); } catch { /* closing */ }
+    try { if (unread(conn)) conn.ws.pause(); else conn.ws.resume(); } catch { /* closing */ }
   }
 
   function unstall(conn: Conn): void {
@@ -526,30 +560,9 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const tid = tunnelOf(frame);
     const tunnel = tid !== undefined ? tunnels.get(tid) : undefined;
     if (!tunnel || (tunnel.a !== conn && tunnel.b !== conn)) return; // closed a moment ago
-    const other = tunnel.a === conn ? tunnel.b : tunnel.a;
-    if (other.ws.bufferedAmount > limits.maxBufferedBytes) { closeTunnel(tid!, undefined, 'slow'); return; }
-    // Today's budget: counted on the sender's key and source and in total; past it, every tunnel of the sender closes.
-    day.add(`k:${conn.fp}`, frame.length);
-    day.add(`s:${conn.source}`, frame.length);
-    const total = day.add('*', frame.length);
-    if (tunnel.left !== undefined) {
-      tunnel.left -= frame.length;
-      if (tunnel.left < 0) { closeTunnel(tid!, undefined, tunnelsOn ? 'quota' : 'off'); return; }
-    } else if (overBudget(conn)) {
-      const today = new Date(now()).toISOString().slice(0, 10);
-      if (total >= limits.tunnelBytesPerDayTotal && spentLogged !== today) { spentLogged = today; log('tunnel budget of the day used up', { bytes: total }); }
-      for (const open of [...conn.tunnels]) if (tunnels.get(open)?.left === undefined) closeTunnel(open, undefined, 'quota');
-      return;
-    }
-    other.ws.send(frame, () => drained(other));
-    if (!conn.stalled && other.ws.bufferedAmount > limits.lowBufferedBytes) {
-      // The receiver lags: stop reading from this sender until it caught up (or give up on this tunnel).
-      const timer = setTimeout(() => { if (conn.stalled?.timer === timer) { closeTunnel(tid!, undefined, 'slow'); unstall(conn); } }, limits.stallMs);
-      timer.unref?.();
-      conn.stalled = { on: other, tid: tid!, timer };
-      other.waiters.add(conn);
-      flow(conn);
-    }
+    if (tunnel.closing) return;
+    if (tunnel.left === undefined && (conn.held.has(tid!) || slowed(conn))) hold(conn, tid!, frame);
+    else pass(conn, tid!, tunnel, frame);
     const wait = conn.bytes.spend(frame.length);
     if (wait > 0 && !conn.paused) {
       conn.paused = true;
@@ -557,6 +570,102 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       const timer = setTimeout(() => { conn.paused = false; flow(conn); }, Math.min(wait, 10_000));
       timer.unref?.();
     }
+  }
+
+  /** Passes one frame on to the other end and counts it: on the sender's key and source, and in total. */
+  function pass(conn: Conn, tid: number, tunnel: Tunnel, frame: Buffer): void {
+    const other = tunnel.a === conn ? tunnel.b : tunnel.a;
+    if (other.ws.bufferedAmount > limits.maxBufferedBytes) { closeTunnel(tid, undefined, 'slow'); return; }
+    for (const key of keysOf(conn)) {
+      const before = day.get(key);
+      if (day.add(key, frame.length) >= limits.tunnelBytesPerDay && before < limits.tunnelBytesPerDay) day.add('reached', 1);
+    }
+    const total = day.add('*', frame.length);
+    if (tunnel.left !== undefined) {
+      tunnel.left -= frame.length;
+      if (tunnel.left < 0) { closeTunnel(tid, undefined, tunnelsOn ? 'quota' : 'off'); return; }
+    } else if (spent()) { // the total of the day: every full tunnel of the sender closes
+      const today = new Date(now()).toISOString().slice(0, 10);
+      if (spentLogged !== today) { spentLogged = today; log('tunnel budget of the day used up', { bytes: total }); }
+      for (const open of [...conn.tunnels]) if (tunnels.get(open)?.left === undefined) closeTunnel(open, undefined, 'quota');
+      return;
+    }
+    other.ws.send(frame, () => drained(other));
+    if (!conn.stalled && other.ws.bufferedAmount > limits.lowBufferedBytes) {
+      // The receiver lags: stop reading from this sender until it caught up (or give up on this tunnel).
+      const timer = setTimeout(() => { if (conn.stalled?.timer === timer) { closeTunnel(tid, undefined, 'slow'); unstall(conn); } }, limits.stallMs);
+      timer.unref?.();
+      conn.stalled = { on: other, tid, timer };
+      other.waiters.add(conn);
+      flow(conn);
+    }
+  }
+
+  /** The slow lane: the frame waits here for its turn, behind those of its tunnel that came before it. */
+  function hold(conn: Conn, tid: number, frame: Buffer): void {
+    const kept = Buffer.allocUnsafeSlow(frame.length); // a copy: the frame may be a small piece of a large read buffer
+    frame.copy(kept);
+    const frames = conn.held.get(tid);
+    if (frames) frames.push(kept); else conn.held.set(tid, [kept]);
+    conn.heldBytes += kept.length + FRAME_COST;
+    heldBytes += kept.length + FRAME_COST;
+    holding.add(conn);
+    while (oneTurn(conn)) { /* as long as it is its turn */ }
+    fill(conn);
+    if (holding.size && !turning) { turning = setInterval(turns, TURNS_MS); turning.unref?.(); }
+  }
+
+  /** Takes the first waiting frame of a tunnel out; what is left of that tunnel goes to the end of the line. */
+  function unhold(conn: Conn, tid: number): Buffer {
+    const frames = conn.held.get(tid)!;
+    const frame = frames.shift()!;
+    conn.held.delete(tid);
+    if (frames.length) conn.held.set(tid, frames);
+    conn.heldBytes -= frame.length + FRAME_COST;
+    heldBytes -= frame.length + FRAME_COST;
+    holding.delete(conn);
+    if (conn.held.size) holding.add(conn);
+    fill(conn);
+    return frame;
+  }
+
+  /** Stops reading from a device while its part of the memory is full, and goes on as soon as it is not. */
+  function fill(conn: Conn): void {
+    const most = Math.max((limits.slowHeldBytes - heldBytes) * HELD_OF_FREE, limits.slowHeldBytes * HELD_AT_LEAST);
+    if ((conn.heldBytes >= most) === conn.full) return;
+    conn.full = !conn.full;
+    flow(conn);
+  }
+
+  /** Passes one waiting frame of a device on if it may go now: a small one first, else the tunnels one after the other. */
+  function oneTurn(conn: Conn): boolean {
+    if (conn.stalled || !conn.held.size) return false;
+    const member = slowed(conn); // none any more: a new day began, and all that waits goes
+    const heads = [...conn.held].map(([tid, frames]) => ({ tid, size: frames[0].length }));
+    const head = heads.find((each) => member && lane.early(member, each.size)) ?? heads[0];
+    if (member && !lane.ready(member, head.size)) return false;
+    const tunnel = tunnels.get(head.tid)!;
+    const frame = unhold(conn, head.tid);
+    if (member) { lane.spend(member, frame.length); day.add('slow', frame.length); }
+    pass(conn, head.tid, tunnel, frame);
+    if (tunnel.closing && !conn.held.has(head.tid)) closeTunnel(head.tid, tunnel.a === conn ? tunnel.b : tunnel.a);
+    return true;
+  }
+
+  /** One frame of every device whose turn it is, and round again until nobody may send. */
+  function turns(): void {
+    for (let went = true; went;) {
+      went = false;
+      for (const conn of [...holding]) if (oneTurn(conn)) went = true;
+    }
+    looks++;
+    for (const conn of [...holding]) {
+      fill(conn);
+      // Its pings may wait unread. This keeps an app from taking the connection for dead: a PC waits 5 s for a pong, a phone 2 s for
+      // any frame (and an iPhone does not see a pong it did not ask for, so the beat goes with it).
+      if (looks % SIGN_EVERY === 0) { try { conn.ws.pong(); } catch { /* closing */ } send(conn, { t: BEAT }); }
+    }
+    if (!holding.size) { clearInterval(turning); turning = undefined; }
   }
 
   function drop(conn: Conn): void {
@@ -614,7 +723,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
     const conn: Conn = {
-      ws, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, waiters: new Set(), alive: true,
+      ws, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, held: new Map(), heldBytes: 0, full: false, waiters: new Set(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
       bytes: new Bucket(limits.bytesPerSecond, limits.bytesPerSecond * 8, now),
     };
@@ -635,8 +744,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     numbers?.sweep();
     asks.sweep();
     for (const conn of conns) {
-      if (!conn.alive) { conn.ws.terminate(); drop(conn); continue; }
-      conn.alive = false;
+      if (!conn.alive && !unread(conn)) { conn.ws.terminate(); drop(conn); continue; }
+      conn.alive = unread(conn); // what it answers while it is not read cannot be seen: it is judged from the next round on
       try { conn.ws.ping(); } catch { /* closing */ }
       if (conn.fp) send(conn, { t: BEAT });
     }
@@ -644,11 +753,13 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   keepalive.unref?.();
 
   function stats() {
-    return { connections: conns.size, devices: byFp.size, tunnels: tunnels.size, pairs: pairs.size, tunnelBytesToday: day.get('*'), tunnelsOn, turnToday: logins.get('*'), turnOn: Boolean(options.turn), numbersOn: Boolean(numbers) };
+    const slow = [...tunnels.values()].filter((tunnel) => tunnel.left === undefined && (slowed(tunnel.a) || slowed(tunnel.b))).length;
+    return { connections: conns.size, devices: byFp.size, tunnels: tunnels.size, pairs: pairs.size, tunnelBytesToday: day.get('*'), slowTunnels: slow, slowBytesToday: day.get('slow'), slowHeldBytes: heldBytes, budgetsReachedToday: day.get('reached'), tunnelsOn, turnToday: logins.get('*'), turnOn: Boolean(options.turn), numbersOn: Boolean(numbers) };
   }
 
   const close = () => new Promise<void>((done) => {
     clearInterval(keepalive);
+    clearInterval(turning);
     for (const conn of [...conns]) { conn.ws.terminate(); drop(conn); }
     wss.close();
     if (!server) { done(); return; }

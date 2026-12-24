@@ -39,6 +39,7 @@ export class HeldSocket implements SocketLike {
   send(data: Uint8Array | string): void { this.inner.send(data); }
   close(code?: number, reason?: string): void { this.inner.close(code, reason); }
   onClose(listener: (code?: number) => void): void { this.inner.onClose(listener); }
+  movedAt(): number | undefined { return this.inner.movedAt?.(); }
   onMessage(listener: (data: Uint8Array, isText: boolean) => void): void {
     this.listeners.push(listener);
     const queued = this.queue;

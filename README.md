@@ -5,7 +5,7 @@
 <!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
 ![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone setup](https://openautark.com/download/iphone/)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone companion](https://apps.apple.com/app/id6842164989)
 
 - **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
 - **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
@@ -42,7 +42,7 @@ These links point to the latest downloads and setup instructions.
 | Mac (Apple silicon and Intel) | Universal DMG | [Download for Mac](https://openautark.com/get/mac) |
 | Linux (x64) | `autark-linux-x64.AppImage` | [Download for Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) |
 | Android phone | `autark-android-lite.apk` | [Download for Android](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) |
-| iPhone | Web app | [Add to Home Screen](https://openautark.com/download/iphone/) |
+| iPhone (iOS 17 or newer) | App Store | [Get it on the App Store](https://apps.apple.com/app/id6842164989) |
 
 - [Checksums (SHA-256)](https://openautark.com/get/checksums) for the files of the release the website offers. Just after a new
   release that can still be the one before.
@@ -87,9 +87,10 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   If Autark says it needs an unlocked keyring: unlock it (usually by signing in to your desktop with your password),
   then choose **Try again**. If the system has no keyring, install GNOME Keyring or KWallet, sign out and in again, and
   start Autark.
-- **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
+- **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your My ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** follow the [iPhone setup](https://openautark.com/download/iphone/) to install the app through TestFlight and connect it to your desktop app.
+- **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989) and connect it with your My ID
+  (Autark on the PC: Settings → Devices). The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
 
 ## Updates
 

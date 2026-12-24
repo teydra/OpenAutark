@@ -1,7 +1,7 @@
 // Owns: one page per platform at /download/<id>/ (Windows, macOS, Linux, Android, iPhone): a big button,
 // the facts of the file, the install steps and the way back to the other platforms.
 // Never: install wording (data/install.mjs) or file names and versions (config.mjs, release facts).
-import { site, release, platforms } from './config.mjs';
+import { site, release, platforms, stores } from './config.mjs';
 import { page, pageHero, esc, platformRows, countNotice } from './layout.mjs';
 import { icon } from './icons.mjs';
 import { installSteps } from './data/install.mjs';
@@ -23,7 +23,7 @@ const facts = {
   mac: {
     title: `Download ${site.name} for macOS`,
     h1: `${site.name} for <em>macOS.</em>`,
-    lead: 'One universal app for Apple silicon and Intel. Free, no account. macOS wants a few extra clicks the first time, because the app has no Apple Developer ID yet.',
+    lead: 'One universal app for Apple silicon and Intel, notarized by Apple. Free, no account.',
     needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
     after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, they still connect through the meeting server, only slower.',
@@ -50,16 +50,20 @@ const facts = {
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `The ${site.name} iPhone app comes through TestFlight, not the App Store yet. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, with notifications and the microphone.`,
-    needs: ['An iPhone with iOS 17 or newer and TestFlight.', `${site.name} running on at least one of your computers. The phone finds the company’s devices by its code through the meeting server, in any network.`],
-    update: 'Updates come through TestFlight.',
-    note: `Agents cannot use other iPhone apps for you: iOS offers no way for any third-party app to do that. Chats, tasks, notifications and the microphone work. The app is new: tell us what breaks on your iPhone.`,
+    lead: `Your company in your pocket, free in the App Store. The app joins your company with your My ID, in any network, end to end encrypted, with notifications and the microphone. Agents and data stay on your own computers.`,
+    needs: ['An iPhone with iOS 17 or newer.', `${site.name} running on at least one of your computers. The iPhone finds them with your My ID through the meeting server, in any network.`],
+    update: 'Updates come through the App Store.',
+    note: `The app is new: tell us what breaks on your iPhone.`,
   },
 };
 
 // Android: the main button serves Lite; the full version is linked separately for developers.
 // Describe the Chrome and Android prompts before visitors download the APK.
 const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Autark for Android: chat with your team, tasks, voice and calls, connected to your PC. Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb: <a href="${site.url}/get/android-full" data-dl="android-full">/get/android-full</a>.</p>`;
+
+// Windows: the direct download stays the main way; the Store is a quiet line below it. A Store install is the same installer
+// and updates itself the same way (.github/release-ci/README.md, "Microsoft Store").
+const windowsStore = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:none;margin:10px 0 0"><span style="display:block;max-width:38em">Prefer the Microsoft Store? <a href="${stores.microsoft}" rel="noopener">Get ${site.name} from the Microsoft Store</a>. The version there can be a few releases behind this download. ${site.name} finds newer versions itself either way, and one click installs them.</span></p>`;
 
 // Linux: two files, the .deb first. The click steps for both stand right under the buttons (a downloaded AppImage needs one
 // permission switch before a double-click starts it). They are the page's only install steps (#steps).
@@ -69,10 +73,10 @@ const linuxButtons = (rel) => `<a class="btn btn--ink btn--lg plat-hero__btn" hr
 
 function bigButton(p, rel) {
   if (p.id === 'linux') return linuxButtons(rel);
-  if (!p.file) return `<a class="btn btn--ink btn--lg" href="#steps">${icon('arrowDown')}<span>How to join</span></a>`;
+  if (!p.file) return `<a class="btn btn--ink btn--lg" href="${stores.apple}" rel="noopener">${icon(p.icon)}<span>Get it on the App Store</span></a><a class="btn btn--ghost btn--lg" href="#steps">How to connect</a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
-  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
+  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : p.id === 'windows' ? windowsStore() : ''}`;
 }
 
 // Two files on Linux: size, name and hash of each.
@@ -109,7 +113,7 @@ function platformPage(p, rel) {
   const v = p.id === 'linux' ? rel.linuxDeb : rel[p.id]; // Linux: the facts of the first button
   const description = p.file
     ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb && p.id !== 'linux' ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
-    : `${site.name} on iPhone: the app comes through TestFlight and joins your company with your My ID or the Company ID. What works, how to join, and what iOS does not allow.`;
+    : `${site.name} on iPhone: free in the App Store, iOS 17 or newer. The app joins your company with your My ID. What works, how to connect, and what iOS does not allow.`;
   const ld = [{
     '@type': 'HowTo', name: p.file ? `How to install ${site.name} on ${p.os}` : `How to use ${site.name} on an iPhone`, totalTime: 'PT5M',
     step: stepTexts(steps.split('</ol>')[0]).map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),
@@ -150,7 +154,7 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
         <p><code>${p.id === 'windows' ? esc(f.check).replaceAll('\\', '\\<wbr>').replaceAll('&quot;', '"') : esc(f.check)}</code> <button class="btn btn--sm btn--ghost" type="button" data-copy="${esc(f.check)}" style="margin-left:8px;vertical-align:middle">Copy</button></p>` : ''}
         <h2 id="updates">Updates</h2>
         <p>${f.update}</p>
-        <p class="small muted">This link always serves the newest public release. <a href="${site.url}/download/" rel="noopener">All downloads</a> · <a href="${root}changelog/">Changelog</a>${p.file && countNotice(root) ? ` · ${countNotice(root)}` : ''}</p>
+        <p class="small muted">${p.file ? 'This link always serves the newest public release. ' : ''}<a href="${site.url}/download/" rel="noopener">All downloads</a> · <a href="${root}changelog/">Changelog</a>${p.file && countNotice(root) ? ` · ${countNotice(root)}` : ''}</p>
       </div>
     </div>
   </div>

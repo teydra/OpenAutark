@@ -116,6 +116,7 @@ import { createApps } from '../apps/index.ts'; // connectors: MCP servers and ma
 import { DeviceIdentity } from '../devices/identity.ts';
 import { DeviceMesh } from '../devices/mesh.ts';
 import { deviceLoad } from '../devices/load.ts';
+import { LinkTraffic } from '../devices/link-traffic.ts';
 import { readWakePrivateKey } from '../devices/wake.ts';
 import { MediaService } from '../media/service.ts';
 import { withMediaHook } from '../media/hook.ts';
@@ -374,7 +375,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // identity-sync P4: each device row names its user as the legend does (Settings › Devices)
   const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
   const userRole = (n: number): 'ceo' | 'member' | undefined => { try { return s.numbers?.user(n)?.role; } catch { return undefined; } };
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName, userRole });
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), traffic: new LinkTraffic(log), userName, userRole });
   s.devices = mesh;
   // "Agents may work on this device" is one switch for all companies of this PC – settled before an agent is made or runs.
   shareAgentsOff({ db, clock, numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });

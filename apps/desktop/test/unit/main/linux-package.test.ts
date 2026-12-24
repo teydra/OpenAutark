@@ -188,7 +188,7 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   await followPackage({ ...deps, executable: APPIMAGE }, APPIMAGE);
   assert.equal(calls.length, 0, 'no package: nothing to follow');
   await followPackage(deps, APPIMAGE);
-  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background$/m);
+  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background --sign-in$/m);
   assert.match(readFileSync(path.join(configHome, 'systemd', 'user', 'autark-launcher.service'), 'utf8'), /^ExecStart=\/bin\/sh -c .* sh "\/opt\/Autark\/autark" --background --launcher$/m);
   assert.ok(calls.includes('systemctl --user daemon-reload'));
   calls.length = 0;
