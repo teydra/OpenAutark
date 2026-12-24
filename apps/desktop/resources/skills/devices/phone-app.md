@@ -13,8 +13,10 @@ list carries it), its notifications come from whichever PC decides one, and it o
 Settings live in `settings.json` (knowledge.open autark/settings); the app applies a change within a second.
 
 ## Android: the Autark app (the normal way)
-- The person installs the APK (the website's download, or the newest release in github.com/teydra/OpenAutark); the app
-  offers its own updates.
+- The Google Play edition updates through Google Play. When it says a step is unavailable, I say what this edition can
+  do instead. I never send the person to another download or a page offering one from inside the Play app.
+- If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
+  has that button. I suggest it only when I know the person has that edition.
 - Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
   **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter a
   code** and types their My ID (the phone becomes one of their devices) or the Company ID, or scans the QR code with the
@@ -45,7 +47,7 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
 The iPhone app is in the App Store (https://apps.apple.com/app/id6842164989), and iOS gives no third-party app a way to operate the phone – phone use exists only on
 Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
 same code as Android, through the meeting server, in any network:
-1. On the iPhone, the person installs the app from the App Store (openautark.com/download/iphone/ has the steps) and opens it.
+1. On the iPhone, the person installs the app from the App Store and opens it.
 2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
    of the company shows it; scanning its QR code with the Camera shows the code to copy).
 3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company (in Trust AI mode I
