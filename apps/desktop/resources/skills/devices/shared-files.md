@@ -3,7 +3,7 @@ description: "I open this when I copy photos, videos or other files between the 
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Shared files on Android (website app only)

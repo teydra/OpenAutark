@@ -21,6 +21,7 @@ import android.os.IInterface;
 import android.provider.Settings;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.security.Provider;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -52,7 +53,8 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     /** Packages and classes, each with everything below it. */
     private static final String[] HIDDEN = {
         "org.mozilla", "dalvik", "java.lang.reflect", "java.lang.invoke", "java.lang.Class", "java.lang.ClassLoader", "java.lang.Runtime",
-        "java.lang.ProcessBuilder", "java.io.ObjectInputStream", "java.security.KeyStore", "sun.misc.Unsafe", "jdk.internal", "libcore.io.Libcore",
+        "java.lang.ProcessBuilder", "java.io.ObjectInputStream", "java.security.KeyStore", "java.security.KeyStoreSpi", "java.security.Security", "java.security.Provider",
+        "javax.net.ssl.KeyManagerFactory", "sun.security.jca", "sun.misc.Unsafe", "jdk.internal", "libcore.io.Libcore",
         "libcore.io.Os", "android.system.Os", "android.security", "android.os.Debug", "android.app.ActivityThread", "android.app.AppGlobals",
         "android.app.Instrumentation", "android.app.AppComponentFactory", "android.os.ServiceManager",
         "android.os.ServiceManagerNative", "com.android.internal.os", // not all of com.android: a connection to the internet comes from there
@@ -133,6 +135,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         if (seen instanceof Intent) intent((Intent) seen, 0);
         // What stands behind Android's managers: the same calls once more, past every look at the managers' own.
         if (seen instanceof IInterface) throw no("talk to Android's services past their own classes");
+        if (seen instanceof Provider) throw no("use java.security.Provider"); // each one is a class of another name
         if (seen instanceof android.content.Context && !(seen instanceof CodeContext) && name.equals(((android.content.Context) seen).getPackageName())) seen = context;
         TypeInfo kind = type;
         if (seen != null && (seen != object || type.shouldReplace() || seen instanceof List && !List.class.isAssignableFrom(type.asClass())
