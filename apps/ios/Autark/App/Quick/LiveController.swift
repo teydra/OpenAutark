@@ -178,6 +178,8 @@ final class LiveController {
     #if DEBUG
     /// How many activities say that this phone is in use (QuickOpener.runDemo).
     var running: Int { Activity<AutarkAgentActivityAttributes>.activities.filter { $0.activityState == .active }.count }
+    /// The state of each one the Lock Screen may still show: also one that has ended and was not taken off.
+    var shown: [String] { Activity<AutarkAgentActivityAttributes>.activities.filter { $0.activityState != .dismissed }.map { "\($0.activityState)" } }
     #endif
 
     /// The push-to-start token and activities the PC started by push (once, at launch; only with push).

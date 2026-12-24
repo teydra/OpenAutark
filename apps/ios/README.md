@@ -253,7 +253,8 @@ Alles hier läuft in der App selbst, ohne Kabel und ohne Runner.
   aus, deshalb nennt die Antwort beides. Geht Autark nach hinten, ohne dass iOS das Öffnen bestätigt, steht `unsure` neben `away`.
 - **Rest:** Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.
 - **Prüfen ohne PC:** `-AutarkQuickOpen <id>` (nur Debug) schickt denselben Schritt durch denselben Weg; `E2E/QuickOpenUITests.swift` sieht nach,
-  was dann vorn ist (`.github/workflows/ios-quick-open.yml`).
+  was dann vorn ist, und `Tools/quick-open-sim.sh` ohne XCTest, dass die Live Activity rechtzeitig geht: Im Lauf vom 24.12.2026 meldete die App,
+  die der UI-Test gestartet hatte, auf beiden iOS-Versionen keine Grenze für ihre Zeit im Hintergrund (`.github/workflows/ios-quick-open.yml`).
 
 ## iPhone use: der Autark-Runner (Punkt 17, 21.11.2026)
 

@@ -4,6 +4,8 @@
 // Its Settings lack some pages an iPhone has, and on some versions they never arrive at a page below Apps. A page is skipped only after the
 // test found the reason itself: it walked there by hand and there is no such row, or Apple's own Calendar page does not open there either.
 // Everything else that did not open is red.
+// How long the activity stays behind another app is not checked here: in the run of 24 Dec 2026 the app that the UI test had started read no
+// limit for its background time, on both iOS versions, so nothing ran out. Tools/quick-open-sim.sh checks it without XCTest.
 // Runs in .github/workflows/ios-quick-open.yml; without its folder in the environment every case is skipped (ios-e2e.yml has this target too).
 import XCTest
 
@@ -63,8 +65,8 @@ final class QuickOpenUITests: XCTestCase {
     }
 
     /// "<agent> is using this phone" on the Lock Screen: how many ran when the last answer came, how many run now, the seconds since then,
-    /// the background time iOS had left, and how many an earlier start of the app had left there before the run began. The app writes it twice a
-    /// second; empty when it told nothing within 10 s.
+    /// the background time iOS had left, and how many an earlier start of the app had left there before the run began (their states follow, and
+    /// are not read here). The app writes it twice a second; empty when it told nothing within 10 s.
     @MainActor
     private func activities() -> [Double] {
         let end = Date().addingTimeInterval(10)
@@ -94,11 +96,13 @@ final class QuickOpenUITests: XCTestCase {
         return out.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    /// A picture of the screen for the run's artifact, and the apps that are in front.
+    /// A picture of the screen for the run's artifact (a second round keeps the first one's), and the apps that are in front.
     @MainActor
     private func look(_ name: String) {
         let plain = name.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/" + plain + ".png"))
+        var picture = dir + "/" + plain + ".png"
+        if FileManager.default.fileExists(atPath: picture) { picture = dir + "/" + plain + "-again.png" }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: picture))
         let front = ["com.apple.mobilesafari", "com.apple.Maps", "com.apple.Preferences", "com.apple.MobileSMS", "com.apple.shortcuts", "com.teydralab.autark"]
             .filter { XCUIApplication(bundleIdentifier: $0).state == .runningForeground }
         print("QUICK-OPEN \(name) in front: \(front) alerts: \(springboard.alerts.allElementsBoundByIndex.map(\.label))")
@@ -180,8 +184,8 @@ final class QuickOpenUITests: XCTestCase {
         XCTFail("\(id) shows \(seen.prefix(12))", line: line)
     }
 
-    /// `shows`: words of that app's screen. XCTest can keep calling an app that is in front a background one, so what it shows counts too:
-    /// it was ended before, and runs only because the entry started it.
+    /// `shows`: words of that app's screen. XCTest can keep calling an app that is in front a background one, or one that does not run, so what
+    /// it shows counts too: it was ended before, and runs only because the entry started it.
     @MainActor
     private func check(app id: String, brings bundle: String, shows: String? = nil, line: UInt = #line) {
         let other = XCUIApplication(bundleIdentifier: bundle)
@@ -190,7 +194,7 @@ final class QuickOpenUITests: XCTestCase {
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
         XCTAssertEqual(activities().first, 1, "\(id): the way back is on the Lock Screen", line: line)
         var front = other.wait(for: .runningForeground, timeout: 20)
-        if !front, let shows = shows, other.state != .notRunning { front = words(other).contains { $0.contains(shows) } }
+        if !front, let shows = shows { front = words(XCUIApplication(bundleIdentifier: bundle)).contains { $0.contains(shows) } }
         print("QUICK-OPEN \(id) front=\(front) state=\(other.state.rawValue)")
         look(id)
         XCTAssertTrue(front, "\(bundle) did not come to the front", line: line)
@@ -252,23 +256,7 @@ final class QuickOpenUITests: XCTestCase {
 
     // MARK: apps and web addresses
 
-    /// Here the PC is gone after the open (no `done`): the activity stays while Autark still runs behind Maps, and goes before iOS suspends it.
-    @MainActor
-    func testMapsAndTheActivityGoesBeforeIosSuspendsAutark() {
-        check(app: "app:com.apple.Maps", brings: "com.apple.Maps")
-        var last = activities()
-        let end = Date().addingTimeInterval(45)
-        while last.count == 5, last[1] > 0, Date() < end {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            last = activities()
-        }
-        print("QUICK-OPEN the activity behind Maps: \(last)")
-        look("after-maps")
-        guard last.count == 5 else { XCTFail("the app told \(last)"); return }
-        XCTAssertEqual(last[1], 0, "nothing stays on the Lock Screen")
-        XCTAssertGreaterThan(last[2], 10, "the PC's done, 15 s after the last step, mostly comes first")
-        XCTAssertGreaterThan(last[3], 5, "by the watch itself, before iOS calls the time over")
-    }
+    @MainActor func testMaps() { check(app: "app:com.apple.Maps", brings: "com.apple.Maps") }
 
     @MainActor func testMessages() { check(app: "app:com.apple.MobileSMS", brings: "com.apple.MobileSMS") }
 
@@ -288,6 +276,7 @@ final class QuickOpenUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             let last = activities()
             print("QUICK-OPEN \(id) the activities: \(last)")
+            look(id)
             if keeps { XCTAssertEqual(last.last, 1, "\(id): the activity of the start before was still there, so this case checks something") }
             XCTAssertEqual(last.count == 5 ? last[1] : -1, 1, "\(id): Autark is in front, the run goes on, and it is the only one")
             XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")

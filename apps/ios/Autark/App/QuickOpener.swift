@@ -136,13 +136,13 @@ enum QuickOpener {
 
     #if DEBUG
     private static var demo: PhoneUseResponder?
-    /// How many activities an earlier start of the app had left when the demo's run began.
-    private static var found = 0
+    /// What an earlier start of the app had left on the Lock Screen when the demo's run began: the state of each activity.
+    private static var found = [String]()
 
     /// A check without a PC (launch argument -AutarkQuickOpen <entry id or web address>): the same step a PC sends, through the same responder; its
     /// answer is written to `path` for the UI test that asked, and beside it (.live), until none runs any more: how many activities ran when it
-    /// came, how many run now, the seconds since, the background time iOS has left for the app, and how many were there before the run. No `done`
-    /// follows, as when the PC is gone.
+    /// came, how many run now, the seconds since, the background time iOS had left for the app while one ran, and how many the Lock Screen still
+    /// had from before the run, with their states. No `done` follows, as when the PC is gone.
     /// `keeps`: what an earlier start of the app left on the Lock Screen is still there when this run begins.
     @MainActor
     static func runDemo(_ id: String, reply path: String?, keeps: Bool) {
@@ -164,18 +164,20 @@ enum QuickOpener {
         let args: JSONObject = id.hasPrefix("http") ? ["url": id] : ["shortcut": ["id": id] as JSONObject]
         Task { @MainActor in
             if !keeps { await LiveController.shared.clear() } // an earlier case's activity outlives that start of the app
-            found = LiveController.shared.running
+            found = LiveController.shared.shown
             responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo-" + UUID().uuidString, by: "Demo"))
         }
     }
 
     @MainActor
-    private static func follow(_ path: String, before: Int, since: Date) {
+    private static func follow(_ path: String, before: Int, since: Date, last: Double = 9_999) {
         let now = LiveController.shared.running
-        let left = min(UIApplication.shared.backgroundTimeRemaining, 9_999)
-        try? String(format: "%d %d %.1f %.1f %d", before, now, Date().timeIntervalSince(since), left, found).write(toFile: path, atomically: true, encoding: .utf8)
+        // Once none runs, the background time was given back and the number means something else: the one from just before stands.
+        let left = now > 0 ? min(UIApplication.shared.backgroundTimeRemaining, 9_999) : last
+        let line = String(format: "%d %d %.1f %.1f %d ", before, now, Date().timeIntervalSince(since), left, found.count) + found.joined(separator: ",")
+        try? line.write(toFile: path, atomically: true, encoding: .utf8)
         guard now > 0 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { follow(path, before: before, since: since) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { follow(path, before: before, since: since, last: left) } }
     }
     #endif
 
