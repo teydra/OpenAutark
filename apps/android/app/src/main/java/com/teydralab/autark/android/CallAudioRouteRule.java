@@ -285,7 +285,7 @@ public final class CallAudioRouteRule {
         private final Map<String, int[]> owed = new TreeMap<>();
         /** The level this call set last, as it was told: `owed` may hold another output's, read just as the sound was switched. */
         private final Map<String, Integer> set = new TreeMap<>();
-        /** Outputs of the call that runs or just ended; and those the last look found nothing to give back on. */
+        /** Where every level counts as the call's (`arrived`); and what the last look found nothing to give back on. */
         private final Set<String> mine = new HashSet<>(), right = new HashSet<>();
 
         /** From the text of {@link #toString}; what is not one of its entries is left out. */
@@ -315,9 +315,9 @@ public final class CallAudioRouteRule {
         }
 
         /**
-         * A running call arrived on `key`, at `now`, or is about to set it. From here until `theirs` every level there is the call's, whatever was read in between:
-         * while Android switches the sound it can answer with the next output's level (10.1.7: the earpiece's 3, read as the loudspeaker's,
-         * passed for the person's own move, and the loudspeaker kept the call's 10).
+         * A running call arrived on `key`, at `now`, or is about to set it. From here until `ended` or `theirs` every level there is the
+         * call's, whatever was read in between: while Android switches the sound it can answer with the next output's level (10.1.7: the
+         * earpiece's 3, read as the loudspeaker's, passed for the person's own move, and the loudspeaker kept the call's 10).
          */
         void arrived(String key, int now) {
             int[] one = owed.get(key);
@@ -352,6 +352,9 @@ public final class CallAudioRouteRule {
         }
 
         boolean owes(String key) { return owed.containsKey(key); }
+
+        /** True when `key` was at 0 before the call: Android calls that muted too. */
+        boolean silent(String key) { return owes(key) && owed.get(key)[0] == 0; }
 
         private void drop(String key) { owed.remove(key); set.remove(key); mine.remove(key); right.remove(key); }
 

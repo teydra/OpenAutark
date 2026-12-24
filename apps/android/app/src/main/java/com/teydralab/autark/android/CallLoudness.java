@@ -47,7 +47,7 @@ final class CallLoudness {
     private static final long[] PAY_MS = { 1_500, 4_500 };
     /** Somebody else's call has the sound: asked again after this long, until it is over. */
     private static final long BUSY_MS = 5_000;
-    /** So long after a call every level its outputs have is still the call's: last and PAY are through by then. */
+    /** So long after a call the call volume its outputs have is still the call's: last and PAY are through by then. */
     private static final long OURS_MS = 8_000;
     /** So many looks in a row, SOON_MS apart, at an output that does not take its level; then it stays owed. */
     private static final int LOOKS = 12;
@@ -323,7 +323,7 @@ final class CallLoudness {
         int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
         String key = CallAudioRouteRule.Levels.key(stream, output);
         if (!levels.owes(key)) return false;
-        if (audio.isStreamMute(stream)) return true; // it reads 0 now, whatever it is
+        if (audio.isStreamMute(stream) && !levels.silent(key)) return true; // it reads 0 now, whatever it is
         int now = audio.getStreamVolume(stream);
         if (CallAudioRoute.output(audio, call) != output) return true; // `now` may be the next output's
         int back = levels.back(key, now);

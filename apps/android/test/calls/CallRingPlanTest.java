@@ -271,6 +271,7 @@ public final class CallRingPlanTest {
                 && stops.contains("app = null; MAIN.removeCallbacks(LOOK); levels.ended(AudioManager.STREAM_MUSIC);") && stops.indexOf("levels.ended(") < stops.indexOf("pay(audio, false);"),
                 "the media volume a call sets is the call's until the hang-up, and the person's at once when the voice does not use it (10.1.8)");
         String pays = loudness.substring(loudness.indexOf("private static boolean pay(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
+        check(pays.contains("if (!levels.owes(key)) return false; if (audio.isStreamMute(stream) && !levels.silent(key)) return true; int now ="), "a muted output waits, one that was at 0 before the call is done (10.1.8)");
         check(pays.contains("int now = audio.getStreamVolume(stream); if (CallAudioRoute.output(audio, call) != output) return true; int back = levels.back(key, now);")
                 && medias.contains("was = audio.getStreamVolume(AudioManager.STREAM_MUSIC); if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } long wait ="),
                 "a level read while the sound was switched to another output is neither borrowed nor given back (10.1.8)");

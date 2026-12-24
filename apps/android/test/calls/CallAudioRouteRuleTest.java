@@ -465,6 +465,14 @@ public final class CallAudioRouteRuleTest {
         played.theirs();
         played.seen(music, 3);
         check(played.back(music, 10) == -1, "... and so it is long after the call");
+        played = new CallAudioRouteRule.Levels("");
+        played.arrived(music, 0);
+        played.moved(music, 0, 10);
+        played.ended(3);
+        check(played.silent(music) && !played(music).silent(music) && !played.silent(speaker), "a media volume of 0 before the call reads as muted once it is back");
+        check(played.back(music, 10) == 0, "... it goes back to 0");
+        played.seen(music, 0);
+        check(played.back(music, 0) == -1 && played.back(music, 0) == -1 && !played.owes(music) && played.back(music, 10) == -1, "... and two looks later every level is the person's");
         CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
         late.arrived(music, 6);
         late.moved(music, 6, 11);
