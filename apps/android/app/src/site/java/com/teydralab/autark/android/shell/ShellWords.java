@@ -8,7 +8,20 @@ final class ShellWords {
     static final String AWAY = "Autark is not connected with this company right now. Open Autark, wait until it is, then come back and tap Turn on.";
     static final String OTHER = "Another company is open in Autark right now. Open this one there, then come back and tap Turn on.";
 
+    /** The way without a fingerprint (ShellTwoSteps). */
+    static final String WITHOUT = "Turn on without a fingerprint", HOLD = "Hold to turn on";
+    static final String FIRST = "This phone has no screen lock, so Android cannot ask you for it. Should this company's agents get the rights named above?";
+    static final String SECOND = "Keep a finger on the button for three seconds, or hold down a volume key. Only a hand on this phone can do that, no agent.";
+    static final String EARLY = "Keep holding for three seconds.";
+    static final String NO_HAND = "That was not a touch on the phone itself. Hold down one of its volume keys for three seconds instead.";
+    /** From late Android 16 on a finger reaches apps like an agent's while one is on, and TalkBack keeps the volume keys to itself. */
+    static final String READER = "A screen reader is on, so Android does not show Autark that it is you. Turn it off for a moment, hold down one volume key for three seconds, then turn it on again.";
+    static final String LATE = "That took more than two minutes. Please start again.";
+    static final String AGENT = "An agent is using this phone, so nothing was turned on. Please start again when it is done.";
+
     private ShellWords() { }
+
+    static String holding(int left) { return "Keep holding… " + left; }
 
     /** What went wrong with the person's own tap. */
     static String failed(Throwable broken) {

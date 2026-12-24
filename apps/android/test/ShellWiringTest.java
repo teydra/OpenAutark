@@ -186,7 +186,7 @@ public final class ShellWiringTest {
         String setup = shell("ShellSetup.java"), pairing = shell("ShellPairing.java"), back = shell("ShellReturn.java"), door = shell("ShellDoor.java");
         // Run 51400997008, Android 14: the tap on "Open About phone" opened nothing, and no word of the page had changed
         String lines = setup.replace("\r\n", "\n"), watch = lines.substring(lines.indexOf("private void watch() {"), lines.indexOf("private void under() {"));
-        check(watch.contains("String now = words.toString();\n        if (now.equals(shown)) under = stands; else { shown = now; setContentView(page); }")
+        check(watch.contains("String now = words.toString();\n        if (now.equals(shown)) { under = stands; hold = holds; } else { shown = now; setContentView(page); }")
             && lines.indexOf("setContentView(") == lines.lastIndexOf("setContentView("), "the page is put up anew only when a word or a button of it changed, else a tap in that second is lost");
         check(lines.contains("words.append(line).append('\\n');") && lines.contains("words.append(name).append('\\n');") && lines.split("form\\.addView\\(", -1).length == 3, "and every line and every button counts");
         int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
@@ -252,7 +252,31 @@ public final class ShellWiringTest {
         check(setup.contains("under = text(\"\", 15);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
         String approve = setup.substring(setup.indexOf("private void approve() {"), setup.indexOf("private void approved() {")), refuse = setup.substring(setup.indexOf("private void refused("));
         check(approve.indexOf("refused(null);") > 0 && approve.indexOf("refused(null);") < approve.indexOf("new BiometricPrompt.Builder") && refuse.indexOf("under();") < refuse.indexOf("}") && refuse.indexOf("under();") > 0, "a new tap takes the old line away at once, so Cancel leaves none");
+        // Without a fingerprint: two steps, and the second one is a hand's (14.1.4)
+        check(approve.contains("Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) { lock(); return; }") && approve.indexOf("lock(); return;") < approve.indexOf("new BiometricPrompt.Builder"), "a phone without a usable fingerprint goes the other way at once");
+        String lock = between(setup, "private void lock() {", "private static boolean byHand("), hold = between(setup, "private void held() {", "private void approved() {"), real = between(setup, "private static boolean byHand(", "private boolean touched(");
+        check(lock.contains("Authenticators.DEVICE_CREDENTIAL)") && lock.contains("two.first(") && !lock.contains("approved()") && !lock.contains("ShellState.grant("), "the screen lock alone switches nothing on");
+        check(hold.contains("if (two.done(now)) {") && hold.indexOf("two.done(now)") < hold.indexOf("approved();") && hold.contains("if (!front || !hasWindowFocus()) two.up();") && hold.indexOf("hasWindowFocus()") < hold.indexOf("two.done(now)"), "only a finished hold on the open page does");
+        check(setup.split("approved\\(\\)", -1).length == 4 && setup.split("ShellState\\.grant\\(", -1).length == 2, "the finger and the hold are the only two ways to it");
+        check(real.contains("return from != null && !from.isVirtual() && !from.isExternal();"), "a hand is what the phone's own hardware reports");
+        check(setup.contains("boolean hand = byHand(event) && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);") && setup.contains("boolean hand = byHand(event) && (event.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) != 0;"), "asked for touches and for keys");
+        check(between(setup, "@Override protected void onPause() {", "}").contains("two.end();") && between(setup, "private void opened(", "}").contains("two.end();") && between(setup, "private void watch() {", "TextView stands").contains("if (!current()) two.end();"), "leaving, another company and a lost link end the attempt");
+        String use = source("phoneuse/UseService.java"), step = between(use, "private Object runStep(", "private static boolean forPerson(");
+        check(step.contains("boolean acts = RecordRule.TOUCHING.contains(op) && !(\"key\".equals(op) && forPerson("), "every step that touches counts as an agent's, but for the two keys that are the person's");
+        check(step.contains("if (acts) acting.incrementAndGet();\n        try {") && step.indexOf("if (acts) { acted = SystemClock.elapsedRealtime(); acting.decrementAndGet(); }") > step.indexOf("} finally {")
+                && use.contains("public static long acted() { return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted; }"), "what an agent does on the phone is known from its beginning to its end, also between two touches of one step");
+        check(hold.indexOf("if (two.agent(UseService.acted())) { watch(); return; }") > 0 && hold.indexOf("two.agent(") < hold.indexOf("two.done(now)") && between(setup, "private void watch() {", "TextView stands").contains("two.agent(UseService.acted()) ? ShellWords.AGENT"), "and ends the attempt, also in the last moment of a hold");
+        check(lock.indexOf("if (!two.begin(SystemClock.elapsedRealtime(), UseService.acted())) { refused(ShellWords.AGENT); return; }") > 0 && lock.indexOf("two.begin(") < lock.indexOf("two.ask(") && lock.indexOf("two.begin(") < lock.indexOf("new BiometricPrompt.Builder"), "its own tap does not begin one");
+        check(lock.contains("String asked = device;") && lock.indexOf("if (!asked.equals(device)) return;") > lock.indexOf("onAuthenticationSucceeded(") && lock.indexOf("if (!asked.equals(device)) return;") < lock.lastIndexOf("two.first("), "the lock given for one company does not count for the next one the page opens");
+        check(between(setup, "private void watch() {", "TextView stands").contains("if (ShellWords.READER.equals(refusal) && !reader()) refusal = null;"), "the line about a screen reader goes when it is off");
+        check(setup.contains("addFlags(WindowManager.LayoutParams.FLAG_SECURE)") && setup.contains("view.setFilterTouchesWhenObscured(true);") && setup.contains("setHideOverlayWindows(true)"), "no picture of the page, and no window over it");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
+    }
+
+    private static String between(String all, String from, String to) {
+        int start = all.indexOf(from), end = all.indexOf(to, start + from.length());
+        check(start >= 0 && end > start, "\"" + from + "\" and after it \"" + to + "\"");
+        return all.substring(start, end);
     }
 
     private static String source(String name) throws Exception {

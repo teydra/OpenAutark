@@ -25,6 +25,14 @@ public final class ShellWordsTest {
         hasNot(ShellWords.OTHER, "wait", "nothing to wait for");
         has(ShellWords.OTHER, "Open this one there", "and what to do instead");
 
+        // Without a fingerprint: what to do, how long, and the way that works with a screen reader
+        has(ShellWords.SECOND, "three seconds, or hold down a volume key", "both ways are named from the start");
+        has(ShellWords.NO_HAND, "volume keys for three seconds", "a touch that does not count gets the way that does");
+        has(ShellWords.READER, "Turn it off for a moment, hold down one volume key for three seconds", "a screen reader keeps finger and keys from the page");
+        has(ShellWords.AGENT, "nothing was turned on", "an agent on the phone ends it, and the person knows how it stands");
+        equal("Keep holding… 2", ShellWords.holding(2), "the button counts");
+        equal(ShellWords.EARLY + "\n\n" + owed, ShellWords.off(ShellWords.EARLY, null, ShellGiveBack.WAIT), "why a hold ended stands under the button like every other line");
+
         // "Android lets only you" is a sentence about the version, not about a phone that has no right yet
         has(ShellWords.hand(true), "Android lets only you", "this version refuses every app");
         hasNot(ShellWords.hand(false), "Android lets only you", "a phone whose app just holds no right");
