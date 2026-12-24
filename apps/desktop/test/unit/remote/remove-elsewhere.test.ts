@@ -1,0 +1,173 @@
+// "Also remove it from your other companies" (24.12.2026; runtime/remote/remove-elsewhere.ts): Remove asks which other companies
+// of the person on this PC have the device, and with the box ticked it leaves those too, each by its own rules. One test per
+// case: with the box, without it, refused by one, a company that is closed; a phone and a PC; who is asked nothing; what a ticket is good for.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { folderOf } from '../../../src/shared/model/companies.ts';
+import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
+import { comesBack, stillIn } from '../../../src/ui/settings/connect-text.ts';
+import { askElsewhere, FIRST, listed, loopback, OWNER, owner, Phone, pressRemove, SHOP, twoPcs, WINERY, withBea } from '../company/account-rig.ts';
+import { settle, type Dev } from '../company/rig.ts';
+
+const SHOP_FOLDER = folderOf({ id: 'company-2' });
+const WINERY_FOLDER = folderOf({ id: 'company-3' });
+const NOT_HERE = /Remove this device in the company you want it out of/;
+const NOT_THEIRS = /Only its own person removes a device from their other companies too/;
+/** Bea, signed in at this PC as a CEO of the company. */
+const BEA = { kind: 'person', personId: 'per_bea0000000', deviceId: 'dev_beaphone000001', tokenId: 'tok_1', role: 'ceo', secure: true };
+
+const phones = (...devs: Dev[]) => devs.map((dev) => listed(dev, 'phone'));
+/** What a company of the person would say to the phone while another one vouches for it. */
+const stands = (dev: Dev, phone: Phone) => dev.remote.standing(OWNER, {
+  kind: 'phone', name: phone.name, key: Phone.pub(phone.keys.get(dev.company.keys.pub()!)!), mark: phone.mark,
+}, { vouched: true })?.as;
+
+/** The person's phone in the first company and in the shop on Desk; `winery`: that one runs too and has the phone as well. */
+async function inBoth(label: string, winery = false) {
+  const rig = await twoPcs(label);
+  const phone = new Phone('Pixel');
+  const c1 = winery ? await rig.one.run(rig.c1Dir) : undefined;
+  if (winery) await settle(20);
+  for (const dev of [rig.a1, rig.b1, ...(c1 ? [c1] : [])]) await phone.accepted(dev);
+  return { ...rig, phone, c1: c1!, id: phone.idIn(rig.a1) };
+}
+
+test('Remove names the other companies of the person that have the phone, and the ones that could not be asked', async () => {
+  const { one, a1Dir, b1, c1Dir, phone, id } = await inBoth('else-names');
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], unasked: [WINERY] }, 'the winery is closed');
+
+  const c1 = await one.run(c1Dir);
+  await settle(20);
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], unasked: [] }, 'it runs and does not have the phone');
+  await phone.accepted(c1);
+  assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies.map(({ name }) => name).sort(), [SHOP, WINERY]);
+
+  b1.company.remove(Phone.pub(phone.keys.get(b1.company.keys.pub()!)!));
+  await settle(20);
+  assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies.map(({ name }) => name), [WINERY], 'one it was removed from is not named');
+});
+
+test('with the box the phone leaves both companies, and each keeps that its own person removed it', async () => {
+  const { one, a1, b1, a1Dir, b1Dir, phone, id } = await inBoth('else-box');
+  withBea(a1, b1);
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
+  assert.deepEqual(phones(a1, b1), [[], []]);
+  assert.deepEqual([stands(a1, phone), stands(b1, phone)], ['tap', 'tap'], 'though other people are in both');
+  assert.deepEqual([await phone.list(one, a1Dir), await phone.list(one, b1Dir)], [{}, {}], 'but no company of theirs has it any more, so nothing is offered to it');
+});
+
+test('without the box it leaves this company only; the question says where it still is, and from there one tap brings it back', async () => {
+  const { one, a1, b1, a1Dir, b1Dir, phone, id } = await inBoth('else-plain');
+  withBea(a1, b1);
+  const where = await askElsewhere(one, a1Dir, id);
+  assert.equal(comesBack({ kind: 'phone', self: false }, where, false),
+    'This phone is still in Side Shop. From there it can come back with one tap. Winery could not be asked. If it is there too, it can come back from there with one tap.');
+  assert.deepEqual(await pressRemove(one, a1Dir, id), { ok: true });
+  assert.deepEqual(phones(a1, b1), [[], ['Pixel']]);
+
+  const added = await phone.tap(one, b1Dir, a1.company.keys.pub()!);
+  assert.ok('grant' in added, 'no Accept');
+  assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']]);
+});
+
+test('one company refuses: the phone still leaves the others, and the answer names the one it is still in', async () => {
+  const { one, a1, b1, c1, a1Dir, b1Dir, id } = await inBoth('else-refused', true);
+  loopback.refuses = b1Dir;
+  try {
+    const done = await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER, WINERY_FOLDER] });
+    assert.deepEqual(done, { ok: true, failed: [SHOP] });
+    assert.equal(stillIn('Pixel', done.failed!).title, 'Pixel is still in Side Shop');
+  } finally { delete loopback.refuses; }
+  assert.deepEqual(phones(a1, b1, c1), [[], ['Pixel'], []]);
+});
+
+test('a company that was closed after the question is named as one it is still in', async () => {
+  const { one, a1, b1, a1Dir, c1Dir, id } = await inBoth('else-closed', true);
+  one.quit(c1Dir);
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER, WINERY_FOLDER] }), { ok: true, failed: [WINERY] });
+  assert.deepEqual(phones(a1, b1), [[], []]);
+});
+
+test('a company that may not remove the device here leaves it in the others too', async () => {
+  const { one, a1, b1, a1Dir, id } = await inBoth('else-first');
+  a1.ownRemovals.remove = () => { throw new Error('This device may not remove another one.'); };
+  await assert.rejects(pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), /may not remove another one/);
+  assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']]);
+});
+
+test('a PC has its own key in each company, and is found there by what it says about itself', async () => {
+  const { one, two, a1, b1, a2, a1Dir, a2Dir, b } = await twoPcs('else-pc');
+  await two.offers(a2Dir).addHere(b);
+  await settle(20);
+  assert.deepEqual([listed(a1, 'pc'), listed(b1, 'pc')], [['Desk', 'Laptop'], ['Desk', 'Laptop']]);
+  assert.notEqual(two.dev('company-2').company.selfKey, a2.company.selfKey);
+  const id = a1.repo.list().find((row) => row.publicKey === a2.company.selfKey)!.id;
+  const where = await askElsewhere(one, a1Dir, id);
+  assert.deepEqual(where!.companies.map(({ name }) => name), [SHOP]);
+  assert.match(comesBack({ kind: 'pc', self: false }, where, false), /^This PC is still in Side Shop\./);
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
+  assert.deepEqual([listed(a1, 'pc'), listed(b1, 'pc')], [['Desk'], ['Desk']]);
+});
+
+test('the person has the box at their PC and on their own phone; another person or an agent has none and reaches no other company', async () => {
+  const { one, a1, b1, a1Dir, phone, id } = await inBoth('else-who');
+  withBea(a1, b1);
+  const own = phoneScope({ db: a1.db, numbers: () => a1.numbers }, id)!;
+  assert.deepEqual((await askElsewhere(one, a1Dir, id, own))!.companies.map(({ name }) => name), [SHOP], 'on the phone let in at this PC');
+
+  for (const [who, scope] of [['another person', BEA], ['an agent', { ...owner, agentId: 'ag_1' }], ['a device nobody let in here', { kind: 'device', deviceId: 'dev_listedonly0001' }]] as const) {
+    assert.equal(await askElsewhere(one, a1Dir, id, scope), null, who);
+    await assert.rejects(pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER], scope }), NOT_THEIRS, who);
+    assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']], `${who}: nothing is removed`);
+  }
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { scope: BEA }), { ok: true }, 'Bea removes it from her company');
+  assert.deepEqual(phones(a1, b1), [[], ['Pixel']]);
+  assert.equal(stands(a1, phone), 'accept');
+});
+
+test('a device of another person, this PC itself and a company of another person have no box', async () => {
+  const mia = await twoPcs('else-mia', { as: 'Mia Berg' });
+  const hers = mia.a1.repo.list().find((row) => row.publicKey === mia.a2.company.selfKey)!.id;
+  assert.equal(await askElsewhere(mia.one, mia.a1Dir, hers), null);
+  await assert.rejects(pressRemove(mia.one, mia.a1Dir, hers, { companies: [SHOP_FOLDER] }), NOT_HERE);
+  assert.deepEqual(listed(mia.a1, 'pc'), ['Desk', 'Laptop'], 'it is not removed here either');
+
+  const self = mia.a1.identity.deviceId;
+  assert.equal(await askElsewhere(mia.one, mia.a1Dir, self), null);
+  await assert.rejects(pressRemove(mia.one, mia.a1Dir, self, { companies: [SHOP_FOLDER] }));
+  assert.deepEqual([listed(mia.a1, 'pc'), listed(mia.b1, 'pc')], [['Desk', 'Laptop'], ['Desk']]);
+
+  const other = await twoPcs('else-shop', { shopOf: 'Bea' });
+  const phone = new Phone('Pixel');
+  for (const dev of [other.a1, other.b1]) await phone.accepted(dev);
+  assert.deepEqual((await askElsewhere(other.one, other.a1Dir, phone.idIn(other.a1)))!.companies, []);
+});
+
+test('a company removes a device for another one only on a ticket that one handed out for it, once', async () => {
+  const { one, a1, b1, a1Dir, b1Dir, id } = await inBoth('else-ticket');
+  const [first, shop] = [one.elsewhere(a1Dir), one.elsewhere(b1Dir)];
+  await assert.rejects(shop.removeHere('0'.repeat(64), FIRST), NOT_HERE, 'a ticket nobody handed out');
+  await assert.rejects(shop.removeHere('0'.repeat(64), 'company-9'), NOT_HERE, 'a company that is not here');
+  assert.deepEqual(phones(b1), [['Pixel']]);
+
+  const removeHere = shop.removeHere.bind(shop);
+  let used = '';
+  shop.removeHere = async (ticket, issuer) => {
+    used = ticket;
+    assert.throws(() => first.take(ticket, WINERY_FOLDER), NOT_HERE, 'it is for the shop');
+    await removeHere(ticket, issuer);
+    assert.throws(() => first.take(ticket, SHOP_FOLDER), NOT_HERE, 'it is used up');
+  };
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
+  assert.ok(used);
+  assert.deepEqual(phones(a1, b1), [[], []]);
+  await assert.rejects(removeHere(used, FIRST), NOT_HERE);
+});
+
+test('folders that are not companies of the person here are refused before anything is removed', async () => {
+  const { one, a1, b1, a1Dir, id } = await inBoth('else-folder');
+  for (const companies of [['company-9'], [SHOP_FOLDER, 'company-9'], [FIRST]]) {
+    await assert.rejects(pressRemove(one, a1Dir, id, { companies }), NOT_HERE, companies.join());
+  }
+  assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']]);
+});

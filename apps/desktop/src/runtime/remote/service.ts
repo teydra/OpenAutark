@@ -239,7 +239,9 @@ export class RemoteService {
    */
   standing(person: string, device: Asking, speaks: Speaks = {}): Standing | undefined {
     return this.findable() ? standingOf(this.deps, person, device, speaks) : undefined;
-  }  /**
+  }
+
+  /**
    * A phone that deleted its only company asks again (About.back): the user it is in as with no Accept – this device's own
    * person, when the phone's goodbye is signed over to the new key and it stands so (standing) –, else undefined. Nobody but the
    * phone speaks for it here, so this asks for the strict answer: each entry that may be this phone is in or went by itself. A

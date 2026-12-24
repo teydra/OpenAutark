@@ -16,7 +16,9 @@ import type { Candidate, HelloAnswer } from '../../../src/runtime/devices/discov
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { createCompany } from '../../../src/runtime/company/compose.ts';
 import { Company } from '../../../src/runtime/company/index.ts';
+import { OwnRemovals } from '../../../src/runtime/company/own-removals.ts';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
+import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { RemoteService, type RemoteDeps } from '../../../src/runtime/remote/service.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
@@ -42,6 +44,8 @@ export interface Dev {
   mesh: DeviceMesh;
   numbers: Numbers;
   company: Company;
+  /** Which devices their own person removed (company/own-removals.ts): its `remove` is that person's own press. */
+  ownRemovals: OwnRemovals;
   remote: RemoteService;
   repo: DevicesRepo;
   findable: boolean;
@@ -97,6 +101,8 @@ export class World {
     });
     if (!on) dev.mesh.setCompany({ rows: () => dev.company.state.rows(), admit: (rows, key, id) => admitByRow({ db, numbers: dev.numbers, log: silentLog }, rows, key, id, 'pc') });
     if (on) await settle(); else await dev.company.start(); // createCompany starts it
+    dev.ownRemovals = new OwnRemovals({ db, clock, log: silentLog, bus, numbers: () => dev.numbers, company: dev.company, mesh: dev.mesh, person: (ref) => new PeopleRepo(db).get(ref) });
+    dev.ownRemovals.start();
     dev.remote = new RemoteService({
       db, identity, clock, bus, log: silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
       companyName: () => `${name} Co`,
@@ -115,6 +121,7 @@ export class World {
         return { deviceId: id };
       },
       ...on?.remote(dev),
+      ownRemoval: (row) => dev.ownRemovals.by(row),
       findable: () => dev.findable && !dev.off,
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),

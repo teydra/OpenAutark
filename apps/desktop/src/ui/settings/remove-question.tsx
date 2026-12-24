@@ -15,17 +15,16 @@ import { inNativeApp } from '../pwa/native.ts';
 import { ALSO_REMOVE, comesBack, removeBody, stillIn } from './connect-text.ts';
 import type { Ask } from './controls.tsx';
 
-interface Asked {
-  device: Device;
-  /** Where else it is: undefined while that is asked; null: not the person's own device. */
-  where: Signal<DeviceElsewhere | null | undefined>;
-  also: Signal<boolean>;
-}
+/** Where else it is: undefined while that is asked, 'unknown' when it failed; null: not the person's own device. */
+type Where = DeviceElsewhere | 'unknown' | null | undefined;
+interface Asked { device: Device; where: Signal<Where>; also: Signal<boolean> }
+
+const companiesOf = (where: Where) => (where && where !== 'unknown' ? where.companies : []);
 
 const Body = ({ device, where, also }: Asked) => <>{removeBody(device, deviceList.items.value, inNativeApp())} {comesBack(device, where.value, also.value)}</>;
 
 function AlsoRemove({ where, also }: Asked) {
-  const companies = where.value?.companies ?? [];
+  const companies = companiesOf(where.value);
   if (!companies.length) return null;
   return (
     <label class="check-row remove-also">
@@ -36,15 +35,15 @@ function AlsoRemove({ where, also }: Asked) {
 }
 
 export function removeQuestion(device: Device): Ask {
-  const asked: Asked = { device, where: signal<DeviceElsewhere | null | undefined>(null), also: signal(false) };
+  const asked: Asked = { device, where: signal<Where>(null), also: signal(false) };
   if (!device.self && can('devices.elsewhere')) {
     asked.where.value = undefined;
-    void rpc.call('devices.elsewhere', { id: device.id }).then((where) => { asked.where.value = where; }, () => { asked.where.value = null; });
+    void rpc.call('devices.elsewhere', { id: device.id }).then((where) => { asked.where.value = where; }, () => { asked.where.value = 'unknown'; });
   }
   return {
     title: `Remove ${device.name}?`, body: <Body {...asked} />, more: <AlsoRemove {...asked} />, yes: 'Remove',
     run: async () => {
-      const companies = asked.also.value ? asked.where.value?.companies.map(({ folder }) => folder) ?? [] : [];
+      const companies = asked.also.value ? companiesOf(asked.where.value).map(({ folder }) => folder) : [];
       const { failed } = await rpc.call('devices.revoke', { id: device.id, ...(companies.length ? { companies } : {}) });
       deviceList.reload(); // a colleague's phone hears no device events
       if (failed?.length) pushToast({ ...stillIn(device.name, failed), tone: 'error' }, 0); // its row is gone from the list

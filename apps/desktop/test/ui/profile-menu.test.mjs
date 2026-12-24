@@ -78,6 +78,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
           fixture.companies = [...fixture.companies, { id: 'c-added', label: row.name, folder: 'company-9', current: false, role: 'owner', linkedPcs: [], logo: row.icon, profile: { id: 'p-me', name: 'Test Person' } }];
           return { ok: true, id: 'c-added' };
         }
+        if (method === 'devices.elsewhere') return fixture.elsewhere ?? { companies: [], unasked: [] };
         if (method === 'devices.revoke') fixture.devices = fixture.devices.filter((one) => one.id !== params.id);
         return { ok: true };
       };
@@ -319,7 +320,9 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'this device too');
     await button('Remove Laptop').click();
     const question = account.getByRole('alert');
-    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back only after Accept/);
+    await account.getByText('It comes back with one tap from another company of yours that still has it.').waitFor({ timeout: 5000 });
+    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back with one tap/);
+    assert.equal(await account.getByRole('checkbox').count(), 0, 'no other company here has it');
     await account.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.deepEqual(await calls('devices.revoke'), [], 'Cancel removes nothing');
     // Escape is Cancel here: only the question goes, and the focus is back on its button. The next one leaves the account.
@@ -350,6 +353,33 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await account.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'devices.revoke'), undefined, { timeout: 5000 });
     assert.deepEqual(await calls('devices.revoke'), [{ method: 'devices.revoke', params: { id: 'pc-2' } }]);
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: Remove names the other companies that have the device, and only the ticked box takes it out of them too', async () => {
+    const { page, errors, account, button, gear, calls, open, shoot } = await start(false, pcFixture, { devices: pcDevices() });
+    await page.evaluate(() => { window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }, { folder: 'company-3', name: 'Fieldnotes' }], unasked: [] }; });
+    await open();
+    await gear.click();
+    const box = account.getByRole('checkbox', { name: /^Also remove it from your other companies/ });
+    const yes = account.getByRole('button', { name: 'Remove', exact: true });
+    const revoked = (count) => page.waitForFunction((want) => window.rpcCalls.filter(({ method }) => method === 'devices.revoke').length === want, count, { timeout: 5000 });
+    await button('Remove Laptop').click();
+    await account.getByText('This PC is still in Northlight Studio and Fieldnotes. From there it can come back with one tap.').waitFor({ timeout: 5000 });
+    assert.equal(await box.isChecked(), false, 'not ticked');
+    assert.match(await account.locator('.remove-also').innerText(), /Northlight Studio, Fieldnotes$/);
+    assert.deepEqual(await inside(page), [], 'nothing runs out of the menu');
+    await shoot('pc-remove-also');
+    await yes.click();
+    await revoked(1);
+    await button('Remove Laptop').waitFor({ state: 'detached', timeout: 5000 });
+    await button('Remove Test Phone').click();
+    await account.getByText('This phone is still in Northlight Studio and Fieldnotes.').waitFor({ timeout: 5000 });
+    await box.check();
+    await account.getByText('This phone is still in').waitFor({ state: 'detached', timeout: 5000 });
+    await yes.click();
+    await revoked(2);
+    assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'pc-2' }, { id: 'ph-1', companies: ['company-2', 'company-3'] }]);
     assert.deepEqual(errors, [], 'no page errors');
   });
 
@@ -435,7 +465,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await failed.page.getByRole('menuitem', { name: /^New company/ }).waitFor({ timeout: 5000 });
   });
 
-  const OWNER = ['devices.list', 'devices.revoke', 'files.upload', 'files.uploadChunk', 'profiles.save', 'remote.state', 'settings.update', 'usage.list'];
+  const OWNER = ['devices.elsewhere', 'devices.list', 'devices.revoke', 'files.upload', 'files.uploadChunk', 'profiles.save', 'remote.state', 'settings.update', 'usage.list'];
   const phoneFixture = ({ devices, methods, plans, name = 'Test Person', list = 3, offers, older }) => {
     const { portrait, logo, app, fixture } = window;
     app.session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: methods };

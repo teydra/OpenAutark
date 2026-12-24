@@ -1,6 +1,6 @@
 // "Add to this device" (CEO 23.12.2026; runtime/remote/company-offers.ts): a company made on one device of the person is only an
-// offer on their others; one tap brings the device in, as one entry; one that somebody took out on another device needs an
-// Accept; nobody else's device is offered or given anything. Two made-up PCs and a phone (account-rig.ts).
+// offer on their others; one tap brings the device in, as one entry; one of which nobody can say who took it out needs an
+// Accept while other people are in the company (who took it out: own-removals.test.ts); nobody else's device is offered or given anything. Two made-up PCs and a phone (account-rig.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { ownWord } from '../../../src/runtime/rpc/own-word.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, Pc } from './account-rig.ts';
+import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, withBea, Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
 import { settle, type Dev } from './rig.ts';
 
@@ -107,7 +107,7 @@ test('the PC that has it is off: the offer stays and says so', async () => {
   assert.deepEqual(two.ids(), [null], 'nothing made for it');
 });
 
-test('a PC that deleted the company comes back with one tap; one taken out on another device needs an Accept', async () => {
+test('a PC that deleted the company comes back with one tap; one taken out on another device needs an Accept when other people are in the company', async () => {
   const { world, one, two, b1, a2Dir, b } = await twoPcs('again');
   await two.offers(a2Dir).addHere(b);
   await settle(20);
@@ -121,7 +121,8 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   assert.notEqual(dev.company.selfKey, first, 'a fresh key: the old one never comes back');
   assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop']);
 
-  b1.company.remove(dev.company.selfKey); // somebody takes it out on the first PC
+  withBea(b1);
+  b1.company.remove(dev.company.selfKey); // taken out on the first PC, and nobody says that its person did it
   two.stop(two.dir(idOf(two, b)));
   await settle();
   assert.deepEqual(listed(b1, 'pc'), ['Desk']);
@@ -150,6 +151,7 @@ test('a PC that heard that it was removed keeps its folder and is offered the co
   await two.offers(a2Dir).addHere(b);
   await settle(20);
   const out = two.dev('company-2');
+  withBea(b1);
   b1.company.remove(out.company.selfKey);
   await settle();
   assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY], 'as long as it has not heard it, the company counts as here');
@@ -173,6 +175,7 @@ test('a company that did not run says only at the tap that it took this PC out: 
   const { one, two, b1, a2Dir, b, b1Dir } = await twoPcs('asleep-out');
   await two.offers(a2Dir).addHere(b);
   await settle(20);
+  withBea(b1);
   b1.company.remove(two.dev('company-2').company.selfKey);
   const code = b1.company.ids().myId!;
   two.stop(two.dir('company-2'));
@@ -364,7 +367,7 @@ test('a member who pressed Accept on their own PC gets their companies on the ne
 
 test('a company of another person that shares the profile by mistake is not offered: both must name one person', async () => {
   const { b1 } = await twoPcs('name');
-  const stands = (person: string) => b1.remote.standing(person, { kind: 'pc', name: 'Laptop' });
+  const stands = (person: string) => b1.remote.standing(person, { kind: 'pc', name: 'Laptop' }, { vouched: true });
   assert.deepEqual([stands('Isa'), stands(''), stands(' alex  LANE')], [undefined, undefined, { as: 'tap' }]);
   const { one, two, a2Dir, b, b1Dir } = await twoPcs('name-isa', { shopOf: 'Isa' });
   assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY]);
@@ -416,7 +419,7 @@ test('only the phone itself adds a company to it: a key signed by another, for a
   assert.equal(b1.numbers.deviceByKey(known)?.user, 1);
 });
 
-test('a phone that deleted the company taps it back; one that was taken out asks, by its key, by its mark and by its name', async () => {
+test('a phone that deleted the company taps it back; one that was taken out of a company with other people asks, by its key, by its mark and by its name', async () => {
   const { one, a1, b1, a1Dir, b } = await twoPcs('phone-out');
   const phone = new Phone('Pixel');
   await phone.accepted(a1);
@@ -436,11 +439,12 @@ test('a phone that deleted the company taps it back; one that was taken out asks
   assert.deepEqual(listed(b1, 'phone'), ['Pixel'], 'a late record ends the old entry only');
 
   b1.clock.advance(60_000);
+  withBea(b1);
   b1.company.remove(row().key);
   const code = b1.company.ids().companyId!;
   assert.deepEqual((await phone.list(one, a1Dir))[SHOP].ask, true);
   assert.deepEqual(await phone.tap(one, a1Dir, b), { ask: true, code });
-  const stands = (device: { name: string; key?: string; mark?: string }) => b1.remote.standing(OWNER, { kind: 'phone', ...device })?.as;
+  const stands = (device: { name: string; key?: string; mark?: string }) => b1.remote.standing(OWNER, { kind: 'phone', ...device }, { vouched: true })?.as;
   assert.equal(stands({ name: 'Renamed', mark: phone.mark }), 'accept', 'its mark');
   assert.equal(stands({ name: 'pixel', mark: pub(50) }), 'accept', 'its name with a mark nobody knows');
   assert.equal(stands({ name: 'Renamed' }), 'accept', 'and an app that says nothing about itself');
@@ -554,8 +558,8 @@ test('a forged, reused or stale ticket is refused, and the methods answer local 
   await assert.rejects(followHere(two.app(folder), 't', FIRST, self, (async () => other) as never), refused, 'only a grant of the company it was made for');
 
   const device = { kind: 'pc', name: 'Laptop' };
-  const params: Record<string, object> = { 'profiles.standing': { folder: 'company-2', person: OWNER, device }, 'profiles.takeFollow': { ticket: 't', folder: 'company-2', device: newPc(9) } };
-  for (const method of ['profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater']) {
+  const params: Record<string, object> = { 'profiles.standing': { folder: 'company-2', person: OWNER, device }, 'profiles.takeFollow': { ticket: 't', folder: 'company-2', device: newPc(9) }, 'profiles.holds': { folder: 'company-2', person: OWNER, device: { ...device, key: pub(9) } } };
+  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater']) {
     await assert.rejects(async () => handlers.get(method)!.handler((params[method] ?? { ticket: 't', folder: 'company-2' }) as never, {
       scope: { kind: 'agent', agentId: 'agt_x' }, services: { host: { app: two.app(a2Dir) } }, extras: { remote: a2.remote },
     } as never), /Local runtimes only/, method);

@@ -304,10 +304,10 @@ export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>
 export const ALSO_REMOVE = 'Also remove it from your other companies';
 /**
  * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device –
- * undefined while they are asked, null for a device that is not the person's own. `also`: the box is ticked.
+ * undefined while they are asked, 'unknown' when that failed, null for a device that is not the person's own. `also`: the box is ticked.
  */
-export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | null | undefined, also: boolean): string {
-  if (device.self) return 'To come back, it may have to be let in again on a device of the company.'; // another PC removes this one
+export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | 'unknown' | null | undefined, also: boolean): string {
+  if (device.self || where === 'unknown') return 'To come back, it may have to be let in again on a device of the company.'; // self: another PC removes this one
   if (where === null) return 'To come back, it has to be let in again on a device of the company.';
   if (!where) return 'Checking your other companies…';
   const { companies, unasked } = where;
