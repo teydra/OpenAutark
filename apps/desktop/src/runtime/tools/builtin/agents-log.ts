@@ -7,7 +7,6 @@
 // Owns: this tool and its line format. Never: shows a tool's whole output (the journal keeps it truncated and
 // secret-redacted; the person opens it on the agent's page) or writes anything.
 
-import type { Agent } from '../../../shared/model/org.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import { reasoningHeadline } from '../../../shared/text/step-label.ts';
 import { RUN_STATUS_LABELS, durationText, systemNoteText, tokenLine, triggerLabel } from '../../../shared/text/run-notes.ts';
@@ -16,6 +15,7 @@ import { itemStep } from '../../chat/live.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import type { ToolContext } from '../types.ts';
 import { failure, text } from '../types.ts';
+import { agentByRef, noAgent } from './agent-ref.ts';
 import { clip, defineTool, internal, parseWhen } from './util.ts';
 
 const MAX_TURNS = 15;
@@ -25,14 +25,6 @@ const OUTPUT_MAX = 24_000;
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 const flat = (value: string, max: number): string => clip(value.replace(/\s+/g, ' ').trim(), max);
-
-/** The agent by id or name (case-insensitive); absent: the caller. */
-function findAgent(ctx: ToolContext, ref: string | undefined): Agent | undefined {
-  const wanted = ref?.trim();
-  if (!wanted || wanted.toLowerCase() === 'self' || wanted.toLowerCase() === 'me') return ctx.agent;
-  const all = ctx.services.org.list({ includeArchived: true });
-  return all.find((agent) => agent.id === wanted) ?? all.find((agent) => agent.name.toLowerCase() === wanted.toLowerCase());
-}
 
 function clock(zone: string): { day: (ms: number) => string; time: (ms: number) => string } {
   const day = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -110,8 +102,8 @@ const logTool = defineTool<{ agent?: string; before?: string; turns?: number }>(
   needs: {},
   describe: (args) => internal(`Read the activity log of ${args.agent?.trim() || 'myself'}`),
   async run(args, ctx) {
-    const agent = findAgent(ctx, args.agent);
-    if (!agent) return failure(`No agent "${args.agent}" (agents.list names them).`);
+    const agent = agentByRef(ctx, args.agent?.trim() || undefined);
+    if (!agent) return failure(noAgent(ctx, args.agent));
     const before = args.before === undefined ? undefined : parseWhen(args.before, ctx.services.clock.now());
     if (args.before !== undefined && before === undefined) return failure('`before` is no time I can read (ISO, e.g. 2026-11-13T09:12:00Z).');
     const page = readAgentLog(ctx.services.db, agent.id, { maxRuns: Math.min(MAX_TURNS, Math.max(1, Math.floor(args.turns ?? DEFAULT_TURNS))), maxItems: 300, splits: true, ...(before === undefined ? {} : { before }) });

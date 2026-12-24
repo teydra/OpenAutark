@@ -337,7 +337,7 @@ export function createDevices(input: DevicesInput): Devices {
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
-    admit: async (rows, key, claimedId) => (s.numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
+    admit: async (rows, key, claimedId) => (s.numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log, clock: s.clock }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {
       const record = devicesRepo.get(deviceId);
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
