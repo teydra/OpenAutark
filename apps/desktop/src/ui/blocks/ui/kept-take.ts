@@ -2,12 +2,12 @@
 // that become one Blob, the save that outlives a widget that left, and the look for an unsent take. Split from recorder.ts
 // (the hook) on 24.12.2026.
 // Owns: `recordingLive`, stopRecordings, recordTake, leftMidTake, unsentTake, endUnsaved.
-// Never: opens a microphone or camera, or removes a stored take.
+// Never: opens a microphone or camera, or discards a stored take on its own.
 
 import { signal } from '@preact/signals';
 import { pushToast } from '../../lib/toasts.ts';
-import { loadTake, saveTake } from '../../pwa/idb.ts';
-import type { StoredTake } from '../../pwa/idb.ts';
+import { loadTake, newTake, saveTake } from '../../pwa/idb.ts';
+import type { StoredTake, TakeRef } from '../../pwa/idb.ts';
 
 /** Owner 19.11.2026: the takes recording now – part of the page's "voice live" (boot/voice-live.ts), so a recording goes
  *  on while the app is in the background; the Android app's End (voice.stop) stops them like Stop (the take is kept). */
@@ -39,9 +39,11 @@ export interface RecorderLike {
  * mount offers "Resume unsent recording". An empty take is not stored. The promise settles once
  * the take is stored or there was nothing to store (null), or could not be (why, in words). `onStart` runs once, when the recorder
  * really records (its 'start' event, or its first data where a browser fires none); the take's
- * seconds count from that 'start' event; `at`, its end, is what tells it from the others of its key.
+ * seconds count from that 'start' event. Storage and playback get the very same take.
  */
-export function recordTake(recorder: RecorderLike, options: { key?: string; type: string; now?: () => number; onStart?(): void; onEnd(blob: Blob, mime: string, seconds: number, at: number): void }): Promise<string | null> {
+export function recordTake(recorder: RecorderLike, options: {
+  key?: string; replaces?: TakeRef; type: string; now?: () => number; onStart?(): void; onEnd(take: StoredTake): void;
+}): Promise<string | null> {
   recording(recorder, true);
   const now = options.now ?? Date.now;
   let startedAt = now();
@@ -57,8 +59,9 @@ export function recordTake(recorder: RecorderLike, options: { key?: string; type
       const blob = new Blob(chunks, { type: mime });
       const at = now();
       const seconds = Math.max(0, (at - startedAt) / 1000);
-      void (blob.size && options.key ? saveTake(options.key, { blob, mime, seconds, at }) : Promise.resolve(null)).then(stored);
-      options.onEnd(blob, mime, seconds, at);
+      const take = newTake(blob, mime, seconds, at);
+      void (blob.size && options.key ? saveTake(options.key, take, options.replaces) : Promise.resolve(null)).then(stored);
+      options.onEnd(take);
     };
   });
 }

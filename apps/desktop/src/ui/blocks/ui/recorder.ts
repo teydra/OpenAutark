@@ -28,8 +28,8 @@ import { microphoneConstraints } from '../../../shared/voice/capture.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
-import { dropTake as dropStored, saveTake, whyUnkept } from '../../pwa/idb.ts';
-import type { StoredTake } from '../../pwa/idb.ts';
+import { dropTake as dropStored, newTake, saveTake, whyUnkept } from '../../pwa/idb.ts';
+import type { StoredTake, TakeRef } from '../../pwa/idb.ts';
 import { endUnsaved, leftMidTake, recordTake, unsentTake } from './kept-take.ts';
 import { deviceConstraint, holdTake, releaseTake, rememberedDevice, takeBusy, useDeviceChoice } from './media-devices.ts';
 import type { CaptureMode } from './media-devices.ts';
@@ -44,13 +44,8 @@ export type { RecorderLike } from './kept-take.ts';
 export type RecordMode = 'audio' | 'video' | 'screen';
 export type RecorderState = 'idle' | 'preparing' | 'ready' | 'recording' | 'recorded' | 'error';
 
-export interface Take {
-  blob: Blob;
+export interface Take extends StoredTake {
   url: string;
-  mime: string;
-  seconds: number;
-  /** When it was recorded (epoch ms): which of its key's takes it is in the store (StoredTake.at). */
-  at: number;
 }
 
 // VP8 before VP9: Chromium's software VP9 encoder took 2–7 s (longer on a busy PC) to its first
@@ -145,6 +140,8 @@ interface Live {
   stream: MediaStream | null;
   recorder: TakeRecorder | null;
   take: Take | null;
+  /** Retake leaves the old copy recoverable until a new recording commits. */
+  replaces?: TakeRef;
   timer: ReturnType<typeof setInterval> | null;
   gone: boolean;
   state: RecorderState;
@@ -194,11 +191,13 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     live.current.stream = null;
     setStream(null);
   };
-  /** The take goes, and its stored copy with it. */
-  const dropTake = () => {
-    if (live.current.take) {
-      freeTake(live.current.take);
-      if (key) void dropStored(key, live.current.take.at);
+  /** Only Send and Discard remove the stored copy outright. A retake replaces it in saveTake. */
+  const clearTake = (retaking = false) => {
+    const current = live.current.take;
+    live.current.replaces = retaking && current ? { id: current.id, at: current.at } : undefined;
+    if (current) {
+      freeTake(current);
+      if (key && !retaking) void dropStored(key, current);
     }
     live.current.take = null;
     setTake(null);
@@ -206,8 +205,9 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   };
   /** `stored`: settles once the device stored the take, or could not (then the person is told). */
   const keepTake = (next: Take, stored?: Promise<unknown> | null) => {
+    live.current.replaces = undefined;
     live.current.take = next; setTake(next); setResumable(null); setError(null); moveTo('recorded');
-    if (key) void Promise.resolve(stored).then(() => { if (!live.current.gone && live.current.take === next) setUnkept(whyUnkept(key, next.at)); });
+    if (key) void Promise.resolve(stored).then(() => { if (!live.current.gone && live.current.take === next) setUnkept(whyUnkept(key, next)); });
   };
 
   // Everything is released when the widget goes away (navigation, answered, collapsed). A take
@@ -245,7 +245,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   const discard = (): void => {
     if (live.current.recorder) endUnsaved(live.current.recorder);
     live.current.recorder = null;
-    dropTake();
+    clearTake();
     release();
     setResumable(null);
     setError(null);
@@ -313,18 +313,18 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     let startedAt: number | null = null; // the time and maxSeconds count once the recorder records
     devices.chooser?.pause(); // no device switch mid-take
     const stored = recordTake(recorder, {
-      key, type: mimeType || `${kind}/webm`, // an audio take is always audio/wav (pcm-recorder.ts)
+      key, replaces: live.current.replaces, type: mimeType || `${kind}/webm`, // an audio take is always audio/wav (pcm-recorder.ts)
       onStart: () => {
         startedAt = Date.now();
         if (!live.current.gone) setStarted(true);
       },
-      onEnd: (blob, type, seconds, at) => {
+      onEnd: (recorded) => {
         clearTimer();
         live.current.recorder = null;
         if (live.current.gone) return; // left mid-recording: stored for "Resume unsent recording"
         release();
-        if (!blob.size) { setError('Nothing was recorded.'); moveTo('error'); return; }
-        keepTake({ blob, url: URL.createObjectURL(blob), mime: type, seconds, at }, stored);
+        if (!recorded.blob.size) { setError('Nothing was recorded.'); moveTo('error'); return; }
+        keepTake({ ...recorded, url: URL.createObjectURL(recorded.blob) }, stored);
       },
     });
     live.current.stored = stored;
@@ -346,43 +346,46 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   };
 
-  /** Back to a fresh preview (drops the current take and its stored copy). */
+  /** Back to a fresh preview. Cancelling or failing to open the camera must not erase the last recording. */
   const retake = async (): Promise<void> => {
-    dropTake();
+    clearTake(true);
     await prepare();
   };
 
   /**
-   * Uses a file from the OS recorder / picker as the take. Only off the desktop is it stored: a
-   * phone's camera app may keep it nowhere else, while a file picked on the PC stays on its disk.
-   * `replaces`: the take of another bar this file was retaken for (its `at`); it goes now that the new one is here.
+   * A phone's camera app may keep its file nowhere else. A file picked on the PC stays on disk, but if it
+   * replaces a recording (here or in another bar), store it too. Never discard the original to make room.
    */
-  const takeFile = async (file: File, replaces?: number): Promise<void> => {
-    dropTake();
-    if (key && replaces !== undefined) void dropStored(key, replaces);
+  const takeFile = async (file: File, replaces?: TakeRef): Promise<void> => {
+    if (!file.size) { setError('Nothing was recorded.'); if (!live.current.take) moveTo('error'); return; }
+    const previous = replaces ?? live.current.take ?? live.current.replaces;
+    clearTake(true);
     release();
     const url = URL.createObjectURL(file);
     const seconds = file.type.startsWith('audio/') || file.type.startsWith('video/') ? await mediaDuration(url, file.type.startsWith('audio/') ? 'audio' : 'video') : 0;
-    const mime = file.type || 'application/octet-stream';
-    const at = Date.now();
-    const stored = key && platform !== 'desktop' ? saveTake(key, { blob: file, mime, seconds, at }) : null;
-    keepTake({ blob: file, url, mime, seconds, at }, stored);
+    const next = newTake(file, file.type || 'application/octet-stream', seconds);
+    const stored = key && (platform !== 'desktop' || previous) ? saveTake(key, next, previous) : null;
+    if (live.current.gone) {
+      URL.revokeObjectURL(url);
+      if (key && stored) leftMidTake(key, stored);
+      return;
+    }
+    keepTake({ ...next, url }, stored);
   };
 
   /** "Resume unsent recording": the stored take becomes the take again (playback, Send, Retake). */
   const resume = (): void => {
     if (!resumable) return;
     release();
-    const { blob, mime, seconds, at } = resumable;
-    keepTake({ blob, url: URL.createObjectURL(blob), mime, seconds, at });
+    keepTake({ ...resumable, url: URL.createObjectURL(resumable.blob) });
   };
 
   /** "Discard" next to Resume: the stored take goes. */
-  const forget = (): void => { setResumable(null); if (key && resumable) void dropStored(key, resumable.at); };
+  const forget = (): void => { setResumable(null); if (key && resumable) void dropStored(key, resumable); };
 
   /** After Send or Cancel: back to idle; a take (sent) leaves the store too. */
   const reset = (): void => {
-    dropTake();
+    clearTake();
     release();
     setError(null);
     moveTo('idle');

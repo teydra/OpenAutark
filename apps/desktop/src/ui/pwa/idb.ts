@@ -4,12 +4,13 @@
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
-// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>' one
+// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>:<id>' one
 // that a newer take of the same draft found there).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
 // keeps a take after it was sent, retaken or discarded – or deletes one before (24.12.2026): it is the only copy.
 
+import { newId } from '../../shared/ids.ts';
 import { serialQueue } from '../../shared/serial.ts';
 
 const DB_NAME = 'workforce-pwa';
@@ -97,13 +98,26 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
 
 // ------------------------------------------------------------------ unsent takes (F07)
 
+/** The time orders takes. It identifies one only on older devices' rows that have no id. */
+export interface TakeRef {
+  id?: string;
+  at: number;
+}
+
 /** A record widget's take that was not sent yet ("Resume unsent recording"). */
-export interface StoredTake {
+export interface StoredTake extends TakeRef {
   blob: Blob;
   mime: string;
   seconds: number;
-  /** When it was recorded (epoch ms). */
-  at: number;
+}
+
+/** One id per capture, before either storage or playback sees it. Two windows can stop in the same millisecond. */
+export function newTake(blob: Blob, mime: string, seconds: number, at = Date.now()) {
+  return { blob, mime, seconds, at, id: newId('rec', at) };
+}
+
+export function sameTake(a: TakeRef, b: TakeRef): boolean {
+  return a.id === b.id && (a.id !== undefined || a.at === b.at);
 }
 
 /**
@@ -113,6 +127,7 @@ export interface StoredTake {
 const TAKE_PREFIX = 'take:';
 /** An unsent take a newer one of the same draft found under its key (a look that failed, a second window): offered next. */
 const OLDER_PREFIX = 'take-older:';
+const olderKey = (key: string, take: TakeRef) => `${OLDER_PREFIX}${key}|${take.at}${take.id ? ':' + take.id : ''}`;
 /** A larger take is not copied into the store (it stays in memory only): no multi-GB copies. */
 export const TAKE_MAX_BYTES = 500 * 1024 * 1024;
 
@@ -121,12 +136,12 @@ const serial = serialQueue();
 
 /** Takes this device could not store, each with the reason in words: they wait in memory until sent, dropped or stored. */
 const unkept = new Map<string, Array<{ take: StoredTake; why: string }>>();
-function forgetUnkept(key: string, at: number): void {
-  const left = (unkept.get(key) ?? []).filter((entry) => entry.take.at !== at);
+function forgetUnkept(key: string, take: TakeRef): void {
+  const left = (unkept.get(key) ?? []).filter((entry) => !sameTake(entry.take, take));
   if (left.length) unkept.set(key, left); else unkept.delete(key);
 }
 function wait(key: string, take: StoredTake, why: string): string {
-  forgetUnkept(key, take.at);
+  forgetUnkept(key, take);
   unkept.set(key, [...(unkept.get(key) ?? []), { take, why }]);
   return why;
 }
@@ -137,18 +152,19 @@ function whyNot(error: unknown): string {
     : 'This device could not save this recording, so it stays only until Autark closes.';
 }
 
-/** Why the take of `key` recorded `at` is not stored on this device, for the person; null when it is, or when there is none. */
-export function whyUnkept(key: string, at: number): string | null {
-  return unkept.get(key)?.find((entry) => entry.take.at === at)?.why ?? null;
+/** Why this take is not stored on this device, for the person; null when it is, or when there is none. */
+export function whyUnkept(key: string, take: TakeRef): string | null {
+  return unkept.get(key)?.find((entry) => sameTake(entry.take, take))?.why ?? null;
 }
 
 /**
  * Keeps a take under its widget's draft key. One above TAKE_MAX_BYTES, or one that a full or blocked storage refuses,
  * waits in memory instead: the answer is why, in words (null: stored). Another take under the key was never sent: it steps
- * aside, or stays.
+ * aside, or stays. Retake replaces only the named take, in the same transaction: until it commits the original stays.
  */
-export function saveTake(key: string, take: StoredTake): Promise<string | null> {
+export function saveTake(key: string, take: ReturnType<typeof newTake>, replaces?: TakeRef): Promise<string | null> {
   return serial(async () => {
+    if (!take.blob.size) return null;
     if (take.blob.size > TAKE_MAX_BYTES) {
       return wait(key, take, 'This recording is too large to save on this device, so it stays only until Autark closes.');
     }
@@ -157,11 +173,15 @@ export function saveTake(key: string, take: StoredTake): Promise<string | null> 
         const had = store.get(TAKE_PREFIX + key);
         had.onsuccess = () => {
           const old = had.result as StoredTake | undefined;
-          if (old && old.blob.size > 0 && old.at !== take.at) store.put(old, `${OLDER_PREFIX}${key}|${old.at}`);
+          if (old?.blob.size && !sameTake(old, take) && !(replaces && sameTake(old, replaces))) {
+            store.put(old, olderKey(key, old));
+          }
           store.put(take, TAKE_PREFIX + key);
+          if (replaces) store.delete(olderKey(key, replaces)); // another window may already have moved it
         };
       });
-      forgetUnkept(key, take.at);
+      forgetUnkept(key, take);
+      if (replaces) forgetUnkept(key, replaces);
       return null;
     } catch (error) {
       return wait(key, take, whyNot(error));
@@ -207,17 +227,17 @@ export function loadTake(key: string): Promise<StoredTake | undefined> {
 }
 
 /**
- * The take of the key recorded `at` was sent, retaken or discarded: only then it goes, and it alone. The row under the key
+ * This take was sent or discarded: only then it goes, and it alone. The row under the key
  * may be another window's by now (this one stepped aside), and that one nobody sent yet.
  */
-export function dropTake(key: string, at: number): Promise<void> {
-  forgetUnkept(key, at); // at once: a look right after must not offer it
+export function dropTake(key: string, take: TakeRef): Promise<void> {
+  forgetUnkept(key, take); // at once: a look right after must not offer it
   return serial(async () => {
-    forgetUnkept(key, at); // a save that waited before this one
+    forgetUnkept(key, take); // a save that waited before this one
     await write((store) => {
       const row = store.get(TAKE_PREFIX + key);
-      row.onsuccess = () => { if ((row.result as StoredTake | undefined)?.at === at) store.delete(TAKE_PREFIX + key); };
-      store.delete(`${OLDER_PREFIX}${key}|${at}`);
+      row.onsuccess = () => { if (row.result && sameTake(row.result, take)) store.delete(TAKE_PREFIX + key); };
+      store.delete(olderKey(key, take));
     });
   }).catch(() => undefined);
 }

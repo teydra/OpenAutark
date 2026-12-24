@@ -4,8 +4,8 @@
 // so), and writes run in order so a quick Retake never races the save before it. The real useRecorder
 // never records over a take that still waits. recordTake (recorder.ts) with a fake MediaRecorder: a
 // widget that leaves mid-recording still stores the take (and a mount right after waits for it),
-// a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event. A take goes by when it was
-// recorded, so two windows on one chat never drop each other's; a phone's Retake drops the old one once the new file is there.
+// a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event. A take has its own id, even
+// in the same millisecond. Retake drops the old one only once the new one is stored.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
+import type { StoredTake } from '../../../src/ui/pwa/idb.ts';
 import type { RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
 import { build } from '../../../scripts/esbuild-api.mjs';
 
@@ -34,7 +35,7 @@ function objectStore(track: { pending: number; failed: boolean; done: () => void
       return req;
     },
     put(value: unknown, key: string) { if (full) track.failed = true; else data.set(key, value); },
-    delete(key: string) { data.delete(key); },
+    delete(key: string) { if (!track.failed) data.delete(key); },
     openCursor(range: { lower: string; upper: string }) {
       const req: Request = {};
       const keys = [...data.keys()].filter((key) => key >= range.lower && key <= range.upper).sort();
@@ -93,14 +94,15 @@ const built = await build({
 });
 registerHooks({ load: (url, context, next) => (url === slotUrl.href ? { format: 'module', shortCircuit: true, source: built.outputFiles[0].text } : next(url, context)) });
 
-const { TAKE_MAX_BYTES, dropTake, loadTake, saveTake, whyUnkept } = await import('../../../src/ui/pwa/idb.ts');
+const { TAKE_MAX_BYTES, dropTake, loadTake, newTake, saveTake, whyUnkept } = await import('../../../src/ui/pwa/idb.ts');
 const { dismissToast, toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { useRecordSlot } = await import('../../../src/ui/chat/composer/RecordBar.tsx');
 const { endUnsaved, leftMidTake, recordTake, unsentTake, useRecorder } = await import('../../../src/ui/blocks/ui/recorder.ts');
 
-const take = (text: string, at = Date.now()) => ({ blob: new Blob([text], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 3, at });
+const take = (text: string, at = Date.now()) => newTake(new Blob([text], { type: 'audio/webm' }), 'audio/webm', 3, at);
+const legacy = (text: string, at: number) => ({ blob: new Blob([text]), mime: 'audio/webm', seconds: 3, at });
 /** The person sends or discards the take they are offered. */
-const dropOffered = async (key: string) => { const next = await loadTake(key); if (next) await dropTake(key, next.at); };
+const dropOffered = async (key: string) => { const next = await loadTake(key); if (next) await dropTake(key, next); };
 const rows = (key: string) => [...data.keys()].filter((name) => name === `take:${key}` || name.startsWith(`take-older:${key}|`)).sort();
 
 /** A started MediaRecorder: stop() hands over the last chunk, then 'stop' fires – both later, as in browsers. */
@@ -124,8 +126,8 @@ const asRecorder = (recorder: ReturnType<typeof fakeRecorder>) => recorder as un
 /** recordTake on a fake recorder; `ended` resolves with what onEnd got. */
 function recording(key: string, options: { tail?: string; now?: () => number } = {}) {
   const recorder = fakeRecorder(options.tail);
-  const ended = new Promise<{ blob: Blob; seconds: number }>((resolve) => {
-    recordTake(asRecorder(recorder), { key, type: 'video/webm', now: options.now, onEnd: (blob, _mime, seconds) => resolve({ blob, seconds }) });
+  const ended = new Promise<StoredTake>((resolve) => {
+    recordTake(asRecorder(recorder), { key, type: 'video/webm', now: options.now, onEnd: resolve });
   });
   return { recorder, ended };
 }
@@ -138,15 +140,15 @@ test('a saved take comes back for "Resume unsent recording" until it is dropped'
   assert.equal(stored.mime, 'audio/webm');
   assert.equal(stored.seconds, 3);
   assert.ok(data.has('take:task_1'), 'stored with the take prefix');
-  await dropTake('task_1', stored.at);
+  await dropTake('task_1', stored);
   assert.equal(await loadTake('task_1'), undefined);
   assert.equal(await loadTake('task_unknown'), undefined);
 });
 
 test('a take waits until it is sent or dropped, however old it is (24.12.2026)', async () => {
   const year = 365 * 24 * 60 * 60 * 1000;
-  data.set('take:old', take('the only copy', Date.now() - year));
-  data.set('take:undated', { ...take('no time'), at: undefined });
+  data.set('take:old', legacy('the only copy', Date.now() - year));
+  data.set('take:undated', { ...legacy('no time', 0), at: undefined });
   await saveTake('task_2', take('fresh'));
   assert.equal(await (await loadTake('old'))?.blob.text(), 'the only copy', 'offered a year later');
   assert.ok(data.has('take:undated') && data.has('take:task_2'), 'saving and loading another take deletes none');
@@ -155,12 +157,13 @@ test('a take waits until it is sent or dropped, however old it is (24.12.2026)',
 });
 
 test('a save followed at once by a drop ends dropped (writes run in order)', async () => {
-  const saving = saveTake('task_3', take('first', 1));
-  const dropping = dropTake('task_3', 1);
+  const first = take('first', 1);
+  const saving = saveTake('task_3', first);
+  const dropping = dropTake('task_3', first);
   await Promise.all([saving, dropping]);
   assert.equal(await loadTake('task_3'), undefined);
   await saveTake('task_3', take('again', 2));
-  await dropTake('task_3', 2);
+  await dropOffered('task_3');
   assert.deepEqual([...data.keys()].filter((key) => key.includes('task_3')), []);
 });
 
@@ -172,30 +175,76 @@ test('a take saved over one nobody sent (a look that failed, a second window) le
   const offered: string[] = [];
   for (let next = await loadTake('task_4'); next && offered.length < 9; next = await loadTake('task_4')) {
     offered.push(await next.blob.text());
-    await dropTake('task_4', next.at); // sent …
-    await dropTake('task_4', next.at); // … and the bar closes: only the take that was offered goes
+    await dropTake('task_4', next); // sent …
+    await dropTake('task_4', next); // … and the bar closes: only the take that was offered goes
   }
   assert.deepEqual(offered, ['third', 'first', 'second']);
   assert.equal(await (await loadTake('task_40'))?.blob.text(), 'another draft');
-  await dropTake('task_40', 1);
+  await dropOffered('task_40');
   assert.deepEqual([...data.keys()].filter((key) => key.startsWith('take')), []);
 });
 
 test('two windows on one chat: sending the first take leaves the one the other window recorded after it', async () => {
-  await saveTake('task_w1', take('from window A', 1));
+  const a = take('from window A', 1);
+  await saveTake('task_w1', a);
   await saveTake('task_w1', take('from window B', 2)); // A still holds its own
-  await dropTake('task_w1', 1); // A sends it
+  await dropTake('task_w1', a); // A sends it
   assert.deepEqual(rows('task_w1'), ['take:task_w1'], 'the sent one is not kept as an older one');
   assert.equal(await (await loadTake('task_w1'))?.blob.text(), 'from window B', 'the unsent one is offered');
   await saveTake('task_w1', take('A again', 3));
-  await dropTake('task_w1', 3); // A sends the newer one: B's stepped aside for it
+  await dropOffered('task_w1'); // A sends the newer one: B's stepped aside for it
   assert.equal(await (await loadTake('task_w1'))?.blob.text(), 'from window B');
-  await dropTake('task_w1', 2);
+  await dropOffered('task_w1');
   assert.deepEqual(rows('task_w1'), []);
 });
 
+test('three windows stop at the same instant: sending either displaced take leaves the others alone', async () => {
+  const key = 'task_equal';
+  const a = take('A', 7), b = take('B', 7), c = take('C', 7);
+  assert.equal(new Set([a.id, b.id, c.id]).size, 3);
+  await Promise.all([saveTake(key, a), saveTake(key, b), saveTake(key, c)]);
+  assert.equal(rows(key).length, 3);
+  await dropTake(key, b);
+  await dropTake(key, b); // a late reset from the same window
+  assert.equal((await loadTake(key))?.id, c.id);
+  await dropTake(key, c);
+  assert.equal((await loadTake(key))?.id, a.id);
+  await dropTake(key, a);
+  assert.deepEqual(rows(key), []);
+});
+
+test('legacy time-only rows still resume, but a legacy drop cannot delete a new recording at the same time', async () => {
+  const key = 'task_legacy', old = legacy('before the update', 9);
+  data.set('take:' + key, old);
+  const fresh = take('after it', 9);
+  await saveTake(key, fresh);
+  assert.ok(data.has('take-older:task_legacy|9'));
+  await dropTake(key, old);
+  assert.equal((await loadTake(key))?.id, fresh.id);
+  await dropTake(key, fresh);
+  assert.deepEqual(rows(key), []);
+});
+
+test('Retake in a second window replaces only its displaced original, and only on commit', async () => {
+  const key = 'task_replace';
+  const old = take('original', 5), other = take('other', 5), next = take('retaken', 5);
+  await saveTake(key, old);
+  await saveTake(key, other);
+  const before = rows(key);
+  full = true;
+  try { assert.match(await saveTake(key, next, old) ?? '', /no room/); } finally { full = false; }
+  assert.deepEqual(rows(key), before, 'failed replacement kept both stored takes');
+  assert.equal((await loadTake(key))?.id, next.id, 'the replacement still waits in memory');
+  await saveTake(key, next, old);
+  assert.equal(whyUnkept(key, next), null);
+  await dropTake(key, next);
+  assert.equal((await loadTake(key))?.id, other.id);
+  await dropTake(key, other);
+  assert.deepEqual(rows(key), []);
+});
+
 test('a take another window stores while an older one is looked for stays', async () => {
-  data.set('take-older:task_w2|1', take('older', 1));
+  data.set('take-older:task_w2|1', legacy('older', 1));
   const looking = loadTake('task_w2');
   const get = Map.prototype.get;
   data.get = function (key: string) { // the look read "nothing there" and the other window stores right after
@@ -211,51 +260,54 @@ test('a take another window stores while an older one is looked for stays', asyn
 });
 
 test('several takes the device had no room for all wait in memory, each until it is sent or dropped itself', async () => {
+  const first = take('first', 1), second = take('second', 1), third = take('third', 3);
   full = true;
-  assert.match(await saveTake('task_m', take('first', 1)) ?? '', /no room/);
-  assert.match(await saveTake('task_m', take('second', 2)) ?? '', /no room/);
+  assert.match(await saveTake('task_m', first) ?? '', /no room/);
+  assert.match(await saveTake('task_m', second) ?? '', /no room/);
   full = false;
-  assert.equal(await saveTake('task_m', take('third', 3)), null, 'room again: this one is stored');
-  assert.deepEqual([1, 2, 3].map((at) => whyUnkept('task_m', at) !== null), [true, true, false]);
+  assert.equal(await saveTake('task_m', third), null, 'room again: this one is stored');
+  assert.deepEqual([first, second, third].map((item) => whyUnkept('task_m', item) !== null), [true, true, false]);
   const offered: string[] = [];
   for (let next = await loadTake('task_m'); next && offered.length < 9; next = await loadTake('task_m')) {
     offered.push(await next.blob.text());
-    await dropTake('task_m', next.at);
+    await dropTake('task_m', next);
   }
   assert.deepEqual(offered, ['third', 'second', 'first']);
 });
 
 test('an empty blob is not offered', async () => {
-  await saveTake('task_5', { blob: new Blob([]), mime: 'video/webm', seconds: 0, at: Date.now() });
+  await saveTake('task_5', take(''));
   assert.equal(await loadTake('task_5'), undefined);
 });
 
 test('a take above the size cap is not copied: it waits in memory, says so and leaves the older take alone', async () => {
-  await saveTake('task_6', take('small', 1));
-  assert.equal(whyUnkept('task_6', 1), null);
-  const large = { blob: { size: TAKE_MAX_BYTES + 1 } as Blob, mime: 'video/mp4', seconds: 3600, at: 2 };
-  await saveTake('task_6', large);
-  assert.match(whyUnkept('task_6', 2) ?? '', /too large .* until Autark closes/);
+  const small = take('small', 1);
+  await saveTake('task_6', small);
+  assert.equal(whyUnkept('task_6', small), null);
+  const large = newTake({ size: TAKE_MAX_BYTES + 1 } as Blob, 'video/mp4', 3600, 2);
+  await saveTake('task_6', large, small);
+  assert.match(whyUnkept('task_6', large) ?? '', /too large .* until Autark closes/);
   assert.equal(await (data.get('take:task_6') as ReturnType<typeof take>).blob.text(), 'small', 'what was stored stays');
   assert.equal(await loadTake('task_6'), large, 'the newest take is the one offered');
-  await dropTake('task_6', 2);
-  await dropTake('task_6', 2);
-  assert.equal(whyUnkept('task_6', 2), null);
+  await dropTake('task_6', large);
+  await dropTake('task_6', large);
+  assert.equal(whyUnkept('task_6', large), null);
   assert.equal(await (await loadTake('task_6'))?.blob.text(), 'small', 'sent: the older one, never sent, is offered next');
-  await dropTake('task_6', 1);
+  await dropTake('task_6', small);
   assert.equal(await loadTake('task_6'), undefined, 'nothing is left');
 });
 
 test('a device without room deletes no older take: the new one waits in memory and says so', async () => {
   data.set('take:older', take('older', 0));
+  const waiting = take('no room for me', 1);
   full = true;
-  await saveTake('task_7', take('no room for me', 1));
+  await saveTake('task_7', waiting);
   full = false;
-  assert.match(whyUnkept('task_7', 1) ?? '', /no room .* until Autark closes/);
+  assert.match(whyUnkept('task_7', waiting) ?? '', /no room .* until Autark closes/);
   assert.equal(await (await loadTake('task_7'))?.blob.text(), 'no room for me');
   assert.equal(await (await loadTake('older'))?.blob.text(), 'older');
-  await saveTake('task_7', take('no room for me', 1)); // the same one again, with room now
-  assert.equal(whyUnkept('task_7', 1), null);
+  await saveTake('task_7', waiting); // the same one again, with room now
+  assert.equal(whyUnkept('task_7', waiting), null);
   assert.deepEqual(rows('task_7'), ['take:task_7']);
   await dropOffered('task_7');
   await dropOffered('older');
@@ -284,7 +336,7 @@ test("a take counts from the recorder's 'start' event (or its first data where n
   let starts = 0;
   const recorder = fakeRecorder();
   const ended = new Promise<number>((resolve) => {
-    recordTake(asRecorder(recorder), { key: 'task_r5', type: 'video/webm', now: () => clock, onStart: () => { starts++; }, onEnd: (_blob, _mime, seconds) => resolve(seconds) });
+    recordTake(asRecorder(recorder), { key: 'task_r5', type: 'video/webm', now: () => clock, onStart: () => { starts++; }, onEnd: ({ seconds }) => resolve(seconds) });
   });
   assert.equal(starts, 0, 'Record was clicked, the encoder is still starting: "Starting…"');
   clock += 2_000;
@@ -323,19 +375,20 @@ test('"Discard recording?" mid-take stops the recorder and stores nothing', asyn
   assert.doesNotThrow(() => endUnsaved(asRecorder(recorder)), 'a stopped recorder is left alone');
 });
 
-test('Retake drops the stored take before the new one is recorded', async () => {
+test('Retake keeps the previous take until a non-empty replacement commits', async () => {
   const first = recording('task_r3', { now: () => 1 });
   first.recorder.chunk('take one ');
   first.recorder.stop();
-  await first.ended; // its save is queued
-  void dropTake('task_r3', 1); // Retake: the take and its stored copy go, then a fresh preview
-  assert.equal(await loadTake('task_r3'), undefined, 'nothing to resume between the takes');
-  const second = recording('task_r3');
-  second.recorder.chunk('take two ');
-  second.recorder.stop();
-  await second.ended;
+  const old = await first.ended;
+  const second = fakeRecorder();
+  const saved = recordTake(asRecorder(second), { key: 'task_r3', replaces: old, type: 'video/webm', onEnd: () => undefined });
+  second.chunk('take two ');
+  assert.equal((await loadTake('task_r3'))?.id, old.id, 'the first is recoverable while recording');
+  second.stop();
+  await saved;
   assert.equal(await (await loadTake('task_r3'))!.blob.text(), 'take two tail', 'only the new take is kept');
   await dropOffered('task_r3');
+  assert.equal(await loadTake('task_r3'), undefined);
 });
 
 test('an empty recording is handed back but not stored', async () => {
@@ -355,7 +408,7 @@ test('a widget mounted right after leaving mid-recording waits for that take to 
   const offered = await unsentTake('task_r5'); // the new widget mounts at once
   assert.ok(offered, '"Resume unsent recording" is offered on this mount, not only the next');
   assert.equal(await offered.blob.text(), 'left mid-take tail');
-  await dropTake('task_r5', offered.at);
+  await dropTake('task_r5', offered);
   assert.equal(await unsentTake('task_r5'), undefined, 'nothing is left once dropped');
 });
 
@@ -440,7 +493,7 @@ test('a file picker opened before the unsent take was found asks first', async (
     page.mount('task_h3');
     assert.equal(await page.rec().waits(), true);
     page.leave();
-    await dropTake('task_h3', 0);
+    await dropOffered('task_h3');
     page.mount('task_h3');
     assert.equal(await page.rec().waits(), false);
   });
@@ -484,15 +537,16 @@ test('Discard mid-take leaves a take another window stored for the same chat', a
     page.rec().discard();
     await settle();
     assert.equal(await (await loadTake('task_h4'))?.blob.text(), 'from window B');
-    await dropTake('task_h4', 1);
+    await dropOffered('task_h4');
   });
 });
 
 test('Retake with the phone\'s camera app: the old take goes as the new file comes in, and is not offered after it', async () => {
-  await saveTake('task_h5', take('old video', 1));
+  const old = take('old video', 1);
+  await saveTake('task_h5', old);
   await withCamera(async (page) => {
     page.mount('task_h5'); // the new bar: the camera app's file is its take
-    await page.rec().takeFile(new File(['new video'], 'VID_2.mp4'), 1);
+    await page.rec().takeFile(new File(['new video'], 'VID_2.mp4'), old);
     await settle();
     assert.equal(await page.rec().take?.blob.text(), 'new video');
     assert.deepEqual(rows('task_h5'), ['take:task_h5'], 'the old one does not wait behind it');
@@ -502,8 +556,55 @@ test('Retake with the phone\'s camera app: the old take goes as the new file com
   });
 });
 
+test('a picked Retake cannot lose the previous take during metadata loading or when storage fails', async () => {
+  const key = 'task_replace_file', old = take('original');
+  await saveTake(key, old);
+  await withCamera(async (page) => {
+    page.mount(key);
+    await settle();
+    page.rec().resume();
+    await settle();
+    assert.equal(page.rec().take?.id, old.id);
+    const video = { onloadedmetadata: () => {}, duration: 7, removeAttribute() {}, load() {} };
+    Object.assign(document, { createElement: () => video });
+    const picking = page.rec().takeFile(new File(['replacement'], 'video.mp4', { type: 'video/mp4' }));
+    assert.equal((await loadTake(key))?.id, old.id, 'a quit during metadata still leaves the original on disk');
+    full = true;
+    try {
+      video.onloadedmetadata();
+      await picking;
+      await settle();
+      assert.match(page.rec().unkept ?? '', /no room/);
+    } finally { full = false; }
+    assert.equal((data.get('take:' + key) as StoredTake).id, old.id, 'a restart still finds the original');
+    page.rec().discard();
+    assert.equal((await loadTake(key))?.id, old.id, 'discarding the failed replacement leaves it too');
+    await dropOffered(key);
+  });
+});
+
+test('a live Retake leaves the old take on disk until the next Stop commits', async () => {
+  const key = 'task_replace_live', old = take('original');
+  await saveTake(key, old);
+  await withCamera(async (page) => {
+    page.mount(key);
+    await settle();
+    page.rec().resume();
+    await settle();
+    await page.rec().retake();
+    assert.equal((await loadTake(key))?.id, old.id);
+    page.rec().start();
+    page.rec().stop();
+    await settle();
+    assert.equal(await (await loadTake(key))?.blob.text(), 'new take');
+    page.rec().reset();
+    assert.equal(await loadTake(key), undefined);
+  });
+});
+
 test('Retake where the camera app records names the take it replaces; a cancelled camera changes nothing', async () => {
-  await saveTake('compose:ch_h6', { ...take('old video', 1), mime: 'video/webm' });
+  const old = { ...take('old video', 1), mime: 'video/webm' };
+  await saveTake('compose:ch_h6', old);
   await withCamera(async () => {
     let files: File[] = [];
     const answers = new Map<string, () => void>();
@@ -516,16 +617,16 @@ test('Retake where the camera app records names the take it replaces; a cancelle
     await settle();
     const before = slot.bar;
     assert.ok(before, 'the unsent take brought its bar back');
-    before.props.onCapture(1); // Retake … and the camera is cancelled
+    before.props.onCapture(old); // Retake … and the camera is cancelled
     await settle();
     assert.equal(slot.bar?.key, before.key, 'the bar stays');
     assert.deepEqual(rows('compose:ch_h6'), ['take:compose:ch_h6'], 'and so does its take');
     files = [new File(['new video'], 'VID_2.mp4', { type: 'video/mp4' })];
-    before.props.onCapture(1);
+    before.props.onCapture(old);
     await settle();
     assert.equal(slot.bar?.props.file, files[0]);
-    assert.equal(slot.bar?.props.replaces, 1, 'the new bar lets the old take go (takeFile)');
+    assert.equal(slot.bar?.props.replaces, old, 'the new bar lets the old take go (takeFile)');
     act(() => render(null, root));
   });
-  await dropTake('compose:ch_h6', 1);
+  await dropTake('compose:ch_h6', old);
 });

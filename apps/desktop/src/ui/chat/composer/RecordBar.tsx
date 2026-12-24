@@ -28,16 +28,17 @@ import { dismissToastsWhere, pushToast, toastError } from '../../lib/toasts.ts';
 import { pickFiles } from '../../lib/field/pick-files.ts';
 import { attachTake, attachingIn, attachingTake, holdsTake, phoneCamera, photoName, recordKey } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
+import type { TakeRef } from '../../pwa/idb.ts';
 
 interface BarProps {
   conversationId: string;
   mode: RecordKind;
   /** A file of the phone's camera app: it is the take (attached at once). */
   file?: File;
-  /** The take (its `at`) that `file` was retaken for: it goes as the file comes in. */
-  replaces?: number;
+  /** The take that `file` was retaken for: it goes only when the new one is stored. */
+  replaces?: TakeRef;
   /** Retake where the camera app records (a phone's video): `replaces` waits until a new file is there. */
-  onCapture: (replaces?: number) => void;
+  onCapture: (replaces?: TakeRef) => void;
   onPhoto: (file: File) => void;
   onClose: () => void;
 }
@@ -104,7 +105,11 @@ function RecordBar(props: BarProps) {
   useEffect(() => { if (rec.take && fresh.current) { fresh.current = false; void attach(); } }, [rec.take]);
 
   const retake = () => {
-    if (!live) { props.onCapture(rec.take?.at); return; } // a new file replaces this bar and its take; none leaves both
+    if (!live) {
+      const current = rec.take;
+      if (current) props.onCapture({ id: current.id, at: current.at });
+      return;
+    }
     setFailed(null);
     fresh.current = true;
     void rec.retake();
@@ -180,7 +185,7 @@ function RecordBar(props: BarProps) {
   );
 }
 
-interface Open { conversationId: string; mode: RecordKind; file?: File; replaces?: number; at: number }
+interface Open { conversationId: string; mode: RecordKind; file?: File; replaces?: TakeRef; slot: number }
 
 /**
  * The composer's record slot for one chat: the bar (or null) and the Plus menu's entries (the camera app through lib/field/pick-files.ts).
@@ -188,7 +193,8 @@ interface Open { conversationId: string; mode: RecordKind; file?: File; replaces
  */
 export function useRecordSlot(conversationId: string, addPhotos: (files: File[]) => void) {
   const [open, setOpen] = useState<Open | null>(null);
-  const show = (mode: RecordKind, file?: File, replaces?: number) => setOpen({ conversationId, mode, file, replaces, at: Date.now() });
+  const sequence = useRef(0); // a new file always gets a new bar, even within the same clock tick
+  const show = (mode: RecordKind, file?: File, replaces?: TakeRef) => setOpen({ conversationId, mode, file, replaces, slot: ++sequence.current });
   /** The look for this chat's unsent take, until it answered: whether there is one (then its bar is up). */
   const looking = useRef<Promise<boolean> | null>(null);
 
@@ -202,7 +208,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
         if (!current) return true; // another chat is open meanwhile: nothing starts here
         if (!take) return false;
         const mode: RecordKind = take.mime.startsWith('video/') ? 'video' : 'audio';
-        setOpen((now) => (now?.conversationId === conversationId ? now : { conversationId, mode, at: Date.now() }));
+        setOpen((now) => (now?.conversationId === conversationId ? now : { conversationId, mode, slot: ++sequence.current }));
         return true;
       });
       looking.current = asked;
@@ -213,7 +219,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
   }, [conversationId]);
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
-  const capture = (what: 'image' | RecordKind, replaces?: number) => {
+  const capture = (what: 'image' | RecordKind, replaces?: TakeRef) => {
     void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => picked(what, file, replaces));
   };
   const start = (mode: RecordKind) => {
@@ -225,16 +231,16 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     if ((mode === 'video' && phoneCamera()) || !canRecordLive(mode)) capture(mode);
     else show(mode);
   };
-  const picked = (what: 'image' | RecordKind, file: File | undefined, replaces?: number) => {
+  const picked = (what: 'image' | RecordKind, file: File | undefined, replaces?: TakeRef) => {
     if (!file) return;
     if (what === 'image') addPhotos([file]);
     else show(what, file, replaces);
   };
 
-  const at = open?.conversationId === conversationId ? open.at : undefined;
-  const bar = open && at !== undefined
-    ? <RecordBar key={at} conversationId={conversationId} mode={open.mode} file={open.file} replaces={open.replaces} onCapture={(replaces) => capture(open.mode, replaces)}
-        onPhoto={(file) => addPhotos([file])} onClose={() => setOpen((now) => (now?.at === at ? null : now))} />
+  const slot = open?.conversationId === conversationId ? open.slot : undefined;
+  const bar = open && slot !== undefined
+    ? <RecordBar key={slot} conversationId={conversationId} mode={open.mode} file={open.file} replaces={open.replaces} onCapture={(replaces) => capture(open.mode, replaces)}
+        onPhoto={(file) => addPhotos([file])} onClose={() => setOpen((now) => (now?.slot === slot ? null : now))} />
     : null;
   return {
     bar,
