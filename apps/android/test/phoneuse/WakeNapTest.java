@@ -48,9 +48,10 @@ public final class WakeNapTest {
         check(!nap.naps(left - 1, true, 0, false) && nap.due(0, false) == left, "an hour where nobody comes: not before SOMEBODY_MS");
         check(nap.naps(left, true, 0, false) && nap.naps(left + 60_000, true, 0, false), "then it naps, and goes on");
         check(!nap.naps(left + 60_000, true, 1, false), "until an hour begins where somebody calls it");
-        check(nap.due(1, true) == WakeNap.NEVER, "no nap is due there, however dark it is");
+        for (float need : new float[] { WakeHabit.CALLED, WakeHabit.TOUCHED }) // the owner: never where he normally uses the phone
+            check(nap.due(need, true) == WakeNap.NEVER && !nap.naps(9 * left, true, need, true), "no nap is due there, however dark it is: " + need);
 
-        for (float need : new float[] { WakeHabit.UNKNOWN, WakeHabit.TOUCHED }) { // an hour not known yet, and one where the phone is used
+        for (float need : new float[] { WakeHabit.UNKNOWN, (WakeNap.RARE + WakeNap.OFTEN) / 2 }) { // an hour not known yet, and one used now and then
             WakeNap other = new WakeNap(0);
             check(!other.naps(left - 1, true, need, true) && other.due(need, true) == left && other.naps(left, true, need, true), "in the dark the same: " + need);
             check(!other.naps(left + 1, true, need, false) && other.due(need, false) == WakeNap.NEVER, "and light ends it: " + need);

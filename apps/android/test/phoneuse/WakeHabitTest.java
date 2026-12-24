@@ -55,7 +55,18 @@ public final class WakeHabitTest {
             hour(calls, 3, 3, 0);
         }
         check(near(weeks[0], 1) && near(weeks[1], 0.7f) && near(weeks[2], 0.49f) && near(weeks[5], 0.168f), "1, 0.7, 0.49 … " + weeks[5]);
-        check(weeks[1] >= WakeNap.OFTEN && weeks[2] < WakeNap.OFTEN && weeks[5] <= WakeNap.RARE, "two weeks awake, five until it is rare again");
+        check(weeks[3] >= WakeNap.OFTEN && weeks[4] < WakeNap.OFTEN && weeks[5] <= WakeNap.RARE, "four weeks awake, five until it is rare again");
+
+        // the phone is only used in an hour, in three weeks of four: from the first one on it is an hour of the phone, in the fourth too
+        WakeHabit used = new WakeHabit(null);
+        used.at(WakeHabit.slot(3, 21));
+        for (int week = 0; week < 12; week++) {
+            used.at(WakeHabit.slot(3, 22));
+            check(week == 0 || used.need() >= WakeNap.OFTEN, "used in week " + week + ": " + used.need());
+            if (week % 4 != 3) used.saw(WakeHabit.TOUCHED);
+            used.at(WakeHabit.slot(3, 23));
+            used.at(WakeHabit.slot(3, 21));
+        }
 
         // an hour long known as empty: a touch hardly changes it, a call does at once
         WakeHabit empty = new WakeHabit(null);

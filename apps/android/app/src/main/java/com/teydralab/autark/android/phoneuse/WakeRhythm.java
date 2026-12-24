@@ -1,7 +1,7 @@
 // Owns: the course of a nap of "Hey Autark" (owner, 24.12.2026; WakeNap says when): the microphone rests and the processor may sleep,
 // every EVERY_MS Android's exact alarm wakes them for one look (WakeWord.look), and then they rest again. A sound that stands out, or
-// anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps, nor while Autark itself keeps the processor
-// up: there is nothing to save. It checks itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one
+// anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps, nor while Autark itself or a player keeps the
+// processor up: there is nothing to save. It checks itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one
 // that rings its alarms late is deaf for longer than a person says it again. Such a phone gives it up for some days (POOR_MS), and its log
 // says so – as it does how each nap went.
 // Pure (WakeRhythmTest); main thread.
@@ -19,8 +19,8 @@ final class WakeRhythm {
         long ran();
         /** Dark, locked, on its battery, nothing of Autark under way, and Android wakes it exactly (WakeAlarm.exact). */
         boolean alone();
-        /** Autark itself keeps the processor up for some minutes (Awake, for the PC's next step): a nap would save nothing, and how
-         *  this phone sleeps could not be told. */
+        /** Something keeps the processor up for some minutes: Autark itself (Awake, for the PC's next step) or what plays. A nap would
+         *  save nothing, and how this phone sleeps could not be told. */
         boolean kept();
         /** No light falls on it; false also where it cannot tell. */
         boolean dim();
@@ -52,7 +52,8 @@ final class WakeRhythm {
     static final float SLEPT = 0.3f;
     /** A phone that naps badly is not tried again for so long: Android, or its battery settings, may have changed by then. */
     static final long POOR_MS = 3 * 24 * 3_600_000L;
-    /** Alarms that each come more than EVERY_MS late, one after the other: so much of it together, and the phone cannot be trusted with a nap. */
+    /** Alarms that each come more than EVERY_MS late, a single one or several in a row: so much of it together, and the phone cannot be
+     *  trusted with a nap. */
     static final long LATE_MS = 30_000;
     /** The listener counts its sound, not the clock: two sounds closer than this are the same one. */
     private static final long SLACK_MS = 2_000;
@@ -162,7 +163,7 @@ final class WakeRhythm {
     /** The service ends. */
     void close() { if (ear != null) over("closed"); phone.awake(false); }
 
-    /** The PC's next step, or a phone that naps badly, is nobody at the phone: the time since somebody was there runs on. */
+    /** The PC's next step, what plays, or a phone that naps badly, is nobody at the phone: the time since somebody was there runs on. */
     private boolean naps(long now) { return nap.naps(now, phone.alone(), phone.need(), phone.dim()) && alone(); }
 
     /** Nothing stands against a nap but time, sound and light. */

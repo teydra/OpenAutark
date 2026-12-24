@@ -42,16 +42,17 @@ used to measure only. Not measured: a phone's battery, and a real voice in a rea
 
 A locked phone on its battery, its screen off, where nobody was for 30 minutes and nothing was heard or moved it for 10, closes the
 microphone and opens it for one look every 5 s (`WakeNap`, `WakeRhythm`; Android wakes nobody sooner). It does that at hours when hardly
-anybody was there in the weeks before (`WakeHabit`), and at other hours only in darkness: 3 lux or less (`WakeSense`). In a lit room, and
-on a phone without a light sensor, there is no nap at those hours. At hours when somebody calls it there is never one.
+anybody was there in the weeks before (`WakeHabit`). It never does at hours in which the phone is normally used, three weeks of four, or in
+which somebody called it in the last four weeks. At the hours between, and at those it does not know yet, it naps only in darkness: 3 lux or less
+(`WakeSense`); in a lit room, and on a phone without a light sensor, not at all then.
 
 Full listening comes back at once, and stays for 30 minutes after somebody was there: the screen, the power button, a lifted phone, the
 words; and for 10 minutes after what may be nothing: a sound of about 0.4 s in a look, or a phone that was moved a little. The
 accelerometer's small movements arrive with the next look, up to 5 s later, and so does the charger.
 
 While Autark itself keeps the processor up for the PC (`Awake`: 10 minutes from the screen going off and from each step of the PC, on a
-phone the AI may use) there is no nap. That is nobody at the phone, so the 30 minutes run on meanwhile; the nap goes on with the app's
-first check after it, at most 5 minutes later.
+phone the AI may use), or while music or a podcast plays, there is no nap. That is nobody at the phone, so the 30 minutes run on
+meanwhile; the nap goes on with the app's first check after it, at most 5 minutes later.
 
 What it misses: a look listens for 1 s, so it meets about two of five calls of 0.9 s. **A call between two looks leaves no trace**, so
 the next one is a new draw: of two calls three to four seconds apart, about two of three times one is heard. A call that a look meets ends

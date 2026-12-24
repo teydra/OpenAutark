@@ -240,7 +240,7 @@ public final class WakeRhythmTest {
         shaken.rhythm.shook();
         check(shaken.untilNap(40 * MINUTE) == WakeNap.SOMEBODY_MS - MINUTE, "put down behind being lifted: that takes nothing off the half hour");
         Phone light = phone();
-        light.need = 0.4f;
+        light.need = (WakeNap.RARE + WakeNap.OFTEN) / 2;
         check(light.untilNap(60 * MINUTE) == WakeNap.SOMEBODY_MS, "an hour that may be needed, in the dark: the same");
         light.dim = false;
         light.passes(light.rings - light.now);
