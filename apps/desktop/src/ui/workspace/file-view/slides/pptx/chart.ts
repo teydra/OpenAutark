@@ -24,11 +24,15 @@ function cacheOf(holder: El | undefined): El | undefined {
   return /Cache$|Lit$/.test(ref?.name ?? '') ? ref : ref?.kids.find((one) => /Cache$/.test(one.name));
 }
 
-/** A General axis leaves the unit to the series. A quoted or escaped % is just a label. */
+/** A General axis leaves the unit to the series, and one that only copies its first series says nothing about the others. A quoted,
+ *  escaped or space-wide % is just a label. */
 function percentOf(axis: El | undefined, holder: El | undefined): boolean {
-  const format = get(kid(axis, 'numFmt'), 'formatCode')?.trim();
-  const code = !format || /^General$/i.test(format) ? wordsOf(kid(cacheOf(holder), 'formatCode')) : format;
-  return code.length <= 1_000 && code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '').includes('%');
+  const open = (code: string): boolean => !code || /^General$/i.test(code);
+  const format = kid(axis, 'numFmt');
+  const said = get(format, 'formatCode')?.trim() ?? '';
+  const own = wordsOf(kid(cacheOf(holder), 'formatCode')).trim();
+  const code = open(said) || (/^(1|true)$/.test(get(format, 'sourceLinked') ?? '') && !open(own)) ? own : said;
+  return code.length <= 1_000 && code.replace(/"[^"]*"|[\\_*].|\[[^\]]*\]/g, '').includes('%');
 }
 
 /** The kept values below c:cat, c:val and their like, each at its place. */
@@ -102,7 +106,9 @@ export function chartOf(root: El, look: Look): Chart | null {
     // Scatter and bubble charts have two value axes: x first, then y. Only yVal is in the values column.
     const linked = (kind.name === 'scatterChart' || kind.name === 'bubbleChart' ? ids.slice(1) : ids)
       .map((id) => byId.get(id)).filter((axis) => axis !== undefined);
-    const axis = linked.length === 1 ? linked[0] : !ids.length && kinds.length === 1 && axes.length === 1 ? axes[0] : undefined;
+    // Stacked to 100%, the axis counts shares of the pile; the kept values are still orders or euros.
+    const shares = get(kid(kind, 'grouping'), 'val') === 'percentStacked';
+    const axis = shares ? undefined : linked.length === 1 ? linked[0] : !ids.length && kinds.length === 1 && axes.length === 1 ? axes[0] : undefined;
     for (const ser of kidsOf(kind, 'ser').slice(0, SERIES - series.length)) {
       const at = series.length;
       const names = kept(kid(ser, 'cat') ?? kid(ser, 'xVal'), POINTS);
@@ -119,7 +125,7 @@ export function chartOf(root: El, look: Look): Chart | null {
       }
     }
   }
-  if (groups.size > 1 || series.some((one) => one.percent !== series[0]!.percent)) form = 'words';
+  if (groups.size > 1 || (grouping !== 'percentStacked' && series.some((one) => one.percent !== series[0]!.percent))) form = 'words';
   if (!series.some((one) => one.values.some((value) => value !== null))) return null;
   const longest = Math.max(...series.map((one) => one.values.length));
   while (labels.length < longest) labels.push(String(labels.length + 1));

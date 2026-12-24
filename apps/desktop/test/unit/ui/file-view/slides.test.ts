@@ -178,18 +178,29 @@ test('Two PowerPoint lines on different scales become a table: 25% beside 80 ord
   assert.deepEqual(read(lines + axis(2, '0%')), ['words', '25%', '80'], 'an unknown axis cannot borrow a unit');
   assert.deepEqual(read(line(2, 0.25) + axis(2, '0%')), ['line', '25%']);
   assert.deepEqual(read(line(2, 80) + axis(2, '0&quot;%&quot;')), ['line', '80']);
+  assert.deepEqual(read(line(2, 80) + axis(2, '#,##0_%')), ['line', '80'], 'a space as wide as a % is no %');
+  const linked = axis(2, '0%').replace('/></c:valAx>', ' sourceLinked="1"/></c:valAx>');
+  assert.deepEqual(read(line(2, 0.25, '0%') + line(2, 80, '0') + linked), ['words', '25%', '80'], 'an axis that copies its first series leaves the second its own unit');
+
+  // Columns stacked to 100% have a 0% axis, but their cells still count orders.
+  const full = (value: number, format?: string) => line(2, value, format).replaceAll('lineChart', 'barChart').replace('<c:ser>', '<c:grouping val="percentStacked"/><c:ser>');
+  assert.deepEqual(read(full(40) + line(3, 80) + axis(2, '0%') + axis(3, '0')), ['words', '40', '80']);
+  assert.deepEqual(read(full(40) + axis(2, '0%')), ['column', '40']);
 });
 
-test('OpenDocument series use the value axis they name', () => {
-  const chart = odpChart(treeOf(`<office:document-content><office:automatic-styles>
+test('OpenDocument series use the value axis they name; stacked to 100% they keep their own numbers', () => {
+  const read = (rule = '') => odpChart(treeOf(`<office:document-content><office:automatic-styles>
+    <style:style style:name="plot" style:family="chart"><style:chart-properties ${rule}/></style:style>
     <number:percentage-style style:name="P"/><style:style style:name="rate" style:family="chart" style:data-style-name="P"/>
-    </office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:line"><chart:plot-area>
+    </office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:line"><chart:plot-area chart:style-name="plot">
     <chart:axis chart:dimension="y" chart:name="left" chart:style-name="rate"/><chart:axis chart:dimension="y" chart:name="right"/>
     <chart:series chart:attached-axis="right"/><chart:series chart:attached-axis="left"/></chart:plot-area>
     <table:table><table:table-row/><table:table-row><table:table-cell/><table:table-cell office:value="80"/><table:table-cell office:value="0.25"/></table:table-row></table:table>
     </chart:chart></office:chart></office:body></office:document-content>`).root);
-  assert.equal(chart?.form, 'words');
-  assert.deepEqual(chart?.series.map((series) => chartCell(series, 0)), ['80', '25%']);
+  assert.equal(read()?.form, 'words');
+  assert.deepEqual(read()?.series.map((series) => chartCell(series, 0)), ['80', '25%']);
+  const full = read('chart:percentage="true"');
+  assert.deepEqual([full?.stacked, ...full!.series.map((series) => [series.values[0], series.percent])], ['full', [80, false], [0.25, false]]);
 });
 
 test('Charts and drawn steps keep their words and numbers; a hidden slide is marked', async () => {
