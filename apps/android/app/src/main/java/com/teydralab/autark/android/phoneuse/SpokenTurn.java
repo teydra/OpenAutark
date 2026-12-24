@@ -27,7 +27,8 @@
 // waits unsent once the person is finished – also when the PC gives no answer: a person never loses words without knowing it. A
 // television never pauses, so after DOUBT_MS it is judged as it stands. A tap on Send or on the mic is somebody meaning it (meant).
 // An order read while somebody still speaks – the person or a television behind him – may go on ("call Thomas … back tomorrow", "… no,
-// Clara"): once AGAIN_MS of talk have followed it the words are read again, all of them, and only the same order then acts. Until
+// Clara"): once AGAIN_MS of talk have followed it the words are read again, all of them, and only the same order then acts – while
+// the talk goes on (STILL_MS). Whoever stopped before the answer came may have taken the order back behind the cut: his pause is read first. Until
 // 23.12.2026 such an answer was dropped: with a television on, the PC had the call 1 to 5 seconds after it was said, and the phone rang
 // only when the television stopped. A breath is too soon for that: after the single word "No" the order still stood there, and it would have rung.
 // Where no pause comes at all (a loud television, somebody who does not stop) nothing was read until the end: after RUN_MS of talk the words
@@ -129,6 +130,8 @@ final class SpokenTurn {
     static final long JUDGE_MS = 30_000;
     /** So much has to be said after an order that was read in running talk before it is read again: enough for a "no, wait, Clara instead" to show. */
     static final long AGAIN_MS = 3_000;
+    /** Quiet for longer than between two words: he stopped. The ear misses about 200 ms of a sentence's soft end (VoiceEar.near). */
+    static final long STILL_MS = 300;
     /** After so much talk without a pause the words so far are read all the same. */
     static final long RUN_MS = 10_000;
     /** Questions back in one turn; then it ends without a call. */
@@ -323,6 +326,7 @@ final class SpokenTurn {
         if (look != looks) {
             if (phase != Phase.LISTENING || !end) return;
         } else if (phase == Phase.LISTENING && talked && !last && spokeAt <= looked && now - Math.max(spokeAt, since) < PAUSE_MS) {
+            again = false; // a pause after the cut: should he go on, that may take the order back
             early = true; // tick() gives it again
             soon = said;
             return;
@@ -335,7 +339,7 @@ final class SpokenTurn {
         if (phase == Phase.LISTENING && (spokeAt > looked || cut) && !end) { // the sentence was not finished: the next pause looks again
             String heard = open() && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
             if (heard == null) return;
-            if (spokeAt <= looked || !heard.equals(before)) { // … or for an order AGAIN_MS of talk do: does it still stand with what was said since?
+            if (now - spokeAt >= STILL_MS || !heard.equals(before)) { // … or for an order AGAIN_MS of talk do: does it still stand with what was said since?
                 if (had != null && !heard.equals(had)) swaps++;
                 order = swaps < SWAPS ? heard : null;
                 return;

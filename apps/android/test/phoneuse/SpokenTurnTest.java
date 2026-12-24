@@ -458,6 +458,8 @@ public final class SpokenTurnTest {
     /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */
     private static Fake readIn(Fake f, Object first) { return f.speak(1_600).quiet(600).speak(1_000).answer(first); }
     private static Map<String, Object> clara() { return said("call", "conversationId", "c2", "name", "Clara"); }
+    /** The same later than EARLY_FOR_MS into the turn, up to the look that falls into the talk behind it: only a whole PAUSE_MS is looked at there. */
+    private static Fake readLater() { return new Fake(false, false).speak(9_000).quiet(1_400).answer(said("more")).speak(1_600).quiet(1_200).speak(200).answer(thomas()).speak(3_000); }
 
     /** An order counts while somebody speaks on (23.12.2026): only when it is read again with AGAIN_MS of talk behind it. */
     private static void goesOn() {
@@ -491,6 +493,21 @@ public final class SpokenTurnTest {
         f.quiet(400).answer(second, thomas()).quiet(1_400);
         check(f.told().equals("look | look | look") && f.answer(said("note", "text", "Call Thomas back tomorrow")).quiet(5_000).told().startsWith("send Call Thomas back tomorrow"), "the words up to the cut call nobody: the last one was not read yet");
         check(readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more")).quiet(5_400).told().equals("look | look | look"), "and once is enough");
+
+        // "... no, Clara" behind the cut, and he stops before the answer to the words up to it comes: his pause is read first (24.12.2026)
+        for (int late : new int[] { 400, 600, 800, 1_000 }) for (boolean later : new boolean[] { false, true }) {
+            f = later ? readLater() : readIn(new Fake(false, false), thomas()).speak(2_200);
+            check(f.told().endsWith("look") && f.amid, "read again in running talk");
+            int upTo = f.turn.looks();
+            check(!f.speak(400).quiet(late).answer(upTo, thomas()).told().contains("call"), "the words up to the cut call nobody: " + late + later);
+            check(f.quiet(1_400).answer(clara()).told().endsWith("say Calling Clara. | call c2"), "his pause is read, and that counts: " + late + later);
+        }
+        // the same when he stops right at the cut and says his "no, Clara" after the answer came
+        f = readLater();
+        check(f.told().endsWith("look") && f.amid && f.quiet(1_000).answer(thomas()).speak(600).told().isEmpty(), "an answer that waited for the end of a pause calls nobody once he goes on");
+        check(f.quiet(1_400).answer(clara()).told().equals("look | say Calling Clara. | call c2"), "and what he said then counts");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200).speak(400).quiet(400).answer(thomas()).speak(2_800);
+        check(f.told().equals("look | look | look") && f.amid && f.speak(200).answer(thomas()).told().startsWith("say Calling Thomas."), "a television that only took a breath there: read once more, and it still stands");
 
         // a reading at a breath is a first one again: what follows the breath may take the order back
         f = readIn(new Fake(false, false), thomas()).speak(1_600).quiet(600);
