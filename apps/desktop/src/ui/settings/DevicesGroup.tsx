@@ -3,7 +3,8 @@
 // "This phone" (a phone or browser only): install, notifications, delete from this phone; where the app has no such switch also shared files and
 // "Run agents on this phone" (PhonePcRow.tsx).
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
-// (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. A row says whether the device
+// (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. The company's other users with their
+// devices stand in one closed list below the person's own (OtherUsers, 23.12.2026): every user removes any device there, a CEO's too. A row says whether the device
 // is connected now, else when it was last seen, and below that what it is. Its "…" / right-click menu: Rename, Agents off
 // (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove; a PC's row names its security mode, the same on every device, and a
 // member's PC's has Security… on a CEO's device (2.1.83).
@@ -42,11 +43,11 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, hereMark, IDS_HELP, INSIDE_THIS, insideGoes, insideHint, linkHint, NOBODYS_DEVICES, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
-import { devicePeople, type DeviceNode, type DevicePerson } from './device-people.ts';
+import { apart, countDevices, devicePeople, type DeviceNode, type DevicePerson } from './device-people.ts';
 import { canWake, keepDevices, keptDevices, ownWay, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
 import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-phone.ts';
@@ -82,10 +83,10 @@ export function useDevices() {
 export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
 /** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may, and its question. */
-export const canRemove = (device: Device, ceo: boolean): boolean => !device.self && ceo && can('devices.revoke'); // only a CEO's device removes devices
+export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
 export const removeQuestion = (device: Device) => ({
-  title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once. It comes back only after Accept on a device of the company.`, yes: 'Remove',
-  run: () => rpc.call('devices.revoke', { id: device.id }),
+  title: `Remove ${device.name}?`, body: removeBody(device, deviceList.items.value, inNativeApp()), yes: 'Remove',
+  run: async () => { await rpc.call('devices.revoke', { id: device.id }); deviceList.reload(); }, // a colleague's phone hears no device events
 });
 
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
@@ -109,7 +110,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; wakes: boolean; unde
     if (await inline.run(() => rpc.call('devices.commOnly', { id: device.id, on }))) setCommOnly(on);
   };
   const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
-  const removable = canRemove(device, props.ceo);
+  const removable = (!here || device.self) && canRemove(device); // the phone in hand has "Forget this phone"; the PC in its own window goes too (5.1.20)
   // 2.1.83: a CEO's device sets a member's PC's mode and switches on Settings › Security (shownPc picks it there)
   const securable = props.ceo && device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked' && can('devices.setSecurity');
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
@@ -173,8 +174,25 @@ function PersonDevices(props: { person: DevicePerson; named: boolean; ceo: boole
   );
 }
 
+/** The company's other users, each with their devices, in one list that is closed whenever the page opens. */
+function OtherUsers(props: { persons: DevicePerson[]; ceo: boolean; wakes: boolean }) {
+  const [open, setOpen] = useState(false);
+  const devices = countDevices(props.persons);
+  return (
+    <section class="device-others">
+      <h4 class="fold-head">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name={open ? 'caret-down' : 'caret-right'} size={14} /><span>{props.persons.some((person) => person.name) ? OTHER_USERS : NOBODYS_DEVICES}</span>
+          <span class="fold-count">{devices === 1 ? '1 device' : `${devices} devices`}</span>
+        </button>
+      </h4>
+      {open && props.persons.map((person) => <PersonDevices key={person.key} person={person} named={props.persons.length > 1} ceo={props.ceo} wakes={props.wakes} />)}
+    </section>
+  );
+}
+
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
-function BrowserRows(props: { ceo: boolean }) {
+function BrowserRows() {
   const inline = useInline();
   const agentsSwitch = usePhoneAgents(); // with it, what agents may use on this phone stands there
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
@@ -200,7 +218,7 @@ function BrowserRows(props: { ceo: boolean }) {
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
       {!agentsSwitch && <SharedFilesRow />}
-      {!agentsSwitch && <PhonePcRow ceo={props.ceo} allowed />}
+      {!agentsSwitch && <PhonePcRow allowed />}
       {nativeCan('aiConsent') && (
         <Row label="AI data use" hint={AI_CONSENT_HINT}>
           <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>
@@ -232,18 +250,20 @@ export function DevicesGroup() {
   const { remote, relay } = useConnectState();
   const ceo = remote.data?.self.ceo === true;
   const persons = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value });
+  const { yours, others } = apart(persons);
   const wakes = wakesFromHere(rpc.status.value === 'open', ownWay()); // a Wake pressed here has a way to go
   // the devices come before the codes for new ones; one that asks to join right now waits for an answer, so it goes first
   const asking = (remote.data?.incoming ?? []).length > 0;
   const add = can('remote.state') && <AddRows key="add" remote={remote.data} relay={relay.data} />;
   return (
     <>
-      {platform !== 'desktop' && <PhoneAgentsGroup ceo={ceo} />}
-      {platform !== 'desktop' && <BrowserRows ceo={ceo} />}
+      {platform !== 'desktop' && <PhoneAgentsGroup />}
+      {platform !== 'desktop' && <BrowserRows />}
       {asking && add}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>
-          {persons.map((person) => <PersonDevices key={person.key} person={person} named={persons.length > 1} ceo={ceo} wakes={wakes} />)}
+          {yours.map((person) => <PersonDevices key={person.key} person={person} named={persons.length > 1} ceo={ceo} wakes={wakes} />)}
+          {others.length > 0 && <OtherUsers persons={others} ceo={ceo} wakes={wakes} />}
         </Group>
       )}
       {!asking && add}

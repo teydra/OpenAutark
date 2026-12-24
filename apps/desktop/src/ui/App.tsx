@@ -2,7 +2,8 @@
 // (no token, or one the company removed: 4403) and the runtime's repair mode. identity-sync P5 (30.11.2026, owner answer
 // 3): the browser pairing a device served itself is gone (no 6-digit code, no invite link) – phones join in the Android
 // app or the iPhone app with a code, like every device; such a page says so in one calm screen. A removed
-// person of the organisation (pwa/person-access.ts) gets their own words.
+// person of the organisation (pwa/person-access.ts) gets their own words; in the Android app a removed phone names the company
+// and offers adding it again (PhoneRemoved).
 // Sicher-Runde 19.11.2026 (D1, D4, D5, D7): a device that is out of reach, does not know this phone yet (4404) or no longer
 // accepts it (4401) never replaces the shell – the frame keeps its destination tabs and the last data
 // (pwa/device-copy.ts), and it is said in one calm line; the page reconnects by itself (shell/connection-line.ts); Forget
@@ -18,7 +19,7 @@ import { rpc } from './lib/rpc.ts';
 import { loaded } from './lib/store.ts';
 import { ContextMenuHost } from './lib/context-menu.tsx';
 import { Button } from './lib/ui.tsx';
-import { forgetThisPhone, isAndroidApp, isPhoneApp, reportRefusals } from './pwa/native.ts';
+import { forgetThisPhone, isAndroidApp, isPhoneApp, pairAgain, reportRefusals } from './pwa/native.ts';
 import { phoneCompanies, switchCompany } from './pwa/phone-companies.ts';
 import { hasDeviceToken } from './pwa/install.ts';
 import { readPersonMark, removedPersonText } from './pwa/person-access.ts';
@@ -33,19 +34,34 @@ function hashToken(): boolean {
 /** How a phone joins now: the apps, with a code from a device of the company. */
 const JOIN_WAY = 'Phones join in the Autark app on Android or iPhone: enter the Company ID or your My ID from Settings › Devices on a device of the company, then accept there.';
 
-/**
- * A page without access: removed (4403) or never paired; a removed person reads their own words. Inside the Android app a
- * removed phone switches to another company it is paired with, or forgets this one (main e03a0eb7, the native port).
- */
+/** A page without access: removed (4403) or never paired; a removed person reads their own words. */
 function NoAccess(props: { removed: boolean }) {
+  if (props.removed && isAndroidApp()) return <PhoneRemoved />;
   const person = props.removed ? readPersonMark() : null;
   const text = person ? removedPersonText(person)
     : { title: props.removed ? 'This phone was removed.' : 'This browser is not connected.', detail: JOIN_WAY };
-  const recover = props.removed && !person && isAndroidApp();
-  const others = recover ? phoneCompanies.value.filter((company) => !company.current) : [];
   return (
-    <div class={`boot boot-note access-request${recover ? ' recover-company' : ''}`} role="alert">
+    <div class="boot boot-note access-request" role="alert">
       <p>{text.title}</p>
+      <p class="muted">{text.detail}</p>
+    </div>
+  );
+}
+
+/**
+ * Inside the Android app (2.1.199: the app hears from a PC that the company let this phone go): which company, adding it again
+ * over the app's own pairing, the other companies on this phone, and taking this one off it. The CEO and a member read the same:
+ * the phone hears that it was let go, not whether its person was too.
+ */
+function PhoneRemoved() {
+  const list = phoneCompanies.value;
+  const here = list.find((company) => company.current);
+  const others = list.filter((company) => !company.current);
+  return (
+    <div class="boot boot-note access-request recover-company" role="alert">
+      <p>This phone was removed from {here && here.name !== here.id ? here.name : 'the company'}.</p>
+      <Button variant="primary" onClick={pairAgain}>Add it again</Button>
+      <p class="muted">Someone then accepts it on a device that is in the company.</p>
       {others.length > 0 && (
         <>
           <p class="muted" id="switch-company-label">Switch to another company</p>
@@ -54,8 +70,7 @@ function NoAccess(props: { removed: boolean }) {
           </div>
         </>
       )}
-      {recover && <Button variant="ghost" onClick={forgetThisPhone}>Forget this company</Button>}
-      <p class="muted">{text.detail}</p>
+      <Button variant="ghost" onClick={forgetThisPhone}>Delete from this phone</Button>
     </div>
   );
 }

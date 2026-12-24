@@ -108,13 +108,14 @@ final class CompanyOffers {
         running.mark = DeviceMark.of(app);
         if (person != null) running.whoJoins = () -> running.choose(person, false);
         if (deleted != null) running.comesBack(deleted.paired, deleted.at);
-        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> shown.say(key, "asking", true)),
+        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> shown.say(key, "asking", true, "digits", digits)),
                 (paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.remove(key); shown.store(key, running.companies, paired, why); }));
     }
 
     private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why) {
         String id = paired == null ? null : OfferRows.add(companies, key, extras, paired);
         if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return; }
+        CompanyLink.removedMark(app).clear(id);
         LeaveJob.tell(app); // a wish this withdrew leaves no job behind
         say(key, "ok", true, "id", id);
         listed.run();

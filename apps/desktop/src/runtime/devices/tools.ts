@@ -1,4 +1,4 @@
-// Device tools for agents (computer.*, browser.*, phone.*, devices.list, files.send, folders.*; devices.connect, .requests, .decide, .invite where wired)
+// Device tools for agents (computer.*, browser.*, phone.*, devices.list, files.send, folders.*; devices.connect, .requests, .decide, .invite, .remove where wired)
 // and the peer handlers that let a linked PC run them here: 'tools.call' (a call whose `device` or the agent's home names
 // another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
 // call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,
@@ -33,6 +33,8 @@ import { devicesConnect, type DeviceLink } from './connect-tool.ts';
 import { devicesInvite } from './invite-tool.ts';
 import { devicesDecide, devicesRequests } from './requests-tool.ts';
 import { devicesList } from './list-tool.ts';
+import { devicesRemove } from './remove-tool.ts';
+import type { RemovalWays } from './remove.ts';
 import { sendFile } from './send-file.ts';
 import { folderTools } from './folders/tools.ts';
 import { receivePiece } from './receive-file.ts';
@@ -46,13 +48,16 @@ export interface DeviceToolDeps {
   phone: PhoneDriver & PhoneWireless & Partial<PhonesHere> & MaintenancePhone & { fileStep?: PhoneFileStep };
   /** Connecting devices (remote/service.ts, the meeting server): devices.connect, .requests and .decide, and devices.list's Company ID, My ID and server state. */
   link?: DeviceLink;
+  /** Taking a device out of the company: devices.remove. */
+  removal?: RemovalWays;
 }
 
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
   const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
   const link = deps.link ? [devicesConnect(deps.link), devicesRequests(deps.link), devicesDecide(deps.link), devicesInvite(deps.link)] : [];
-  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...folderTools, ...link];
+  const removal = deps.removal ? [devicesRemove(deps.removal)] : [];
+  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...folderTools, ...link, ...removal];
 }
 
 /** A computer.* tool that shows up in the activity pill (with the linked PC a call came from: ctx.fromPc) and ends at the person's Stop. */
