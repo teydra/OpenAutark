@@ -206,14 +206,12 @@ export function onePerPc(provider: ProviderId, own: boolean): boolean {
 /**
  * The home here of a plan that arrives from a linked PC. `own`: it is no one-per-PC login there. The one home of that login
  * on this PC (by its note's e-mail), else a new one; null: the CLI's default home – undefined when that may be another
- * person's and the CLI has no other. A plan added after that home was signed out here ends the sign-out: its login may come.
+ * person's and the CLI has no other. A sign-out of that home stays until a login shows that it is this plan's (kinds/logins.ts).
  */
-export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email, createdAt }: Pick<Account, 'id' | 'provider' | 'email' | 'createdAt'>, own: boolean): string | null | undefined {
+export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email }: Pick<Account, 'id' | 'provider' | 'email'>, own: boolean): string | null | undefined {
   if (!own && claimDefault(app, provider)) return null;
   if (!own && !ownHomes(provider)) return undefined;
-  const kept = own ? sharedHome(accounts, provider, email, app) : undefined;
-  if (kept && createdAt > (readNote(kept).signedOut ?? Infinity)) writeNote(kept, { signedOut: undefined });
-  return kept ?? claimHome(app, accounts, provider, id, true);
+  return (own ? sharedHome(accounts, provider, email, app) : undefined) ?? claimHome(app, accounts, provider, id, true);
 }
 
 /** A CLI's default home, where a login this PC finds lives; undefined: none known. */

@@ -259,7 +259,7 @@ export class RemovedLogins {
         for (const key of removals.keys()) open.add(key);
         continue;
       }
-      // As of the removal, not of now: a PC that was off takes a plan added since (arrivingHome). Also where the login is no
+      // As of the removal, not of now: a PC that was off takes a plan added since (kinds/logins.ts). Also where the login is no
       // file (macOS Keychain): it is not offered any more.
       signedOut.mark(db, { id: '', home }, last);
       log?.info('removed plan signed out here', { provider });

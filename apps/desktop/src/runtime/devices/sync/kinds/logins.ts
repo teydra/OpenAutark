@@ -188,7 +188,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     let here = await loginHere(target, path.join(home, names[0]));
     let same = sameOwner(target.provider, here?.json, first);
     const found = target.id === id && byAddress.has(s.db, target);
-    if (found && same !== true && !(here?.at ? login.who !== undefined && login.who === whoOf(target) : oneLogin(login.who, whoOf(target)))) { // another plan's home, as far as can be told
+    const proven = () => same === true || (login.who !== undefined && login.who === whoOf(target!));
+    if (found && !proven()) { // another plan's home, as far as can be told: also one without a login whose workspace nobody names
       // an older one can as well be this home's own, renewed here since: in a home of its own it would be a used-up copy. The next renewal tells
       if (same === undefined && here && here.at >= login.at && oneLogin(login.who, whoOf(target))) return undefined;
       target = await s.accounts.forSignIn?.(id, { home: homeOfLogin(s.paths.accounts, s.host?.app, target, first, login.who) }) ?? target;
@@ -196,6 +197,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       here = await loginHere(target, path.join(home, names[0]));
       same = sameOwner(target.provider, here?.json, first);
     } else if (found && here?.at) byAddress.clear(s.db, id); // its own login lies there
+    // the same plan added again after its sign-out here ends that; another one at its address never does
+    if (found && target.home && proven() && target.createdAt > (readNote(target.home).signedOut ?? Infinity)) signedOut.clear(s.db, target);
     if (signedOut.has(s.db, target)) { s.log.info('login of a plan signed out here not taken', { account: target.id }); return undefined; }
     // found by its address alone: of two plans at one address it is this one only when both name the same workspace
     const another = target.id !== id && same !== true && login.who !== undefined && login.who !== whoOf(target);
@@ -209,7 +212,9 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
-    if (twin && target.id === id && target.home && itsHome(target, twin)) { // one login has one home: another company of this person has it here
+    const held = twin && planWho({ provider: target.provider, home: twin.home });
+    const itsPlan = oneLogin(login.who, whoOf(target)) && oneLogin(held, whoOf(target)); // no word of another workspace: a mix-up on that PC stays there
+    if (twin && itsPlan && target.id === id && target.home && itsHome(target, twin)) { // one login has one home: another company of this person has it here
       target = await s.accounts.forSignIn?.(id, { home: twin.home }) ?? target;
       if (login.who && !whoOf(target)) noteWho(target, login.who);
       s.log.info('plan moved to the home its login has here', { account: id });

@@ -305,7 +305,7 @@ const accounts: Table = {
     if (row.auth === 'cli' && isTakingOut(s.db, provider)) throw new Error('a plan of its CLI is just being taken out here'); // asked for again (engine retry)
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);
-    const there = own || row.auth === 'cli' ? arrivingHome(s.host?.app, s.paths.accounts, { id: String(row.id), provider, createdAt: Number(row.created_at), ...(typeof row.email === 'string' ? { email: row.email } : {}) }, own) : null;
+    const there = own || row.auth === 'cli' ? arrivingHome(s.host?.app, s.paths.accounts, { id: String(row.id), provider, ...(typeof row.email === 'string' ? { email: row.email } : {}) }, own) : null;
     if (there === undefined) { s.log.info('plan not taken: the one sign-in of its CLI on this PC may be another person\'s', { account: String(row.id), provider }); return; }
     byAddress.mark(s.db, String(row.id), there, s.clock.now()); // which of two plans at one address has that home, its login tells
     upsert(s.db, 'accounts', { ...rest, home: there });
