@@ -218,6 +218,7 @@ test('an older binding names its person separately from its store even when the 
   bind(first.dataDir, { id: LEGACY, storeId: LEGACY });
   writeFileSync(bindingFile(known.dataDir), JSON.stringify({ id: LEGACY, shown }));
   const file = path.join(root, 'owners.db');
+  mkdirSync(root, { recursive: true });
   writeFileSync(file, 'unreadable');
   const added = createLocalUser(app, 'Dana Lane');
   assert.equal(listLocalUsers(restart()).length, 3);
