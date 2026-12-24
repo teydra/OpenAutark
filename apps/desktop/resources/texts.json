@@ -565,8 +565,8 @@
    ]
   },
   "skills/devices/phone-script.md": {
-   "v": 2,
-   "sha256": "5557f62eca7d1546769620c3770b60f71f08f5e0c326405739bda1844008b67e",
+   "v": 3,
+   "sha256": "f6ed238838564449e1aa881fc0562cb2404566428ff14526429f22e806bc0918",
    "minApp": "0.3.77",
    "uses": [
     "phone.files",
