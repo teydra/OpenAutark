@@ -5,15 +5,18 @@
 // reach it is said once more when the link is back. When the page moved to another PC of the company, that one takes the call
 // out of its list once it finds the first PC gone; the call's row, which nobody ended, tells it from a call that is over.
 // A short break ends no call: what a line said meanwhile needs sent goes out again (throughBreak).
-// Owns: that wait, that second word, that question and those repeats. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
+// 8.1.22: a live voice that did not connect asks who holds its call by now, before another voice goes on with it.
+// Owns: that wait, that second word, those two questions and those repeats. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
 // a call record.
 
 import { effect, untracked } from '@preact/signals';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
+import { samePhone } from '../../../shared/model/same-phone.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { UNLINKED_PHONE, connectionFailure, errorText } from '../../lib/rpc-error.ts';
 import { callLinkLost } from './call-link.ts';
+import { leaving } from './stay.ts';
 
 /** Runs `gone` once the link to the PC, up before, was down for DROP_GRACE_MS without a break; returns the end of the watch. */
 export function watchLostPc(gone: () => void): () => void {
@@ -28,8 +31,9 @@ export function watchLostPc(gone: () => void): () => void {
 
 /** Tells the PC that this device left the call; one that the connection lost is said again, once, when the link is back. */
 export async function leaveCall(call: typeof rpc.call, callId: string): Promise<unknown> {
-  try { return await call('calls.end', { callId }); } catch (error) {
-    if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', { callId }).catch(() => undefined); });
+  const over = leaving(callId); // said again it means this stay, also when the person is back by then
+  try { return await call('calls.end', over); } catch (error) {
+    if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', over).catch(() => undefined); });
     throw error;
   }
 }
@@ -44,6 +48,16 @@ export async function whyGone(call: typeof rpc.call, callId: string): Promise<st
   if (recent && recent.calls.find((one) => one.callId === callId)?.state !== 'running') return undefined;
   void leaveCall(call, callId).catch(() => undefined);
   return CALL_LOST;
+}
+
+/**
+ * 8.1.22: another device holds the call by now, so a voice that did not connect here leaves it there. False when this phone holds
+ * it on another PC, and when the PC does not list the call or gives no answer this page can read: nothing is given up on a guess.
+ */
+export async function heldElsewhere(call: typeof rpc.call, callId: string, holder: string): Promise<boolean> {
+  const now = await call('calls.live').then(({ calls }) => calls.find((one) => one.callId === callId && one.state === 'running')?.holder).catch(() => undefined);
+  const leg = (who: string) => ({ participant: who.slice(who.indexOf('/') + 1) });
+  return now !== undefined && now !== holder && !samePhone(leg(now), leg(holder));
 }
 
 /** How often what a line needs sent goes out again: a line that brings the PC down must not do it for ever. */

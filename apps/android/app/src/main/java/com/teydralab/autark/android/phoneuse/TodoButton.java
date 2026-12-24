@@ -131,6 +131,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
+import com.teydralab.autark.android.OwnIntent;
 import com.teydralab.autark.android.PhoneRoutes;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
@@ -5106,7 +5107,7 @@ final class TodoButton {
     private void callInApp() {
         callPanel = look == Look.PANEL;
         collapse();
-        Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute);
+        Intent intent = OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute));
         DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();
