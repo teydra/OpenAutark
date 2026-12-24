@@ -323,7 +323,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('Close the QR code').waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');
     await closed();
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Show the QR code of My ID', 'the focus is back on the code');
+    await focusIs(page, 'Show the QR code of My ID', 'the focus is back on the code');
     await page.keyboard.press('Escape');
     await waitCalls('qrClosed', 1);
     assert.equal((await calls('qrClosed')).length, 1, 'the code runs out with the menu, once');
@@ -421,7 +421,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-devices-dark`, 'dark');
     await page.getByRole('button', { name: 'Add a device', exact: true }).click();
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
-    assert.equal(await focused(page), 'Close the QR code', 'the focus is on what closes it');
+    await focusIs(page, 'Close the QR code', 'the focus is on what closes it');
     await button('Back').click();
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await button('Back').click();
@@ -504,7 +504,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.doesNotMatch(await text(), /The list has changed/);
     assert.equal(await page.getByRole('button', { name: /^Remove/ }).count(), 0, 'nothing to press again');
     assert.equal(await boxes.count(), 0);
-    assert.match(await focused(page), /Nothing was removed/, 'the answer has the focus');
+    await focusIs(page, /Nothing was removed/, 'the answer has the focus');
     await fits('no more removals here');
     await shoot(`${at}-remove-full`);
     await button('Back').click();
@@ -642,7 +642,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
     assert.deepEqual((await calls('connect')).map(({ params }) => params), [{ number: OTHER }]);
     await see('Type them on your other device yourself. Don’t give them to other people.');
-    assert.equal(await focused(page), 'Your two numbers: 4 8', 'the digits are read out, and nothing is lit up');
+    await focusIs(page, 'Your two numbers: 4 8', 'the digits are read out, and nothing is lit up');
     assert.doesNotMatch(await text(), /Nothing arrives/);
     await fits('the digits');
     await shoot(`${at}-digits`);
@@ -894,7 +894,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-qr-full`);
     await item(/21 new phones want to join/).click();
     await see('Too many devices are asking. Open the QR code here and scan it with the new device.');
-    await button('Back').click();
+    await page.keyboard.press('Escape');
     await code.waitFor({ timeout: 5000 });
     await put({ asking: asks({ kind: 'phone', until: AT + 380_000 }) });
     await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
@@ -1100,4 +1100,11 @@ async function hasFocus(field, what) {
     return el === document.activeElement;
   }), true, what);
 }
-function focused(page) { return page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent); }
+/** The same by what has it: its label, else its words. */
+async function focusIs(page, wanted, what) {
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+  const there = (now) => (typeof wanted === 'string' ? now === wanted : wanted.test(now));
+  for (let round = 0; round < 40 && !there(await focused()); round += 1) await page.waitForTimeout(50);
+  const now = await focused();
+  assert.ok(there(now), `${what}: ${wanted}, not ${now}`);
+}
