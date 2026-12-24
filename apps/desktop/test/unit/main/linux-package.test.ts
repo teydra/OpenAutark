@@ -1,6 +1,6 @@
 // A .deb installed over the terminal install: the installer's menu entry stops hiding the package's, only a file that is
 // exactly the installer's is moved (and can come back), and the sign-in start follows the package.
-// Owns: these assertions. Never: electron, network, dpkg or a real install.
+// Owns: these assertions. Never: Electron, network, the host package database or a real install.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';

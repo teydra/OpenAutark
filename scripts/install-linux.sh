@@ -145,8 +145,8 @@ use_deb() {
   return 1
 }
 
-# Prints the installed version when it is newer than the one in the package file (a beta is). There apt-get install -y only
-# ends with an error about downgrades.
+# Prints the installed version when it is newer than the one in the package file.
+# Otherwise apt-get install -y would try to downgrade the newer package and fail.
 newer_installed() { # newer_installed <package file>
   local have offered
   have=$(dpkg-query -W -f '${db:Status-Status} ${Version}' autark 2>/dev/null) || return 1
@@ -160,7 +160,7 @@ install_deb() {
   local base=https://openautark.com/get
   local asset=autark-linux-x64.deb
   has_command sudo || die "sudo is needed to install the package. Run these two lines as root:
-  wget -O $asset $base/linux-deb
+  wget -O $asset $base/linux-deb &&
   apt-get install ./$asset"
 
   # Not in the home folder: apt reads the file as its own user and must be able to open it.

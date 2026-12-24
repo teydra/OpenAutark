@@ -70,9 +70,9 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   it downloads the AppImage instead, checks its SHA-256, puts it at `~/Applications/Autark.AppImage`, adds Autark with
   its icon to your app menu and starts it. It asks for your password only if a system package is missing, and on Ubuntu
   23.10 or newer once to set up the browser sandbox (see below). `AUTARK_FORMAT=appimage` before `bash` asks for the
-  AppImage on a Debian-like system too. Run it as your normal user; running it again installs the version
-  openautark.com offers at that moment. A beta is newer than that one: the `.deb` then stays as it is, the AppImage is
-  replaced. So let a beta update itself from inside the app.
+  AppImage on a Debian-like system too. Run it as your normal user. Each run downloads the version
+  offered on openautark.com. If your installed version is newer, the installer keeps the `.deb` package but replaces
+  the AppImage. To stay on beta, update from inside Autark.
 
   **Browser sandbox for the AppImage on Ubuntu 23.10 and newer (the `.deb` needs no such step):** Ubuntu lets only named programs use the user namespaces the sandbox
   needs. The script adds one AppArmor profile for that one file (`/etc/apparmor.d/autark-appimage-<your user id>`); the
