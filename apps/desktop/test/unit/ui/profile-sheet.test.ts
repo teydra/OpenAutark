@@ -145,6 +145,7 @@ function open(mobile: boolean) {
     document, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     addEventListener() {}, removeEventListener() {},
+    TextEncoder, TextDecoder, crypto, // every browser has them; shared/bytes.ts, which My ID's views bring in, reads them as it loads
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
@@ -427,7 +428,8 @@ test('Connect to an existing company: nobody answers the code – the reason sho
 test('Connect to an existing company: what it says is scrolled into view, below however many profiles', async () => {
   const seen: string[] = [];
   const scrolls = Node.prototype as unknown as { scrollIntoView?: () => void };
-  scrolls.scrollIntoView = function (this: Node) { seen.push(this.textContent); };
+  let own: Node | undefined; // the pages share Node: what the test before still scrolls on a slow PC does not count here
+  scrolls.scrollIntoView = function (this: Node) { if (own?.contains(this)) seen.push(this.textContent); };
   try {
     let refuse = () => {};
     const it = connectForm((page) => new Promise((_, reject) => { refuse = () => reject(new page.RpcError('No device with this code is online.')); }));
@@ -437,6 +439,7 @@ test('Connect to an existing company: what it says is scrolled into view, below 
         await settle(5);
       }
     };
+    own = it.form;
     it.type(it.code, '482913076');
     await settle(50);
     assert.deepEqual(seen, [], 'typing moves nothing');
