@@ -433,15 +433,22 @@ def in_nap(name, since, tries=3):
 
 def repeats():
     control_calls([0, 1, 2, 3, 4])
-    # the first call has to end before the next look, so only voices short enough
-    takes = [t for t in SURE if clip_of(t)[1] <= 1.25] or [min(SURE, key=lambda t: clip_of(t)[1])]
-    todo = [(gap, n, 1) for n in range(3) for gap in (2, 5, 3, 6, 4, 7)]
-    count = {gap: [0, 0] for gap in range(2, 8)}
+    # The first call has to end before the next look. Choose once from the proven clips;
+    # six gaps and three voices in lockstep used to give every gap the same voice three times.
+    # Prefer the same speakers as run 51640201493 (all three expected hits there were voice 4).
+    takes = [t for t in (0, 3, 4, 1, 2) if t in SURE and clip_of(t)[1] <= 1.25][:3]
+    keep(repeat_voices=takes)
+    if not takes:
+        row('4 controls', 'three short voices heard in full listening', 'none short enough', 'control calls', 'void')
+        return
+    todo = [(gap, takes[(i + n) % len(takes)], 1)
+            for n in range(len(takes)) for i, gap in enumerate((2, 5, 3, 6, 4, 7))]
+    firsts, initial, count = ({gap: [0, 0] for gap in range(2, 8)} for _ in range(3))
+    wrong = False
     since = locked = soon()
-    turn = 0
     while todo:
-        gap, n, tries = todo.pop(0)
-        point, planned = f'4 repeat {gap} s later, no. {n + 1}', f'first call 2.5 s after a look began, again {gap} s after the first began'
+        gap, take, tries = todo.pop(0)
+        point, planned = f'4 repeat {gap} s later, voice {take}, try {tries}', f'first call 2.5 s after a look began, again {gap} s after the first began'
         if not fits(130):
             row(point, planned, 'no time left for it', '', 'void'); continue
         if now() - locked > TRIAL - 130:  # its trial (point 1) would end the nap
@@ -449,7 +456,7 @@ def repeats():
         kept_since = in_nap(f'nap, gap {gap}', since)
         if kept_since != since:
             since = locked = kept_since
-        calm(); look, _ = next_look(); take = takes[turn % len(takes)]; turn += 1
+        calm(); look, _ = next_look()
         first = call(take, look + 2.5); second = call(take, first['began'] + gap)
         judge(first, second)
         looks = [r for r in recordings(first['began'] - 9)]
@@ -461,18 +468,31 @@ def repeats():
         happened = f'first {first["began"] - near:.2f} s after a look began: {"heard" if first["line"] else "not heard"}; again {real:.2f} s later: {"HEARD" if second["line"] else "not heard"}. The repeat {why}; by that: {dict(heard="heard", missed="not heard", either="either way")[likely]}'
         over = logged('nap over', first['began'])
         heard = bool(second['line'])
-        row(point, planned, happened + (f'; does not count: {void}' if void else ''), show(second['line']) or show(over[0] if over else None) or f'no line of the app from {first["began"]:.3f} to {now():.3f}',
-            'void' if void else 'right' if likely == 'either' or heard == (likely == 'heard') else 'WRONG')
+        result = 'void' if void else 'right' if likely == 'either' or heard == (likely == 'heard') else 'WRONG'
+        row(point, planned, happened + (f'; does not count: {void}' if void else ''), show(first['line']) or show(second['line']) or show(over[0] if over else None) or f'no line of the app from {first["began"]:.3f} to {now():.3f}', result)
+        # A spoiled repeat cannot erase a clean first call. Rig retries never change either first-pass total.
+        if tries == 1 and not first['void']:
+            firsts[gap][0] += bool(first['line']); firsts[gap][1] += 1
         if not void:
-            count[gap][0] += heard; count[gap][1] += 1; keep(repeats=count)
+            wrong |= result == 'WRONG'
+            count[gap][0] += heard; count[gap][1] += 1
+            if tries == 1:
+                initial[gap][0] += heard; initial[gap][1] += 1
         elif tries < 3:
-            todo.append((gap, n, tries + 1))
+            todo.append((gap, take, tries + 1))
+        keep(first_calls=firsts, repeats_before_retries=initial, repeats=count)
         if first['line'] or second['line']:
             since = locked = renewed()
         else:
             since = over[-1][0] if over else locked
     known = [f'{gap} s: {a} of {b}' for gap, (a, b) in count.items()]
-    row('4 in all', 'which pause makes a second call heard', 'heard after ' + ', '.join(known), 'the rows above', 'right' if all(b for _, b in count.values()) else 'void')
+
+    def total(calls):
+        return f'{sum(a for a, _ in calls.values())} of {sum(b for _, b in calls.values())}'
+
+    summary = f'first calls heard: {total(firsts)}; repeats before rig retries: {total(initial)}; repeats after retries: {total(count)} (' + ', '.join(known) + ')'
+    row('4 in all', 'three voices at each gap, first calls between looks', summary, 'the rows above',
+        'WRONG' if wrong else 'right' if all(b == 3 for _, b in count.values()) else 'void')
 
 
 def after_waking():

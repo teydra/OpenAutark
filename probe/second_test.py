@@ -115,7 +115,7 @@ class Phone:
         self.then(14, back)
 
 
-def run(job, **ill):
+def run(job, result=None, played=None, **ill):
     sys.modules.pop('rig', None)  # its table begins empty
     spec = importlib.util.spec_from_file_location('second_' + job, HERE + '/second.py')
     s = importlib.util.module_from_spec(spec); spec.loader.exec_module(s)
@@ -170,6 +170,10 @@ def run(job, **ill):
         if at is not None:
             pause(max(0, at - 0.1 - p.t))
         pause(0.1); began = p.t; p.sounds.append([began, began + 1.0, 'new']); pause(1.3)
+        if played is not None and at is not None:
+            played.append((path, began))
+            if len(played) == p.ill.get('spoil'):
+                p.faults.append((began, 'error'))
         return began, began + 1.0
 
     def lines_of(name):
@@ -230,9 +234,9 @@ def run(job, **ill):
             p.say('TestStep key: begins'); p.then(1, lambda: p.say('TestStep key: done {}')); p.then(p.ill.get('agent_after', 2), lambda: p.over('the phone is not alone'))
 
     said = []
-    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=lambda **k: None, sh=sh, emu=emu, poll=lambda: pause(0.1),
+    tools = dict(now=lambda: p.t, pause=pause, note=lambda x: said.append(f'{p.t - 1000:7.1f} {x}'), keep=(result if result is not None else {}).update, sh=sh, emu=emu, poll=lambda: pause(0.1),
                  recordings=recordings, logged=logged, wait=wait, ours=lambda *a: [], monitor=lambda: ['com.android.shell records'], rested=rested, renewed=renewed,
-                 words=lambda take: ('x', 1.0), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
+                 words=lambda take: (take, ill.get('lengths', {}).get(take, 1.0)), play=play, next_look=next_look, deaf_or_not=lambda *a: None, pc=lambda: setattr(p, 'pc', True), PKG='app', OUT=OUT, JOB=job, SURE=[], **EXPECTED,
                  sounded=lambda a, b: True, lines_of=lines_of, lines_at=lines_of, clock=lambda: 0.0, sampler=lambda name: lambda: None, recorder=recorder, step=step,
                  hum=hum, press=lambda key: p.then(0.5, lambda: woken('key')), quickly=lambda a, b, c: wait(a, b, c, TICK))
     s.load(tools); s.END[0] = 1000 + s.LIMIT
@@ -295,6 +299,29 @@ rows, n, m, said = run('E2', no_appops=True)
 check(f'E2, Android does not take the refusal: {n}', of(rows, '6', 'void') and not n['WRONG'], rows, said)
 rows, n, m, said = run('E4', sleeps_on=True)
 check(f'E4, the nap goes on although somebody woke the phone: {n}, {m:.1f} min', n['WRONG'] > 6, rows, said)
+# E3: the same three short control clips as run 51640201493. Inspect actual plays, not just row labels.
+result, played = {}, []
+rows, n, m, said = run('E3', result=result, played=played, lengths={1: 1.4, 2: 1.5})
+pairs = [(a, b, round(end - start)) for (a, start), (b, end) in zip(played[::2], played[1::2])]
+check('E3, each voice at every gap, same clip both times',
+      sorted(pairs) == [(t, t, gap) for t in (0, 3, 4) for gap in range(2, 8)] and len(played) == 36, rows, said)
+check('E3, first calls between looks separate from the repeats',
+      result['first_calls'] == {gap: [0, 3] for gap in range(2, 8)}
+      and result['repeats'] == {gap: [3 if gap == 3 else 0, 3] for gap in range(2, 8)}, rows, said)
+
+result, played = {}, []
+rows, n, m, said = run('E3', result=result, played=played, spoil=12)  # first 7 s repeat, beyond the first call's fault window
+check('E3, only the spoiled pair retried; neither first-pass count is rewritten',
+      len(played) == 38 and played[-1][0] == played[11][0] and n['void'] == 1
+      and result['first_calls'][7] == [0, 3] and result['repeats_before_retries'][7] == [0, 2]
+      and result['repeats'][7] == [0, 3] and of(rows, '4 in all', 'right'), rows, said)
+result = {}
+rows, n, m, said = run('E3', result=result, deaf=lambda p: not p.soon and len(p.sounds) <= 3)
+check('E3, two passing controls cannot stand in for three',
+      result['repeat_voices'] == [3, 4] and of(rows, '4 in all', 'void'), rows, said)
+rows, n, m, said = run('E3', deaf=lambda p: p.soon)
+check('E3, three fully covered repeats missed cannot make a right summary',
+      of(rows, '4 repeat 3 s', 'WRONG') and of(rows, '4 in all', 'WRONG'), rows, said)
 rows, n, m, said = run('E3', starved=True)
 check(f'E3, the bridge hands in nothing: {n}', not n['WRONG'] and n['void'], rows, said)
 print('failed:', FAILED)

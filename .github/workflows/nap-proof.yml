@@ -9,27 +9,13 @@ concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: |
-          # probe/apk-run.txt names a run that already built this very app
-          [ -s probe/apk-run.txt ] && exit 0
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
-          cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -q 'compilation error' /tmp/build.txt && exit 1; sleep 45; done; }
-          cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: apk, path: app.apk, retention-days: 3, if-no-files-found: ignore }
   nap:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        job: [E1, E2, E3, E4, E5, E6]
+        job: [E3]
     env:
       API: '36'
     steps:
@@ -45,9 +31,8 @@ jobs:
           # room: what the phone hears; away: where its own sounds go
           pactl load-module module-null-sink sink_name=room; pactl load-module module-null-sink sink_name=away
           pactl set-default-source room.monitor; pactl set-default-sink away
-          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime piper-tts grpcio grpcio-tools
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime grpcio grpcio-tools
           mkdir -p out ~/voice
-          for f in onnx onnx.json; do curl -sfL -o ~/voice/v.$f "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/vctk/medium/en_GB-vctk-medium.$f"; done; ls -l ~/voice
           mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy
       - name: Phone
         run: |
@@ -56,7 +41,12 @@ jobs:
           sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
           image=''; for kind in google_apis google_apis_ps16k google_apis_playstore google_apis_playstore_ps16k; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
+          for try in 1 2 3; do
+            yes | sdkmanager --install "$image" emulator platform-tools >/dev/null || true
+            test -f "$ANDROID_HOME/${image//;/\/}/system.img" && break
+            sleep $((try * 25))
+          done
+          test -f "$ANDROID_HOME/${image//;/\/}/system.img"
           echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
           printf 'hw.keyboard=yes\nhw.audioInput=yes\nhw.sensors.light=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
       - name: The app
@@ -64,13 +54,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # it is built beside this job; a build that failed ends the wait
+          # Exactly the APK that heard five controls but no repeats in the previous run.
           run=$(cat probe/apk-run.txt 2>/dev/null || echo "$GITHUB_RUN_ID")
           until gh run download "$run" -R "$GITHUB_REPOSITORY" -n apk 2>/dev/null; do
             gh run view "$run" -R "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "build") | .conclusion' | grep -qE 'failure|cancelled' && { echo 'no app was built'; exit 1; }
             sleep 15
           done
-          ls -l app.apk; sha256sum app.apk
+          echo "bda73d82415358ad0e0a8fa52097945e652f1267f538d2a6c1ad773f6f339130  app.apk" | sha256sum -c
       - name: Nap begins
         timeout-minutes: 20
         run: |

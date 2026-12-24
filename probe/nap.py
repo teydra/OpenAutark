@@ -178,7 +178,11 @@ def next_look():
 # ---------------------------------------------------------------- the room: steady noise, one voice, and an ear that says when it really sounded
 def endless(level):
     path = '/tmp/noise.raw'
-    np.clip(np.random.default_rng(2).normal(0, level, RATE * 3600), -32768, 32767).astype('<i2').tofile(path)
+    room = fixture('hiss')
+    part = (room * (level / np.sqrt(np.mean(room ** 2)))).astype('<i2').tobytes()
+    with open(path, 'wb') as out:
+        for _ in range(1 + RATE * 3600 // len(room)):
+            out.write(part)
     subprocess.Popen(['pacat', '--raw', '--device=room', f'--rate={RATE}', '--channels=1', '--format=s16le', path])
 
 
@@ -194,11 +198,15 @@ def ear():
         HEARD.append((now(), float(np.sqrt(np.mean(np.frombuffer(block, '<i2').astype(float) ** 2)))))
 
 
-from piper import PiperVoice
-from piper.config import SynthesisConfig
-voice = PiperVoice.load(VOICE + '/v.onnx')
-SPEAKERS = [99, 101, 103, 105, 107]  # the net was trained on none of them
-HEY = ['[[ hˈeɪ ˈɔːtɑːɹk ]]', '[[ hˈeɪ ˈaʊtɑːɹk ]]', '[[ hˈeɪ ɔːtˈɑːɹk ]]']
+# Fixed, public test recordings. No voice model or random synthesis in this run.
+from scipy.io import wavfile
+FIXTURES = ('kerstin-1', 'libritts-room-2', 'vctk-room-7', 'libritts-1', 'vctk-3')
+
+
+def fixture(name):
+    rate, sound = wavfile.read('apps/android/test/phoneuse/hotword/' + name + '.wav')
+    assert rate == RATE and sound.ndim == 1
+    return sound.astype(float) / 32768
 
 
 def clip(name, sound):
@@ -208,9 +216,8 @@ def clip(name, sound):
 
 
 def words(take):
-    how = SynthesisConfig(speaker_id=SPEAKERS[take % 5], length_scale=1.05 + 0.05 * (take % 3), noise_scale=0.55, noise_w_scale=0.6)
-    sound = np.concatenate([part.audio_float_array for part in voice.synthesize(HEY[take % 3], how)])
-    sound = resample_poly(sound, RATE, voice.config.sample_rate)
+    sound = fixture(FIXTURES[take])
+    note(f'voice {take} is the fixed recording {FIXTURES[take]}')
     voiced = np.flatnonzero(np.abs(sound) > 0.02)
     sound = sound[voiced[0]:voiced[-1] + 1]
     level = np.sqrt(np.mean(sound[np.abs(sound) > 0.02] ** 2))
@@ -769,12 +776,7 @@ def pc():
 
 
 def sentence(take):
-    how = SynthesisConfig(speaker_id=SPEAKERS[take % 5], length_scale=1.1, noise_scale=0.55, noise_w_scale=0.6)
-    name = np.fromfile(words(take)[0], '<i2').astype(float)
-    rest = np.concatenate([p.audio_float_array for p in voice.synthesize('Please write down that the milk is empty.', how)])
-    rest = resample_poly(rest, RATE, voice.config.sample_rate)
-    level = np.sqrt(np.mean(rest[np.abs(rest) > 0.02] ** 2))
-    return clip(f'sentence{take}', np.concatenate([name, np.zeros(int(0.12 * RATE)), rest * (2600 / level)]))
+    raise ValueError('not part of this proof')
 
 
 def files():
