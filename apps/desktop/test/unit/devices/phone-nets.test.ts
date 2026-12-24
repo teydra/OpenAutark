@@ -140,6 +140,18 @@ test('an address that left runs the block when its line arrives, and once', asyn
   assert.equal(ran.blocks, 2, 'stopped');
 });
 
+test('the app says the phone changed network: the block runs once, though no address left', async () => {
+  const { nets, ran, stop } = phone(5);
+  nets.take([mobile]);
+  nets.take([mobile, wifi], true);
+  assert.equal(ran.blocks, 1, 'Wi-Fi came and carries now, mobile data stays');
+  nets.take([mobile, wifi], true);
+  assert.equal(ran.blocks, 2, 'other name servers, the same addresses');
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
+  assert.equal(ran.blocks, 2, 'and not again at the check');
+  stop();
+});
+
 test('a change of IPv6 alone runs nothing and says nothing of an address that is still here', async () => {
   const { nets, ran, stop } = phone(5);
   const heard: string[][] = [];
