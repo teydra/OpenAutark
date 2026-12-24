@@ -79,6 +79,11 @@ public final class ShellWiringTest {
         check(main.contains("if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);")
                 && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();\n        showPair(code, companies.size() > 0);")
                 && main.contains("sent = intent;\n        setIntent(intent);"), "a pair link is followed once per task, one just opened always");
+        // 24.12.2026: an agent that takes the app to its screen neither loses the person's pairing screen nor leaves a link of its own on theirs
+        check(main.contains("String code = PairScreens.held(this);\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());")
+                && main.indexOf("PairScreens.held(this)") < main.indexOf("companies.screen(sign);\n        if (pairing != null)"), "the person's pairing screen waits for them before the app moves");
+        check(main.contains("if (port == null || !pairs && companies.screen() == null && AgentScreen.sign(this) == null) take(intent);")
+                && main.contains("if (linked != null && companies.screen() != null) {"), "whose a pair link is, the screen says once the app is there");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");

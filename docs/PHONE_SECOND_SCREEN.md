@@ -35,8 +35,9 @@ One phone can hold several companies, each with its own mode. So the app on an a
   company is not on this phone, a plain line stands there instead (`AgentScreen.closed`). The page starts anew at every change of screen, so
   nothing of the person's last page is there to read.
 - What the person had open stays theirs: their company and their place in it. They open Autark on their own screen, it comes to them and
-  opens that place again. If their Autark lay in the background when the agent opened it, the page loads anew there, so a text begun in a
-  field is gone; if the agent's screen ended first, Autark starts anew, without that place.
+  opens that place again; a pairing screen with a code in it comes back too. If their Autark lay in the background when the agent
+  opened it, the page loads anew there, so a text begun in a field is gone; if the agent's screen ended first, Autark starts anew,
+  without that place.
 - An Autark app from before this rule does not know it. The helper sees that in the app's manifest (`companyScreen`), and the app opens
   in front of the person until it has its update.
 - **Paid use cannot be switched on from there, in any mode.** To the page a tap of the helper looks like a finger. So whatever the app sends while it is on

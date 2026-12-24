@@ -17,6 +17,7 @@ const MAIN = /\\?"screen\\?":\s*\\?"main/;
 const ENDED = /closed: the company is in Secure mode now/, SECURE = /In Secure mode an agent works only on the screen the person holds/;
 const NEWS = /Not run: a new message from the person arrived/; // the switch posts a line to the Manager, and a step decided before it is held back once
 const STRANGE = 'This company is not on this phone';
+const LINK = 'https://openautark.com/pair/#482913076', DIGITS = /482\D?913\D?076/, LEVELS = /Enter ID/; // a made-up code: nothing answers to it
 
 // ---- what the agent does ----------------------------------------------------------------------------------------------------
 
@@ -124,6 +125,45 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
     fact(`on the screen of another company's agent the app says "${STRANGE}" and shows nothing of the phone's own one; the person has theirs again when they open it`);
   });
 
+  await part('a pair link belongs to the screen it was opened on', async () => {
+    const tapsLink = () => mine(`am start -W -a android.intent.action.VIEW -d '${LINK}' -n ${APP}/com.teydralab.autark.android.MainActivity`);
+    const company = async () => {
+      for (let back = 0; back < 5 && LEVELS.test(await person.words()); back += 1) { await mine('input keyevent BACK'); await sleep(1200); }
+      await page();
+      await until(() => phone.page.eval(`Boolean(document.querySelector('.mobile-shell'))`), (there) => there === true, 'the person’s company', 30_000);
+      need(!LEVELS.test(await person.words()), 'a pairing screen stands before the person');
+    };
+    await mine(`pm set-app-links --package ${APP} 1 openautark.com`); // as an installed app has it: Android gives it the links of its address
+    await leaves();
+
+    await tapsLink(); await person.sees(DIGITS, 30_000); // theirs, and an agent takes the app from behind their home screen
+    await leaves();
+    need((await strangeScreen()).includes(STRANGE), 'the agent’s screen does not show the app');
+    await person.opens(APP); await person.sees(DIGITS, 30_000);
+    await phone.picture('pairing-back-with-the-person');
+    await company(); await leaves();
+
+    const live = strangeScreen({ package: APP }, 10); // theirs, tapped while the app is on the agent's screen
+    live.catch(() => undefined); // it is awaited below; until then a failure of the person's part comes first
+    await until(() => person.on(APP), (display) => display > 0, 'Autark on the agent’s screen', 60_000);
+    await sleep(2000);
+    await tapsLink();
+    await until(() => person.on(APP), (display) => display === 0, 'Autark back on the person’s screen', 20_000);
+    await person.sees(DIGITS, 30_000);
+    await phone.picture('link-tapped-while-the-agent-works');
+    await live;
+    await person.sees(DIGITS, 5000);
+    await company(); await leaves();
+
+    const said = await strangeScreen({ url: LINK }); // the agent's
+    need(said.includes(STRANGE) && !LEVELS.test(said) && !DIGITS.test(said), `the agent's link gave on its screen: ${clip(said, 600)}`);
+    await person.opens(APP); await sleep(3000);
+    const words = await person.words();
+    need(!LEVELS.test(words) && !DIGITS.test(words), `the agent's link stands before the person: ${clip(words, 400)}`);
+    await company();
+    fact('a pair link the person had open was back after an agent had used the app; one they tapped while the agent had it took the app to their screen and opened there; one the agent opened led to no pairing, on neither screen');
+  });
+
   await part('Secure mode ends the second screen in the middle of the work', async () => {
     if (!phone.page || await person.on(APP) !== 0) { await person.opens(APP); await page(); }
     await person.closes(AGENTS);
@@ -180,11 +220,12 @@ function ask(page, method, params, chat) {
   })`);
 }
 
-/** The second screen's helper as the PC of a company that is not on this phone starts it, and Autark's app opened there: what stands on it. */
-async function strangeScreen() {
+/** The second screen's helper as the PC of a company that is not on this phone starts it, and `what` opened there: what stands on it after
+ *  `looks` looks, four seconds each. */
+async function strangeScreen(what = { package: APP }, looks = 6) {
   const jar = await mine('ls -t /data/local/tmp/autark-display-*.jar | head -1');
   need(jar.startsWith('/'), 'the second screen’s helper is not on the phone');
-  const asks = [{ op: 'start', sign: '0123456789abcdef', notice: { title: 'Autark', text: 'An agent works on a second screen.', channel: 'Agents' } }, { op: 'open', package: APP }, ...Array.from({ length: 6 }, () => ({ op: 'tree' }))];
+  const asks = [{ op: 'start', sign: '0123456789abcdef', notice: { title: 'Autark', text: 'An agent works on a second screen.', channel: 'Agents' } }, { op: 'open', ...what }, ...Array.from({ length: looks }, () => ({ op: 'tree' }))];
   const said = await mine(`(${asks.map((one, at) => `echo ${quoted(JSON.stringify({ id: at + 1, ...one }))}; sleep ${at ? 4 : 2}`).join('; ')}) | CLASSPATH=${jar} app_process / com.teydra.autark.display.PhoneDisplay 2>&1`, 180_000);
   const answers = said.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
   const [started, opened] = [1, 2].map((id) => answers.find((one) => one.id === id));

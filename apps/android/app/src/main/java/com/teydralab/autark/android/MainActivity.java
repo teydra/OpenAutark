@@ -140,7 +140,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean started;
     private String ownPlace;
     private final Runnable moved = this::screenMoved;
-    /** An intent can come before Android has taken the app from an agents' screen to the person's. */
+    /** An intent can come before Android has taken the app from an agents' screen to the person's, or from theirs to an agents'. */
     private static final long MOVE_MS = 400;
     /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start (a pair link on the disk too: WaitingLink); a recreated activity without one has handled its intent. */
     private Intent unhandled;
@@ -236,8 +236,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onNewIntent(intent);
         sent = intent;
         setIntent(intent);
-        if (port == null || companies.screen() == null && AgentScreen.sign(this) == null) take(intent);
-        else keys.postDelayed(() -> { screenMoved(); take(intent); }, MOVE_MS);
+        // whose pair link it is only the screen says, and that can still change: an agent's never opens on the person's
+        boolean pairs = ConnectionAddress.fromLink(intent.getDataString()) != null;
+        if (port == null || !pairs && companies.screen() == null && AgentScreen.sign(this) == null) take(intent);
+        else keys.postDelayed(() -> { screenMoved(); take(intent); optional(this::keepLink); }, MOVE_MS);
     }
 
     private void take(Intent intent) {
@@ -254,7 +256,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (java.util.Objects.equals(sign, companies.screen())) { content.setVisibility(View.VISIBLE); return; }
         if (!started) { companies.screen(sign); return; } // the start goes on with it
         if (forgetting != null || deleting != null) { content.setVisibility(View.INVISIBLE); keys.postDelayed(moved, 300); return; }
-        if (companies.screen() == null) ownPlace = setup ? null : PhoneRoutes.place(web.getUrl());
+        if (companies.screen() == null) {
+            ownPlace = setup ? null : PhoneRoutes.place(web.getUrl());
+            String code = PairScreens.held(this);
+            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis()); // back on their screen it opens again (followWaiting)
+        }
         companies.screen(sign);
         if (pairing != null) { pairing.cancel(); pairing = null; }
         parked = false;
@@ -299,7 +305,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap. */
     private void arrive(Intent intent) {
         if (intent == null) return;
-        String linked = companies.screen() != null ? null : ConnectionAddress.fromLink(intent.getDataString());
+        String linked = ConnectionAddress.fromLink(intent.getDataString());
+        if (linked != null && companies.screen() != null) { // an agents' screen never pairs, and a later start in this task does not follow it either
+            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+            linked = null;
+        }
         if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);
         String route = AppNotices.route(intent);
         String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
@@ -1347,7 +1357,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
+        String place = web == null || setup || companies.screen() != null ? null : PhoneRoutes.place(web.getUrl()); // an agent's place is not the person's
         if (place != null) { out.putString("route", place); out.putString("company", companies.currentId()); }
         if (unhandled == null || unhandled.hasExtra(CallSession.EXTRA_ACCEPT)) return; // a call is over by the next start; while it rings, its notice stays
         out.putParcelable(UNHANDLED, unhandled);
