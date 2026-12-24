@@ -95,6 +95,7 @@ test('such a word counts in the call\'s own chat only, and is no leave of a devi
   const callId = await p.start({ stay: 'first' });
   const other = p.a.h.chats.create({ agentIds: ['ag_ava'], createdBy: 'user:1' as never, lead: 'ag_ava' });
   const word = (chat: string, participant: string, pc: string) => p.a.h.chats.send(deviceNote(chat, callId, { participant, name: 'Phone', pc }, true, false, undefined, undefined, true));
+  p.hold(p.a); // only A counts here: B has no such chat
   word(other.id, `device:${PHONE}`, 'dev_b');
   word(p.chat.id, 'device:dev_other', 'dev_b');
   await settle();

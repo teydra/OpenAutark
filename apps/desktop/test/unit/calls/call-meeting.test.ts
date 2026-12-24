@@ -10,6 +10,7 @@ import { callRecord, type CallRecord, type LiveCall } from '../../../src/shared/
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { leaveEnds } from '../../../src/runtime/calls/leave-rule.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -211,7 +212,7 @@ test('7.1.13: calls.end with `dropped` from a page: the other device of the pers
   const goesOn = async (over: { dropped?: true }) => {
     const r = runtime(t, false);
     const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
-    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: 'user:1' });
+    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: ownerPersonId(r.services as RuntimeServices) });
     await r.owner.call('calls.end', { callId, ...over });
     return (await r.owner.call<{ calls: LiveCall[] }>('calls.live', {})).calls.map((one) => one.callId === callId);
   };
