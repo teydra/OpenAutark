@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { handleFor, Redactor } from '../../../src/runtime/secrets/redact.ts';
+import { handleFor, maskKeyShapes, Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { News } from '../../../src/runtime/tools/builtin/command-news.ts';
 import { runCommand, takeHeld } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
@@ -348,6 +348,52 @@ test('the label before the move to the background, on its own pipe, or before a 
   await s.done;
   assert.ok(s.written().startsWith('PIN:\n'));
   assert.doesNotMatch(s.written(), /4233/);
+});
+
+/** A made-up private key, line by line: nobody stored it, only its shape says what it is. */
+const pem = (name: string) => [`-----BEGIN ${name}-----`, ...Array.from({ length: 24 }, (_, index) => `QUJD${index}`.padEnd(64, 'x')), `-----END ${name}-----`];
+for (const name of ['PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) {
+  test(`a key nobody stored, printed line by line (${name}): its mark in the log, and after a Stop in the middle of it a note`, LIMIT, async (t) => {
+    const f = await begun(t);
+    for (const line of ['step 1', ...pem(name), 'step 2']) f.out(`${line}\n`);
+    f.ends();
+    await f.done;
+    assert.equal(f.written(), maskKeyShapes(`step 1\n${pem(name).join('\n')}\nstep 2\n`));
+    assert.doesNotMatch(f.written(), /QUJD/);
+    const s = await begun(t);
+    for (const line of ['step 1', ...pem(name).slice(0, 20)]) s.out(`${line}\n`);
+    t.mock.timers.tick(1_200_000);
+    const result = textOf(await s.done);
+    assert.ok(s.written().startsWith('step 1\n'));
+    assert.match(s.written(), NOTE);
+    assert.doesNotMatch(s.written() + result, /QUJD/);
+  });
+}
+
+test('the first line of a key and no last one: the log waits for 16 KB of it, not for good', LIMIT, async (t) => {
+  const f = await begun(t);
+  f.out(`${pem('PRIVATE KEY')[0]}\n`);
+  assert.equal(f.written(), '');
+  for (let i = 0; i < 40; i++) f.out(`${'no key at all '.repeat(36)}\n`);
+  assert.ok(f.written().includes('no key at all'));
+  f.ends();
+  await f.done;
+});
+
+test('moved to the background after more than it keeps whole: the end of what came is in the log, masked', LIMIT, async (t) => {
+  const f = fixture(t, PINS);
+  const first = f.start({ timeoutSeconds: 3600, soft: true });
+  await flush();
+  f.out(`${'y'.repeat(99)}\n`.repeat(6_000));
+  f.out('PIN:\n4233\nstep 2\n');
+  t.mock.timers.tick(600_000);
+  const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
+  one.move(1200, f.log);
+  f.out('step 3\n');
+  f.ends();
+  await one.done;
+  assert.ok(f.written().endsWith(`y\nPIN:\n${handleFor('pin')}\nstep 2\nstep 3\n`), f.written().slice(-200));
+  assert.doesNotMatch(f.written(), /not shown yet/);
 });
 
 test('a short value of the env withholds the part it shows in, and no part after it', LIMIT, async (t) => {

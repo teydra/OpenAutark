@@ -20,7 +20,7 @@ export interface KeyPattern { pattern: RegExp; chat?: RegExp; name: string; kind
 /** In this order for the feedback redactor (a private key first, then the prefixed keys, the JWT, the Bearer credential). */
 export const KEY_PATTERNS: readonly KeyPattern[] = [
   // Never across a NUL or a second first line: a program that reads such keys holds their first and last line with its own data between.
-  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^\0-]|-(?!----BEGIN ))*?-----END [A-Z ]*PRIVATE KEY-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[^\0-]|-(?!----BEGIN ))*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
   {
     pattern: /\b(?:sk|pk|rk)-(?:proj-|live-|test-|ant-(?:api\d+-)?|or-v1-)?[A-Za-z0-9_-]{16,}/g,
     chat: /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{32,}/g, name: 'API key', kind: 'api_key', mark: '[key]',

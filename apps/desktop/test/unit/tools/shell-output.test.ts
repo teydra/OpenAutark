@@ -122,6 +122,12 @@ test('at rest: a question or a prompt shows to its end; a last word or a private
   assert.equal(failing.atRest(() => { throw new Error('fixture redactor failed'); }), null);
 });
 
+test('a mask that fails leaves the next part of a log without what stood before it, and ends nothing', () => {
+  const capture = new ShellOutput();
+  capture.append('PIN:\n');
+  assert.equal(capture.lead(0, () => { throw new Error('fixture mask failed'); }), '');
+});
+
 test('at rest over budget: the margin at the inner edge holds, and the end shows', () => {
   const capture = new ShellOutput();
   capture.append('c'.repeat(600 * 1024));

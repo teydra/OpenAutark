@@ -45,7 +45,7 @@ import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
 import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
-import { ShellOutput, logCut, logEnd, maskAfter, WITHHELD } from './shell-output.ts';
+import { ShellOutput, logCut, logEnd, maskAfter, openKey, WITHHELD } from './shell-output.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -334,7 +334,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     if (!done) arm();
     for (const [index, stream] of streams.entries()) {
       open[index] = stream.waits(redact, starts);
-      limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
+      limit.log?.(stream.before(open[index].length, redact)); // what came before its log
       had[index] = stream.lead(open[index].length, mask);
     }
   };
@@ -362,7 +362,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     const completed = code !== null && !controller.signal.aborted;
     // Ended from outside, its last line may stop in the middle of a stored value, the rest of it on the other pipe (6.1.22).
-    const half = !completed && (secretEnv || open.some((rest) => rest && starts(rest) > 0));
+    const half = !completed && (secretEnv || open.some((rest) => rest && (starts(rest) > 0 || openKey(rest) > 0)));
     for (const [index, rest] of open.entries()) if (rest) toLog(index, half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
     const stopped = timedOut && !secretEnv;
     const parts = stopped ? ShellOutput.sofar(streams, redact, starts, 'stopped', silent) : streams.map((stream) => stream.safe(completed, redact));

@@ -27,12 +27,21 @@ type Starts = (raw: string) => number;
  *  itself. So a private key without its last line stays out, and so does the last word, unless it ends as a question or a
  *  prompt does, holds no letter or digit, or is a mark. The word is looked for backwards by hand: \S+$ takes n² on a long run. */
 function unsure(safe: string): number {
-  const key = safe.lastIndexOf('-----BEGIN ');
-  if (key >= 0 && /^-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/.test(safe.slice(key, key + 100)) && !safe.includes('-----END ', key)) return key;
+  const key = openKey(safe);
+  if (key) return safe.length - key;
   let at = safe.length;
   while (at > 0 && !/\s/.test(safe[at - 1])) at--;
   const word = safe.slice(at);
   return /[?:)\]>›]$/.test(word) || !/[\p{L}\p{N}\ufffd]/u.test(word) || /secret:\/\/[\w-]+$/.test(word) ? safe.length : at;
+}
+/** How many characters at the end belong to a private key whose last line is still to come, 0 if none do. The masker knows such a key by
+ *  its shape, stored or not, but only whole (token-patterns.ts). One of 16,384 bits has 13 KB: what goes on longer only names one. */
+const KEY_MOST = 16 * 1024;
+export function openKey(text: string): number {
+  const key = text.lastIndexOf('-----BEGIN ');
+  if (key < 0 || text.length - key > KEY_MOST) return 0;
+  const from = text.slice(key);
+  return /^-----BEGIN [A-Z ]{0,60}(?:$|PRIVATE KEY(?: BLOCK)?-----)/.test(from) && !/-----END [A-Z ]{0,60}PRIVATE KEY(?: BLOCK)?-----/.test(from) ? text.length - key : 0;
 }
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
@@ -65,12 +74,13 @@ export class ShellOutput {
     this.tailLength += text.length;
     if (this.tailLength > 2 * EDGE) { this.tail = [this.tail.join('').slice(-EDGE)]; this.tailLength = EDGE; }
   }
-  safe(completed: boolean, redact: Redactor): string | null {
+  /** `open`: so many raw characters at the end stay out. */
+  safe(completed: boolean, redact: Redactor, open = 0): string | null {
     if (!completed) return null;
     try {
-      if (this.head === undefined) return redact(this.parts.join(''));
+      const all = this.end(), tail = redact(all.slice(0, all.length - open));
+      if (this.head === undefined) return tail;
       const head = redact(this.head);
-      const tail = redact(this.tail.join('').slice(-EDGE));
       const start = first(head, Math.min(SIDE, Math.max(0, head.length - MARGIN)));
       const end = from(tail, Math.max(MARGIN, tail.length - SIDE));
       return `${start}\n… [output too long: ${this.total} characters, the middle left out] …\n${end}`;
@@ -82,7 +92,7 @@ export class ShellOutput {
    *  be the start of a value; masked they may be longer, as a mark can be longer than what it replaces. */
   stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped', half = 0): string | null {
     const safe = this.safe(true, redact);
-    const cut = Math.min(Math.max(STOP_CUT, half * 8), safe?.length ?? 0);
+    const cut = Math.min(Math.max(STOP_CUT, half * 8, openKey(safe ?? '')), safe?.length ?? 0);
     const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
     return safe === null || !safe ? safe : `${first(safe, safe.length - cut)}\n${note}`;
   }
@@ -112,17 +122,13 @@ export class ShellOutput {
     const half = Math.max(...streams.map((stream) => stream.half(starts)));
     return streams.map((stream) => (half > 0 || !silent ? stream.stopped(redact, state, half) : stream.atRest(redact)));
   }
-  /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
-   *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor, starts: Starts): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running', this.half(starts)) ?? WITHHELD}\n`;
-    const whole = this.parts.join('');
-    try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
-  }
+  /** What a log that begins late opens with (2.1.189): all but its last `open` characters, which come with its next part, masked as
+   *  a whole; of a pipe that outgrew WHOLE its start and its end. */
+  before(open: number, redact: Redactor): string { return this.safe(true, redact, open) ?? '[output withheld]\n'; }
   /** The raw end of what `before` put into the log: what its next part is masked with (maskAfter). */
   lead(open: number, mask: (text: string) => string): string {
     const all = this.end();
-    return logEnd('', mask(all.slice(0, all.length - open)));
+    try { return logEnd('', mask(all.slice(0, all.length - open))); } catch { return ''; }
   }
   /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
    *  failure shows) around the cut. Only ever a masked text. */
@@ -166,10 +172,11 @@ export function logCut(all: string, redact: Redactor, starts: Starts): number {
   const line = all.lastIndexOf('\n') + 1;
   const long = all.length - line > LOG_LINE;
   const end = long ? all.length : line;
-  const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  const came = all.slice(0, end);
+  const half = (end && Math.max(starts(came), openKey(came))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
   if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
   try {
-    const whole = redact(all.slice(0, end));
+    const whole = redact(came);
     for (let at = end - half, step = 1; at > 0; step *= 8) {
       if (end - at > LOG_LINE) return end; // one mark without end, "Bearer " and then no break: no cut in it is ever equal
       const cut = long ? at - Number(low(all, at)) : all.lastIndexOf('\n', at - 1) + 1;
