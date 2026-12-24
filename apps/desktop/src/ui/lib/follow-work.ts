@@ -11,8 +11,8 @@ import type { EventMap, OpenWork } from '../../shared/api/events.ts';
 import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import { withRunChanges } from '../../shared/model/run-changes.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
-import { rpc } from './rpc.ts';
-import type { RpcError } from './rpc-error.ts';
+import { NOT_SENT, rpc } from './rpc.ts';
+import { RpcError } from './rpc-error.ts';
 import { activity } from './store.ts';
 import { openWork } from './working.ts';
 
@@ -84,7 +84,7 @@ export class WorkFollow {
     if (active && (this.held?.n ?? 0) <= n) {
       this.hold(n, active, open);
       for (const change of this.early.splice(0).sort((a, b) => a.n - b.n)) this.changed(change);
-    } else if (this.held && this.held.n < n) this.follow(true); // the last change got lost
+    } else if (this.held && (active || this.held.n < n)) this.follow(true); // a list of before the one held (the PC counts anew), or the last change got lost
   }
 
   private failed(error: RpcError): void {
@@ -103,7 +103,9 @@ export function followWork(calling: () => boolean): void {
   const seen = signal(document.visibilityState === 'visible');
   document.addEventListener('visibilitychange', () => { seen.value = document.visibilityState === 'visible'; });
   const wanted = computed(() => seen.value || calling());
-  const follow = new WorkFollow((ask) => rpc.call('agents.follow', ask), ({ active, open }) => batch(() => { activity.value = active; openWork.value = open; }));
+  // Due without a connection, a renewal or a second try goes nowhere: in the queue it would outlast the page being seen, and the next connection asks anyway.
+  const ask = (params: ParamsOf<'agents.follow'>) => (rpc.status.peek() === 'open' ? rpc.call('agents.follow', params) : Promise.reject(new RpcError({ code: 'unavailable', message: NOT_SENT })));
+  const follow = new WorkFollow(ask, ({ active, open }) => batch(() => { activity.value = active; openWork.value = open; }));
   rpc.on('activity.changed', (change) => follow.changed(change));
   rpc.onOpening(() => follow.start(wanted.peek()));
   rpc.onOpen(() => follow.reload());
