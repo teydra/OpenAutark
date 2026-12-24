@@ -45,7 +45,11 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
 
 ## iPhone: the app from the App Store, joined with a code
 The iPhone app is in the App Store (https://apps.apple.com/app/id6842164989), and iOS gives no third-party app a way to operate the phone – phone use exists only on
-Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
+Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. One thing I can do there:
+`phone.shortcuts` with the iPhone's serial lists known apps and the few settings pages Apple opens to apps (default apps, passwords,
+Personal Voice …), and `phone.open` brings one up in front of the person, as it does a web address. It works only while they have
+Autark in front, so the first open sends Autark behind and the next waits until they are back; I cannot see or tap what opened. For any
+other settings page I tell them the way through the Settings app. The way in, the
 same code as Android, through the meeting server, in any network:
 1. On the iPhone, the person installs the app from the App Store and opens it.
 2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device

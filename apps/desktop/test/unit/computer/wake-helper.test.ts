@@ -10,7 +10,9 @@
 //    made again.
 // 4. When the company is needed (12.1.3): the C# rule answers like shared/model/company-need.ts for thousands of inputs, and both real
 //    helpers – this one and the Node one (runtime/devices/sleeper-main.ts, on every system) – start the stand-in app for open work and
-//    due times, once and in the background, and leave it closed when the rule says so.
+//    due times, once and in the background, and leave it closed when the rule says so. A company that stood still ends itself through
+//    the real quit (main/company-rest.ts, main/shutdown.ts) and is started again at its due time. A wake that another PC sends by itself
+//    starts a company that rests and leaves one a person closed; this program holds the PC awake during a rest that asked for it.
 // 5. When the meeting server's name cannot be looked up (12.1.8): both real helpers go to its last address, only for the same host and
 //    only with TLS, and the certificate check stays on the host name (a stand-in server with a certificate made here).
 // Owns: these assertions and their throwaway data folders. Never: touches the person's Autark, its data folders or the broker service.
@@ -26,11 +28,16 @@ import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
+import { CLOSED } from '../../../src/runtime/devices/sleeper.ts';
 import { signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { PAIR_INFO, boxSigned, helloText, openJson, sealJson, toBox, type CounterCipher } from '../../../src/shared/link/index.ts';
 import { needOf } from '../../../src/shared/model/company-need.ts';
+import { REST_AFTER_MS } from '../../../src/shared/model/company-rest.ts';
+import { REST_LOOK_MS, watchRest } from '../../../src/main/company-rest.ts';
+import { RunStateMarks, readRunState, writeRunState } from '../../../src/main/launcher.ts';
+import { stopHarness } from '../main/stop-harness.ts';
 
 const framework = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const csc = path.join(framework, 'csc.exe');
@@ -54,9 +61,10 @@ test('source rules: it starts the one registered program, through no shell, and 
   // the broker (Waker.cs) counts only a non-zero exit code as a failure: every intended end is 0, an exception is 1
   assert.match(helper, /try \{ return Run\(argv\); \}\s*catch \(Exception e\) \{ Log\("failed: " \+ e\.GetType\(\)\.Name\); return 1; \}/);
   assert.equal((helper.match(/return [2-9];/g) ?? []).length, 0, 'no other exit codes');
-  // what a wake carries: only op, at, nonce and sig are read
+  // what a wake carries: only op, at, nonce, sig and the mark of a wake no person asked for are read
   const check = helper.slice(helper.indexOf('public static bool Check('), helper.indexOf('const int MaxSeen'));
   assert.deepEqual([...check.matchAll(/(?:Str|Num)\(o, "(\w+)"\)/g)].map((match) => match[1]).sort(), ['at', 'nonce', 'op', 'sig']);
+  assert.deepEqual([...helper.matchAll(/\bo\.TryGetValue\("(\w+)"/g)].map((match) => match[1]), ['auto'], 'the mark, read in one place');
   const pair = helper.slice(helper.indexOf('string Pair('), helper.indexOf('public static class Life', helper.indexOf('string Pair(')));
   assert.deepEqual([...pair.matchAll(/(?:Str|Num)\(frame, "(\w+)"\)/g)].map((match) => match[1]).sort(), ['c', 'e', 'from'], 'the frame: sender, ephemeral key and sealed body');
   assert.doesNotMatch(pair, /error|stale|forbidden|REFUSED/, 'nothing is answered to a request that is no real wake');
@@ -88,7 +96,7 @@ function needCases(): string[] {
   const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, { at: 'x', open: false, next: now - 300 * min }, ...[true, false].flatMap((open) => [null, ...times].flatMap((next) => [1, now - min].map((at) => ({ v: 1, at, open, next }))))];
   const marks = [undefined, null, 'x', now - 600 * min, since - 1, since, now - min, now, now + 60 * min, now + 1440 * min - 1, now + 1440 * min];
   const fails = [undefined, null, 'x', -1, 0, 1, 2, 2.5, 3, 5, 6, 40];
-  const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit' }, {}];
+  const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit', by: 'rest' }, { state: 'quit' }, {}];
   const runs: unknown[] = [undefined, null, 'x', ...kinds.flatMap((kind) => marks.flatMap((at) => fails.map((row) => ({ ...kind, at, fails: row }))))];
   const lines: string[] = [];
   for (const run of runs) for (const work of works) for (const nextDue of work === undefined ? [null, now - 30_000, now + 9 * min] : [now + 9 * min]) {
@@ -300,8 +308,10 @@ function startHelper(s: Session, extra: string[] = ['--company=company-9'], app?
   return child;
 }
 
-const wakeBody = (signer: Key, at = Date.now(), nonce = b64url(randomBytes(18))) => (box: string, wakeFp: string) =>
-  signWake((data) => signEd25519(signer.privateKey, data), wakeFp, box, at, nonce);
+const wakeBody = (signer: Key, at = Date.now(), nonce = b64url(randomBytes(18)), auto = false) => (box: string, wakeFp: string) =>
+  signWake((data) => signEd25519(signer.privateKey, data), wakeFp, box, at, nonce, auto);
+/** What a PC sends by itself, without a person's Start. */
+const byItself = (signer: Key) => wakeBody(signer, undefined, undefined, true);
 
 function assertNoWakeKeyInLog(log: string, key: string): void {
   assert.equal(log.includes(key), false, 'no key in the log');
@@ -426,7 +436,7 @@ test('while the app runs (run-state.json names a live process with the app\'s im
   writeFileSync(path.join(s.data, 'run-state.json'), JSON.stringify({ state: 'running', at: Date.now(), pid: holder.pid }));
   writeFileSync(path.join(s.data, 'work-state.json'), JSON.stringify({ v: 1, at: Date.now(), open: true, next: null })); // its own work: no second app
   startHelper(s);
-  await waitFor('the helper to end', () => s.exited(), 5_000);
+  t.diagnostic(`app runs: started and ended in ${await waitFor('the helper to end', () => s.exited())} ms`);
   assert.equal(s.exitCode(), 0);
   assert.equal(s.relay.connections, 0, 'no connection while the app runs');
   assert.equal(s.stubLog().length, 1, 'only the app that ran already');
@@ -457,12 +467,14 @@ test('the app starting while the helper waits ends the helper (run-state.json), 
   const broken = await session(t);
   writeFileSync(path.join(broken.data, 'wake.json'), '{"v":1,"relay":"ws://127.0.0.1:1/x"}');
   startHelper(broken);
-  await waitFor('the helper with a broken file to end', () => broken.exited(), 5_000);
+  t.diagnostic(`broken file: started and ended in ${await waitFor('the helper with a broken file to end', () => broken.exited())} ms`); // the program's start is in it, so no short limit
   assert.equal(broken.exitCode(), 0);
   const noApp = await session(t);
   startHelper(noApp, ['--company=company-9'], path.join(noApp.dir, 'missing', 'Autark.exe'));
-  await waitFor('the helper without its app to end', () => noApp.exited(), 5_000);
+  t.diagnostic(`no app: started and ended in ${await waitFor('the helper without its app to end', () => noApp.exited())} ms`);
   assert.equal(noApp.relay.connections, 0);
+  // main asks this way whether Windows lets the helper run (src/main/sleeper.ts helperRuns)
+  if (!hosted) assert.equal(spawnSync(helperExe, [], { timeout: 10_000 }).status, 0, 'without arguments it ends at once');
 });
 
 // ------------------------------------------------------------------------------------------------ when the company is needed (12.1.3)
@@ -552,6 +564,37 @@ for (const twin of ['native', 'node'] as const) {
     await startedOnce(s);
   });
 
+  test(`by itself (${twin} helper): another PC's own wake starts a company that rests`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() - 1_000 });
+    put(s, 'work-state.json', workState(false));
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    const { frame, cipher } = await s.relay.pair(s.phone.fp, byItself(s.phone));
+    s.relay.deliver(frame);
+    await waitFor('the answer', () => s.relay.replies.length > 0);
+    assert.deepEqual(await openJson(cipher, s.relay.replies[0]!.c), { ok: true });
+    await startedOnce(s);
+  });
+
+  test(`by itself (${twin} helper): a rest that turned into the person's quit while the helper runs is closed – another PC's own wake is told so and starts nothing, a person's wake right after it does`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() - 1_000 });
+    put(s, 'work-state.json', workState(false));
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() });
+    const own = await s.relay.pair(s.phone.fp, byItself(s.phone));
+    s.relay.deliver(own.frame);
+    await waitFor('the answer', () => s.relay.replies.length > 0);
+    assert.deepEqual(await openJson(own.cipher, s.relay.replies[0]!.c), CLOSED, 'both helpers say it in the same words');
+    await sleep(500);
+    assert.deepEqual(s.stubLog(), [], 'nothing started');
+    assert.equal(s.exited(), false, 'the helper waits on');
+    s.relay.deliver((await s.relay.pair(s.phone.fp, wakeBody(s.phone))).frame);
+    await startedOnce(s);
+  });
+
   test(`not needed (${twin} helper): a third unexpected end in a row holds the start and says until when`, { skip }, async (t) => {
     const s = await session(t, { twin });
     const last = Date.now() - 1_000;
@@ -565,7 +608,76 @@ for (const twin of ['native', 'node'] as const) {
     assert.ok(logOf(s).includes(`open work starts the app at ${new Date(last + 30 * 60_000).toISOString()}`), logOf(s));
     s.helper!.kill();
   });
+
+  test(`rested (${twin} helper): a company that stood still ends itself, and its due time starts it again`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const due = Date.now() + 12_000;
+    writeRunState(s.data, { state: 'running', at: Date.now() - 1_000, pid: process.pid });
+    put(s, 'work-state.json', { ...workState(false, due), at: Date.now() - 500 });
+    // the real quit (shutdown.ts) with its real run state and the real helper; only Electron and the runtime are played
+    const h = stopHarness(s.data, { marks: new RunStateMarks(s.data), startSleeper: () => startHelper(s) });
+    let clock = due - 120 * 60_000; // the watch's own clock: half an hour passes in one go
+    const watch = watchRest({
+      packaged: true, waker: { script: sleeperMain, helper: twin === 'native' ? helperExe : undefined, dataDir: s.data },
+      holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, passingScreen: false, appImage: false, updating: () => false,
+      ask: async () => ({ busy: [], next: due, mark: 'still', awake: false }),
+      rest: (awake) => h.stop.rest(awake), log: () => undefined, now: () => clock, setTimer: () => 0, clearTimer: () => undefined,
+    });
+    let looks = 0;
+    for (; readRunState(s.data)?.state === 'running' && looks < 60; clock += REST_LOOK_MS) { await watch.look(); looks++; }
+    assert.equal(looks, REST_AFTER_MS / REST_LOOK_MS + 1, 'after half an hour of standing still, not before');
+    await h.done;
+    const rest = readRunState(s.data);
+    assert.deepEqual([rest?.state, rest?.by], ['quit', 'rest']);
+    if (Date.now() < due - 500) assert.deepEqual(s.stubLog(), [], 'nothing needs it yet: closed');
+    await startedOnce(s);
+    assert.ok(Date.now() >= due, 'not before its time');
+  });
 }
+
+/** Whether this PC is on battery now, as Windows says it: then nothing is held awake. */
+const onBattery = () => /Offline/.test(spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [string][System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
+/** The helper's own power requests by kind, as Windows lists them – to an administrator only, so `undefined` on a person's PC (CI is one). */
+function powerRequests(): { system: boolean; display: boolean } | undefined {
+  const run = spawnSync(path.join(process.env.WINDIR ?? 'C:\\Windows', 'System32', 'powercfg.exe'), ['/requests'], { encoding: 'utf8', windowsHide: true });
+  if (hosted || run.status !== 0) return undefined;
+  const mine = (kind: string) => new RegExp(`^${kind}:\\r?\\n((?:(?![A-Z]+:).*\\r?\\n)*)`, 'm').exec(run.stdout)?.[1]?.includes(path.join(path.basename(work), 'AutarkWakeHelper.exe')) ?? false;
+  return { system: mine('SYSTEM'), display: mine('DISPLAY') };
+}
+
+test('awake (native helper): it holds the PC awake while a company rests that asked for it, lets go when the run state says anything else, and takes it again', { skip: !windows }, async (t) => {
+  if (onBattery()) return t.skip('this PC is on battery');
+  const s = await session(t);
+  const rest = { state: 'quit', by: 'rest', at: Date.now() - 1_000, awake: true };
+  const said = (line: string) => logOf(s).split(line).length - 1;
+  put(s, 'run-state.json', rest);
+  put(s, 'work-state.json', workState(false));
+  startHelper(s);
+  await waitFor('the PC held awake', () => said('keeping this PC awake') === 1);
+  const held = powerRequests();
+  t.diagnostic(held ? 'Windows lists the request' : 'Windows shows its list of power requests to administrators only: not checked here');
+  if (held) assert.deepEqual(held, { system: true, display: false }, 'the PC stays awake, its screen may turn off');
+  put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() }); // the rest turned into the person's quit
+  await waitFor('the PC let go', () => said('this PC may sleep again') === 1, 5_000);
+  if (held) assert.deepEqual(powerRequests(), { system: false, display: false });
+  put(s, 'run-state.json', rest);
+  await waitFor('the PC held awake again', () => said('keeping this PC awake') === 2, 5_000);
+  await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+  s.relay.deliver((await s.relay.pair(s.phone.fp, wakeBody(s.phone))).frame);
+  await startedOnce(s);
+  assert.equal(said('this PC may sleep again'), 2, 'and it lets go when it ends');
+  assert.equal(said('did not let'), 0);
+});
+
+test('awake (native helper): a rest that did not ask for it holds nothing', { skip: !windows }, async (t) => {
+  const s = await session(t);
+  put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() - 1_000 });
+  put(s, 'work-state.json', workState(false));
+  startHelper(s);
+  await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+  assert.ok(!/awake|sleep/.test(logOf(s)), logOf(s));
+  s.helper!.kill();
+});
 
 // ------------------------------------------------------------------------------------------------ the meeting server's last address (12.1.8)
 // A PC whose name lookup fails (a VPN's name server that does not answer): the names here end in .invalid, which no name server knows.
@@ -782,7 +894,7 @@ test('a removed company: the wake file deleted or the removal mark written while
   const late = await session(t);
   writeFileSync(path.join(late.data, 'company-removed.json'), '{}');
   startHelper(late);
-  await waitFor('the helper of a removed company to end', () => late.exited(), 5_000);
+  t.diagnostic(`removed: started and ended in ${await waitFor('the helper of a removed company to end', () => late.exited())} ms`); // the program's start is in it, so no short limit
   assert.equal(late.exitCode(), 0);
   assert.equal(late.relay.connections, 0);
 });

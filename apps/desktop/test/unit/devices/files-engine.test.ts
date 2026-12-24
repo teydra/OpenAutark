@@ -1,18 +1,19 @@
 // The one file engine (devices/files/, rebuild identity-sync P7): a pull asks the holders in turn and takes the first
 // whose bytes hash right (one that announces another size is passed at its first piece), leaves no temp file behind and
 // lets the caller put the file in place or drop it; pushed pieces arrive in order or not at all; a sealed root pulls
-// into memory; the roots say which paths travel; the rule 'newer token' keeps an equal or older login and another
+// into memory; a slow way gets small pieces, a pull that broke off goes on from its part, and a file that only grew sends
+// its new end – all of it also with a side from before, which knows none of it; the roots say which paths travel; the rule 'newer token' keeps an equal or older login and another
 // person's; and the data root never follows a link inside <data> – a file behind one is neither served nor written.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pieceOf, pull, pullBytes, pushPieces, readPiece, tempBeside, walk, writeWhole } from '../../../src/runtime/devices/files/index.ts';
+import { MAX_FILES, PIECE, Pace, ROOTS, appendPiece, newerToken, pieceAsk, pieceOf, pull, pullBytes, pullPiece, pushPieces, readPiece, tempBeside, walk, writeWhole, type PieceAsk } from '../../../src/runtime/devices/files/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
 import { until, withFolders, withSettings } from './sync-kinds-rig.ts';
@@ -62,7 +63,7 @@ test('pushed pieces arrive in order and a piece out of order ends it; a sealed r
   const part = path.join(dir, 'x.part');
   const pieces: number[] = [];
   const sent = await pushPieces(bytes.length, async (offset, length) => bytes.subarray(offset, offset + length), async ({ offset, data, last }) => { pieces.push(offset); await appendPiece(part, offset, Buffer.from(data, 'base64')); return last; });
-  assert.deepEqual(pieces, [0, PIECE, PIECE * 2]);
+  assert.deepEqual(pieces, [0, 64, 192, 448, 960, 1984].map((kib) => kib * 1024), 'the first piece is small, each quick one is followed by one twice as large, none over PIECE');
   assert.equal(sent.bytes, bytes.length);
   assert.equal((await stat(part)).size, bytes.length);
   await assert.rejects(() => appendPiece(part, 5, Buffer.from('x')), /does not follow the last one/);
@@ -71,8 +72,74 @@ test('pushed pieces arrive in order and a piece out of order ends it; a sealed r
   const big = serving('big', Buffer.alloc(PIECE * 3, 5)); // over the limit: passed at its first piece
   assert.deepEqual(await pullBytes({ sha: sha(state), max: PIECE * 2, holders: [big, serving('wrong', Buffer.alloc(PIECE + 9, 6)), serving('right', state)] }), state);
   assert.equal(big.calls, 1);
-  assert.deepEqual(pieceOf(state, PIECE), { data: state.subarray(PIECE).toString('base64'), size: state.length });
+  assert.deepEqual(await pieceOf(state, PIECE), { data: state.subarray(PIECE).toString('base64'), size: state.length });
   assert.deepEqual(readdirSync(dir), ['x.part'], 'a memory pull writes nothing');
+});
+
+/** A holder that serves `bytes` as this version does; `asked` keeps what each request said. */
+const now = (name: string, file: string) => {
+  const holder = { name, asked: [] as Array<{ offset: number } & PieceAsk>, get: async (offset: number, ask: PieceAsk) => { holder.asked.push({ offset, ...ask }); return readPiece(file, offset, pieceAsk({ offset, ...ask })); } };
+  return holder;
+};
+
+test('a slow way gets smaller pieces, a quick one larger ones, never over a mebibyte; text is packed for one that unpacks', async (t) => {
+  const pace = new Pace();
+  const sizes = [100, 100, 100, 100, 100, 700, 2000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000].map((ms) => { pace.took(ms); return pace.most / 1024; });
+  assert.deepEqual(sizes, [128, 256, 512, 1024, 1024, 1024, 512, 256, 128, 64, 32, 16, 16, 16]);
+  const dir = await tmp(t, 'files-packed-');
+  const file = path.join(dir, 'log.txt');
+  const text = Buffer.from('one line after the other, much the same\n'.repeat(8000));
+  await writeFile(file, text);
+  const packed = (await readPiece(file, 0, pieceAsk({ offset: 0, most: PIECE, z: 1 })))!;
+  assert.equal(packed.z, 1);
+  assert.ok(packed.data.length < text.length / 20);
+  assert.equal((await readPiece(file, 0))!.z, undefined, 'a side from before gets plain bytes');
+  const target = path.join(dir, 'copy.txt');
+  const holder = now('a', file);
+  await pull({ sha: sha(text), size: text.length, holders: [holder], temp: () => tempBeside(target), place: async (temp) => { await writeFile(target, await readFile(temp)); } });
+  assert.equal(sha(await readFile(target)), sha(text));
+  assert.equal(holder.asked[0].most, 64 * 1024);
+  for (const most of [0, -5, 1e12, 'x', null]) assert.ok((pieceAsk({ offset: 0, most }).most ?? PIECE) <= PIECE && (pieceAsk({ offset: 0, most }).most ?? PIECE) >= 16 * 1024, String(most));
+});
+
+test('a pull that broke off goes on from its part; a part with other bytes goes', async (t) => {
+  const dir = await tmp(t, 'files-part-');
+  const [file, part, target] = ['big.bin', 'one.part', 'out.bin'].map((name) => path.join(dir, name));
+  const bytes = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7919) % 251));
+  await writeFile(file, bytes);
+  const holder = now('a', file);
+  let left = 2;
+  const cut = { name: 'a', get: async (offset: number, ask: PieceAsk) => { if (!left--) throw new WorkforceError('unavailable', 'The link dropped.'); return holder.get(offset, ask); } };
+  const job = { sha: sha(bytes), size: bytes.length, part, place: async (temp: string) => { await writeFile(target, await readFile(temp)); } };
+  await assert.rejects(() => pull({ ...job, holders: [cut] }), /No way worked/);
+  assert.equal((await stat(part)).size, 192 * 1024, 'what came stays');
+  await pull({ ...job, holders: [holder] });
+  assert.equal(holder.asked[2].offset, 192 * 1024, 'and is not asked for again');
+  assert.equal(sha(await readFile(target)), sha(bytes));
+  assert.equal(existsSync(part), false);
+  await writeFile(part, Buffer.alloc(1000, 1));
+  await assert.rejects(() => pull({ ...job, holders: [holder] }), /No way worked/);
+  assert.equal(existsSync(part), false, 'wrong bytes never stay');
+  await pull({ ...job, holders: [holder] });
+});
+
+test('a file that only grew sends its new end; one that changed, or a side from before, sends it from the start', async (t) => {
+  const dir = await tmp(t, 'files-grown-');
+  const file = path.join(dir, 'log.txt');
+  const old = Buffer.alloc(200_000, 'a');
+  await writeFile(file, old);
+  const grown = { size: old.length, sha: sha(old) };
+  await appendFile(file, 'the new line\n');
+  const more = await pullPiece(now('a', file).get, 0, new Pace(), grown);
+  assert.deepEqual([more.at, more.bytes.toString(), more.size], [old.length, 'the new line\n', old.length + 13]);
+  const before = serving('before', await readFile(file));
+  const whole = await pullPiece(before.get, 0, new Pace(), grown);
+  assert.deepEqual([whole.at, whole.bytes.length], [0, old.length + 13], 'a side from before ignores the question');
+  const other = await pullPiece(now('a', file).get, 0, new Pace(), { size: old.length, sha: sha('something else') });
+  assert.deepEqual([other.at, other.bytes.length], [0, 64 * 1024]);
+  await writeFile(file, 'short');
+  const shorter = await pullPiece(now('a', file).get, 0, new Pace(), grown);
+  assert.deepEqual([shorter.at, shorter.bytes.toString(), shorter.size], [0, 'short', 5]);
 });
 
 test('an agent\'s per-turn logs (context.md, last-run.md) stay on their PC; its other files travel', () => {

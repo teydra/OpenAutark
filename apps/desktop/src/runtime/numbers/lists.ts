@@ -67,7 +67,7 @@ const factsOf = (db: Db, n: number, entry: Partial<UserEntry>): void => {
 };
 
 /** Numbers.take (types.ts): merge both lists, move my numbers, add what I lacked, re-stamp – one transaction. */
-export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, ownerN: number): Renumbered {
+export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, ownerN: number, kept = (entry: DeviceEntry): DeviceEntry => entry): Renumbered {
   return db.tx(() => {
     const users = mergeNumbers(userRows(db).map((row) => ({ id: row.ref, n: row.n, at: row.addedAt })), theirs.users.map((entry) => ({ id: entry.ref, n: entry.n, at: entry.addedAt ?? 0 })));
     const myDevices = deviceEntries(db, ownerN, true);
@@ -88,7 +88,7 @@ export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     let addedDevices = 0;
     const added = new Set(devices.added);
     for (const [id, entry] of current(theirDevices)) { // of a phone paired again only the entry in use: its earlier ones left
-      if (added.has(id) && addDevice(db, entry, devices.numbers.get(id)!, map)) addedDevices++;
+      if (added.has(id) && addDevice(db, kept(entry), devices.numbers.get(id)!, map)) addedDevices++;
     }
     // Phones and browsers make no stamps of their own yet (their lines are made by a PC, P8 changes that): their moves
     // re-stamp nothing, so a version-like "2.4.1" in some text is never touched for them.

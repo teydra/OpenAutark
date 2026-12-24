@@ -2,13 +2,14 @@
 // the list belong to whoever sits at this device: a paired phone or browser and the devices of other people have a My ID of
 // their own and get none of this one, the same as while My ID is off. What the person key signs is taken from this window
 // only (person/own-screen.ts); an agent of this device has its own tool for it (person/remove-tool.ts).
-// connect, again, cancel, enter and decline stand here with their rules and params and answer 'unavailable' until joining fills them in.
+// The two digits this device shows and the value in the code go to this window alone; an error never repeats what was typed.
 // Owns: these registrations, their params and who may read. Never: the list, the key, the rule who may press.
 
-import '../../../shared/model/my-id.ts';
-import { codeLink } from '../../../shared/company/index.ts';
+import type { MyId } from '../../../shared/model/my-id.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { requireOwnScreen } from '../../person/own-screen.ts';
+import { isPersonNumber, readScan, scanText } from '../../../shared/person/index.ts';
+import type { Target } from '../../person/join/run.ts';
+import { inThisWindow, requireOwnScreen } from '../../person/own-screen.ts';
 import type { MyIdService } from '../../person/service.ts';
 import { bad, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -21,7 +22,25 @@ function service(ctx: HandlerContext): MyIdService {
   return myId;
 }
 
-const notYet = (): never => { throw new WorkforceError('unavailable', 'Linking devices with My ID is not available yet.'); };
+/** What was typed or scanned, one of the two. A number is typed the way it is shown, in groups. */
+function target(o: Record<string, unknown>): Target {
+  const [typed, url] = [optText(o, 'number', { max: 40 }), optText(o, 'url', { max: 2000 })];
+  if ((typed === undefined) === (url === undefined)) bad('number', 'a number or a url, one of the two');
+  if (typed !== undefined) {
+    const number = typed.replace(/[\s-]/g, '');
+    if (!isPersonNumber(number)) throw new WorkforceError('bad_request', 'This is no My ID. Look at the nine digits on your other device again.');
+    return { number };
+  }
+  const code = readScan(url);
+  if (!code) throw new WorkforceError('bad_request', 'This is not the QR code of a My ID.');
+  return { code };
+}
+
+/** What this window shows after a step of this device's own request. */
+async function shown(ctx: HandlerContext, step: Promise<void> | void): Promise<MyId> {
+  await step;
+  return service(ctx).get({ window: inThisWindow(ctx.scope) });
+}
 
 const keyOf = (o: Record<string, unknown>): string => text(o, 'key', { max: 100 });
 
@@ -36,7 +55,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner: this person\'s My ID, their own devices and what changed.',
     properties: {},
-  } }, (_params, ctx) => service(ctx).get());
+  } }, (_params, ctx) => service(ctx).get({ window: inThisWindow(ctx.scope) }));
 
   table.add('myId.first', { agent: 'person', params: {
     type: 'object',
@@ -53,65 +72,61 @@ export function register(table: HandlerTable): void {
     description: 'Own screen: this device asks to join the My ID typed (number) or scanned (url), one of the two. instead: it leaves its present one once the new one has proved.',
     properties: { number: { type: 'string', maxLength: 40 }, url: { type: 'string', maxLength: 2000 }, instead: { type: 'boolean' } },
   } }, (params, ctx) => {
-    service(ctx);
-    requireOwnScreen(ctx.scope);
+    const myId = service(ctx);
+    const press = requireOwnScreen(ctx.scope);
     const o = input(params);
-    const [number, url] = [optText(o, 'number', { max: 40 }), optText(o, 'url', { max: 2000 })];
-    optBool(o, 'instead');
-    if ((number === undefined) === (url === undefined)) bad('number', 'a number or a url, one of the two');
-    return notYet();
+    return shown(ctx, myId.join(target(o), { instead: optBool(o, 'instead') ?? false }, press));
   });
 
   table.add('myId.again', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: a new request with new digits, in the place of the last one.',
     properties: {},
-  } }, (_params, ctx) => { service(ctx); requireOwnScreen(ctx.scope); return notYet(); });
+  } }, (_params, ctx) => shown(ctx, service(ctx).joinAgain(requireOwnScreen(ctx.scope))));
 
   table.add('myId.cancel', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: ends this device\'s request to join.',
     properties: {},
-  } }, (_params, ctx) => { service(ctx); requireOwnScreen(ctx.scope); return notYet(); });
+  } }, (_params, ctx) => shown(ctx, service(ctx).joinCancel(requireOwnScreen(ctx.scope))));
 
   table.add('myId.enter', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: the two digits a new device shows, which lets it in.',
     properties: { digits: { type: 'string', maxLength: 10 } },
     required: ['digits'],
-  } }, (params, ctx) => {
-    service(ctx);
-    requireOwnScreen(ctx.scope);
-    text(input(params), 'digits', { max: 10 });
-    return notYet();
+  } }, async (params, ctx) => {
+    const myId = service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    const entered = await myId.enter(text(input(params), 'digits', { max: 10 }).trim(), press);
+    return 'no' in entered ? entered : { ok: true, device: entered.name ?? (entered.kind === 'pc' ? 'PC' : 'Phone') };
   });
 
   table.add('myId.decline', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: "Not yours?" ends every request waiting here.',
     properties: {},
-  } }, (_params, ctx) => { service(ctx); requireOwnScreen(ctx.scope); return notYet(); });
+  } }, async (_params, ctx) => { await service(ctx).decline(requireOwnScreen(ctx.scope)); return { ok: true }; });
 
   table.add('myId.qr', { agent: 'open', params: {
     type: 'object',
-    description: 'Owner: the QR code of this person\'s My ID; null until there is a number.',
+    description: 'Owner: the QR code of this person\'s My ID, with a new value each time; null until there is a number, and outside the window that speaks for My ID.',
     properties: { size: { type: 'string', enum: ['small', 'large'] } },
     required: ['size'],
   } }, async (params, ctx) => {
     const myId = service(ctx);
     oneOf(input(params), 'size', ['small', 'large']); // one code in two sizes
-    const { number } = await myId.get();
-    if (!number) return null;
-    const url = codeLink(number);
-    return { number, url, qrDataUrl: await ctx.extras.pwa.qr(url) };
+    const code = inThisWindow(ctx.scope) ? myId.openCode() : undefined;
+    if (!code) return null;
+    const url = scanText(code);
+    return { number: code.number, url, qrDataUrl: await ctx.extras.pwa.qr(url) };
   });
 
-  // Until the code holds a value of its own (joining), there is nothing to run out.
   table.add('myId.qrClosed', { agent: 'open', params: {
     type: 'object',
     description: 'Owner: the menu with the QR code is closed.',
     properties: {},
-  } }, (_params, ctx) => { service(ctx); return { ok: true }; });
+  } }, (_params, ctx) => { const myId = service(ctx); if (inThisWindow(ctx.scope)) myId.codeClosed(); return { ok: true }; });
 
   table.add('myId.falls', { agent: 'open', params: {
     type: 'object',

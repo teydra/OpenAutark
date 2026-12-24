@@ -29,6 +29,7 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
+import { startAfterQuit } from './app-relaunch.ts';
 import { BACKGROUND_FLAG, readRunState } from './launcher.ts';
 
 export const COMPANY_FLAG = '--company=';
@@ -115,6 +116,12 @@ export function spawnApp(args: string[]): void {
   const child = spawnDesktopApp(file, all, { detached: true, stdio: 'ignore' });
   child.on('error', () => {}); // ENOENT/EACCES arrive as an event: unhandled, main would show an error dialog
   child.unref();
+}
+
+/** Starts this process's own company again once this process has ended (shutdown.ts `again`). Throws when that could not be prepared. */
+export function startCompanyAfterQuit(id: string | null, window: boolean, relaunch: Parameters<typeof startAfterQuit>[1], after: typeof startAfterQuit = startAfterQuit): void {
+  const [execPath, args] = selfCommand([...companyArgs(id), ...(window ? [] : [BACKGROUND_FLAG])]);
+  after({ platform: process.platform, pid: process.pid, execPath, args, appImage: process.env.APPIMAGE || undefined }, relaunch);
 }
 
 export interface CompanyOpenDeps {

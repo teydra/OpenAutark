@@ -37,10 +37,10 @@ test('every entry holds as the file says, over the texts it names; every refused
     assert.deepEqual(textsOf(one), texts);
     for (const [i, [pub, sig]] of signers(one).entries()) assert.equal(verify(fromB64url(pub), texts[i], fromB64url(sig)), true);
   }
-  assert.ok(file.refused.length >= 42);
+  assert.ok(file.refused.length >= 45);
   for (const { why, entry: one } of file.refused) assert.equal(entryOk(one, verify), undefined, why);
   const shapes = file.refused.slice(file.refused.findIndex(({ why }: { why: string }) => why === 'R in a second spelling'));
-  assert.ok(shapes.length >= 21);
+  assert.ok(shapes.length >= 24);
   for (const { why, entry: one } of shapes) for (const [i, [pub, sig]] of signers(one).entries()) assert.equal(verify(fromB64url(pub), textsOf(one)[i], fromB64url(sig)), true, `${why}: refused for its shape alone`);
 });
 
