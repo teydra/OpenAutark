@@ -12,16 +12,25 @@ import path from 'node:path';
 import { fillStore, lastLine, serveInterface, startPhone } from './lib/phone-page.mjs';
 
 const LONG = { timeout: 30_000 };
-const profile = mkdtempSync(path.join(tmpdir(), 'phone-start-'));
+const root = mkdtempSync(path.join(tmpdir(), 'phone-start-'));
+const profile = path.join(root, 'used');
+const size = { chats: 12, lines: 1_200, tasks: 60, agents: 5 }; // chat 0 holds 200 older lines
 let web;
 
 before(async () => {
   web = await serveInterface();
-  await fillStore(web.origin, profile, { chats: 12, lines: 1_200, tasks: 60, agents: 5 }); // chat 0 holds 200 of them
+  // Give the cold-start cases their own phone. They must work even when run alone, without the update test.
+  await fillStore(web.origin, profile, size);
+  const phone = await startPhone(web.origin, profile, { chat: 'none' }); // stay on the list
+  try {
+    await phone.page.locator('.chat-row').first().waitFor(LONG);
+    await firstRowsWritten(phone.page);
+    assert.deepEqual(phone.errors, []);
+  } finally { await phone.context.close(); }
 });
 after(async () => {
   await web?.close();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const lineShown = (page) => page.waitForFunction(() => window.phoneMarks.line !== undefined, undefined, LONG);
@@ -29,17 +38,40 @@ const linesDrawn = (page) => page.evaluate(() => document.querySelectorAll('.mes
 const spinners = (page) => page.evaluate(() => document.querySelectorAll('.chat-view .spinner').length);
 const topOf = (page, id) => page.evaluate((id) => document.querySelector(`.message-scroller [data-message-id="${id}"]`)?.getBoundingClientRect().top, id);
 
-/** The rows the next start begins with are written in a quiet moment after this one. */
-const firstRowsWritten = (page) => page.waitForFunction(() => new Promise((resolve) => {
+/** On a failed cold start distinguish missing first rows, a missed tap and an empty view. */
+async function whileHeld(phone, check) {
+  try { await check(); }
+  catch (error) {
+    const marks = await phone.marks();
+    const counts = await phone.page.evaluate(() => ({
+      route: location.hash, chats: document.querySelectorAll('.chat-row').length, lines: document.querySelectorAll('[data-message-id]').length,
+    }));
+    console.error({ ...counts, errors: phone.errors, ...marks, reads: marks.reads.slice(0, 15) });
+    throw error;
+  }
+}
+
+/** Wait for the app's own list and both rooms, not merely a key or a timed delay. */
+const firstRowsWritten = (page) => page.waitForFunction(() => new Promise((resolve, reject) => {
   const req = indexedDB.open('workforce-pwa', 1);
+  req.onerror = () => reject(req.error);
   req.onsuccess = () => {
-    const ask = req.result.transaction('kv').objectStore('kv').get('first:list');
-    ask.onsuccess = () => { req.result.close(); resolve(ask.result !== undefined); };
+    const tx = req.result.transaction('kv');
+    const kv = tx.objectStore('kv');
+    const list = kv.get('first:list');
+    const chat = kv.get('first:chat/chat_0');
+    const room = kv.get('first:chat/task_00000000');
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve(list.result?.chats.some((c) => c.id === 'chat_0')
+      && chat.result?.ids.at(-1) === 'msg_zz_0' && room.result?.ids.length > 0);
+    req.result.close();
   };
 }), undefined, { ...LONG, polling: 250 });
 
 test('the first start with the store of the version before shows the chat and prepares the next start', { timeout: 90_000 }, async () => {
-  const phone = await startPhone(web.origin, profile, { chat: 0, at: 'list' });
+  const older = path.join(root, 'older');
+  await fillStore(web.origin, older, size);
+  const phone = await startPhone(web.origin, older, { chat: 0, at: 'list' });
   try {
     await lineShown(phone.page);
     await firstRowsWritten(phone.page);
@@ -50,7 +82,7 @@ test('the first start with the store of the version before shows the chat and pr
 test('a tapped chat shows its newest lines while the history is still being read, and stays where it is when it comes', { timeout: 90_000 }, async () => {
   const phone = await startPhone(web.origin, profile, { chat: 0, at: 'list', hold: true });
   try {
-    await lineShown(phone.page);
+    await whileHeld(phone, () => lineShown(phone.page));
     const marks = await phone.marks();
     assert.equal(marks.spinnerFrom, undefined, 'no loading sign on the way to the lines');
     assert.ok(marks.shown >= 20, `a screenful or more at once: ${marks.shown}`);
@@ -69,7 +101,7 @@ test('a tapped chat shows its newest lines while the history is still being read
 test('a chat opened from a link shows its lines as early, and someone reading further up is not moved', { timeout: 90_000 }, async () => {
   const phone = await startPhone(web.origin, profile, { chat: 0, at: 'link', hold: true });
   try {
-    await lineShown(phone.page);
+    await whileHeld(phone, () => lineShown(phone.page));
     assert.equal((await phone.marks()).spinnerFrom, undefined, 'no loading sign on the way to the lines');
     await phone.page.waitForTimeout(300);
     await phone.page.evaluate(() => { const list = document.querySelector('.message-scroller'); list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight - 900); });
@@ -93,9 +125,9 @@ test('a task opened while the history is still being read shows its room\'s newe
   const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'list', hold: true }); // no row to tap: the list stays
   const newest = () => phone.page.evaluate(() => [...document.querySelectorAll('.message-scroller [data-message-id]')].at(-1)?.dataset.messageId);
   try {
-    await phone.page.locator('.chat-row').first().waitFor(LONG);
+    await whileHeld(phone, () => phone.page.locator('.chat-row').first().waitFor(LONG));
     await phone.page.evaluate(() => { location.hash = '#/tasks/task_00000000'; }); // an agent's task with a room of its own: on no list of the first screen
-    await phone.page.waitForFunction(() => document.querySelectorAll('.message-scroller [data-message-id]').length > 0, undefined, LONG);
+    await whileHeld(phone, () => phone.page.waitForFunction(() => document.querySelectorAll('.message-scroller [data-message-id]').length > 0, undefined, LONG));
     await phone.page.waitForTimeout(500); // held: this is all there is, and it must look finished
     assert.equal((await phone.marks()).spinnerFrom, undefined, 'no loading sign on the way to the lines');
     assert.ok(await linesDrawn(phone.page) >= 10, `a screenful or more: ${await linesDrawn(phone.page)}`);
