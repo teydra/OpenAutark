@@ -1,0 +1,60 @@
+// This phone in its person's My ID, as the desktop's runtime/person/store.ts: one key and one list for the whole app, for all companies of
+// that person here. Anyone may look; the key speaks and the list changes only through the Speaker (PersonSpeaker). The desktop's lock is
+// missing here on purpose: only one process of the app exists, and in it one object holds this store.
+// Owns: who may speak. Never: the rule itself (PersonList), any connection.
+import Foundation
+
+final class PersonStore {
+    enum Spoken {
+        case speaker(PersonSpeaker)
+        /// The key cannot be opened right now. Ask again later; until then nothing is written and no key is made.
+        case sealed
+        /// The record is here and its key is not, as when the files came from another phone. The person decides.
+        case copied
+    }
+
+    /// What the devices tell each other beside the signed list lies beside the record (PersonNotes).
+    let files: PersonFiles
+    private let vault: PersonVault
+    private let clock: () -> Int64
+    private let record: PersonRecord
+
+    init(files: PersonFiles, vault: PersonVault, clock: @escaping () -> Int64 = Clock.nowMs) {
+        self.files = files
+        self.vault = vault
+        self.clock = clock
+        record = PersonRecord(files)
+    }
+
+    /// What this device is now. Needs no key. Throws when the record cannot be read at the moment.
+    func look() throws -> PersonLook { PersonLook(try record.look()) }
+
+    /// Speaks for this device. With `anew` a key that does not open does not stand in the way: it stays silent, and this device can begin anew
+    /// or join with a new key. That is the person's decision, so it is never the default.
+    func speak(anew: Bool = false) throws -> Spoken {
+        try record.alone {
+            var now: PersonOwn?
+            var next: PersonOwn?
+            var silent = false
+            if case .here(let snapshot) = try record.look() {
+                if let row = snapshot.now {
+                    switch PersonOwn.opened(row.key, in: vault) {
+                    case .own(let own): now = own
+                    case .sealed where !anew: return .sealed
+                    case .copied where !anew: return .copied
+                    case .sealed, .copied: silent = true
+                    }
+                }
+                if let row = snapshot.next {
+                    switch PersonOwn.opened(row.key, in: vault) {
+                    case .own(let own): next = own
+                    // Another device may have let this key in already, and it is all this one has: it is not given up for a moment's sake.
+                    case .sealed where !anew && snapshot.now == nil && row.root != nil: return .sealed
+                    case .sealed, .copied: break // as good as none: the next join makes a new one
+                    }
+                }
+            }
+            return .speaker(PersonSpeaker(record: record, vault: vault, clock: clock, now: now, next: next, silent: silent))
+        }
+    }
+}

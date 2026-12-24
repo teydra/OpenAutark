@@ -20,7 +20,7 @@ let package = Package(
     targets: [
         .target(name: "AutarkCore", dependencies: coreDependencies, path: "Autark/Core"),
         // The WebSocket of the app (URLSession) compiled on Linux too, so it can be tried against a real server there; the keychain is Apple only.
-        .target(name: "AutarkPlatform", dependencies: ["AutarkCore"], path: "Autark/Platform", exclude: ["KeychainStore.swift"]),
+        .target(name: "AutarkPlatform", dependencies: ["AutarkCore"], path: "Autark/Platform", exclude: ["KeychainStore.swift", "PersonPlace.swift"]),
         .testTarget(name: "AutarkCoreTests", dependencies: ["AutarkCore"], path: "Tests/CoreTests"),
     ]
 )

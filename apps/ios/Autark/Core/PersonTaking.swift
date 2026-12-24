@@ -204,6 +204,27 @@ extension PersonList {
         return (way + [said] + rest).allSatisfy { $0.signaturesOk(library) } ? next : nil
     }
 
+    // MARK: a device that this one never heard of
+
+    /// The list of device `me` after `from`, which stands nowhere in it, showed the steps from the first device down to itself; nil: they do not
+    /// hold, or lead to nobody new. Without this a device that came in while this one was off, by one that is gone since, would stay a stranger
+    /// here for good. Only `add`s are taken, and only those on its own way: so it can put nobody out. Whether `from` is in by the result is
+    /// for `give` to say, and only then is the result kept: a device that is out would otherwise fill the list with keys it lets in.
+    func meet(_ way: Any?, me: PersonKey, from: PersonKey, library: PersonKey.Library = PersonKey.library) -> PersonList? {
+        guard let way = way as? [Any], way.count <= PersonProof.maxLinks else { return nil }
+        let standing = self.standing
+        if standing.finished != nil || !standing.now.contains(me) || standing.ever.contains(from) { return nil }
+        let read = PersonList.read(way, known: ids)
+        guard read.refused == 0, read.entries.allSatisfy({ if case .add = $0 { return true } else { return false } }) else { return nil } // another `open` is another person
+        var rest = read.entries
+        var steps = [PersonEntry]()
+        for step in joined(read.entries).chain(to: from)?.entries ?? [] {
+            guard let place = rest.firstIndex(of: step) else { continue } // this device has it already
+            steps.append(rest.remove(at: place))
+        }
+        return !steps.isEmpty && steps.allSatisfy { $0.signaturesOk(library) } ? joined(steps) : nil
+    }
+
     // MARK: what the person presses
 
     /// Why device `me` cannot let a key in. `known`: a key comes in once and never again, so the device makes a new one. `full`: it would finish
