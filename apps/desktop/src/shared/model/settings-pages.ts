@@ -57,7 +57,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   },
   security: {
     title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history (in Trust AI an agent changes an agreement with security.saveTrustAgreement; the mode, the switches, the answers and Full Autark stay the person\'s in every mode)',
-    file: SETTINGS_FILE, keys: ['security'],
+    file: SETTINGS_FILE, keys: ['security', 'profile.deviceUse'],
     methods: [
       'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark', 'devices.setSecurity', // 2.1.83: a CEO sets a member's PC's mode

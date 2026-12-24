@@ -23,6 +23,12 @@ public final class CodeSwitchTest {
         SharedPreferences.full = true;
         check(CodeSwitch.set(app, "a", false) && holds("a", false), "Off is kept without room on the disk");
         check(holds("b", false), "with it goes the other company's yes, never the other way round");
+        begin("a", "b");
+        AgentCode.runs = "b";
+        check(CodeSwitch.set(app, "a", false) && "b".equals(AgentCode.runs), "Off leaves alone what runs for another company");
+        check(CodeSwitch.set(app, "a", true), "the test's own beginning");
+        SharedPreferences.full = true;
+        check(CodeSwitch.set(app, "a", false) && AgentCode.runs == null, "unless that company's yes went with it");
 
         begin("a");
         SharedPreferences.stuck = true;
@@ -35,13 +41,19 @@ public final class CodeSwitchTest {
         check(!CodeSwitch.set(app, "a", true) && holds("a", false), "an On that cannot be kept does not hold");
         check(holds("b", true), "and leaves the other company alone");
         begin("b");
+        AgentCode.runs = "a"; // began while the yes was in memory only
+        SharedPreferences.full = true;
+        check(!CodeSwitch.set(app, "a", true) && AgentCode.runs == null, "and what began on it ends with it");
+        begin("b");
         SharedPreferences.stuck = true;
         check(!CodeSwitch.set(app, "a", true) && holds("a", false) && holds("b", true), "nor on a disk that takes nothing");
 
-        begin("a");
+        begin("a", "b");
+        AgentCode.runs = "b";
         check(CodeSwitch.asks(app, "a") && !CodeSwitch.asks(app, "a"), "the person is told once");
         SharedPreferences.full = true;
         CodeSwitch.forget(app, "a");
+        check(AgentCode.runs == null, "a company that leaves without room on the disk ends what runs on a yes that went too");
         check(holds("a", false), "a company that left has no yes any more");
         SharedPreferences.full = false;
         check(CodeSwitch.asks(app, "a"), "and is told of anew when it comes back");
@@ -55,6 +67,7 @@ public final class CodeSwitchTest {
     /** A disk with room, and these companies' yes on it. */
     private static void begin(String... allowed) {
         SharedPreferences.full = SharedPreferences.stuck = false;
+        AgentCode.runs = null;
         app.deleteSharedPreferences(CodeSwitch.FILE);
         for (String device : allowed) check(CodeSwitch.set(app, device, true), "the test's own beginning");
     }

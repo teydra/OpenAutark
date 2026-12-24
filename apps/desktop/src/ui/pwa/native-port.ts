@@ -56,6 +56,8 @@
 // has it, so that the phone leaves its device list), all true first asks a PC of it to carry the leave (phone.leave); when none
 // answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
 // reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// FULL VERSION: 'status' says fullVersion:true only in the Android Lite app that updates itself. Page → app fullVersion {}
+// asks Android to start the upgrade on the person's tap in Settings › Devices. Older apps don't offer the button.
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
 // (replayed, also by itself when it changes); page → app offerAdd {key} – the tap –, app → page offerAdded {key, ok: true, id} |

@@ -4,29 +4,35 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitLocalSpeech, localSpeechIds, localSpeechModel, LOCAL_SPEECH_MODELS, ORT_WASM_FILES, SILERO_VAD, SMART_TURN, turnFile } from '../../../src/shared/model/local-speech-models.ts';
+import { AUDIO_TAGGER, fitLocalSpeech, localSpeechIds, localSpeechModel, LOCAL_SPEECH_MODELS, ORT_WASM_FILES, SILERO_VAD, SMART_TURN, turnFile } from '../../../src/shared/model/local-speech-models.ts';
 
-test('the catalog: unique ids, pinned HTTPS release downloads with SHA-256, German in every model, licences', () => {
-  const all = [...LOCAL_SPEECH_MODELS, SILERO_VAD];
+test('the catalog: unique ids, pinned HTTPS revisions with SHA-256, German in every model, licences', () => {
+  const all = [...LOCAL_SPEECH_MODELS, SILERO_VAD, SMART_TURN, AUDIO_TAGGER];
   assert.equal(new Set(all.map((model) => model.id)).size, all.length);
   for (const model of all) {
-    assert.match(model.download.url, /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/asr-models\//, model.id);
-    assert.match(model.download.sha256, /^[0-9a-f]{64}$/, model.id);
+    assert.deepEqual(model.download.parts.map((part) => part.file), model.files);
+    assert.equal(new Set(model.files).size, model.files.length);
+    assert.equal(model.download.parts.reduce((n, part) => n + part.bytes, 0), model.download.bytes);
+    for (const part of model.download.parts) {
+      assert.match(part.url, /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.-]+$/, model.id);
+      assert.ok(part.url.endsWith('/' + part.file));
+      assert.match(part.sha256, /^[0-9a-f]{64}$/, model.id);
+      assert.ok(part.bytes > 0);
+    }
     assert.ok(model.download.bytes > 100_000, model.id);
     assert.ok(model.licence && model.licenceUrl.startsWith('https://'), model.id);
     assert.ok(model.files.length > 0 && model.ramMb > 0 && model.sizeMb > 0, model.id);
-    if (model.download.format === 'tar.bz2') assert.ok(model.download.url.endsWith(`${model.download.folder}.tar.bz2`), model.id);
   }
   for (const model of LOCAL_SPEECH_MODELS) assert.ok(model.languages.includes('de'), `${model.id} speaks German`);
   for (const model of LOCAL_SPEECH_MODELS.filter((entry) => entry.id !== 'fastconformer-de-int8')) assert.ok(model.languages.includes('en'), `${model.id} speaks English`);
   assert.ok(!all.some((model) => /whisper/i.test(model.id)), 'no Whisper (slower than real time here)');
   assert.deepEqual(localSpeechIds('stt'), ['fastconformer-de-int8', 'canary-180m-flash-int8', 'parakeet-tdt-0.6b-v3-int8']);
   const german = localSpeechModel('fastconformer-de-int8', 'stt')!;
-  assert.deepEqual([german.kind, german.download.folder, german.download.sha256, german.download.bytes], ['nemo-transducer', 'sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8', '73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677', 108_124_747]);
+  assert.deepEqual([german.kind, german.download.bytes, german.download.earlier], ['nemo-transducer', 136_488_746, ['73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677']]);
   assert.deepEqual(german.files, ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']);
   assert.equal(localSpeechModel('silero-vad')?.purpose, 'vad');
   const parakeet = localSpeechModel('parakeet-tdt-0.6b-v3-int8', 'stt')!.download;
-  assert.deepEqual([parakeet.sha256, parakeet.bytes, parakeet.earlier], ['a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', 488_251_891, ['5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf']]);
+  assert.deepEqual([parakeet.bytes, parakeet.earlier], [671_607_391, ['a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf']]);
 });
 
 const pc = (totalRamMb: number, freeRamMb: number, cpuCores: number) => ({ totalRamMb, freeRamMb, cpuCores });
@@ -52,14 +58,14 @@ test('fit: a language the tiny models lack recommends the model that speaks it; 
   assert.deepEqual(picked(italian, 'stt'), ['parakeet-tdt-0.6b-v3-int8'], 'no tiny model has Italian, Parakeet fits tight and speaks it');
   const rows = fitLocalSpeech(pc(8_192, 1_700, 8), 'de', (id) => id === 'canary-180m-flash-int8');
   assert.deepEqual(rows.filter((row) => row.installed).map((row) => row.id), ['canary-180m-flash-int8']);
-  assert.deepEqual(rows.map((row) => row.downloadMb), [108, 154, 488]);
+  assert.deepEqual(rows.map((row) => row.downloadMb), [136, 207, 672]);
 });
 
 test('B-082: Smart Turn v3.2 is pinned (Hugging Face revision, SHA-256, size), fetched with the VAD, never listed or chosen; turn files by fixed name', () => {
-  assert.match(SMART_TURN.download.url, /^https:\/\/huggingface\.co\/pipecat-ai\/smart-turn-v3\/resolve\/[0-9a-f]{40}\/smart-turn-v3\.2-cpu\.onnx$/);
-  assert.equal(SMART_TURN.download.sha256, '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f');
+  assert.match(SMART_TURN.download.parts[0].url, /^https:\/\/huggingface\.co\/pipecat-ai\/smart-turn-v3\/resolve\/[0-9a-f]{40}\/smart-turn-v3\.2-cpu\.onnx$/);
+  assert.equal(SMART_TURN.download.parts[0].sha256, '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f');
   assert.equal(SMART_TURN.download.bytes, 8_679_182);
-  assert.deepEqual([SMART_TURN.download.format, SMART_TURN.download.file, SMART_TURN.files], ['file', 'smart-turn-v3.2-cpu.onnx', ['smart-turn-v3.2-cpu.onnx']]);
+  assert.deepEqual([SMART_TURN.download.parts[0].file, SMART_TURN.files], ['smart-turn-v3.2-cpu.onnx', ['smart-turn-v3.2-cpu.onnx']]);
   assert.equal(SMART_TURN.licence, 'BSD-2-Clause');
   assert.equal(localSpeechModel(SMART_TURN.id), SMART_TURN);
   assert.equal(localSpeechModel(SMART_TURN.id, 'stt'), undefined);

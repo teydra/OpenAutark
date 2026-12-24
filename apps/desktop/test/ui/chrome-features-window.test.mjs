@@ -341,7 +341,8 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   assert.equal(await page.locator('.browser-strip-tab', { hasText: /^Media$/ }).count(), 1, 'the library stays');
 
   // ---- Video, opened through side-tabs.json: Comment at
-  await until('layout in the file', async () => (await file('side-tabs.json')).spaces.global.tabs.some((tab) => tab.panel === 'media' && tab.id === 'media'));
+  // The clip's own tab is in it too (shown, not the library): a layout the window still has on its way would take the Video tab out again.
+  await until('layout in the file', async () => { const { tabs, shown } = (await file('side-tabs.json')).spaces.global; return shown !== 'media' && tabs.some((tab) => tab.panel === 'media' && tab.id === 'media'); });
   const tabs = await file('side-tabs.json');
   tabs.spaces.global.tabs.push({ id: `video:${chat.id}`, panel: 'video', conversationId: chat.id });
   tabs.spaces.global.shown = `video:${chat.id}`;

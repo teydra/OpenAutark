@@ -104,7 +104,8 @@ public final class CodeAsk extends Activity {
         question.answer(blocked ? "blocked" : denied ? "denied" : "granted", null);
     }
 
-    private SharedPreferences kept() { return getSharedPreferences(CodeSwitch.FILE, Context.MODE_PRIVATE); }
+    /** A file of its own: the one with the companies' yes is written by CodeSwitch alone. */
+    private SharedPreferences kept() { return getSharedPreferences("agent_code_asked", Context.MODE_PRIVATE); }
     private boolean refused(String name) { return kept().contains("no:" + name); }
     private void refused(String name, boolean now) {
         if (now == refused(name)) return;

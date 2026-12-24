@@ -32,7 +32,7 @@ public final class PhoneUseAskRule {
     /** The card's line. `agreed`: the person agreed before and only the switch is off (after an update, or turned off by
      * hand) – the tap then opens Accessibility right away (UseDisclosure skips itself), so the words promise no reading. */
     public static String line(Kind kind, boolean agreed) {
-        if (kind == Kind.LITE) return "Your AI wants to work on this phone. Autark adds phone use by itself: it fetches the phone-use version and installs it here. You then read what it does and agree.";
+        if (kind == Kind.LITE) return "Your AI wants to work on this phone. Autark adds phone use by itself: it fetches the whole version and installs it here. You then read what it does and agree.";
         return agreed
                 ? "Your AI wants to work on this phone. You agreed before, but phone use is switched off. Switch it back on in Accessibility."
                 : "Your AI wants to work on this phone. First you read what it does and agree, then switch it on in Accessibility.";

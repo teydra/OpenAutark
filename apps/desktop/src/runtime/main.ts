@@ -48,6 +48,7 @@ import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { startRouteAnswers } from './agents/route-ask.ts';
 import { afterFirstStart } from './agents/work-stop.ts';
 import { startContextAnswers } from './context/context-ask.ts';
+import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startTones } from './accounts/tones.ts';
@@ -142,6 +143,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offMoves = startMoves(s, { mesh: core.mesh }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
   startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
+  startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
 
   // ---- reconciliation after a crash, update or power loss (before anything runs)
   links.lap('agents');

@@ -27,6 +27,7 @@ class Recorder {
   readonly dir: string;
   shard = 1;
   private count = 0;
+  private calls = 0;
   private readonly shards: Buffer[][] = [];
 
   constructor(root: string, threadId = 'thr_1') {
@@ -47,13 +48,20 @@ class Recorder {
     return { raw_payload_id: id, shard: this.shard, ...(parts ? { parts } : {}) };
   }
 
-  line(turn: string, request: Ref, prompt?: Ref): string {
-    return `${JSON.stringify({ schema_version: 3, payload: { type: 'inference_started', codex_turn_id: turn, request_payload: request, prepared_prompt_payload: prompt } })}\n`;
+  line(turn: string, request: Ref, more: Record<string, Ref> = {}): string {
+    return event({ type: 'inference_started', inference_call_id: `call_${++this.calls}`, codex_turn_id: turn, request_payload: request, ...more });
   }
 
-  sent(turn: string, request: unknown, prompt?: Ref): void { appendFileSync(this.log, this.line(turn, this.body(JSON.stringify(request)), prompt)); }
-  ended(turn: string): void { appendFileSync(this.log, `${JSON.stringify({ schema_version: 3, payload: { type: 'codex_turn_ended', codex_turn_id: turn, status: 'completed' } })}\n`); }
+  sent(turn: string, request: unknown, more?: Record<string, Ref>): void { appendFileSync(this.log, this.line(turn, this.body(JSON.stringify(request)), more)); }
+  /** The answer to the request sent last. */
+  answer(id: string, output_items: unknown[], body = this.body(JSON.stringify({ response_id: id, output_items }))): string {
+    return event({ type: 'inference_completed', inference_call_id: `call_${this.calls}`, response_id: id, response_payload: body });
+  }
+
+  answered(id: string, output_items: unknown[], body?: Ref): void { appendFileSync(this.log, this.answer(id, output_items, body)); }
+  ended(turn: string): void { appendFileSync(this.log, event({ type: 'codex_turn_ended', codex_turn_id: turn, status: 'completed' })); }
 }
+const event = (payload: object): string => `${JSON.stringify({ schema_version: 3, payload })}\n`;
 
 const said = (text: string) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 /** A request as Codex posts it over HTTP, and what the model gets of it. */
@@ -74,30 +82,103 @@ test('codex recording: a request posted whole is read once, without what only th
   assert.equal(await recording.newest('turn_1'), undefined);
 });
 
-test('codex recording: over a WebSocket Codex posts only what is new; the whole input comes from the prompt it prepared, put together from its parts', async (t) => {
+const { instructions, model } = posted();
+/** A request as Codex posts it over a WebSocket: what is new since the answer it goes on from. */
+const delta = (after: string, ...input: unknown[]) => ({ type: 'response.create', model, instructions, input, previous_response_id: after, generate: true });
+const whole = (...input: unknown[]) => ({ model, instructions, input });
+const reply = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }], internal_chat_message_metadata_passthrough: { turn_id: 'turn_1' } });
+
+test('codex recording: over a WebSocket Codex posts only what is new; the whole input is what the provider has, not the prompt Codex prepared', async (t) => {
   const codex = new Recorder(folder(t));
   const recording = new ThreadRecording(codex.dir);
-  const first = codex.body(JSON.stringify(said('one – "quoted" ü')));
+  const one = said('one – "quoted" ü');
+  const pieces = [`{"type":"response.create","model":"${model}","instructions":"${instructions}","input":[`, ']}'];
+  appendFileSync(codex.log, codex.line('turn_1', codex.body(JSON.stringify(pieces), [codex.body(JSON.stringify(one))])));
+  assert.deepEqual(await recording.newest('turn_1'), whole(one), 'the first one whole, put together from its parts');
+
+  const image = (detail?: string) => ({ type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 'data:image/png;base64,AAAA', ...(detail && { detail }) }] });
+  codex.answered('resp_1', [reply('two')]);
+  codex.sent('turn_1', delta('resp_1', image()), { prepared_prompt_payload: codex.body(JSON.stringify({ input: [one, said('two'), image('original')] })) });
+  assert.deepEqual(await recording.newest('turn_1'), whole(one, reply('two'), image()), 'each item as it was posted or answered');
+
   codex.shard = 2;
-  const nested = codex.body(JSON.stringify(['{"type":"message","role":"assistant","content":', ',"internal_chat_message_metadata_passthrough":{"turn":"t"}}']), [codex.body('[{"type":"output_text","text":"two"}]')]);
-  const prompt = (...items: Ref[]) => codex.body(JSON.stringify(['{"input":[', ...items.slice(1).map(() => ','), ']}']), items);
-  const { instructions, model } = posted();
-  const delta = (...input: unknown[]) => ({ type: 'response.create', model, instructions, input, previous_response_id: 'resp_1', generate: true });
-  const two = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'two' }] };
-  codex.sent('turn_1', delta(two), prompt(first, nested));
-  assert.deepEqual(await recording.newest('turn_1'), { model, instructions, input: [said('one – "quoted" ü'), two] });
-  const third = codex.body(JSON.stringify(said('three')));
-  codex.sent('turn_1', delta(said('three')), prompt(first, nested, third));
-  assert.deepEqual(await recording.newest('turn_1'), { model, instructions, input: [said('one – "quoted" ü'), two, said('three')] }, 'the next one, with the parts it repeats');
+  codex.answered('resp_2', [], codex.body(JSON.stringify(['{"response_id":"resp_2","output_items":[', ']}']), [codex.body(JSON.stringify(reply('three')))]));
+  codex.sent('turn_1', delta('resp_2', said('four')));
+  codex.answered('resp_3', [reply('five'), reply('six')]);
+  codex.sent('turn_1', delta('resp_3', said('seven')));
+  const seven = [one, reply('two'), image(), reply('three'), said('four'), reply('five'), reply('six'), said('seven')];
+  assert.deepEqual(await recording.newest('turn_1'), whole(...seven), 'two of them between two looks');
+  codex.answered('resp_4', []);
+  codex.sent('turn_1', delta('resp_4', said('eight')));
+  assert.deepEqual(await recording.newest('turn_1'), whole(...seven, said('eight')));
+
+  codex.sent('turn_1', whole(said('shortened')));
+  codex.answered('resp_5', [reply('nine')]);
+  codex.sent('turn_1', delta('resp_5', said('ten')));
+  assert.deepEqual(await recording.newest('turn_1'), whole(said('shortened'), reply('nine'), said('ten')), 'after a whole one nothing older');
+});
+
+test("codex recording: a turn's first request goes on from an earlier turn, or from a request Codex doesn't record", async (t) => {
+  const codex = new Recorder(folder(t));
+  codex.sent('turn_1', whole(said('one')));
+  codex.answered('resp_1', [reply('two')]);
+  codex.sent('turn_1', delta('resp_1', said('three')));
+  const line = codex.answer('resp_2', [reply('four')]);
+  appendFileSync(codex.log, line.slice(0, 90));
+  const second = new ThreadRecording(codex.dir); // the turn begins while Codex still writes down the answer before it
+  appendFileSync(codex.log, line.slice(90));
+  codex.sent('turn_2', delta('resp_2', said('five')));
+  const five = [said('one'), reply('two'), said('three'), reply('four'), said('five')];
+  assert.deepEqual(await second.newest('turn_2'), whole(...five));
+  codex.answered('resp_3', [reply('six')]);
+  codex.sent('turn_2', delta('resp_3', said('seven')));
+  assert.deepEqual(await second.newest('turn_2'), whole(...five, reply('six'), said('seven')));
+
+  const third = new ThreadRecording(codex.dir);
+  const start = codex.body(JSON.stringify({ input: [said('a'), said('b'), { ...said('c'), id: 'not posted' }] }));
+  codex.sent('turn_3', delta('resp_unrecorded', said('c')), { warmup_context_payload: start });
+  assert.deepEqual(await third.newest('turn_3'), whole(said('a'), said('b'), said('c')), 'its whole input stands beside it; its end as it was posted');
+  codex.answered('resp_4', [reply('d')]);
+  codex.sent('turn_3', delta('resp_4', said('e')));
+  codex.answered('resp_5', [reply('f')]);
+  const fourth = new ThreadRecording(codex.dir);
+  codex.sent('turn_4', delta('resp_5', said('g')));
+  assert.deepEqual(await fourth.newest('turn_4'), whole(said('a'), said('b'), said('c'), reply('d'), said('e'), reply('f'), said('g')), 'also when an earlier turn began so');
+});
+
+test('codex recording: a warmup must cover the posted tail and leave no doubt about the ids before it', async (t) => {
+  const codex = new Recorder(folder(t));
+  const read = (input: unknown[]) => {
+    const recording = new ThreadRecording(codex.dir);
+    codex.sent('turn_1', delta('resp_warmup', said('b')), { warmup_context_payload: codex.body(JSON.stringify({ input })) });
+    return recording.newest('turn_1');
+  };
+  assert.equal(await read([]), undefined, 'the recorded whole is shorter than its tail');
+  for (const id of ['opaque', 'msg_', '_abc']) {
+    assert.equal(await read([{ ...said('a'), id }, said('b')]), undefined, 'the id in the warmup may not have been posted');
+  }
+  const first = { ...said('a'), id: 'msg_abc' };
+  assert.deepEqual(await read([first, { ...said('b'), id: 'opaque' }]), whole(first, said('b')), 'the tail is known from the actual request');
 });
 
 test('codex recording: what is not whole is not handed on, and a line still being written waits for the next look', async (t) => {
   const codex = new Recorder(folder(t));
   const recording = new ThreadRecording(codex.dir);
-  appendFileSync(codex.log, codex.line('turn_1', { ...codex.body(JSON.stringify(posted('cut'))), capture: { status: 'truncated' } }));
+  const cut = (body: Ref): Ref => ({ ...body, capture: { status: 'truncated' } });
+  appendFileSync(codex.log, codex.line('turn_1', cut(codex.body(JSON.stringify(posted('cut'))))));
   assert.equal(await recording.newest('turn_1'), undefined, 'Codex cut the body short');
-  codex.sent('turn_1', { ...posted('new'), previous_response_id: 'resp_1' });
-  assert.equal(await recording.newest('turn_1'), undefined, 'only the new part, and no prompt beside it');
+  codex.answered('resp_1', [reply('to the cut one')]);
+  codex.sent('turn_1', delta('resp_1', said('new')));
+  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from a request that was cut');
+  codex.sent('turn_1', posted('whole'));
+  codex.answered('resp_2', [], cut(codex.body(JSON.stringify({ output_items: [] }))));
+  codex.sent('turn_1', delta('resp_2', said('new')));
+  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from an answer that was cut');
+  codex.sent('turn_1', delta('resp_unknown', said('new')));
+  assert.equal(await recording.newest('turn_1'), undefined, 'goes on from an answer nobody recorded');
+  codex.sent('turn_1', delta('resp_3', said('new')));
+  codex.answered('resp_3', [reply('to itself')]);
+  assert.equal(await recording.newest('turn_1'), undefined, 'a log that names itself ends');
   const line = codex.line('turn_1', codex.body(JSON.stringify(posted('one'))));
   appendFileSync(codex.log, line.slice(0, 40));
   assert.equal(await recording.newest('turn_1'), undefined);
@@ -109,11 +190,11 @@ test('codex recording: what is not whole is not handed on, and a line still bein
   copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000002.zst'));
   assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two'), 'the next look has it');
   assert.equal(await recording.newest('turn_1'), undefined, 'and only once');
-  const prompt = codex.body(JSON.stringify({ input: [said('one'), said('two'), said('three')] }));
-  codex.sent('turn_1', { ...posted('three'), previous_response_id: 'resp_2' }, { ...prompt, shard: 3 });
-  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'its request is there, its prompt is not');
+  codex.answered('resp_4', [], { ...codex.body(JSON.stringify({ output_items: [reply('three')] })), shard: 3 });
+  codex.sent('turn_1', delta('resp_4', said('four')));
+  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'its request is there, the answer before it is not');
   copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000003.zst'));
-  assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two', 'three'), 'the next look has this one too');
+  assert.deepEqual(await recording.newest('turn_1'), whole(said('one'), said('two'), reply('three'), said('four')), 'the next look has this one too');
   appendFileSync(codex.log, codex.line('turn_1', { raw_payload_id: 'raw_payload:99', shard: 1 }));
   await assert.rejects(recording.newest('turn_1'), /missing/);
 });
