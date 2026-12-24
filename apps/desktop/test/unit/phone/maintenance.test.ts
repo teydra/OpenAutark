@@ -47,7 +47,7 @@ const statusDump = (args: string[]) => ok(
 test('S9 over ADB works when no matching app is attached, and with its app attached and phone use on', async () => {
   const { calls, merged, on } = rig(statusDump);
   on(APP_S23, 'samsung SM-S918B', false);
-  const expected = { serial: S9, online: true, state: 'device', display: 'off', displaySource: 'built-in display device', power: 'on', batteryPercent: 72, androidVersion: '10', model: 'SM-G960U' };
+  const expected = { serial: S9, online: true, state: 'device', display: 'off', displaySource: 'built-in display device', power: 'on', batteryPercent: 72, androidVersion: '10', model: 'SM-G960U', adb: 'up' };
   assert.deepEqual(await merged.maintenance!(S9, { kind: 'status' }, signal()), expected);
   on(APP_S9, 'samsung SM-G960U', true);
   assert.deepEqual(await merged.maintenance!(S9, { kind: 'status' }, signal()), expected);
@@ -91,7 +91,7 @@ test('status waits for a pinned transport and reports a disconnected serial with
   });
   assert.equal((await merged.maintenance!(S9, { kind: 'status', waitS: 2 }, signal()) as { online: boolean }).online, true);
   assert.equal(polls, 2);
-  assert.deepEqual(await merged.maintenance!('not-the-S9', { kind: 'status' }, signal()), { serial: 'not-the-S9', online: false, state: 'disconnected' });
+  assert.deepEqual(await merged.maintenance!('not-the-S9', { kind: 'status' }, signal()), { serial: 'not-the-S9', online: false, state: 'disconnected', adb: 'off' });
   assert.deepEqual(calls.at(-1)?.args, ['devices', '-l']);
 });
 

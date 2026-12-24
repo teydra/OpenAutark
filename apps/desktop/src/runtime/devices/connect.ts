@@ -44,12 +44,13 @@ import type { BrowserService } from '../browser/service.ts';
 import { browserReader } from '../browser/read-page.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
+import { adbServer } from '../phone/adb-server.ts';
 import { adbHere, NO_ADB_HERE } from '../phone/adb-here.ts';
 import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
-import { appShell } from '../phone/app-shell.ts';
+import { appShell, shellDoors } from '../phone/app-shell.ts';
 import { promptOverAdb } from '../phone/prompt-over-adb.ts';
 import { companySign, secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
@@ -398,7 +399,8 @@ export function createDevices(input: DevicesInput): Devices {
   const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
-  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus, ...(s.host.noScreen ? { missing: NO_ADB_HERE } : {}) });
+  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus, ...(s.host.noScreen ? { missing: NO_ADB_HERE } : {}), server: adbServer(input.adb.supervisor),
+    doors: shellDoors(() => shell) });
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
   const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id), ...(s.host.noScreen ? { here: adbHere({ adb: adbPhone, supervisor: input.adb.supervisor, log: s.log, awake: () => s.host.keepAwake('adb for this phone is fetched') }) } : {}) });

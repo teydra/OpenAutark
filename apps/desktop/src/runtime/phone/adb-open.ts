@@ -90,8 +90,9 @@ export class AdbOpen {
     return (await Promise.all(commands.map((command) => this.list(device, command)))).join('\n');
   }
 
+  /** It only reads, so a repair of the link may run it again; a start above may not. */
   private async list(device: string, command: string): Promise<string> {
-    return decode((await this.deps.run(['-s', device, 'shell', 'sh'], { timeoutMs: 45_000, maxBytes: 16 * 1024 * 1024, stdin: `{ ${command}\n} </dev/null\nexit\n` })).stdout);
+    return decode((await this.deps.run(['-s', device, 'shell', 'sh'], { timeoutMs: 45_000, maxBytes: 16 * 1024 * 1024, again: true, stdin: `{ ${command}\n} </dev/null\nexit\n` })).stdout);
   }
 
   private async before(device: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
