@@ -176,8 +176,12 @@ function crashed(t: TestContext) {
 
 test('claude bodies: a start deletes the folders a crash left, and nothing else in the temp folder', (t) => {
   const { data, temp, at, left } = crashed(t);
+  // 24.12.2026: also what one turn alone used; none runs before the first one of a start
+  const turn = ['claude-run_1-0a1b2c3d.prompt.md', 'claude-run_1-0a1b2c3d.mcp.json', 'claude-run_1-0a1b2c3d.history.jsonl', 'claude-kept-0a1b2c3d.prompt.md',
+    'codex-audio-0b9c6d0e-1111-4222-8333-444455556666.wav', 'listen-0b9c6d0e-1111-4222-8333-444455556666.wav'].map((name) => at(temp, name));
   const keep = [
-    at(temp, 'claude-run_1-0a1b2c3d.prompt.md'), at(temp, 'claude-run_1-0a1b2c3d.bodies.txt', 'a.request.json'), at(temp, 'claude-run_1.bodies', 'a.request.json'),
+    at(temp, 'claude-notes.prompt.md'), at(temp, 'listen-to-this.wav'), at(temp, 'claude-run_4-0a1b2c3d.prompt.md', 'a folder of that name'),
+    at(temp, 'claude-run_1-0a1b2c3d.bodies.txt', 'a.request.json'), at(temp, 'claude-run_1.bodies', 'a.request.json'),
     at(temp, 'my-claude-run_1-0a1b2c3d.bodies', 'a.request.json'), at(temp, 'claude-run_2-0a1b2c3d.bodies'), // the last one is a file of that name
     at(temp, 'codex-audio-0a1b2c3d.wav'), at(temp, 'codex-acc_1-0a1b2c3d.trace.txt', 'trace.jsonl'),
     at(temp, 'other', 'claude-run_1-0a1b2c3d.bodies', 'a.request.json'), at(data, 'claude-run_1-0a1b2c3d.bodies', 'a.request.json'),
@@ -185,7 +189,7 @@ test('claude bodies: a start deletes the folders a crash left, and nothing else 
   const target = at(data, 'elsewhere', 'a.request.json'), link = path.join(temp, 'claude-run_3-0a1b2c3d.bodies');
   symlinkSync(path.dirname(target), link, 'junction');
   clearBodies(temp, data);
-  assert.deepEqual(left.map((dir) => existsSync(dir)), [false, false, false]);
+  assert.deepEqual([...left, ...turn].filter((one) => existsSync(one)), []);
   assert.deepEqual([...keep, target, link].filter((file) => !existsSync(file)), [], 'a link is not followed, and stays');
   clearBodies(path.join(data, 'missing'), data); // no temp folder yet: nothing to do
 });

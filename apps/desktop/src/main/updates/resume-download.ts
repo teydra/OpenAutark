@@ -18,7 +18,8 @@ export const STALL_MS = 60_000;
 /** Where this app's finished download lies. Not `pending`: up to 0.3.67 every company emptied that folder for itself. */
 const FINISHED_DIR = 'ready';
 const PART_DIR = 'part';
-/** A download an older version left in `pending` goes once it is this old: nothing uses it by then. */
+/** A finished download nobody installs any more goes once it is this old: what an older version left in `pending`, and this
+ * app's own after its install. */
 const LEFTOVER_MS = 24 * 60 * 60_000;
 
 export type Fetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; cache: 'no-store' }) => Promise<Response>;
@@ -39,6 +40,7 @@ export interface ResumableUpdater {
   getOrCreateDownloadHelper(): Promise<DownloadHelper>;
   downloadUpdate(token?: object): Promise<unknown>;
   cancelDownload?(): void;
+  on(event: string, listener: () => void): unknown;
 }
 
 const sizeOf = (file: string) => stat(file).then((found) => found.size, () => 0);
@@ -116,6 +118,13 @@ export function withResume<T extends ResumableUpdater>(updater: T, fetch: Fetch,
     await resumeDownload(fetch, path.join(cacheDir, PART_DIR), url.href, destination, { ...options, sha512: options.sha512 });
     return destination;
   };
+  // The newest version runs here and this process found no newer one before: the finished file is the installer of what runs
+  // already. The setup kept its own copy (installer.exe), which the next download by blocks starts from.
+  let offered = false;
+  updater.on('update-available', () => { offered = true; });
+  updater.on('update-not-available', () => {
+    if (!offered) void updater.getOrCreateDownloadHelper().then(({ cacheDir }) => dropLeftover(path.join(cacheDir, FINISHED_DIR))).catch(() => {});
+  });
   return updater;
 }
 

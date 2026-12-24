@@ -7,9 +7,10 @@
 // renamed, only with enough free disk space) and then migrates; a finished migration stamps the
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
-// real rollback point a released version can open. Data this version cannot open or update – a failed migration, a
-// damaged file, a schema older than MIN_UPGRADE_SCHEMA or newer than it knows – is carried table by table into a fresh
-// database while the old files stay whole in quarantine (quarantine.ts, D2 20.12.2026: no repair screen, no Try again);
+// real rollback point a released version can open. 24.12.2026: once that one's update has run for SETTLED_MS, the older
+// ones go too (dropOlderCopies, a step of compose/quiet-cleanup.ts). Data this version cannot open or update – a failed
+// migration, a damaged file, a schema older than MIN_UPGRADE_SCHEMA or newer than it knows – is carried table by table into
+// a fresh database while the old files stay whole in quarantine (quarantine.ts, D2 20.12.2026: no repair screen, no Try again);
 // a first start in "Autark" while the folder of the old name still holds data starts fresh beside it and notes that folder.
 // Only what keeps the data from being kept aside (no disk space, the copy failing) still throws an UpgradeError.
 // Owns: the pre-migration copies, their manifests and pruning, the failure stages.
@@ -51,6 +52,8 @@ export function isUpgradeError(error: unknown): error is UpgradeError {
 
 /** How many pre-update copies stay (each is a full copy of the database). */
 export const KEEP_BACKUPS = 2;
+/** An update that ran this long is not taken back past its own copy. */
+export const SETTLED_MS = 7 * 24 * 60 * 60 * 1000;
 /** Room left on the disk after the copy, on top of its own size. */
 const SPARE_BYTES = 64 * 1024 * 1024;
 const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
@@ -354,13 +357,34 @@ function copyLiveFile(file: string, part: string): void {
 
 /** Keeps the newest `keep` copies, always `current`, and always the newest clean copy (the real rollback point). */
 function pruneBackups(dataDir: string, keep: number, current: string): void {
-  const dir = backupDir(dataDir);
   const list = listUpgradeBackups(dataDir);
   const clean = list.find((info) => !info.partial)?.id;
   let kept = 0;
   for (const info of list) {
     if (info.id === current || info.id === clean || kept < keep - 1) { if (info.id !== current) kept++; continue; }
-    rmSync(path.join(dir, `${info.id}.db`), { force: true });
-    rmSync(path.join(dir, `${info.id}.json`), { force: true });
+    deleteCopy(dataDir, info.id);
   }
+}
+
+/**
+ * Deletes the copies older than the newest clean one, once the update that one was made for has run SETTLED_MS: the way
+ * back leads through the newest clean copy alone. A copy from before data was set aside in quarantine stays: it may be the
+ * last one that can be read of what is to be fetched from there. Answers how many went.
+ */
+export function dropOlderCopies(dataDir: string, now: number): number {
+  const list = listUpgradeBackups(dataDir);
+  const at = list.findIndex((info) => !info.partial);
+  const clean = list[at];
+  if (clean?.migratedAt === undefined || now - clean.migratedAt < SETTLED_MS) return 0;
+  const setAside = listQuarantine(dataDir).map((report) => report.at);
+  const older = list.slice(at + 1).filter((info) => info.schema <= clean.schema // a clock that ran ahead put a newer one behind
+    && setAside.every((when) => when < info.createdAt));
+  for (const info of older) deleteCopy(dataDir, info.id);
+  return older.length;
+}
+
+/** The data first: a manifest alone names no copy, but a copy without one would lie there for good. */
+function deleteCopy(dataDir: string, id: string): void {
+  rmSync(path.join(backupDir(dataDir), `${id}.db`), { force: true });
+  rmSync(path.join(backupDir(dataDir), `${id}.json`), { force: true });
 }

@@ -20,7 +20,7 @@ import { companiesDir, remainingCompanies, startingCompany } from '../../../src/
 import { moveFirstData, removeCompany, returnedCompanies, sweepRemoved, type RemoveDeps, type SweepDeps } from '../../../src/main/company-remove.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { BINNED_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-company-remove-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -94,6 +94,10 @@ test('22.12.2026: a removed company put back from the recycle bin counts again a
   s.deps.trash = async (folder) => { const to = path.join(tmp, `kept-${++n}`); renameSync(folder, to); bin.set(folder, to); };
   await sweepRemoved(s.deps);
   assert.equal(bin.size, 2);
+  const record = path.join(p.dir, BINNED_FILE);
+  const binned = JSON.parse(readFileSync(record, 'utf8')) as { folder: string; at: number; gone?: number }[];
+  assert.deepEqual(binned.find((entry) => entry.folder === 'company-3'), { folder: 'company-3', at: 1_500, gone: 2_000 }, 'when it went is what the cleanup of its session logs counts from');
+  writeFileSync(record, JSON.stringify(binned.map(({ folder, at }) => ({ folder, at })))); // as the version before wrote it
   returnedCompanies(p.companies);
   assert.deepEqual(remainingCompanies(p.companies), ['company-2'], 'both are in the bin');
   for (const [folder, to] of bin) renameSync(to, folder); // the person restores them

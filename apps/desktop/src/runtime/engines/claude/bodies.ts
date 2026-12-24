@@ -3,9 +3,9 @@
 // has (CEO 18.12.2026). A web search runs in a request of its own; that one is not the agent's context. After a session's first
 // request Claude Code sends only what is new and names the answer it goes on from (previous_message_id, seen live 19.12.2026
 // with 2.1.352): the whole is then the request before, that answer as the CLI wrote it down, and the new messages.
-// Owns: the turn's body folder, which body is the agent's and, at a start, the folders a crash left (Codex's recordings too). Never: leaves a body on disk
-// after the turn (nothing in it is masked), or makes one up – a CLI that writes none leaves the app's own record, under its own
-// name ('engine').
+// Owns: the turn's body folder, which body is the agent's and, at a start, what a crash left of a turn (Codex's recordings
+// too). Never: leaves a body on disk after the turn (nothing in it is masked), or makes one up –
+// a CLI that writes none leaves the app's own record, under its own name ('engine').
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
@@ -119,6 +119,10 @@ export class RequestBodies {
 
 /** A turn's body folder as engine.ts names it, claude-<run>-<8 hex digits>.bodies, and a Codex process's recording (codex/recording.ts). */
 const BODIES_DIR = /^(claude-.+-[0-9a-f]{8}\.bodies|codex-.+-[0-9a-f]{8}\.trace)$/;
+/** The files made for one turn, which the turn deletes itself when it ends: its prompt, tool list and first transcript
+ * (engine.ts), a recording for Codex (codex/audio-path.ts) and one for media.listen. Later than a start they go by age
+ * (system/own-leftovers.ts). */
+const TURN_FILE = /^(claude-.+-[0-9a-f]{8}\.(prompt\.md|mcp\.json|history\.jsonl)|(codex-audio|listen)-[0-9a-f-]{36}\.\w+)$/;
 
 /** Another runtime that runs on this data folder now (its runtime.json; this one writes its own only later in the start). */
 function sharedNow(dataDir: string): boolean {
@@ -131,15 +135,16 @@ function sharedNow(dataDir: string): boolean {
 }
 
 /**
- * Before the first turn of a start: deletes the body folders a crash left in the app's temp folder. Links are not followed and
- * stay; while another runtime runs on this data folder nothing goes, its turns may be using theirs – a later start deletes them.
+ * Before the first turn of a start: deletes the body folders and the turns' files a runtime that ended hard left in the app's temp
+ * folder (24.12.2026: no turn was there anymore to delete its own). Links are not followed and stay; while another runtime runs
+ * on this data folder nothing goes, its turns may be using theirs – a later start deletes them.
  */
 export function clearBodies(temp: string, dataDir: string): void {
   if (sharedNow(dataDir)) return;
   let entries;
   try { entries = readdirSync(temp, { withFileTypes: true }); } catch { return; } // no temp folder yet
   for (const entry of entries) {
-    if (!entry.isDirectory() || !BODIES_DIR.test(entry.name)) continue;
+    if (!(entry.isDirectory() ? BODIES_DIR : entry.isFile() ? TURN_FILE : undefined)?.test(entry.name)) continue;
     try { rmSync(path.join(temp, entry.name), { recursive: true, force: true }); } catch { /* in use: the next start tries again */ }
   }
 }
