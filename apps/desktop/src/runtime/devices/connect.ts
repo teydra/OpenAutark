@@ -113,6 +113,8 @@ export interface Devices {
   push: PushService;
   /** The company island: key, codes, certificates, removals, communication only (runtime/company). */
   company: Company & { /** Has this very PC removed by another one (company/remove-self.ts). */ removeSelf(): Promise<void> };
+  /** 24.12.2026: which devices their own person took out; those come back with one tap (company/own-removals.ts). */
+  ownRemovals: OwnRemovals;
   /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
   leaving: Leaving;
   /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
