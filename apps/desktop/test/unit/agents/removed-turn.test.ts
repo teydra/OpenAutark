@@ -12,6 +12,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { removesItself, removingMyself } from '../../../src/runtime/agents/removed.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
@@ -32,7 +33,7 @@ function company(t: TestContext, jobs: Job[] = []) {
   const tom = org.create({ name: 'Tom', managerId: mia.id, createdBy: HUMAN_ID });
   const eva = org.create({ name: 'Eva', managerId: mia.id, createdBy: HUMAN_ID });
   const ended: string[] = [];
-  const cloud = { jobs: { open: () => jobs.filter((job) => !ended.includes(job.id)), stop: (id: string) => { ended.push(id); } } };
+  const cloud = { jobs: { open: () => jobs.filter((job) => !ended.includes(job.id)), stop: (id: string) => { if (id === 'job_broken') throw new Error('the disk is full'); ended.push(id); } } };
   const services = Object.assign(h.services, { org, cloud, paths: { workspace: process.cwd(), data }, secrets: { redact: (text: string) => text } });
   t.after(() => h.dispatcher.stop()); // also when a check fails: a dispatcher left running keeps the test run alive
   /** A person's line starts a turn of the agent. */
@@ -56,7 +57,21 @@ function company(t: TestContext, jobs: Job[] = []) {
   return { h, org, mia, tom, eva, ended, talk, context, removedElsewhere, wakesOf };
 }
 
-const archiveTool = agentOrgTools.find((tool) => tool.name === 'agents.archive')!;
+/** agents.archive as the agent of `ctx` calls it. A tool takes any fields here, so its real ones stand in this one place. */
+const archive = (agent: string, ctx: ToolContext) => agentOrgTools.find((tool) => tool.name === 'agents.archive')!.run({ agent, reason: 'its work is done' }, ctx);
+
+/** shell.exec over commands that run until they are stopped. */
+function commands(t: TestContext) {
+  const children: Array<{ signal: AbortSignal; close: () => void }> = [];
+  t.after(() => { for (const child of children) child.close(); });
+  const shell = fileTools({ shell: (_command, options) => {
+    const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
+    options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
+    children.push({ signal: options.signal!, close: () => child.emit('close', null) });
+    return child as never;
+  } }).find((tool) => tool.name === 'shell.exec')!;
+  return { shell, children };
+}
 
 test('the button: the running turn ends at once, also with a call in flight, and no other follows', async (t) => {
   const { h, org, tom, eva, talk, wakesOf } = company(t);
@@ -102,8 +117,8 @@ test('a colleague\'s agents.archive ends it at once; the turn of that colleague 
   const { turn } = await talk(tom.id);
   const call = { agentId: mia.id, runId: boss.runId, callId: 'call_archive' };
   h.dispatcher.setCall(call, true);
-  await archiveTool.run({ id: tom.id, reason: 'done' } as never, context(mia.id, boss.runId));
-  assert.ok(org.require(tom.id).archivedAt);
+  await archive(tom.id, context(mia.id, boss.runId));
+  assert.deepEqual([org.require(tom.id).archivedAt !== undefined, org.require(mia.id).archivedAt], [true, undefined]);
   assert.equal(turn.request.signal.aborted, true);
   h.dispatcher.setCall(call, false);
   assert.equal(boss.turn.request.signal.aborted, false);
@@ -115,7 +130,7 @@ test('its own agents.archive: the call returns its result, then the turn ends', 
   const { turn, runId } = await talk(tom.id);
   const call = { agentId: tom.id, runId, callId: 'call_archive' };
   h.dispatcher.setCall(call, true);
-  const out = await archiveTool.run({ id: tom.id, reason: 'my work is done' } as never, context(tom.id, runId));
+  const out = await archive(tom.id, context(tom.id, runId));
   assert.ok(!out.isError && org.require(tom.id).archivedAt);
   await flush();
   assert.equal(turn.request.signal.aborted, false, 'never inside its own call');
@@ -131,11 +146,42 @@ test('restored before that call is over, it works on', async (t) => {
   const { turn, runId } = await talk(tom.id);
   const call = { agentId: tom.id, runId, callId: 'call_archive' };
   h.dispatcher.setCall(call, true);
-  await archiveTool.run({ id: tom.id, reason: 'a mistake' } as never, context(tom.id, runId));
+  await archive(tom.id, context(tom.id, runId));
   org.restore(tom.id);
   h.dispatcher.setCall(call, false);
   await flush();
   assert.equal(turn.request.signal.aborted, false);
+});
+
+for (const restored of [false, true]) {
+  test(`its own agents.archive beside another call: what that call starts later ${restored ? 'stays, when the agent is restored before its turn is over' : 'ends with the turn'}`, async (t) => {
+    const jobs: Job[] = [];
+    const { h, org, tom, ended, talk, context } = company(t, jobs);
+    const { shell, children } = commands(t);
+    h.dispatcher.start();
+    const { turn, runId } = await talk(tom.id);
+    const script = { agentId: tom.id, runId, callId: 'call_script' }; // a script's own call lasts as long as its steps
+    const step = { agentId: tom.id, runId, callId: 'call_archive' };
+    h.dispatcher.setCall(script, true);
+    h.dispatcher.setCall(step, true);
+    await archive(tom.id, context(tom.id, runId));
+    h.dispatcher.setCall(step, false);
+    await flush();
+    assert.equal(turn.request.signal.aborted, false, 'the other call still runs');
+    await shell.run({ command: 'npm run build', background: true }, context(tom.id, runId));
+    jobs.push({ id: 'job_late', agentId: tom.id });
+    if (restored) org.restore(tom.id);
+    h.dispatcher.setCall(script, false);
+    assert.equal(turn.request.signal.aborted, !restored);
+    turn.finish();
+    await flush(20);
+    assert.deepEqual([children.map((child) => child.signal.aborted), ended], restored ? [[false], []] : [[true], ['job_late']]);
+  });
+}
+
+test('an archive that throws leaves no mark on the run that called it', () => {
+  assert.throws(() => removingMyself('run_1', () => { assert.ok(removesItself('run_1')); throw new Error('not allowed'); }), /not allowed/);
+  assert.equal(removesItself('run_1'), false);
 });
 
 for (const successor of [true, false]) {
@@ -165,14 +211,7 @@ for (const successor of [true, false]) {
 test('its background commands end, also one whose turn is long over, and wake nobody; a colleague\'s runs on', async (t) => {
   const { h, org, tom, eva, context, wakesOf } = company(t);
   h.dispatcher.start();
-  const children: Array<{ signal: AbortSignal; close: () => void }> = [];
-  t.after(() => { for (const child of children) child.close(); });
-  const shell = fileTools({ shell: (_command, options) => {
-    const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
-    options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
-    children.push({ signal: options.signal!, close: () => child.emit('close', null) });
-    return child as never;
-  } }).find((tool) => tool.name === 'shell.exec')!;
+  const { shell, children } = commands(t);
   for (const id of [tom.id, eva.id]) await shell.run({ command: 'npm run build', background: true } as never, context(id, `run_${id}`));
   org.archive(tom.id, { by: HUMAN_ID });
   assert.deepEqual(children.map((child) => child.signal.aborted), [true, false]);
@@ -196,10 +235,10 @@ test('a command its turn still held ends too', async (t) => {
   assert.equal(signal!.aborted, true);
 });
 
-test('its cloud jobs end with it', (t) => {
+test('its cloud jobs end with it, also when one of them cannot be stopped', (t) => {
   const jobs: Job[] = [];
   const { h, org, tom, eva, ended } = company(t, jobs);
-  jobs.push({ id: 'job_tom', agentId: tom.id }, { id: 'job_eva', agentId: eva.id });
+  jobs.push({ id: 'job_broken', agentId: tom.id }, { id: 'job_tom', agentId: tom.id }, { id: 'job_eva', agentId: eva.id });
   h.dispatcher.start();
   org.archive(tom.id, { by: HUMAN_ID });
   assert.deepEqual(ended, ['job_tom']);
@@ -220,14 +259,15 @@ test('its sessions leave their engine once its turn is over, so Codex ends what 
   h.dispatcher.start();
   const { turn } = await talk(tom.id);
   const sessions = new SessionStore(h.db);
-  const bind = (agentId: string, conversationId: string, ref: string) => sessions.save({ agentId, conversationId, engine: 'codex', accountId: 'acc_1', ref, cursorSeq: 0, generation: 1, updatedAt: 1 });
+  const bind = (agentId: string, conversationId: string, ref: string, engine: 'codex' | 'claude' = 'codex') => sessions.save({ agentId, conversationId, engine, accountId: 'acc_1', ref, cursorSeq: 0, generation: 1, updatedAt: 1 });
+  bind(tom.id, 'main', 'th_broken', 'claude');
   bind(tom.id, 'main', 'th_tom');
   bind(tom.id, 'split:spl_1', 'th_part');
   bind(eva.id, 'main', 'th_eva');
   const left: string[] = [];
   Object.assign(h.services, {
     accounts: { get: (id: string) => ({ id }) },
-    engines: { get: () => ({ unload: async (account: { id: string }, ref: string) => { assert.ok(turn.done, 'never under a running turn'); left.push(`${account.id} ${ref}`); } }) },
+    engines: { get: (id: string) => ({ unload: (account: { id: string }, ref: string) => { if (id === 'claude') throw new Error('not set up here'); assert.ok(turn.done, 'never under a running turn'); left.push(`${account.id} ${ref}`); return Promise.resolve(); } }) },
   });
   org.archive(tom.id, { by: HUMAN_ID });
   assert.deepEqual(left, []);

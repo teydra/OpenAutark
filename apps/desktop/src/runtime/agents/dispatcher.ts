@@ -354,7 +354,7 @@ export class DispatcherImpl implements Dispatcher {
   // ------------------------------------------------------------------ events
 
   /** 6.1.24: a removed agent works no further, wherever it was removed. Its running turn ends at once, a call in flight too; the
-   *  one that removes itself ends right after that call. No person stopped its task (`taken`): that goes to its successor. */
+   *  one that removes itself ends once no call of it runs. No person stopped its task (`taken`): that goes to its successor. */
   private endRemoved(agentId: string): void {
     const services = this.deps.services();
     const entry = this.runs.get(agentId);

@@ -259,7 +259,7 @@ const createAgent = defineTool<CreateArgs>({
 const archiveAgent = defineTool<{ agent?: string; successor?: string; reason: string }>({
   name: 'agents.archive',
   oldFields: { agentId: 'agent', successorId: 'successor' },
-  description: 'Archives an agent or myself. The successor takes over role, reports and open tasks; without one they move up to the manager. Its running work ends at once; when I archive myself, my turn ends right after this call, so I say my last words before it.',
+  description: 'Archives an agent or myself. The successor takes over role, reports and open tasks; without one they move up to the manager. Its running work ends at once; when I archive myself, my turn ends as soon as this call and any other of mine still running are over, so I say my last words before it.',
   inputSchema: {
     type: 'object',
     properties: { agent: { type: 'string', description: 'Id or name; default me.' }, successor: { type: 'string' }, reason: { type: 'string', minLength: 3, maxLength: 300 } },
