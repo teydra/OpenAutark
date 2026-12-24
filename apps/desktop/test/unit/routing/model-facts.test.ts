@@ -272,6 +272,6 @@ test('models.list: every source of the model table named, each cost under its te
   assert.equal(scoresText({ efforts: [] }), undefined);
   assert.equal(scoresLegend([{}]), '', 'no legend while no model has a row');
   const legend = scoresLegend([{}, { scores: coder }]);
-  assert.match(legend, /^Overall: agent work .*on one 0–100 scale, anchored on Artificial Analysis' index.*Arena \(people's votes\): .*no overall: not in the model table.*Sources, rescaled and averaged by us: Epoch AI \(https:\/\/epoch\.ai\/eci\), CC BY;.*LLMBenchmark\.ai \(https:\/\/llmbenchmark\.ai\), CC BY 4\.0;.*Artificial Analysis \(https:\/\/artificialanalysis\.ai, via https:\/\/openrouter\.ai\/rankings\), only inside the averages\.$/);
+  assert.match(legend, /^Overall: agent work .*on one 0–100 scale, anchored on Artificial Analysis' index.*Arena \(people's votes\): .*no overall: not in the model table.*Sources, rescaled and averaged by us: Epoch AI \(https:\/\/epoch\.ai\/eci\), CC BY;.*LLMBenchmark\.ai \(https:\/\/llmbenchmark\.ai\), CC BY 4\.0;.*Artificial Analysis \(https:\/\/artificialanalysis\.ai, via https:\/\/openrouter\.ai\/rankings\), only inside the averages\. Notes: also Design Arena \(https:\/\/www\.designarena\.ai, via OpenRouter\)\.$/);
   assert.doesNotMatch(legend, /AA's|from DeepSWE/, 'no AA scale, no DeepSWE-derived cost');
 });

@@ -117,7 +117,7 @@ test('the command: --out is required, the table is read from --table or the comm
     assert.ok(feedCopy(written));
     assert.match(String(written.version), /^\d{4}-\d{2}-\d{2}$/);
     assert.deepEqual(Object.keys(written.scores), ['claudeopus55', 'gpt62sol']);
-    assert.deepEqual(lines, ['Model table: 2 model bases', `wrote ${out} (version ${judgment.version}, ${judgment.models.length} models)`]);
+    assert.deepEqual(lines, ['Model table: 2 model bases, 1 texts', `wrote ${out} (version ${judgment.version}, ${judgment.models.length} models)`]);
     await assert.rejects(main([], () => {}), /--out is required/);
     const run = spawnSync(process.execPath, [SCRIPT, '--out', out], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
