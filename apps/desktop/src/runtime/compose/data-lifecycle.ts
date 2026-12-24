@@ -8,6 +8,7 @@ import '../contracts/lifecycle.ts';
 import { PrivacyService } from '../privacy/service.ts';
 import { NativeHistory, ownHome } from '../privacy/native-history.ts';
 import { SessionSweep } from '../agents/session-sweep.ts';
+import { splitSessionFolders } from '../git/records.ts';
 import { selfId } from '../devices/sync/home.ts';
 import { homeRoots } from '../system/paths.ts';
 import { usedByAnotherPerson } from '../accounts/home-access.ts';
@@ -31,6 +32,7 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
     accounts: () => (s.accounts?.list() ?? []).filter((account) => ownHome(account, homeRoots(s.paths))),
     engine: (id) => { try { return s.engines?.get(id); } catch { return undefined; } },
     copy: () => (s.host?.app ? copyBeside(s.host.app, selfId(s.db)) : 'this start does not know the other companies here'),
+    worktrees: () => splitSessionFolders(s.db, s.paths.workspace),
     folders: () => [s.paths.workspace, ...(s.org?.list() ?? []).flatMap((agent) => {
       try { return s.agentCore?.homes.usable(agent.id) ?? []; } catch { return []; }
     })],

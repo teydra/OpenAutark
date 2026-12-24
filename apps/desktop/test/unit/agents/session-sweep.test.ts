@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import os from 'node:os';
 import * as path from 'node:path';
 import { EVERY_MS, KEEP_MS, SessionSweep } from '../../../src/runtime/agents/session-sweep.ts';
+import { realDir, saveRecord } from '../../../src/runtime/git/records.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { copyBeside } from '../../../src/runtime/accounts/company-copies.ts';
 import { otherCompanies } from '../../../src/runtime/accounts/company-homes.ts';
@@ -282,6 +283,16 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   mkdirSync(project);
   const own = w.put(24 * 5);
   const inProject = w.put(24 * 5, { cwd: project });
+  const part = path.join(realDir(w.workspace), '.worktrees', 'repo', 'part');
+  const foreign = path.join(w.other, '.worktrees', 'repo', 'part');
+  w.group('spg_1', null);
+  w.db.run('UPDATE split_groups SET cwd = ?, ended_at = 1', [path.join(project, 'desktop')]);
+  for (const [id, dir] of [['one', part], ['two', foreign]] as const) {
+    saveRecord({ db: w.db, clock: w.clock as any }, { v: 1, taskId: id, path: dir, repo: project, branch: id, base: 'main', state: 'closed',
+      split: { groupId: 'spg_1', into: project }, stat: {} } as any);
+  }
+  const inPart = [part, path.join(part, 'desktop')].map((cwd) => w.put(72, { cwd }));
+  const outside = [foreign, path.join(part, 'other'), part + '-2'].map((cwd) => w.put(72, { cwd }));
   const stay = [detected, personal, linked].map((acc) => w.put(24 * 6, { account: acc })); // older: their turn comes before ours
   // A Codex login found on this PC runs in a home of this app (accounts/cli-homes.ts found), and its engine does not ask whose it is.
   const codexHome = (id: string) => path.join(w.accountsRoot, 'codex', id);
@@ -307,8 +318,9 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   s.host = { app: { dataDir: path.join(w.root, 'company-3') } };
   w.clock.at += EVERY_MS;
   for (const acc of [foundCodex, ownCodex]) await w.ended({ engine: 'codex', accountId: acc.id }); // one after another: ours is the last
-  for (let i = 0; i < 500 && (own.there() || inProject.there() || !threads.includes('thr_acc_xo')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 500 && (own.there() || inProject.there() || inPart.some((p) => p.marked()) || !threads.includes('thr_acc_xo')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual([own.there(), inProject.there(), ...stay.map((session) => session.there())], [false, false, true, true, true]);
+  assert.deepEqual([...inPart, ...outside].map((p) => p.there()), [false, false, true, true, true]);
   assert.deepEqual(stay.map((session) => session.marked()), [true, true, true]);
   assert.deepEqual(threads, ['thr_acc_xo']);
 });
@@ -384,4 +396,62 @@ test('a copy in a folder with capital letters is one too; our own folder in anot
   assert.equal(old.there(), false);
   const spelled = path.join(w.companies.dir, 'COMPANY-3');
   if (existsSync(spelled)) assert.deepEqual(otherCompanies({ ...app, dataDir: spelled }).map((dir) => path.basename(dir)), ['Autark', 'Company-4']); // only where the file system ignores case
+});
+
+test('Claude catches up even when a few deletes take 20 seconds, with a bound on concurrent file work', async (t) => {
+  const w = world(t);
+  for (let i = 0; i < 21; i++) w.put(36);
+  const remove = w.claude.deleteSession.bind(w.claude);
+  let active = 0, peak = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  w.claude.deleteSession = async (...args) => {
+    peak = Math.max(peak, ++active);
+    await gate;
+    w.clock.at += 4_000;
+    try { return await remove(...args); } finally { active--; }
+  };
+  const result = w.sweep.sweep('claude');
+  const first = active;
+  release();
+  assert.deepEqual(await result, { deleted: 21, failed: 0 });
+  assert.ok(first > 1 && peak <= 8);
+});
+
+test('a busy Claude sweep holds up neither Codex nor shutdown; no further file goes after stop', async (t) => {
+  const w = world(t);
+  const started: string[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => w.accounts,
+    folders: () => w.folders, copy: () => undefined, engine: () => w.claude });
+  const real = sweep.sweep.bind(sweep);
+  sweep.sweep = async (engine) => {
+    started.push(engine);
+    if (engine === 'claude') await hold;
+    return real(engine);
+  };
+  const old = w.put(72);
+  sweep.start();
+  await w.ended({ engine: 'codex', accountId: 'acc_x' });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const beforeRelease = [...started];
+  sweep.stop();
+  release();
+  await sweep.settled();
+  assert.ok(old.there());
+  assert.deepEqual(beforeRelease, ['claude', 'codex']);
+});
+
+test('the pick reads protections once, a turn older than two days is named only once', (t) => {
+  const w = world(t);
+  w.run('run_long', 'running', 49);
+  w.put(33);
+  for (let i = 0; i < 12; i++) w.put(72);
+  const get = t.mock.method(w.db, 'get');
+  const all = t.mock.method(w.db, 'all');
+  assert.equal(w.sweep.stale('claude').rows.length, 12);
+  assert.ok(get.mock.callCount() + all.mock.callCount() <= 4);
+  w.sweep.stale('claude');
+  assert.deepEqual(w.logged.map((line) => [line.level, line.data?.since]), [['warn', NOW - 49 * HOUR]]);
 });
