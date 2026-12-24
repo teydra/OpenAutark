@@ -13,7 +13,7 @@
 // Never: grants anything (the runtime checks every call) or reaches the transport itself –
 // `loadSession` gets the call injected.
 
-import { computed, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import type { MethodName, SessionInfo } from '../../shared/api/methods.ts';
 import { platform } from './platform.ts';
 import { RpcError } from './rpc-error.ts';
@@ -22,9 +22,15 @@ import { RpcError } from './rpc-error.ts';
 export const session = signal<SessionInfo | null>(null);
 
 // A cached session can keep controls visible offline, but cannot negotiate new wire parameters.
-let negotiated: SessionInfo | null = null;
+export const negotiated = signal<SessionInfo | null>(null);
+let connection = 0;
+/** A cached identity still owns its local fields. It says nothing about a new socket's permissions. */
+export function sessionDisconnected(): void {
+  connection++;
+  negotiated.value = null;
+}
 export function supportsVoicedWindow(): boolean {
-  return negotiated === session.peek() && negotiated?.voicedWindow === true;
+  return negotiated.peek() === session.peek() && negotiated.peek()?.voicedWindow === true;
 }
 
 const allowed = computed(() => new Set<string>(session.value?.allowedMethods ?? []));
@@ -45,7 +51,8 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * the error and keeps its data).
  */
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>, accept?: (answer: SessionInfo | null) => boolean): Promise<SessionInfo | null> {
-  negotiated = null;
+  const link = connection;
+  negotiated.value = null;
   let info: unknown;
   try {
     info = await call('session.info');
@@ -55,8 +62,8 @@ export async function loadSession(call: (method: 'session.info') => Promise<Sess
   }
   const answer = isSessionInfo(info) ? info : null;
   if (accept && !accept(answer)) return null; // superseded desktop answer, including a refusal
-  negotiated = answer;
-  session.value = answer;
+  if (link !== connection) throw new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
+  batch(() => { session.value = answer; negotiated.value = answer; });
   return session.value;
 }
 

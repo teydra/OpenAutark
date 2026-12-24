@@ -604,7 +604,11 @@ test('a live Retake leaves the old take on disk until the next Stop commits', as
 
 test('Retake where the camera app records names the take it replaces; a cancelled camera changes nothing', async () => {
   const old = { ...take('old video', 1), mime: 'video/webm' };
-  await saveTake('compose:ch_h6', old);
+  const { session } = await import('../../../src/ui/lib/session.ts');
+  const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+  session.value = { kind: 'device', secure: true, allowedMethods: [] };
+  const key = recordKey('ch_h6');
+  await saveTake(key, old);
   await withCamera(async () => {
     let files: File[] = [];
     const answers = new Map<string, () => void>();
@@ -620,7 +624,7 @@ test('Retake where the camera app records names the take it replaces; a cancelle
     before.props.onCapture(old); // Retake … and the camera is cancelled
     await settle();
     assert.equal(slot.bar?.key, before.key, 'the bar stays');
-    assert.deepEqual(rows('compose:ch_h6'), ['take:compose:ch_h6'], 'and so does its take');
+    assert.deepEqual(rows(key), ['take:' + key], 'and so does its take');
     files = [new File(['new video'], 'VID_2.mp4', { type: 'video/mp4' })];
     before.props.onCapture(old);
     await settle();
@@ -628,5 +632,31 @@ test('Retake where the camera app records names the take it replaces; a cancelle
     assert.equal(slot.bar?.props.replaces, old, 'the new bar lets the old take go (takeFile)');
     act(() => render(null, root));
   });
-  await dropTake('compose:ch_h6', old);
+  await dropTake(key, old);
+});
+
+test('a mounted record slot follows the person as well as the chat', async () => {
+  const { loadSession } = await import('../../../src/ui/lib/session.ts');
+  const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+  const chat = 'ch_slot_switch';
+  const owner = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+  await owner();
+  const key = recordKey(chat), mine = take('mine', 3);
+  await saveTake(key, mine);
+  await withCamera(async () => {
+    const root = { childNodes: [] } as unknown as Element;
+    let slot!: ReturnType<typeof useRecordSlot>;
+    const Slot = () => { slot = useRecordSlot(chat, () => undefined); return null; };
+    const draw = () => act(() => render(h(Slot, {}), root));
+    draw(); await settle();
+    assert.ok(slot.bar);
+    await loadSession(async () => ({ kind: 'person', secure: true, allowedMethods: [], person: { id: 'per_else' } }) as never);
+    draw(); await settle();
+    assert.equal(slot.bar, null);
+    assert.equal((await loadTake(key))?.id, mine.id);
+    await owner(); draw(); await settle();
+    assert.ok(slot.bar);
+    act(() => render(null, root));
+  });
+  await dropTake(key, mine);
 });

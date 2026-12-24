@@ -1,6 +1,6 @@
 // F23 (owner 16.11.2026: a recording "direkt angehängt an die Nachricht, also nicht transkribiert"): the composer's
 // take goes into the draft as an attachment chip (composer/record-take.ts attachTake) – chunked with progress, with the
-// chat's id only on a person's device, the draft saved at once and the IndexedDB copy dropped only after that; a failed
+// chat's id only on a person's device, the draft saved at once and a backup retained until confirmation; a failed
 // upload rejects and keeps the stored copy for Attach or the next visit; a second Attach while one runs joins it (one
 // chip, one upload); Send waits while the chat's composer records, attaches or holds a take (holdsTake). Recordings and
 // videos are not bound to the 20 MB of other files. Names carry no ':'.
@@ -59,24 +59,32 @@ const reconnects: Array<() => void> = [];
 const chunks: Array<Record<string, unknown>> = [];
 const saves: Array<Record<string, unknown>> = [];
 let failUpload = false;
+let uploadId = 'f'.repeat(64);
+let sendAnswer: ((params: Record<string, unknown>) => Promise<unknown>) | undefined;
 let answerSave: () => Promise<unknown> = async () => ({ ok: true });
 let gate: Promise<void> | null = null;
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
+  if (method === 'messages.send' && sendAnswer) return sendAnswer(params);
   if (method === 'ui.saveDraft') { saves.push(params); return answerSave(); }
   if (method !== 'files.uploadChunk') return { ok: true };
   if (gate) await gate;
   if (failUpload) throw new Error('The connection to the PC was lost.');
   chunks.push(params);
-  return params.final ? { received: 1, file: { id: 'f'.repeat(64), name: params.name, mime: params.mime, size: 5, createdAt: 1 } } : { received: 1 };
+  return params.final ? { received: 1, file: { id: uploadId, name: params.name, mime: params.mime, size: 5, createdAt: 1 } } : { received: 1 };
 };
 
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { loadSession, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const { draftFor, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/pwa/idb.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
-const { MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
 
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+const owner = { kind: 'owner', secure: true, allowedMethods: [] } as const;
+const useOwner = () => loadSession(async () => ({ ...owner, allowedMethods: [] }));
+const member = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as NonNullable<typeof session.value>;
+const usePerson = (id = 'per_1') => loadSession(async () => member(id));
+rpc.status.value = 'open';
+await useOwner();
 const take = (text = 'voice', mime = 'audio/webm;codecs=opus') => newTake(new Blob([text], { type: mime }), mime, 4, 7);
 const store = async (chat: string) => {
   const item = take();
@@ -84,7 +92,7 @@ const store = async (chat: string) => {
   return item;
 };
 
-test('a take goes into the draft as a chip: chunked, the draft saved at once, then the stored copy goes', async () => {
+test('a take goes into the draft as a chip: chunked, the draft saved at once, then the active slot is free', async () => {
   chunks.length = 0; saves.length = 0;
   updateDraft('ch_rec', { text: 'listen', attachments: [{ fileId: 'a'.repeat(64), name: 'plan.pdf', mime: 'application/pdf', size: 3 }] });
   const mine = await store('ch_rec');
@@ -102,7 +110,7 @@ test('a take goes into the draft as a chip: chunked, the draft saved at once, th
   assert.equal(draft.text, 'listen');
   assert.equal(saves.at(-1)?.conversationId, 'ch_rec');
   assert.equal((saves.at(-1)?.attachments as unknown[]).length, 2, 'the chip is in the saved draft');
-  assert.equal(await loadTake(recordKey('ch_rec')), undefined, 'the stored copy went after that');
+  assert.equal(await loadTake(recordKey('ch_rec')), undefined, 'the active slot is free');
 });
 
 test('another window recorded in the same chat meanwhile: its unsent take stays when this one is attached', async () => {
@@ -218,12 +226,12 @@ test('Send waits while the chat\'s recorder holds a take (the take guard under t
   assert.equal(holdsTake('ch_guard'), true);
   releaseTake(recordKey('ch_guard'), holder);
   assert.equal(holdsTake('ch_guard'), false);
-  assert.equal(recordKey('ch_guard'), 'compose:ch_guard', 'never an ask widget\'s key');
+  assert.equal(recordKey('ch_guard'), 'composer:owner:ch_guard', 'never an ask widget\'s key');
 });
 
 test('a person\'s device uploads with the chat\'s id; a camera file keeps its own name', async (t) => {
   t.after(() => { session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }; });
-  session.value = { kind: 'person', person: { id: 'per_1' }, capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
+  await usePerson();
   chunks.length = 0;
   updateDraft('ch_person', { text: '', attachments: [] });
   const file = new File(['clip'], 'VID_20261116_140300.mp4', { type: 'video/mp4' });
@@ -232,7 +240,7 @@ test('a person\'s device uploads with the chat\'s id; a camera file keeps its ow
   await attachTake('ch_person', item);
   assert.equal(await loadTake(recordKey('ch_person')), undefined);
   assert.ok(data.has('person-draft:per_1:ch_person'), 'the member draft committed locally');
-  assert.ok(!data.has('draft:ch_person'), 'not in the owner delivery queue');
+  assert.ok(!data.has('owner-draft:ch_person'), 'not in the owner delivery queue');
   assert.ok(!saves.some((save) => save.conversationId === 'ch_person'));
   assert.equal(chunks[0].conversationId, 'ch_person');
   assert.equal(chunks[0].name, 'VID_20261116_140300.mp4');
@@ -242,7 +250,7 @@ test('a person\'s device uploads with the chat\'s id; a camera file keeps its ow
 test('a member whose browser cannot save the draft keeps the recording until retry', async (t) => {
   const before = session.peek();
   t.after(() => { session.value = before; refuseStorage = false; });
-  session.value = { kind: 'person', person: { id: 'per_1' }, capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
+  await usePerson();
   const chat = 'ch_local_full', item = await store(chat);
   refuseStorage = true;
   await assert.rejects(attachTake(chat, item), /draft was not saved/);
@@ -268,7 +276,7 @@ test('member drafts survive restart but never enter owner/device recovery or rep
     assert.equal(draftFor(chat).peek().text, '', kind);
     assert.ok(!saves.some((save) => save.conversationId === chat), kind);
   }
-  session.value = { kind: 'person', person: { id: 'per_1' }, capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
+  await usePerson();
   await settle();
   assert.equal(draftFor(chat).peek().text, 'mine');
   updateDraft(chat, { text: 'still mine' });
@@ -280,12 +288,159 @@ test('member drafts survive restart but never enter owner/device recovery or rep
     assert.equal(draftFor(chat).peek().text, '', kind);
     assert.ok(!saves.some((save) => save.conversationId === chat), kind);
   }
-  session.value = { kind: 'person', person: { id: 'per_1' }, capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
+  await usePerson();
   assert.equal(draftFor(chat).peek().text, 'still mine');
   flushDraft(chat);
   await settle();
   assert.equal((data.get('person-draft:per_1:' + chat) as { text: string }).text, 'still mine');
   assert.ok(!saves.some((save) => save.conversationId === chat));
+});
+
+test('only a confirmed owner connection may replay saved drafts; delayed member and refused sessions keep them local', async (t) => {
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const chat = 'ch_cold', key = 'owner-draft:' + chat;
+  data.set(key, { conversationId: chat, text: 'unsent', attachments: [], at: 1 });
+  data.set('draft:ch_old', { conversationId: 'ch_old', text: 'unknown', attachments: [], at: 1 });
+  t.after(async () => { await useOwner(); });
+  sessionDisconnected();
+  session.value = null;
+  startDraftSaves();
+  const gate = Promise.withResolvers<ReturnType<typeof member>>();
+  const delayed = loadSession(() => gate.promise);
+  for (const reconnect of reconnects) reconnect();
+  await wait();
+  assert.equal(draftFor(chat).peek().text, '');
+  gate.resolve(member('per_cached'));
+  await delayed;
+  await wait();
+  assert.equal(draftFor(chat).peek().text, '');
+  assert.ok(data.has(key));
+  const { RpcError } = await import('../../../src/ui/lib/rpc.ts');
+  await loadSession(async () => { throw new RpcError({ code: 'forbidden', message: 'Access denied.' }); });
+  for (const reconnect of reconnects) reconnect();
+  await wait();
+  assert.ok(data.has(key));
+  assert.ok(!saves.some((save) => save.conversationId === chat));
+  await usePerson('per_cached');
+  await loadSession(async () => ({ kind: 'device', secure: true, allowedMethods: ['ui.saveDraft'] }));
+  await wait();
+  assert.equal(draftFor(chat).peek().text, 'unsent');
+  assert.equal(saves.filter((save) => save.conversationId === chat).length, 1);
+  assert.equal(data.has(key), false);
+  assert.equal(draftFor('ch_old').peek().text, '');
+  assert.ok(data.has('draft:ch_old'));
+  sessionDisconnected();
+  updateDraft(chat, { text: 'offline' }); flushDraft(chat);
+  await wait();
+  assert.equal(draftFor(chat).peek().text, 'offline', 'known identity can still work offline');
+  assert.ok(data.has(key));
+  await usePerson('per_cached');
+  for (const reconnect of reconnects) reconnect();
+  await wait();
+  assert.equal(saves.filter((save) => save.conversationId === chat).length, 1);
+  assert.ok(data.has(key));
+});
+
+test('a switched person cannot see, join, or finish another recording upload; legacy takes stay untouched', async (t) => {
+  const chat = 'ch_switch', legacy = take('legacy');
+  await usePerson('per_a');
+  const firstKey = recordKey(chat), mine = await store(chat);
+  await saveTake('compose:' + chat, legacy);
+  const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  t.after(async () => { finish.resolve(); await useOwner(); });
+  const slow = attachTake(chat, mine, { via: {
+    async call() {
+      started.resolve();
+      await finish.promise;
+      return { file: { id: 'a'.repeat(64), name: 'A', mime: 'audio/webm', size: 2 } } as never;
+    },
+  } });
+  await started.promise;
+  await usePerson('per_b');
+  assert.notEqual(recordKey(chat), firstKey);
+  assert.equal(holdsTake(chat), false);
+  assert.equal(attachingTake(chat), undefined);
+  assert.equal(await loadTake(recordKey(chat)), undefined);
+  await attachTake(chat, await store(chat));
+  finish.resolve();
+  await assert.rejects(slow, /active user changed/);
+  assert.deepEqual(draftFor(chat).peek().attachments.map((file) => file.fileId), ['f'.repeat(64)]);
+  assert.equal((await loadTake(firstKey))?.id, mine.id);
+  assert.equal((await loadTake('compose:' + chat))?.id, legacy.id);
+  await useOwner();
+  assert.equal(await loadTake(recordKey(chat)), undefined);
+});
+
+test('two full drafts from empty windows: the missing chip is still recoverable on restart', async (t) => {
+  t.after(async () => { uploadId = 'f'.repeat(64); await useOwner(); });
+  for (const kind of ['member', 'owner']) {
+    if (kind === 'member') await usePerson(); else await useOwner();
+    const chat = 'ch_overlap_' + kind;
+    uploadId = 'a'.repeat(64);
+    const first = await store(chat);
+    await attachTake(chat, first);
+    // Window two opened while the field was empty. Neither full save knows about the other chip.
+    const field = draftFor(chat);
+    field.value = { text: '', attachments: [], level: 'normal' };
+    uploadId = 'b'.repeat(64);
+    const second = await store(chat);
+    await attachTake(chat, second);
+    const saved = kind === 'member' ? data.get('person-draft:per_1:' + chat) : saves.at(-1);
+    field.value = { text: '', attachments: structuredClone((saved as { attachments: typeof field.value.attachments }).attachments), level: 'normal' };
+    assert.deepEqual(field.peek().attachments.map((file) => file.fileId), [uploadId]);
+    await recoverChips(chat);
+    assert.equal(recordingsOf(field.peek().attachments)[0]?.id, second.id);
+    assert.equal((await loadTake(recordKey(chat)))?.id, first.id);
+    await dropTake(recordKey(chat), first);
+  }
+});
+
+test('only the confirmed recording releases its backup, not a refusal, a new take or another chat with the same bytes', async (t) => {
+  const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
+  const { RpcError } = await import('../../../src/ui/lib/rpc.ts');
+  await usePerson('per_sender');
+  const a = 'ch_send_a', b = 'ch_send_b';
+  const mine = await store(a), other = await store(b);
+  await attachTake(a, mine);
+  await attachTake(b, other);
+  const backup = (chat: string, id: string) => 'take-attached:' + recordKey(chat) + '|' + id;
+  const first = backup(a, mine.id), second = backup(b, other.id);
+  const send = () => sendDraft({ conversationId: a, body: '', level: 'normal', mentions: () => [] });
+  const finish = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  t.after(async () => { finish.resolve(); sendAnswer = undefined; await useOwner(); });
+  sendAnswer = async () => { throw new RpcError({ code: 'bad_request', message: 'Refused' }); };
+  assert.equal(await send(), false);
+  assert.ok(data.has(first));
+  assert.ok(data.has(second));
+  assert.equal(recordingsOf(draftFor(a).peek().attachments)[0]?.id, mine.id);
+  sendAnswer = async (params) => {
+    started.resolve();
+    await finish.promise;
+    return { ...params, id: params.clientId, state: 'final', seq: 1, meta: {}, createdAt: 10, authorId: 'human', authorKind: 'human', kind: 'text' };
+  };
+  const sent = send();
+  await started.promise;
+  assert.ok(data.has(first));
+  const later = await store(a);
+  await attachTake(a, later);
+  const newer = backup(a, later.id);
+  // A reload between send and confirmation must not bind the new chip to the first capture.
+  const field = draftFor(a);
+  field.value = structuredClone(field.peek());
+  await recoverChips(a);
+  assert.equal(recordingsOf(field.peek().attachments)[0]?.id, later.id);
+  assert.equal(await loadTake(recordKey(a)), undefined);
+  await usePerson('per_else');
+  const theirs = await store(a);
+  await attachTake(a, theirs);
+  finish.resolve();
+  assert.equal(await sent, true);
+  await loadTake(recordKey(a)); // queued behind confirmation
+  assert.ok(!data.has(first));
+  assert.ok(data.has(second));
+  assert.ok(data.has(newer));
+  assert.ok(data.has(backup(a, theirs.id)));
+  assert.equal(recordingsOf(draftFor(a).peek().attachments)[0]?.id, theirs.id);
 });
 
 test('a take above what one chunked upload carries is refused before a byte goes, and waits for Retake', async () => {

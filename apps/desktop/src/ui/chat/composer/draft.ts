@@ -1,6 +1,6 @@
 // Per-chat composer drafts: text, attachments, the message level and the reply (both in memory only), kept across
 // navigation and saved through ui.saveDraft (debounced 600 ms; flushed on chat switch/unload). A save the PC has not
-// answered is the chat's entry in the page's outbox ('draft:<chat>', lib/outbox.ts): it goes again after every (re)connect,
+// answered is the chat's entry in the page's outbox ('owner-draft:<chat>', lib/outbox.ts): it goes again after every (re)connect,
 // and after a reload it is the field again (startDraftSaves), so an emptied field never comes back from an older save.
 // A member's draft is browser-only (ui.saveDraft is not open to members); the outbox keeps it here, never for delivery.
 // A Send hands this very Draft to the chat outbox (composer/send.ts, chat/pending-sends.ts). A 'local:' key (the quick
@@ -14,7 +14,8 @@ import { computed, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
-import { session } from '../../lib/session.ts';
+import { platform } from '../../lib/platform.ts';
+import { can, negotiated, session } from '../../lib/session.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
@@ -55,11 +56,23 @@ const owner = fields();
 const members = new Map<string, typeof owner>();
 const active = computed(() => {
   const here = session.value;
-  if (here?.kind !== 'person') return owner;
-  const person = here.person?.id ?? '';
+  if (here ? here.kind !== 'person' : platform === 'desktop') return owner;
+  const person = here?.person?.id ?? '';
   if (!members.has(person)) members.set(person, fields(person));
   return members.get(person)!;
 });
+/** Each company has its own IndexedDB (desktop userData or the pairing's origin).
+ * Inside it an unknown PWA identity has no persistent keys, even before the first session answer. */
+export function draftScope(): string {
+  const { person } = active.value;
+  return person === undefined ? 'owner' : person ? 'person:' + encodeURIComponent(person) : '';
+}
+
+/** The last session may still show its fields offline. Don't queue their bytes onto an unknown next connection. */
+export function draftConnected(): boolean {
+  return platform === 'desktop' || (rpc.status.peek() === 'open' && !!negotiated.peek() && negotiated.peek() === session.peek());
+}
+
 /** Bumped when a chat's draft appears, so a reader of a chat that had none (draftText, heldDrafts) hears of it. */
 const entries = signal(0);
 const SAVE_DELAY = 600;
@@ -145,12 +158,13 @@ const draftStore = (prefix: string) => new Outbox<DraftSave>({
   valid: (value): value is DraftSave => typeof (value as Partial<DraftSave> | null)?.conversationId === 'string' && typeof (value as DraftSave).text === 'string' && Array.isArray((value as DraftSave).attachments),
 });
 
-const saves = draftStore('draft:');
+// Pre-scope "draft:" could have come from anyone. Keep those rows intact, never replay them as the owner.
+const saves = draftStore('owner-draft:');
 /** Only the owner's outbox has a delivery loop. A member's drafts never enter its namespace, even on a downgrade. */
-let browser: { person: string; store: Outbox<DraftSave> } | undefined;
+const browsers = new Map<string, Outbox<DraftSave>>();
 function browserDrafts(person: string): Outbox<DraftSave> {
-  if (!browser || browser.person !== person) browser = { person, store: draftStore(`person-draft:${person}:`) };
-  return browser.store;
+  if (!browsers.has(person)) browsers.set(person, draftStore(`person-draft:${encodeURIComponent(person)}:`));
+  return browsers.get(person)!;
 }
 
 /** What of a draft is saved. */
@@ -165,13 +179,13 @@ const latest = new Map<string, DraftSave>();
  * newer one replaced meanwhile (the outbox would drop the newer entry with it).
  */
 async function trySave(save: DraftSave): Promise<{ outcome: Delivered; confirmed: boolean }> {
-  if (active.peek() !== owner) return { outcome: 'waiting', confirmed: false };
+  if (latest.get(save.conversationId) !== save || active.peek() !== owner || !draftConnected() || !can('ui.saveDraft')) return { outcome: 'waiting', confirmed: false };
   const draft = owner.map.get(save.conversationId)?.peek() ?? save;
   let outcome: Delivered = 'sent';
   try {
     await rpc.call('ui.saveDraft', { conversationId: save.conversationId, ...savedPart(draft) });
   } catch (error) {
-    outcome = error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
+    outcome = !draftConnected() || active.peek() !== owner || error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
   }
   // A newer save owns the outbox entry, but Attach still needs this particular answer.
   const confirmed = outcome === 'sent';
@@ -180,11 +194,15 @@ async function trySave(save: DraftSave): Promise<{ outcome: Delivered; confirmed
   return { outcome, confirmed };
 }
 
-// A call made while offline waits in rpc's queue; one already sent is rejected when the connection drops. A chat with a change pending saves it anyway.
+// Replay only after restore has identified this page's pending entries. A chat with a pending change saves it anyway.
 const sender = saves.delivery(async (save) => (await trySave(save)).outcome, {
-  list: async () => active.peek() !== owner ? [] : (await saves.list()).filter((save) => !owner.timers.has(save.conversationId)),
+  list: async () => active.peek() !== owner || !draftConnected() || !can('ui.saveDraft') ? []
+    : [...latest.values()].filter((save) => !owner.timers.has(save.conversationId)).sort((a, b) => a.at - b.at),
 });
 sender.start();
+negotiated.subscribe((info) => {
+  if (info && info.kind !== 'person' && latest.size) void sender.run().catch(() => undefined);
+});
 
 /** True only once the PC (or, for a member, the browser's disk) has the draft. */
 function persist(conversationId: string, scope = active.peek()): Promise<boolean> {
@@ -214,6 +232,12 @@ export function saveDraftNow(conversationId: string): Promise<boolean> {
 }
 
 let savesStarted = false;
+let restoring = Promise.resolve();
+
+/** Wait for this identity's local draft before deciding a missing chip needs recovery. */
+export function draftsReady(): Promise<void> {
+  return restoring;
+}
 
 /**
  * At page start (chat/pending-sends.ts startChatOutbox): the saves a reload left are the field again – they are newer than
@@ -231,7 +255,6 @@ export function startDraftSaves(): void {
       if (map.has(id) && !untouched.has(id)) continue; // changed here since start (a save of it may be answered already): it wins
       if (!person) {
         latest.set(id, save);
-        void saves.put(save).catch(() => undefined); // into memory too: the outbox's loop hands this very entry back
       }
       const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [] };
       const entry = map.get(id);
@@ -241,13 +264,9 @@ export function startDraftSaves(): void {
     }
     if (!person && kept.length && rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
   };
-  void restore(saves);
-  // A phone may still be waiting for its session when recovery starts.
-  let seen: string | undefined;
-  session.subscribe((here) => {
-    const person = here?.kind === 'person' ? here.person?.id : undefined;
-    if (person && person !== seen) void restore(browserDrafts(person), person);
-    seen = person;
+  // A phone can start with a cached member and only later become an owner's device (or the other way round).
+  active.subscribe((scope) => {
+    restoring = scope === owner ? restore(saves) : scope.person ? restore(browserDrafts(scope.person), scope.person) : Promise.resolve();
   });
 }
 
@@ -274,11 +293,11 @@ export function setReply(conversationId: string, messageId: string | null): void
 }
 
 /** Writes a pending draft immediately (chat switch, window unload, before restart). */
-export function flushDraft(conversationId: string): void {
-  const { timers } = active.peek();
+export function flushDraft(conversationId: string, scope = active.peek()): void {
+  const { timers } = scope;
   if (!timers.has(conversationId)) return;
   clearTimeout(timers.get(conversationId));
-  persist(conversationId);
+  persist(conversationId, scope);
 }
 
 /** Android's silent restart must also preserve drafts in chats that are not on screen (including local ones). */
@@ -292,7 +311,9 @@ export function hasRestartDraft(): boolean {
 
 /** Flushes queued saves across chats, including chats no longer open. */
 export function flushAllDrafts(): void {
-  for (const id of [...active.peek().timers.keys()]) flushDraft(id);
+  for (const scope of [owner, ...members.values()]) {
+    for (const id of [...scope.timers.keys()]) flushDraft(id, scope);
+  }
 }
 
 export function clearDraft(conversationId: string): void {
@@ -304,10 +325,16 @@ export function clearDraft(conversationId: string): void {
  * The chat outbox holds the sent line: the saved draft is emptied – unless the field holds newer text (its own save is pending). A reply
  * picked or cancelled meanwhile replaced the empty draft but is no change of what was saved: the field's reply stays, the sent text goes.
  */
-export function clearSent(conversationId: string, empty: Draft): void {
-  const now = draftFor(conversationId).peek();
-  if (now === empty) clearDraft(conversationId);
-  else if (!active.peek().timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length) persist(conversationId);
+export function emptyForSend(conversationId: string): () => void {
+  const scope = active.peek();
+  const field = draftFor(conversationId);
+  const empty = emptyDraft(conversationId);
+  return () => {
+    const now = field.peek();
+    if (now === empty || (!scope.timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length)) {
+      persist(conversationId, scope);
+    }
+  };
 }
 
 /** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */

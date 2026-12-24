@@ -69,7 +69,7 @@ const entry = (id: string, conversationId: string, at: number, text: string) =>
 data.set('chat:msg_0000000001reload01', kept('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
 data.set('chat:msg_0000000002reload02', entry('msg_0000000002reload02', 'ch_other', 2, 'second line'));
 // The saved draft of ch_stale that no PC answered yet: the field emptied by the Send of the first line.
-data.set('draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
+data.set('owner-draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
 data.set('offline', { not: 'a line' });
 
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
@@ -87,6 +87,9 @@ const openers: Array<() => void> = [];
 };
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { openers.push(fn); return () => undefined; };
 (rpc as unknown as { on: unknown }).on = () => () => undefined;
+const { loadSession, session } = await import('../../../src/ui/lib/session.ts');
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+session.value = { kind: 'owner', secure: true, allowedMethods: [] };
 const { draftFor, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { cachedAt, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
@@ -108,13 +111,14 @@ test('a reload: the waiting lines show again as sending in their chats\' lists, 
   // The PC answers: its saved draft is still the old one – the emptying never reached it – and the entry says it again, then the lines go.
   batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = null; });
   rpc.status.value = 'open';
+  await connect();
   for (const fn of openers) fn();
   await until(() => sent.length === 2);
   assert.deepEqual(saves.filter((save) => save.conversationId === 'ch_stale').at(-1), { conversationId: 'ch_stale', text: '', attachments: [] }, 'emptied on the PC too');
   assert.equal(saves.some((save) => save.conversationId === 'ch_other'), false);
   assert.deepEqual(sent.map((params) => [params.clientId, params.body]), [['msg_0000000001reload01', 'hello world'], ['msg_0000000002reload02', 'second line']]);
   await until(() => messagesFor('ch_stale').peek().every((message) => message.state === 'final') && messagesFor('ch_other').peek().every((message) => message.state === 'final'));
-  await until(() => ![...data.keys()].some((key) => key.startsWith('chat:') || key.startsWith('draft:')));
+  await until(() => ![...data.keys()].some((key) => key.startsWith('chat:') || key.startsWith('owner-draft:')));
   assert.deepEqual(messagesFor('ch_stale').peek().map((message) => message.id), ['msg_0000000001reload01'], 'the PC\'s row took the line\'s place: one line');
   assert.equal(draftFor('ch_stale').peek().text, '');
   assert.equal(draftFor('ch_other').peek().text, 'a new thought');

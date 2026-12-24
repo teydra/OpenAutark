@@ -2,7 +2,7 @@
 // one restore at start, one "keep current" watcher and one handler for 4403 (Einfach-Runde 29.11.2026: before, the app snapshot
 // (offline-cache.ts, Sicher-Runde 19.11.2026 D1/D2), each chat's lines (chat-copies.ts) and the task details (tasks/task-cache.ts)
 // each had their own restore, their own watcher and their own 4403 rule). On a phone or in a browser it keeps
-//  - the app snapshot (key `offline`): the frame and everything store.loadAll loaded – the session, settings, chats list (rows
+//  - the app snapshot (key `offline-scoped`): the frame and everything store.loadAll loaded – the session, settings, chats list (rows
 //    without any line: a chat's lines are its own copy), agents, the tasks (the window's one task map, lib/task-map.ts: all
 //    open work and to-dos and the newest TASKS_KEEP others), accounts and their last usage readings, drafts, the PC's system info and the calendar window;
 //  - each chat's lines (key `chat-lines:<id>`; owner: "eine Datei von dem Chat auf jedem Endgerät … der User klickt
@@ -37,13 +37,13 @@ import { calendarWindow } from '../lib/day-store.ts';
 import type { CalendarWindow } from '../lib/day-store.ts';
 import { people, peopleToKeep, restorePeople } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
-import { session } from '../lib/session.ts';
+import { negotiated, session } from '../lib/session.ts';
 import {
   accounts, allAgents, cachedAt, conversations, isSending, loaded, messages, onListChange,
   restoreList, settings, systemInfo, usage,
 } from '../lib/store.ts';
 import { heldTasks, replaceTasks, taskRows } from '../lib/task-map.ts';
-import { heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
+import { draftScope, heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
 import { readLocal, readsLocal } from '../lib/local-store.ts';
 import { localPage, type LocalPage } from './local-page.ts';
 import { forgetPictures } from './kept-pictures.ts';
@@ -54,7 +54,9 @@ import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
  *  copy, task details in the snapshot; 2: Quests round 20.11.2026). */
 export const COPY_VERSION = 5;
 /** The snapshot's IndexedDB key (the store also holds the record widget's unsent takes and the outbox). */
-export const APP_KEY = 'offline';
+// Don't overwrite a legacy snapshot: its draft fields have no reliable author. The frame can still start offline.
+const LEGACY_APP_KEY = 'offline';
+export const APP_KEY = 'offline-scoped';
 export const CHAT_PREFIX = 'chat-lines:';
 /** The finished tasks kept in the snapshot besides all open work (newest first). */
 export const TASKS_KEEP = 100;
@@ -78,6 +80,7 @@ export interface AppCopy {
   /** The people of the company as last loaded (lib/people.ts); none where a phone app's local store holds them. */
   people: Person[];
   /** The chats' drafts as their fields held them (composer/draft.ts heldDrafts), in ui.state's shape. */
+  draftScope?: string;
   drafts: Record<string, string>;
   secretDrafts: Record<string, string[]>;
   draftFiles: Record<string, Attachment[]>;
@@ -99,7 +102,7 @@ export function currentCopy(at: number): AppCopy {
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
     conversations: local ? [] : conversations.peek(), agents: local ? [] : allAgents.peek(),
     tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(), usage: usage.peek(), people: peopleToKeep(),
-    ...heldDrafts(), calendarWindow: calendarWindow.peek(),
+    draftScope: draftScope(), ...heldDrafts(), calendarWindow: calendarWindow.peek(),
   };
 }
 
@@ -132,6 +135,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     accounts: list(value.accounts),
     usage: list<UsageSummary>(value.usage).filter((entry) => isObject(entry) && typeof entry.accountId === 'string' && typeof entry.label === 'string'),
     people: list<Person>(value.people).filter((person) => isObject(person) && typeof person.id === 'string' && typeof person.name === 'string' && isObject(person.avatar)),
+    draftScope: typeof value.draftScope === 'string' ? value.draftScope : undefined,
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
     calendarWindow: readWindow(value.calendarWindow),
   };
@@ -153,7 +157,7 @@ export function readChatCopy(value: unknown): ChatCopy | null {
 export function applyCopy(copy: AppCopy): boolean {
   if (loaded.peek()) return false;
   batch(() => {
-    session.value = copy.session;
+    if (!negotiated.peek()) session.value = copy.session;
     settings.value = copy.settings;
     systemInfo.value = copy.systemInfo;
     if (!readsLocal()) { // a phone app's are its units (pwa/local-page.ts)
@@ -164,7 +168,8 @@ export function applyCopy(copy: AppCopy): boolean {
     accounts.value = copy.accounts;
     usage.value = copy.usage;
     restorePeople(copy.people);
-    seedDrafts(copy); // a draft changed on this page meanwhile stays
+    // Older snapshots mixed people's fields. Never attribute one to whoever opens this page next.
+    if (copy.draftScope && copy.draftScope === draftScope()) seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
     cachedAt.value = copy.at;
     loaded.value = true;
@@ -184,12 +189,12 @@ export interface CopyStore {
 }
 
 export const idbCopyStore: CopyStore = {
-  readApp: () => idbGet<unknown>(APP_KEY),
+  readApp: async () => (await idbGet<unknown>(APP_KEY)) ?? idbGet<unknown>(LEGACY_APP_KEY),
   readChats: () => idbEntries(CHAT_PREFIX),
   writeApp: (copy) => idbSet(APP_KEY, copy),
   writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
+  forget: async () => { await idbDelete(LEGACY_APP_KEY); await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
 };
 
 /**

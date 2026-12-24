@@ -18,7 +18,10 @@ import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
-import { draftFor, flushDraft, isBlank, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
+import { negotiated, session } from '../lib/session.ts';
+import { forgetAttached, type AttachedTake } from '../pwa/idb.ts';
+import { recordKey, linkChips } from './composer/record-take.ts';
+import { draftConnected, draftFor, flushDraft, isBlank, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { keepTake, renameTakes } from './composer/draft-takes.ts';
@@ -26,6 +29,11 @@ import { noteSavedKeys } from './message-keys.ts';
 
 /** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
 export interface OutboxLine extends Draft {
+  /** Browser-only proof of which attached captures the acknowledged message releases. */
+  recordKey?: string;
+  recordings?: AttachedTake[];
+  /** A refused recording line whose person left before the answer. Give it back, never send it again. */
+  refused?: string;
   /** The message's id, made by this page (messages.send `clientId`). */
   id: string;
   conversationId: string;
@@ -77,6 +85,8 @@ export function upgrade(value: OutboxLine | EarlierLine): OutboxLine {
 const box = new Outbox<OutboxLine | EarlierLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
 /** The ids of the lines the outbox holds and no stored message has replaced yet (their event and their answer both come: one settles). */
 const waiting = new Set<string>();
+/** Scoped lines must disappear from the list when their author leaves, even while a send is pending. */
+const scoped = new Map<string, OutboxLine>();
 
 // ------------------------------------------------------------------ the line in its chat's list
 
@@ -161,12 +171,22 @@ function mark(line: OutboxLine, pending?: Pending): void {
 
 // ------------------------------------------------------------------ delivery
 
+function ours(line: OutboxLine): boolean {
+  return !line.recordKey || line.recordKey === recordKey(line.conversationId);
+}
+
 function settle(line: OutboxLine, message: Message): void {
+  if (line.recordKey && message.id === line.id && message.conversationId === line.conversationId && message.state === 'final') {
+    for (const ref of line.recordings ?? []) {
+      if (message.attachments.some((file) => file.fileId === ref.fileId)) void forgetAttached(line.recordKey, ref);
+    }
+  }
+  scoped.delete(line.id);
   const first = waiting.delete(line.id); // its event and its answer both come here: one notice
   heard.delete(line.id);
-  putMessage(message, true);
+  if (ours(line)) putMessage(message, true); else removePending(line.conversationId, line.id);
   void box.remove(line.id);
-  if (first) noteSavedKeys(line.body, message.body);
+  if (first && ours(line)) noteSavedKeys(line.body, message.body);
 }
 
 /**
@@ -216,6 +236,12 @@ async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
 
 /** A refused line back into the field, beside what the person wrote meanwhile; its held pieces are held chips again. */
 async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
+  const waitForAuthor = async () => {
+    const refused = { ...line, refused: line.refused ?? notSentText(error) };
+    scoped.set(line.id, refused);
+    await box.put(refused);
+  };
+  if (!ours(line)) return waitForAuthor();
   const files: Attachment[] = [];
   let recording: string | undefined;
   for (const file of line.attachments) {
@@ -225,15 +251,18 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
     if (back) files.push(back);
     if (back && file.fileId === line.speech?.recording) recording = back.fileId;
   }
+  if (!ours(line)) return waitForAuthor();
+  if (line.recordings) linkChips(files, line.recordings);
   const now = draftFor(line.conversationId).peek();
   const empty = isBlank(now);
   const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
-  const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
+  const notSent = (line.refused ?? notSentText(error)) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
   const level = line.body === line.text.trim() && line.as !== 'silent' ? line.as : line.level; // the level it went out at – unless the text itself (a /command) carries it
   if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
   else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], marks: joinMarks(now.marks, line.marks, now.text ? now.text.length + 2 : 0), notSent });
   if (line.speech) markDictated(line.conversationId, empty ? recording : undefined); // beside other words it is dictated text with its recording
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
+  scoped.delete(line.id);
   waiting.delete(line.id);
   removePending(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
@@ -255,23 +284,32 @@ async function tryLine(stored: OutboxLine | EarlierLine): Promise<Delivered> {
 }
 
 async function attempt(line: OutboxLine): Promise<Delivered> {
+  if (!ours(line) || (line.recordKey && !draftConnected())) return 'waiting';
+  if (line.refused) { await giveBack(line, undefined); return ours(line) ? 'refused' : 'waiting'; }
   const known = inList(line.conversationId, line.id);
   if (known && !isSending(known)) { settle(line, known); return 'sent'; }
   mark(line, undefined);
   try {
-    settle(line, await rpc.call('messages.send', await withFiles(line)));
+    const params = await withFiles(line);
+    if (!ours(line) || (line.recordKey && !draftConnected())) return 'waiting';
+    settle(line, await rpc.call('messages.send', params));
     return 'sent';
   } catch (error) {
     const sent = inList(line.conversationId, line.id);
     if (sent && !isSending(sent)) { settle(line, sent); return 'sent'; }
-    if (refusal(error)) { await giveBack(line, error); return 'refused'; }
+    if (refusal(error)) { await giveBack(line, error); return ours(line) ? 'refused' : 'waiting'; }
     mark(line, 'waiting'); // a lost answer is no failure: it only keeps its clock (owner 29.11.2026)
     return 'waiting';
   }
 }
 
 /** The lines go to the PC through the outbox's one loop: oldest first, a line without an answer ends the round (the chat keeps their order). */
-const delivery = box.delivery(tryLine);
+const delivery = box.delivery(tryLine, {
+  list: async () => (await box.list()).filter((stored) => {
+    const line = upgrade(stored);
+    return !line.recordKey || (ours(line) && draftConnected());
+  }),
+});
 const flush = (): Promise<void> => delivery.run();
 
 /** The last line of each chat still being kept (queueLine). */
@@ -294,6 +332,7 @@ async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob
  */
 export async function queueLine(line: OutboxLine, kept?: () => void): Promise<boolean> {
   waiting.add(line.id);
+  if (line.recordKey) scoped.set(line.id, line);
   show(line);
   outcomes.set(line.id, 'waiting');
   // a chat's lines are kept one after another: a line that reads its recordings from storage is not overtaken by the next Send
@@ -325,11 +364,19 @@ export function startChatOutbox(): void {
   rpc.on('message.created', (message) => {
     if (waiting.has(message.id)) void box.get(message.id).then((stored) => { if (stored) settle(upgrade(stored), message); else waiting.delete(message.id); });
   });
+  session.subscribe(() => {
+    for (const line of scoped.values()) {
+      if (!ours(line)) removePending(line.conversationId, line.id);
+      else if (!line.refused) show(line);
+    }
+  });
+  negotiated.subscribe((info) => { if (info && scoped.size) void flush(); });
   void box.list().then((lines) => {
     for (const stored of lines) {
       const line = upgrade(stored);
       waiting.add(line.id);
-      if (!outcomes.has(line.id)) show({ ...line, attachments: line.attachments });
+      if (line.recordKey) scoped.set(line.id, line);
+      if (ours(line) && !line.refused && !outcomes.has(line.id)) show(line);
     }
     if (lines.length && rpc.status.peek() === 'open') void flush();
   });

@@ -17,6 +17,10 @@ let answer: () => Promise<unknown> = async () => ({ ok: true });
   if (method === 'ui.saveDraft') saves.push(params);
   return answer();
 };
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+rpc.status.value = 'open';
+await connect();
 const { draftFor, flushDraft, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
 test('a draft read by desktop boot before ui.state takes its saved secret references once the snapshot arrives; one changed here keeps its own', () => {
@@ -50,10 +54,10 @@ async function reconnect(): Promise<void> {
 }
 
 test('a save lost with the connection is written again after the reconnect, with the draft as it is then', async () => {
-  rpc.status.value = 'closed';
-  answer = LOST;
+  rpc.status.value = 'open';
+  answer = () => { rpc.status.value = 'closed'; return LOST(); };
   await save('c1', { text: 'Call Anna', attachments: [TAKE] });
-  assert.equal(saves.length, 1);
+  assert.equal(saves.length, 1, 'this call lost its answer');
   draftFor('c1').value = { ...draftFor('c1').value, text: 'Call Anna back' };
   answer = async () => ({ ok: true });
   await reconnect();
@@ -64,7 +68,7 @@ test('a save lost with the connection is written again after the reconnect, with
 
 test('a refused save or an answered failure is not repeated; a pending change saves the draft itself', async () => {
   saves.length = 0;
-  rpc.status.value = 'closed';
+  rpc.status.value = 'open';
   answer = () => Promise.reject(new RpcError({ code: 'bad_request', message: 'Invalid parameter "text".' }));
   await save('c2', { text: 'x' });
   rpc.status.value = 'open';
@@ -80,8 +84,8 @@ test('a refused save or an answered failure is not repeated; a pending change sa
   updateDraft('c4', { text: 'first and more' }); // the debounce is pending
   answer = async () => ({ ok: true });
   await reconnect();
-  assert.equal(saves.length, 3, 'the pending change saves it, not the reconnect');
+  assert.equal(saves.length, 2, 'the pending change saves it, not the reconnect');
   flushDraft('c4');
   await tick();
-  assert.deepEqual(saves.slice(3).map((entry) => entry.text), ['first and more']);
+  assert.deepEqual(saves.slice(2).map((entry) => entry.text), ['first and more']);
 });

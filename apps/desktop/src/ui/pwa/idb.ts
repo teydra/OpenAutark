@@ -1,7 +1,7 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
 // Owns: the 'workforce-pwa' database with one 'kv' object store – this device's one store (in a phone app the units of
 // its window, units.ts: 'unit:<kind>/<key>' and 'units.seen', which the page reads – local-page.ts; device-copy.ts: the app
-// snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
+// snapshot 'offline-scoped' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>:<id>' one
@@ -238,6 +238,85 @@ export function dropTake(key: string, take: TakeRef): Promise<void> {
       const row = store.get(TAKE_PREFIX + key);
       row.onsuccess = () => { if (row.result && sameTake(row.result, take)) store.delete(TAKE_PREFIX + key); };
       store.delete(olderKey(key, take));
+    });
+  }).catch(() => undefined);
+}
+
+/** A full draft is last-writer-wins across windows. Keep its attached take independently
+ * until the particular message is confirmed (or the chip is explicitly removed).
+ * The same bytes in two chats, or recorded twice, are not the same capture. */
+export interface AttachedTake extends TakeRef { fileId: string }
+const attachedPrefix = (key: string) => 'take-attached:' + key + '|';
+const attachedKey = (key: string, take: AttachedTake) => attachedPrefix(key) + (take.id ?? take.at);
+interface Backup { take: StoredTake; fileId: string }
+
+export function keepAttached(key: string, take: StoredTake, fileId: string): Promise<void> {
+  return serial(async () => {
+    await write((store) => {
+      const row = store.get(TAKE_PREFIX + key);
+      store.put({ take, fileId }, attachedKey(key, { ...take, fileId }));
+      store.delete(olderKey(key, take));
+      row.onsuccess = () => {
+        if (row.result && sameTake(row.result, take)) store.delete(TAKE_PREFIX + key);
+      };
+    });
+    forgetUnkept(key, take);
+  });
+}
+
+/** Reconnect chips to their local capture ids on restart. A backup whose chip was
+ * overwritten becomes a normal resumable take again, in one transaction. */
+export function recoverAttached(key: string, inDraft: (ref: AttachedTake) => boolean): Promise<void> {
+  return serial(async () => {
+    await write((store) => {
+      const prefix = attachedPrefix(key);
+      const current = store.get(TAKE_PREFIX + key);
+      const rows = store.openCursor(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+      const missing: Backup[] = [];
+      rows.onsuccess = () => {
+        const cursor = rows.result;
+        if (cursor) {
+          missing.push(cursor.value);
+          cursor.continue();
+          return;
+        }
+        if (!missing.length) return;
+        // A message held on this device is not a lost draft. Leave its backup for confirmation.
+        const lines = store.openCursor(IDBKeyRange.bound('chat:', 'chat:\uffff'));
+        lines.onsuccess = () => {
+          const line = lines.result;
+          if (line) {
+            if (line.value?.recordKey === key && Array.isArray(line.value.recordings)) {
+              for (const ref of line.value.recordings) {
+                const index = missing.findIndex((entry) => entry.fileId === ref.fileId && sameTake(entry.take, ref));
+                if (index >= 0) missing.splice(index, 1);
+              }
+            }
+            line.continue();
+            return;
+          }
+          // A newer chip can have the same file id as the queued message. Only
+          // match it after excluding every capture still in the outbox.
+          const lost = missing.filter(({ take, fileId }) => !inDraft({ id: take.id, at: take.at, fileId }));
+          if (current.result || !lost.length) return;
+          const { take, fileId } = lost[0];
+          store.put(take, TAKE_PREFIX + key);
+          store.delete(attachedKey(key, { ...take, fileId }));
+        };
+      };
+    });
+  }).catch(() => undefined); // nothing is removed on an aborted transaction
+}
+
+export function forgetAttached(key: string, ref: AttachedTake): Promise<void> {
+  return serial(async () => {
+    await write((store) => {
+      const name = attachedKey(key, ref);
+      const row = store.get(name);
+      row.onsuccess = () => {
+        const entry = row.result as Backup | undefined;
+        if (entry?.fileId === ref.fileId && sameTake(entry.take, ref)) store.delete(name);
+      };
     });
   }).catch(() => undefined);
 }

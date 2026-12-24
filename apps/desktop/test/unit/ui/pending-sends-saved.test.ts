@@ -41,8 +41,9 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
+rpc.status.value = 'open';
+await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
 startChatOutbox();
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));

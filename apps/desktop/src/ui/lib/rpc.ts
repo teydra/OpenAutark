@@ -54,6 +54,7 @@ import { RefusalMemory } from './refusal.ts';
 import type { Refusal } from './refusal.ts';
 import { CallQueue } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
+import { sessionDisconnected } from './session.ts';
 import { readToken } from './rpc-token.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 
@@ -173,6 +174,7 @@ function watchAnswer(): void {
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  sessionDisconnected();
   clearTimeout(answerDue); answerDue = undefined;
   if (desktopPort) desktopPort.value = null;
   status.value = 'closed';

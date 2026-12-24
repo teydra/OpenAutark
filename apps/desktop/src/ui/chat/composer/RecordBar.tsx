@@ -26,11 +26,12 @@ import { confirm } from '../../lib/dialog.tsx';
 import { Button, Icon, IconButton } from '../../lib/ui.tsx';
 import { dismissToastsWhere, pushToast, toastError } from '../../lib/toasts.ts';
 import { pickFiles } from '../../lib/field/pick-files.ts';
-import { attachTake, attachingIn, attachingTake, holdsTake, phoneCamera, photoName, recordKey } from './record-take.ts';
+import { attachTake, attachingTake, holdsTake, phoneCamera, photoName, recordKey, recoverChips } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
-import type { TakeRef } from '../../pwa/idb.ts';
+import { newTake, saveTake, type TakeRef } from '../../pwa/idb.ts';
 
 interface BarProps {
+  ownerKey: string;
   conversationId: string;
   mode: RecordKind;
   /** A file of the phone's camera app: it is the take (attached at once). */
@@ -55,7 +56,7 @@ async function frameOf(video: HTMLVideoElement | null): Promise<Blob | null> {
 
 function RecordBar(props: BarProps) {
   const { conversationId, mode, onClose } = props;
-  const key = recordKey(conversationId);
+  const key = props.ownerKey;
   const rec = useRecorder(mode, { draftKey: key });
   const [progress, setProgress] = useState<number | null>(null); // attaching (0..1)
   const [failed, setFailed] = useState<string | null>(null);
@@ -88,7 +89,7 @@ function RecordBar(props: BarProps) {
 
   const attach = async () => {
     const take = rec.take;
-    if (!take || progress !== null) return;
+    if (!take || progress !== null || !alive.current || recordKey(conversationId) !== key) return;
     setFailed(null);
     setProgress(0);
     try {
@@ -116,7 +117,7 @@ function RecordBar(props: BarProps) {
   };
   const photo = async () => {
     const blob = await frameOf(preview.current);
-    if (!blob || !alive.current) return;
+    if (!blob || !alive.current || recordKey(conversationId) !== key) return;
     props.onPhoto(new File([blob], photoName(new Date()), { type: 'image/jpeg' }));
     rec.reset();
     onClose();
@@ -124,6 +125,7 @@ function RecordBar(props: BarProps) {
   const close = async () => {
     if (progress !== null) return; // an attach ends by itself
     if ((recording || rec.take) && !(await confirm({ title: 'Discard recording?', body: 'It is not attached yet.', confirmLabel: 'Discard', danger: true }))) return;
+    if (!alive.current || recordKey(conversationId) !== key) return;
     rec.discard();
     onClose();
   };
@@ -185,30 +187,37 @@ function RecordBar(props: BarProps) {
   );
 }
 
-interface Open { conversationId: string; mode: RecordKind; file?: File; replaces?: TakeRef; slot: number }
+interface Open { key: string; mode: RecordKind; file?: File; replaces?: TakeRef; slot: number }
 
 /**
  * The composer's record slot for one chat: the bar (or null) and the Plus menu's entries (the camera app through lib/field/pick-files.ts).
  * `addPhotos`: a photo of the camera (app or preview) goes in like a picked picture.
  */
 export function useRecordSlot(conversationId: string, addPhotos: (files: File[]) => void) {
+  const key = recordKey(conversationId);
+  const mounted = useRef(key);
+  mounted.current = key;
+  useEffect(() => () => { mounted.current = ''; }, []);
+  const here = () => !!key && mounted.current === key && recordKey(conversationId) === key;
   const [open, setOpen] = useState<Open | null>(null);
   const sequence = useRef(0); // a new file always gets a new bar, even within the same clock tick
-  const show = (mode: RecordKind, file?: File, replaces?: TakeRef) => setOpen({ conversationId, mode, file, replaces, slot: ++sequence.current });
+  const show = (mode: RecordKind, file?: File, replaces?: TakeRef) => setOpen({ key, mode, file, replaces, slot: ++sequence.current });
   /** The look for this chat's unsent take, until it answered: whether there is one (then its bar is up). */
   const looking = useRef<Promise<boolean> | null>(null);
 
   // The chat opens: its take that is not in the draft yet (left mid-take, a reload, a failed upload) brings the bar back.
   useEffect(() => {
     setOpen(null);
+    if (!key) return;
     let current = true;
     const look = () => {
-      const asked = unsentTake(recordKey(conversationId)).then((take) => {
+      if (!current || !here()) return;
+      const asked = recoverChips(conversationId).then(() => unsentTake(key)).then((take) => {
         if (looking.current === asked) looking.current = null;
-        if (!current) return true; // another chat is open meanwhile: nothing starts here
+        if (!current || !here()) return true; // another chat is open meanwhile: nothing starts here
         if (!take) return false;
         const mode: RecordKind = take.mime.startsWith('video/') ? 'video' : 'audio';
-        setOpen((now) => (now?.conversationId === conversationId ? now : { conversationId, mode, slot: ++sequence.current }));
+        setOpen((now) => (now?.key === key ? now : { key, mode, slot: ++sequence.current }));
         return true;
       });
       looking.current = asked;
@@ -216,30 +225,38 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     const running = attachingTake(conversationId);
     if (running) running.catch(look); else look();
     return () => { current = false; looking.current = null; };
-  }, [conversationId]);
+  }, [key]);
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
   const capture = (what: 'image' | RecordKind, replaces?: TakeRef) => {
     void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => picked(what, file, replaces));
   };
   const start = (mode: RecordKind) => {
+    if (!here()) return;
     if (looking.current) { void looking.current.then((found) => { if (!found) start(mode); }); return; } // a take that waits comes first
     if (holdsTake(conversationId)) {
-      pushToast({ title: attachingIn.peek().has(conversationId) ? 'The recording is still being attached' : 'Attach or discard the recording first', tone: 'info' }, 4000);
+      pushToast({ title: attachingTake(conversationId) ? 'The recording is still being attached' : 'Attach or discard the recording first', tone: 'info' }, 4000);
       return;
     }
     if ((mode === 'video' && phoneCamera()) || !canRecordLive(mode)) capture(mode);
     else show(mode);
   };
   const picked = (what: 'image' | RecordKind, file: File | undefined, replaces?: TakeRef) => {
-    if (!file) return;
+    if (!file || !key) return;
+    if (!here()) {
+      // The camera returned to a different person or chat. Save for its original owner only.
+      if (what !== 'image') void saveTake(key, newTake(file, file.type, 0), replaces).then((why) => {
+        if (why) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
+      });
+      return;
+    }
     if (what === 'image') addPhotos([file]);
     else show(what, file, replaces);
   };
 
-  const slot = open?.conversationId === conversationId ? open.slot : undefined;
+  const slot = open?.key === key ? open.slot : undefined;
   const bar = open && slot !== undefined
-    ? <RecordBar key={slot} conversationId={conversationId} mode={open.mode} file={open.file} replaces={open.replaces} onCapture={(replaces) => capture(open.mode, replaces)}
+    ? <RecordBar key={slot} ownerKey={key} conversationId={conversationId} mode={open.mode} file={open.file} replaces={open.replaces} onCapture={(replaces) => capture(open.mode, replaces)}
         onPhoto={(file) => addPhotos([file])} onClose={() => setOpen((now) => (now?.slot === slot ? null : now))} />
     : null;
   return {

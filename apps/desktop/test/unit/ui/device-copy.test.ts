@@ -38,7 +38,7 @@ function stored(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     v: COPY_VERSION, at: 1_700_000_000_000, session: DEVICE, settings: { profile: { name: 'Alex' } }, systemInfo: { deviceName: 'Office-PC' },
     conversations: [{ id: 'ch_main', title: 'Manager' }], agents: [{ id: 'ag_manager', name: 'Manager' }],
-    tasks: [task('ta_todo'), task('ta_open', { assigneeKind: 'agent' }), task('ta_detail', { status: 'done' }), { nope: 1 }], accounts: [], drafts: { ch_main: 'Hello' }, secretDrafts: {}, draftFiles: {},
+    tasks: [task('ta_todo'), task('ta_open', { assigneeKind: 'agent' }), task('ta_detail', { status: 'done' }), { nope: 1 }], accounts: [], draftScope: 'owner', drafts: { ch_main: 'Hello' }, secretDrafts: {}, draftFiles: {},
     calendarWindow: { from: 1, to: 2, list: { events: [], agentRuns: [], tz: 'Europe/Vienna', staleSources: [] } },
     ...extra,
   };
@@ -69,6 +69,16 @@ function reset(): void {
   rpc.status.value = 'connecting';
   rpc.refused.value = null;
 }
+
+test('old and differently scoped snapshots cannot seed the current draft', () => {
+  for (const draftScope of [undefined, 'person:someone_else', 'owner']) {
+    reset();
+    const copy = readAppCopy(stored({ draftScope, drafts: { ch_scoped: 'private' } }))!;
+    assert.equal(applyCopy(copy), true);
+    assert.equal(draftText('ch_scoped'), draftScope === 'owner' ? 'private' : '');
+  }
+  reset();
+});
 
 test('the plans stay at a start without a PC: their last readings are in the copy', () => {
   reset();
@@ -298,6 +308,6 @@ test('currentCopy holds what the signals hold, the task details too, and reads b
     assert.equal(copy.at, 7);
     assert.deepEqual(openIds(copy.tasks), ['ta_x']);
     assert.deepEqual(readAppCopy(structuredClone(copy)), copy, 'it reads back as itself');
-    assert.equal(APP_KEY, 'offline');
+    assert.notEqual(APP_KEY, 'offline', 'legacy snapshot is not overwritten');
   } finally { reset(); }
 });

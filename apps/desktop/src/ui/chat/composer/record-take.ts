@@ -1,12 +1,12 @@
 // The composer's recordings (F23, owner 16.11.2026: audio and video "direkt angehängt an die Nachricht, also nicht
-// transkribiert"): the key a chat's take is kept under until the draft holds it (IndexedDB 'take:compose:<chat id>',
+// transkribiert"): the key a chat's take is kept under until the draft holds it (IndexedDB 'take:composer:<identity>:<chat id>',
 // pwa/idb.ts, written by blocks/ui/recorder.ts – never one of an ask widget's keys), its file name, and the one upload
 // that turns it into an attachment chip of the draft: chunked with progress (lib/files.ts uploadBlob, a person's device
 // with the chat's id) and, like any recording or video, not bound to the 20 MB of other files – the runtime's chunk
-// sessions bound it (300 MB, refused here before a byte goes). The stored copy goes only once the draft holds the chip and was saved. A second Attach of a chat
+// sessions bound it (300 MB, refused here before a byte goes). A scoped recovery copy survives competing draft saves. A second Attach of a chat
 // while one runs joins it, so a take never goes in twice. Send waits while a chat's composer holds a take (holdsTake).
 // Owns: the key, the names, attachTake, uploadMedia and which chats attach right now.
-// Never: records, renders, or keeps a take after it is in the draft.
+// Never: records, renders, or releases the backup on draft save.
 
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
@@ -17,14 +17,50 @@ import { isPersonSession } from '../../lib/people.ts';
 import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
-import { dropTake, sameTake, type TakeRef } from '../../pwa/idb.ts';
-import { draftFor, saveDraftNow, updateDraft } from './draft.ts';
+import { forgetAttached, keepAttached, recoverAttached, sameTake, type AttachedTake, type TakeRef } from '../../pwa/idb.ts';
+import { draftConnected, draftFor, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
 
 export type RecordKind = 'audio' | 'video';
 
 /** Where a chat's composer keeps its take until the draft holds it (and the take guard's key). */
 export function recordKey(conversationId: string): string {
-  return `compose:${conversationId}`;
+  // Legacy compose:<chat> has no author. It stays untouched, never offered to a guessed user.
+  const scope = draftScope();
+  return scope ? `composer:${scope}:${encodeURIComponent(conversationId)}` : '';
+}
+
+// Local only: never put a browser's take id on an uploaded file.
+const captures = new WeakMap<Attachment, AttachedTake>();
+export function recordingsOf(files: Attachment[]): AttachedTake[] {
+  return files.flatMap((file) => captures.get(file) ?? []);
+}
+
+export function linkChips(files: Attachment[], refs: AttachedTake[]): void {
+  for (const ref of refs) {
+    const chip = files.find((file) => file.fileId === ref.fileId);
+    if (chip) captures.set(chip, ref);
+  }
+}
+
+export function forgetChip(conversationId: string, file: Attachment): void {
+  const ref = captures.get(file);
+  if (ref) void forgetAttached(recordKey(conversationId), ref);
+}
+
+/** Match surviving chips to their local ids; a missing one is offered again. */
+export async function recoverChips(conversationId: string): Promise<void> {
+  const key = recordKey(conversationId);
+  const field = draftFor(conversationId);
+  await draftsReady();
+  if (!key || recordKey(conversationId) !== key) return;
+  return recoverAttached(key, (ref) => {
+    const chip = field.peek().attachments.find((file) => file.fileId === ref.fileId);
+    if (!chip) return false;
+    const known = captures.get(chip);
+    if (known) return sameTake(known, ref);
+    captures.set(chip, ref);
+    return true;
+  });
 }
 
 /** "Recording 2026-11-16 14-03.webm" / "Video 2026-11-16 14-03.webm". */
@@ -62,25 +98,27 @@ const running = new Map<string, { take: TakeRef; job: Promise<Attachment> }>();
 
 /** The take a chat attaches right now (a revisit waits for it instead of offering it again). */
 export function attachingTake(conversationId: string): Promise<Attachment> | undefined {
-  return running.get(conversationId)?.job;
+  return running.get(recordKey(conversationId))?.job;
 }
 
 export interface TakeToAttach extends TakeRef {
+  seconds?: number;
   blob: Blob;
   mime: string;
 }
 
 /**
- * The take becomes an attachment chip of the chat's draft; the draft is saved at once and only then does the stored
- * copy go. Rejects when the upload failed – the stored copy stays for Attach (or the next visit). A call while the
+ * The take becomes an attachment chip of the chat's draft; after the draft is saved the independent copy waits
+ * for confirmation of this message. Rejects when the upload failed – the stored copy stays for Attach (or the next visit). A call while the
  * same take is still on its way returns that one. Distinct takes wait their turn.
  */
 export function attachTake(conversationId: string, take: TakeToAttach, options: { onProgress?: (ratio: number) => void; via?: UploadRpc; now?: Date } = {}): Promise<Attachment> {
+  const key = recordKey(conversationId);
   const field = draftFor(conversationId);
   const checkSession = () => {
-    if (draftFor(conversationId) !== field) throw new Error('The active user changed. The recording was not discarded.');
+    if (!key || recordKey(conversationId) !== key || draftFor(conversationId) !== field) throw new Error('The active user changed. The recording was not discarded.');
   };
-  const pending = running.get(conversationId);
+  const pending = running.get(key);
   if (pending) {
     if (sameTake(pending.take, take)) return pending.job;
     // A different take must not mistake the first upload's success for its own.
@@ -88,9 +126,16 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     return pending.job.then(next, next);
   }
   const job = (async () => {
+    const via: UploadRpc = {
+      call(method, params) {
+        checkSession();
+        if (!options.via && !draftConnected()) throw new Error('Connect to attach the recording.');
+        return (options.via ?? rpc).call(method, params);
+      },
+    };
     const mime = take.mime.split(';')[0].trim() || take.blob.type.split(';')[0].trim() || 'application/octet-stream';
     const name = take.blob instanceof File && take.blob.name ? take.blob.name : recordName(mime, options.now ?? new Date());
-    const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, options.via);
+    const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, via);
     checkSession();
     const chips = field.peek().attachments;
     // the same bytes are the same file id: an Attach again after an answer that got lost adds no second chip
@@ -106,15 +151,19 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
       if (current.includes(attachment) && index < 0) updateDraft(conversationId, { attachments: current.filter((chip) => chip !== attachment) });
       throw new Error('The draft was not saved. Try attaching the recording again.');
     }
-    await dropTake(recordKey(conversationId), take);
+    const { id, at, blob, seconds = 0 } = take;
+    const fileId = attachment.fileId;
+    await keepAttached(key, { id, at, blob, seconds, mime: take.mime }, fileId);
+    const chip = current.find((file) => file.fileId === fileId)!;
+    captures.set(chip, { id, at, fileId });
     return attachment;
   })();
-  running.set(conversationId, { take, job });
-  attachingIn.value = new Set([...attachingIn.peek(), conversationId]);
+  running.set(key, { take, job });
+  attachingIn.value = new Set([...attachingIn.peek(), key]);
   const done = () => {
-    running.delete(conversationId);
+    running.delete(key);
     const next = new Set(attachingIn.peek());
-    next.delete(conversationId);
+    next.delete(key);
     attachingIn.value = next;
   };
   job.then(done, done);
@@ -123,5 +172,5 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
 
 /** The chat's composer records, attaches or holds a take that is not in the draft yet: Send waits for it. */
 export function holdsTake(conversationId: string): boolean {
-  return heldTakes.value.has(recordKey(conversationId)) || attachingIn.value.has(conversationId);
+  return heldTakes.value.has(recordKey(conversationId)) || attachingIn.value.has(recordKey(conversationId));
 }
