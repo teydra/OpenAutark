@@ -22,8 +22,14 @@ final class CodeSwitch {
     /** False when Android could not store it; then it stays as it was. */
     static boolean set(Context context, String device, boolean on) {
         boolean saved = on ? allow(context, GRANT + device) : drop(context, GRANT + device);
-        AgentsHere.tell();
+        moved(context);
         return saved;
+    }
+
+    /** Stored or not: a change can take more with it than the one yes it was for. */
+    private static void moved(Context context) {
+        AgentCode.recheck(context);
+        AgentsHere.tell();
     }
 
     // One change at a time, asks() too: one still on its way to the disk would write back what is gone since.
@@ -51,6 +57,6 @@ final class CodeSwitch {
     /** The company leaves this phone. */
     static void forget(Context context, String device) {
         drop(context, GRANT + device, ASKED + device);
-        AgentsHere.tell();
+        moved(context);
     }
 }
