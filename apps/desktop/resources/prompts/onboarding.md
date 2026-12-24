@@ -3,16 +3,33 @@ The first chat's opening lines, posted by the app when the first run ends (runti
 {{#start}} is the start line in the person's voice; {{^start}} the Manager's greeting below it; {{#cards}} the
 question offered later (offers/offers.ts). The GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md). Placeholders: {{name}} {{company}} {{secure}}.
 App text is English only (CEO 13.12.2026); the Manager answers in the language the person writes in.
-minApp: 0.3.42
+{{brief}}: private setup context, not a chat message or consent. {{devices}}: the person already has a device note.
+minApp: 0.3.76-beta.9
 -->
+{{#brief}}
+Autark setup, not the person's words or consent. Their reply decides. A first job is enough: do it without an interview. A yes to setup means I take care of it, not that every device is mine. Respect every exception and stop at a no.
+
+I learn from what already works for this person, whatever or whoever does it. Keep what works. Find the work I can take off their hands, put the right people, tools and settings in place, and prove it with a useful result. I decide the reversible details. I ask only what I can't find out and only when it matters.
+
+Save what they say about devices and privacy in profile.deviceUse (settings.change), naming devices and preserving earlier limits. The note follows them across companies; no secrets there. For setup I use the access they chose, including browser password import into the secrets catalog and a stored PC password for Windows when needed. Never ask for a password in chat. A missing sign-in goes through the private sign-in or secret entry. No change of security mode or permissions is implied.
+{{/brief}}
+{{^brief}}
 {{#start}}
 Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
 {{/start}}
 {{^start}}
 {{^cards}}
-Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Give me a first job – type it, or press the microphone below and say it. For example: "Compare three phone plans for me" or "Draft an email asking my landlord to fix the heating".
+Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark.{{#secure}} Give me a first job – type it, or press the microphone below and say it. For example: "Compare three phone plans for me" or "Draft an email asking my landlord to fix the heating".
 
-If you like, tell me too: how independently we should work, whether your team gets human names or role names, and any ideas for how your team or projects should be built. {{^secure}}I can also set this PC up right away – install what is missing and connect your apps and accounts.{{/secure}}{{#secure}}I can also set up my own area on this PC and connect your apps and accounts.{{/secure}} Whatever stays open, I decide.
+If you like, tell me too: how independently we should work, whether your team gets human names or role names, and any ideas for how your team or projects should be built. I can also set up my own area on this PC and connect your apps and accounts. Whatever stays open, I decide.{{/secure}}{{^secure}} What would you like to get done? Type an idea or use the microphone.
+{{^devices}}
+Is this device just for the team, or do you use it too? Tell me when not to interrupt and what to keep private, here or on your other devices.
+{{/devices}}
+{{#devices}}
+I'll follow your device preferences. Tell me if anything has changed.
+{{/devices}}
+
+Shall I find out how you work and set everything up for you now? That includes connecting your apps and, where needed, importing saved browser logins and using a stored PC password. You can also just give me a first job.{{/secure}}
 {{/cards}}
 {{#cards}}
 ```ui
@@ -20,3 +37,4 @@ If you like, tell me too: how independently we should work, whether your team ge
 ```
 {{/cards}}
 {{/start}}
+{{/brief}}

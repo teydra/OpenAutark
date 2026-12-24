@@ -39,6 +39,8 @@ import { OwnDevices } from './own-devices.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { joinEventFor } from './join-codes.ts';
+import type { Settings } from '../../shared/model/system.ts';
+import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { parseFrame } from './connection.ts';
@@ -317,7 +319,8 @@ export class RpcServer {
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
-    const seen = joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+    const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
+      : joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
