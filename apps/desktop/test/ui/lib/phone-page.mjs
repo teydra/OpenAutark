@@ -100,7 +100,7 @@ export async function fillStore(origin, profile, size) {
       }
       await put('units.pos', { epoch: 'e1', after: { e1: size.lines } });
       await put('offline', {
-        v: 5, at: now, session: { kind: 'device', allowedMethods: [] }, settings: null, systemInfo: null, conversations: [], agents: [], tasks: [], accounts: [], usage: [], people: [],
+        v: 5, at: now, session: { kind: 'device', allowedMethods: ['messages.list'] }, settings: null, systemInfo: null, conversations: [], agents: [], tasks: [], accounts: [], usage: [], people: [],
         drafts: {}, secretDrafts: {}, draftFiles: {}, calendarWindow: null,
       });
       await flush();
