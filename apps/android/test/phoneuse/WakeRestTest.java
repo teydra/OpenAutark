@@ -64,11 +64,13 @@ public final class WakeRestTest {
     }
 
     private static final int SECOND = SpokenAudio.RATE / LiveMic.BLOCK + 1;
+    private static final int LASTS = WakeEar.LASTS / LiveMic.BLOCK + 1, MORE = WakeEar.MORE / LiveMic.BLOCK + 1;
 
     public static void main(String[] args) throws Exception {
         rests();
         looks();
         stirs();
+        instants();
         words();
         wakes();
         silent();
@@ -92,7 +94,9 @@ public final class WakeRestTest {
         mic.gives(10 * SECOND, 5);
         check(ear.still() >= 10_000 && ear.still() < 11_000, "ten seconds of a still room: " + ear.still());
         mic.gives(1, 1_500);
-        check(ear.still() == 0 && !ear.rest() && mic.to != null, "nor while something stands out");
+        check(ear.still() > 10_000 && !ear.rest() && mic.to != null, "an instant's sound leaves the room still, but it does not rest in it");
+        mic.gives(LASTS, 1_500);
+        check(ear.still() == 0 && !ear.rest() && mic.to != null, "nor while something lasts");
         mic.gives(1, 5);
         MicSource.Sink late = mic.to;
         check(ear.rest() && mic.to == null && ear.sounds() && !ear.mute(), "then the microphone is closed, and it is no lost one");
@@ -134,8 +138,10 @@ public final class WakeRestTest {
         ear.look(() -> told[0]++, () -> told[1]++);
         mic.gives(WakeEar.START, 5);
         mic.gives(2, 5);
+        mic.gives(LASTS - 1, 1_500);
+        check(told[1] == 0 && told[0] == 0, "an instant's sound ends nothing yet");
         mic.gives(1, 1_500);
-        check(told[1] == 1 && told[0] == 0 && !ear.rest(), "a sound is told at once, and it does not rest now");
+        check(told[1] == 1 && told[0] == 0 && !ear.rest(), "one that lasts is told at once, and it does not rest now");
         check(mic.gives(20 * SECOND, 5) == 20 * SECOND && told[0] == 0 && told[1] == 1, "from then on it listens as ever, and says nothing more");
         mic.gives(1, 2_000);
         check(heard[0] == 1, "the call after that sound is heard");
@@ -144,6 +150,38 @@ public final class WakeRestTest {
         check(take != null && take.start((block, count) -> samples[0] += count, () -> { }), "and its take has the microphone");
         mic.gives(2, 7);
         check(samples[0] == 6 * LiveMic.BLOCK && !ear.rest() && !ear.look(() -> { }, () -> { }) && mic.to != null, "which no nap takes away: " + samples[0]);
+    }
+
+    /** A creak, or the last bit of a call: the look goes on for a while, and only what comes then ends the nap. */
+    private static void instants() {
+        Fake mic = new Fake();
+        int[] heard = new int[2], told = new int[2];
+        WakeEar ear = listening(mic, new Plain(), heard);
+        mic.gives(SECOND, 5);
+        ear.rest();
+        for (int i = 1; i <= 50; i++) {
+            ear.look(() -> told[0]++, () -> told[1]++);
+            mic.gives(WakeEar.START + 10, 5);
+            mic.gives(LASTS / 2, 1_500);
+            mic.gives(MORE - LASTS / 2 - 2, 5);
+            check(told[0] == i - 1 && told[1] == 0, "after an instant's sound it looks on for five seconds");
+            mic.gives(5, 5);
+            check(told[0] == i && told[1] == 0 && ear.rest(), "and rests again when nothing follows");
+        }
+        ear.look(() -> told[0]++, () -> told[1]++);
+        mic.gives(WakeEar.START, 5);
+        mic.gives(LASTS / 2 + 1, 1_500);
+        mic.gives(2 * SECOND, 5);
+        mic.gives(LASTS / 2 + 1, 1_500);
+        check(told[0] == 50 && told[1] == 1, "a second one soon after ends the nap");
+        mic.gives(MORE + SECOND, 5);
+        ear.rest();
+        ear.look(() -> told[0]++, () -> told[1]++);
+        mic.gives(WakeEar.START, 5);
+        mic.gives(2, 1_500);
+        mic.gives(3 * SECOND, 5);
+        mic.gives(1, 2_000);
+        check(heard[0] == 1 && told[0] == 50 && told[1] == 1 && ear.take() != null, "and the call said again is heard");
     }
 
     private static void words() {
@@ -155,7 +193,7 @@ public final class WakeRestTest {
         ear.look(() -> told[0]++, () -> told[1]++);
         mic.gives(WakeEar.START, 5);
         mic.gives(1, 2_000);
-        mic.gives(2 * SECOND, 5);
+        mic.gives(MORE + SECOND, 5);
         check(heard[0] == 1 && told[0] == 0 && told[1] == 0 && ear.take() != null, "the words in a look are a call, and no look any more");
     }
 
@@ -219,50 +257,80 @@ public final class WakeRestTest {
         check(ear.still() == 0 && !ear.rest() && mic.to != null, "what cannot tell a sound from the room does not rest");
     }
 
-    /** A night's worth of looks into the same quiet room: none finds a sound; the words said across it are one. */
+    /** Hundreds of looks into the same quiet room: none finds a sound that lasts, and few go on for an instant's. A call met anywhere
+     *  ends the nap or keeps the look open, and said again right after it is heard. */
     private static void room(byte[] net, double loud) throws Exception {
         Fake mic = new Fake();
         int[] heard = new int[2], told = new int[2];
-        WakeEar ear = listening(mic, new SoundGate(new WordEar(net, WordEar.LOCKED)), heard);
-        Random random = new Random(11);
-        double[] low = { 0 };
-        for (int i = 0; i < 20 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
-        check(ear.still() > 10_000 && ear.rest(), "a room at " + loud + " is still: " + ear.still());
-        int looks = 600;
-        for (int i = 0; i < looks; i++) {
-            ear.look(() -> told[0]++, () -> told[1]++);
-            look(mic, random, low, loud, null, 0);
-            if (mic.to != null && !ear.rest()) ear.stop();
-            if (told[1] > 0) break;
+        WakeEar[] ear = { listening(mic, new SoundGate(new WordEar(net, WordEar.LOCKED)), heard) };
+        Runnable still = () -> { told[0]++; check(ear[0].rest(), "after a still look it rests"); }, stirred = () -> told[1]++;
+        Room room = new Room(mic, loud);
+        room.goes(20 * SECOND, null, 0);
+        check(ear[0].still() > 10_000 && ear[0].rest(), "a room at " + loud + " is still: " + ear[0].still());
+        int looks = 600, longer = 0;
+        for (int i = 0; i < looks && told[1] == 0; i++) {
+            check(ear[0].look(still, stirred), "it looks");
+            room.begins();
+            room.goes(WakeEar.START + SECOND, null, 0);
+            if (mic.to != null) longer++;
+            room.goes(2 * MORE, null, 0);
         }
-        check(told[1] == 0 && told[0] == looks, "at " + loud + ": " + told[0] + " looks were still, " + told[1] + " found a sound");
+        System.out.println("  a room at " + loud + ": " + told[0] + " looks were still, " + longer + " of them longer, " + told[1] + " found a sound");
+        check(told[1] == 0 && told[0] == looks && longer <= looks / 20, "a still room ends no nap");
         short[] call = clip();
-        int met = 0, called = 0, tries = 0;
+        int ends = 0, words = 0, open = 0, missed = 0, again = 0;
         for (int from = 0; from + LiveMic.BLOCK * 6 < call.length; from += LiveMic.BLOCK * 2) { // the look begins anywhere in the call
-            tries++;
-            told[1] = heard[0] = 0;
-            ear.look(() -> told[0]++, () -> told[1]++);
-            look(mic, random, low, loud, call, from);
-            for (int i = 0; i < 10 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
-            if (told[1] + heard[0] > 0) met++;
-            if (heard[0] > 0) { // the words themselves, whole enough: a take would follow
-                called++;
-                ear.stop();
-                ear = listening(mic, new SoundGate(new WordEar(net, WordEar.LOCKED)), heard);
-                for (int i = 0; i < 20 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
+            told[0] = told[1] = heard[0] = 0;
+            ear[0].look(still, stirred);
+            room.begins();
+            room.goes((call.length - from) / LiveMic.BLOCK, call, from);
+            if (heard[0] > 0) words++;
+            else if (told[1] > 0) ends++;
+            else if (mic.to != null) open++;
+            else missed++;
+            if (heard[0] == 0 && mic.to != null) {
+                room.goes(SECOND, null, 0);
+                room.goes(call.length / LiveMic.BLOCK, call, 0);
+                room.goes(SECOND, null, 0);
+                if (heard[0] > 0) again++;
             }
-            check(ear.rest(), "after the sound it can rest again: still for " + ear.still() + " ms");
+            ear[0].stop(); // a take would have it now
+            ear[0] = listening(mic, new SoundGate(new WordEar(net, WordEar.LOCKED)), heard);
+            room.goes(20 * SECOND, null, 0);
+            check(ear[0].rest(), "then it can rest again: still for " + ear[0].still() + " ms");
         }
-        check(tries > 0 && met * 10 >= tries * 8, "at " + loud + ": a look into a call meets it " + met + " of " + tries + " times");
-        System.out.println("  a room at " + loud + ": " + looks + " looks still, a call met " + met + " of " + tries + ", heard at once " + called);
+        int tries = words + ends + open + missed;
+        System.out.println("  of " + tries + " looks into a call " + words + " hear the words, " + ends + " end the nap, " + open + " go on, " + missed
+                + " miss it; said again it is heard " + again + " times");
+        check(missed * 5 <= tries, "at " + loud + ": a look into a call meets it");
+        check(again == ends + open, "at " + loud + ": said again it is heard");
     }
 
-    private static void look(Fake mic, Random random, double[] low, double loud, short[] voice, int from) {
-        mic.gives(3, 0);
-        int blocks = Math.max(2 + SECOND + WakeEar.START, voice == null ? 0 : (voice.length - from) / LiveMic.BLOCK + 1);
-        for (int i = 0; i < blocks; i++) {
-            double begins = Math.min(1, i / 2.0), ends = Math.min(1, (i + 1) / 2.0); // swelling over 0.13 s
-            mic.to.heard(hiss(random, low, loud, begins, ends, voice, from + i * LiveMic.BLOCK), LiveMic.BLOCK);
+    /** A room with its own hiss, block by block for as long as the microphone is open. */
+    private static final class Room {
+        final Fake mic;
+        final Random random = new Random(11);
+        final double[] low = { 0 };
+        final double loud;
+        int opened;
+
+        Room(Fake mic, double loud) {
+            this.mic = mic;
+            this.loud = loud;
+            this.opened = 2;
+        }
+
+        /** A microphone's start: zeros, then sound that swells over 0.13 s. */
+        void begins() {
+            mic.gives(3, 0);
+            opened = 0;
+        }
+
+        void goes(int blocks, short[] voice, int from) {
+            for (int i = 0; i < blocks && mic.to != null; i++, opened++) {
+                double begins = Math.min(1, opened / 2.0), ends = Math.min(1, (opened + 1) / 2.0);
+                mic.to.heard(hiss(random, low, loud, begins, ends, voice, from + i * LiveMic.BLOCK), LiveMic.BLOCK);
+            }
         }
     }
 
