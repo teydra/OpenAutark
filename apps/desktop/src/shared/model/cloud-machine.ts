@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, and shown() – what a reader sees. Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession() and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -17,6 +17,8 @@ export interface CloudMachine {
   /** Proves that a marker line came from the runner of this machine. It lies in the machine's repository, so it is no secret, but no window or agent needs it. */
   key: string;
   startedAt: number;
+  /** When it came into the list: started anew it keeps its place there. */
+  addedAt?: number;
   /** What this PC knows now. working and asleep are derived (shown). */
   state: Exclude<MachineState, 'working' | 'asleep'>;
   since: number;
@@ -29,7 +31,7 @@ export interface CloudMachine {
   activeAt?: number;
 }
 
-/** queued: waits here for the machine's earlier job. sent: handed over, no marker yet. running: the runner said so. */
+/** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
 export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused' | 'not_stopped';
 
@@ -38,7 +40,12 @@ export interface CloudFile { name: string; path?: string; bytes?: number; proble
 
 export interface CloudJob {
   id: string; // 'cj_…'
+  /** The machine that has it. While it is queued without `after` this says nothing: the first free machine takes it (cloud/line.ts). */
   machine: string;
+  /** The job whose files it builds on: it runs on that one's machine (`machine`) and on no other. */
+  after?: string;
+  /** The session its work is tied to: the one it was handed to, or that of the job it builds on. Absent in a row from before 0.3.76-beta.8. */
+  session?: string;
   name: string;
   agentId: string;
   /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
@@ -70,9 +77,22 @@ export interface CloudJob {
   held?: number;
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
+  /** The further machine asked for with it, until that is ready or its agent has read why not. `over`: what ended that start (cloud/further.ts). */
+  further?: { id: string; name: string; at: number; over?: string };
 }
 
+/** Whether there is a session a job could go to: one was made, and Claude has not said that it is gone. */
+export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): boolean => machine.session !== undefined && machine.why !== 'gone';
+
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+
+/** Whether the session a job's work is tied to is no longer its machine's: started anew, a machine keeps its id and has an empty
+ *  disk. A row without a session is judged by its times. `earlier`: the job it builds on. */
+export function replaced(job: Pick<CloudJob, 'session' | 'state' | 'after' | 'sentAt' | 'at'>, machine: Pick<CloudMachine, 'session' | 'startedAt'>, earlier?: Pick<CloudJob, 'sentAt'>): boolean {
+  if (job.session !== undefined) return machine.session !== job.session;
+  if (job.state === 'queued' && !job.after) return false; // tied to none yet
+  return machine.startedAt > (job.sentAt ?? earlier?.sentAt ?? job.at);
+}
 
 /** A machine with nothing to do is paused by Claude about this long after its last activity (measured 22.12.2026). */
 export const ASLEEP_AFTER_MS = 5 * 60_000;
@@ -89,6 +109,13 @@ export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'
   return now - (machine.activeAt ?? machine.since) >= ASLEEP_AFTER_MS ? 'asleep' : 'ready';
 }
 
+/** What an agent weighs before it starts a further machine, in one place.
+ *  Usage: tokens of the team's machine on 23.12.2026, the step from tokens to the plan calculated (range 0.001 to 0.07 %); the
+ *  share of the 5-hour limit is not known; a machine that waited 97 minutes made no model call (6.1.12, cloud-usage/result.md).
+ *  Start: from the agent's call to a machine that takes jobs (folder, window, upload, first signed line). It took 33, 47, 92 and 150 s
+ *  on 23.12.2026, longer the busier the PC, so this stands only until a start was timed here (cloud/further.ts startSeconds). */
+export const CLOUD_FACTS = { weekPercentPerHour: 0.005, startSeconds: 150, idleMinutes: 30 } as const;
+
 /** A machine as windows, phones and agents see it (no key). */
 export interface CloudMachineView {
   id: string;
@@ -101,5 +128,5 @@ export interface CloudMachineView {
   /** The session on claude.ai. */
   url?: string;
   account: string;
-  jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'agentId'>>;
+  jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'sentAt' | 'agentId'>>;
 }
