@@ -100,17 +100,17 @@ function namedInstead(part: readonly string[], target: CallTarget, all: readonly
 /**
  * Who a short piece behind a "no" may name with a badly heard name: "Nie klarwarte." and "No var det klarer." were "Nein, Clara, warte." and "No, wait,
  * Clara.", and Thomas was rung, sure 0.83 and 0.86 (24.12.2026). A word that begins as the name does is enough there, because it only leads to a question –
- * but only the last one, and no shorter than the name: "mein Handy ist leer" is not Hanna, "na klar" not Clara. With a "warte" grown onto it less of the
- * name will do ("Ni klawate."), and "klappt" is still none.
+ * but only the last one, and no shorter than the name: "mein Handy ist leer" is not Hanna, "na klar" not Clara. With a "warte" grown onto it, or
+ * right behind it, less of the name will do ("Ni klawate.", "Nie klar warte."), and "klappt" is still none. Behind a "ne" only that counts: it is a "not" too.
  */
 function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly CallTarget[]): CallTarget[] {
-  const at = part.findIndex((word) => nope(word) || word === 'nie' || (word !== 'ne' && LIKE_NO.test(word)));
-  if (at < 0 || part.length - at > NAME_WORDS || !part.slice(0, at).every((word) => small(word) || AH.test(word))) return [];
+  const at = part.findIndex((word) => NO.test(word) || word === 'nie' || LIKE_NO.test(word));
+  if (at < 0 || part.length - at - (part.at(-1) === 'warte' ? 1 : 0) > NAME_WORDS || !part.slice(0, at).every((word) => small(word) || AH.test(word))) return [];
   const last = part.slice(at + 1).filter((word) => !small(word) && !AH.test(word)).at(-1) ?? '';
-  const said = soundOf(last), grown = soundOf(/^(.{3,})[wv]ar?te?$/.exec(last)?.[1] ?? '');
+  const said = soundOf(last), grown = soundOf(/^(.{3,})[wv]ar?te?$/.exec(last)?.[1] ?? (part.at(-2) === last && part.at(-1) === 'warte' ? last : ''));
   return all.filter((one) => {
     const name = soundOf(plain(one.name)[0] ?? '');
-    return one !== target && ((name.length > 3 && said.length >= name.length && said.startsWith(name.slice(0, 4))) || (grown.length > 2 && name.startsWith(grown)));
+    return one !== target && ((part[at] !== 'ne' && name.length > 3 && said.length >= name.length && said.startsWith(name.slice(0, 4))) || (grown.length > 2 && name.startsWith(grown)));
   });
 }
 
@@ -148,7 +148,12 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
   if (from >= 0) return heardNames(behind.slice(from).flat(), all).map((hit) => hit.target);
   const other = behind.flatMap((part, n) => namedInstead(part, target, all, n > 0));
   if (other.length) return other;
-  const nearly = behind.flatMap((part, n) => nearlyNamed(part.length === 1 ? [...part, ...(behind[n + 1] ?? [])] : part, target, all));
+  const nearly = behind.flatMap((part, n) => {
+    const words = [...part], next = behind.slice(n + 1);
+    if (words.length === 1) words.push(...(next.shift() ?? [])); // "Nie, klarwarte."
+    if (next[0]?.join() === 'warte') words.push('warte'); // "Ni klar, warte."
+    return nearlyNamed(words, target, all);
+  });
   if (nearly.length) return nearly;
   let start = at; // of the sentence that names them
   while (start > 0 && !ENDS.test(cut[start - 1])) start--;
