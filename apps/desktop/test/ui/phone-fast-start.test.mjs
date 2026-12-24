@@ -94,7 +94,7 @@ test('a task opened while the history is still being read shows its room\'s newe
   const newest = () => phone.page.evaluate(() => [...document.querySelectorAll('.message-scroller [data-message-id]')].at(-1)?.dataset.messageId);
   try {
     await phone.page.locator('.chat-row').first().waitFor(LONG);
-    await phone.page.evaluate(() => { location.hash = '#/tasks/tsk_0'; }); // an agent's task with a room of its own: on no list of the first screen
+    await phone.page.evaluate(() => { location.hash = '#/tasks/task_00000000'; }); // an agent's task with a room of its own: on no list of the first screen
     await phone.page.waitForFunction(() => document.querySelectorAll('.message-scroller [data-message-id]').length > 0, undefined, LONG);
     await phone.page.waitForTimeout(500); // held: this is all there is, and it must look finished
     assert.equal((await phone.marks()).spinnerFrom, undefined, 'no loading sign on the way to the lines');

@@ -71,7 +71,7 @@ export async function fillStore(origin, profile, size) {
       const words = 'The draft is ready and the numbers are checked, so the next step is the review with everyone who asked for it. ';
       const rooms = [];
       for (let n = 0; n < size.tasks; n += 1) {
-        const id = `tsk_${n}`;
+        const id = `task_${String(n).padStart(8, '0')}`;
         const at = now - n * 3_600_000;
         await unit('tasks', id, {
           id, kind: 'todo', title: `Task number ${n}`, notes: words.repeat(14), status: n % 10 ? 'done' : 'open', assignee_kind: 'agent', assignee_id: `ag_${n % size.agents}`, created_by: 'human', priority: 1,
@@ -137,7 +137,8 @@ function inPage({ chat, line, tap, hold }) {
   let spins = false;
   const look = () => {
     if (document.querySelector('.chat-list, .chat-view')) mark('frame');
-    const row = [...document.querySelectorAll('.chat-row')].find((each) => each.querySelector('.row-title')?.textContent === `Chat number ${chat}`);
+    // In a two-member chat the page prefixes the title with the partner's name once it knows it.
+    const row = [...document.querySelectorAll('.chat-row')].find((each) => each.querySelector('.row-title')?.textContent?.endsWith(`Chat number ${chat}`));
     if (row) {
       mark('list');
       if (tap && !tapped) { tapped = true; mark('tap'); queueMicrotask(() => row.querySelector('.chat-row-open').click()); }
