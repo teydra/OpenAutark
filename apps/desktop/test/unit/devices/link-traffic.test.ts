@@ -21,7 +21,7 @@ function recorder() {
   return { lines, log };
 }
 
-async function linked(way: 'direct' | 'rtc' | 'tunnel' | undefined, handlers: (method: string) => PeerHandler | undefined, now: () => number) {
+async function linked(way: 'direct' | 'rtc' | 'tunnel', handlers: (method: string) => PeerHandler | undefined, now: () => number) {
   const [left, right] = socketPair();
   const wire = { bytes: 0 };
   const counted = { ...left, send: (data: Uint8Array | string) => { if (typeof data !== 'string') wire.bytes += data.length; left.send(data); } };
@@ -30,7 +30,7 @@ async function linked(way: 'direct' | 'rtc' | 'tunnel' | undefined, handlers: (m
   const [out, back] = await Promise.all([connectSecure(counted, a, fingerprintOf(b.publicKey)), acceptSecure(right, b, () => 'dev_a')]);
   const { lines, log } = recorder();
   const traffic = new LinkTraffic(log, now);
-  const peer = new RpcPeer(out, handlers, traffic.link('dev_b', out, () => way));
+  const peer = new RpcPeer(out, handlers, traffic.link('dev_b', out, way));
   const other = new RpcPeer(back, handlers);
   return { peer, other, traffic, lines, wire };
 }
@@ -86,11 +86,11 @@ test('a direct link counts its time and bytes, no kinds, and writes no line when
   assert.equal(lines.length, 0);
 });
 
-test('a link that is not that PC\'s (it lost the race of two dials) counts nothing', async () => {
-  const { peer, traffic } = await linked(undefined, () => async () => ({ ok: true }), () => DAY);
-  await peer.call('feed.pull', {});
+test('a link that never carried a call (it lost the race of two dials) counts nothing', async () => {
+  const { peer, traffic, lines } = await linked('tunnel', () => async () => ({ ok: true }), () => DAY);
   peer.stop();
   assert.deepEqual(traffic.today(), []);
+  assert.deepEqual(lines, []);
 });
 
 test('an answer that comes after its deadline is told apart: those bytes were sent for nothing', async () => {

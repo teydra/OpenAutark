@@ -65,7 +65,7 @@ export interface DirectHost {
   /** A link to that PC may go on over another way: still linked, and it did not say goodbye. */
   wanted(deviceId: string): boolean;
   signer(): Signer;
-  peerOf(deviceId: string, channel: SecureChannel): RpcPeer;
+  peerOf(deviceId: string, channel: SecureChannel, via: Via): RpcPeer;
   /** Makes `peer` the link and returns the one that stays (mesh.ts attach). */
   attach(deviceId: string, peer: RpcPeer, dialer: string, via?: Via): RpcPeer;
 }
@@ -190,7 +190,7 @@ export class MeshDirect {
       if (ways) {
         const routes = ways.routes.map((open) => () => this.atQuiet(open, tunnel.peer));
         const result = await openChannel(routes, host.signer(), ways.fingerprint, () => host.link(deviceId) !== tunnel); // the other side's try was faster
-        if ('channel' in result) linked = await this.take(deviceId, host.peerOf(deviceId, result.channel), ways.way());
+        if ('channel' in result) linked = await this.take(deviceId, host.peerOf(deviceId, result.channel, ways.way()), ways.way());
       }
     } catch { /* a try that fails changes nothing; its reasons are in the line below */ }
     slot.running = false;

@@ -140,6 +140,21 @@ test('16.1.4: the move cuts no call: one that runs ends on the tunnel, new ones 
   assert.deepEqual([home.timers.count(), away.timers.count()], [0, 0], 'nothing is left to fire');
 });
 
+test('16.1.4: after a move the bytes count as direct on both sides, and the tunnel counts no more', async () => {
+  const { home, away } = await onTunnel();
+  await moves(home, away);
+  for (const node of [home, away]) node.timers.fire(GRACE_MS);
+  await settle();
+  const bytes = (way?: { out: number; in: number }) => (way ? way.out + way.in : 0);
+  const counted = () => [home, away].map((node) => { const { ways } = node.traffic.today()[0]!; return { tunnel: bytes(ways.tunnel), direct: bytes(ways.direct) }; });
+  const before = counted();
+  await home.mesh.call(idOf(away), 'device.caps', null);
+  for (const [i, now] of counted().entries()) {
+    assert.equal(now.tunnel, before[i]!.tunnel, 'nothing more under the tunnel');
+    assert.ok(now.direct > before[i]!.direct, 'the call counts as direct');
+  }
+});
+
 test('16.1.4: a call that never ends does not hold the tunnel for ever', async () => {
   const { home, away } = await onTunnel();
   const job = waiting(away, 'test.endless');

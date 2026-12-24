@@ -53,8 +53,8 @@ export class LinkTraffic {
     this.day = Math.floor(now() / DAY_MS);
   }
 
-  /** The counter of one link to `deviceId`; `way`: the route it came over, once it is that PC's link. */
-  link(deviceId: string, channel: { onClose(listener: () => void): void }, way: () => Way | undefined): CountFrame {
+  /** The counter of one link to `deviceId`; `way`: the route it came over – its own, also while another link to that PC is the one in use (mesh-direct.ts). */
+  link(deviceId: string, channel: { onClose(listener: () => void): void }, way: Way): CountFrame {
     const since = this.now();
     const kinds: Kinds = {};
     let link: Open | undefined;
@@ -63,16 +63,14 @@ export class LinkTraffic {
       this.roll();
       this.settle(link);
       this.open.delete(link);
-      if (link.way === 'tunnel') this.log.info('tunnel link ended', { deviceId, ms: this.now() - since, kinds });
+      if (way === 'tunnel') this.log.info('tunnel link ended', { deviceId, ms: this.now() - since, kinds });
     });
     return (kind, bytes, sent) => {
-      const by = link?.way ?? way();
-      if (!by) return;
       this.roll();
-      if (!link) this.open.add(link = { deviceId, way: by, at: Math.max(since, this.day * DAY_MS) });
+      if (!link) this.open.add(link = { deviceId, way, at: Math.max(since, this.day * DAY_MS) });
       const pc = this.of(deviceId);
-      this.way(pc, by)[sent ? 'out' : 'in'] += bytes;
-      if (by === 'tunnel') for (const row of [kinds, pc.tunnel]) add(row, kind, bytes, sent);
+      this.way(pc, way)[sent ? 'out' : 'in'] += bytes;
+      if (way === 'tunnel') for (const row of [kinds, pc.tunnel]) add(row, kind, bytes, sent);
     };
   }
 

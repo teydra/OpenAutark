@@ -2,6 +2,7 @@
 // goes over the meeting server's tunnel, straight, or not at all, as the test says: a message never stands behind a file; a
 // file that grew sends its new end only; a link that drops and a restart start nothing over; past the day's share the small
 // ones come and the large ones wait, told per device and never as a failure, until a straight way or the next day is there;
+// a link that moves to a straight way while it runs (a real mesh says so) starts what waits;
 // one with more than 5 MB to come waits a day for a straight way first; one larger than a day's share comes over days; a
 // newer version, a removal and an edit here meet a waiting file as they meet any other; a browser's sign-ins never lie on
 // the disk while they come.
@@ -11,14 +12,17 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { Device } from '../../../src/shared/model/devices.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { Piece } from '../../../src/runtime/devices/files/index.ts';
 import { Allowance, allowanceOf } from '../../../src/runtime/devices/folders/allowance.ts';
+import { waitsOf } from '../../../src/runtime/devices/sync/health.ts';
 import { waitingOf } from '../../../src/runtime/devices/sync/lane.ts';
 import { POSITION_NS, type Position } from '../../../src/runtime/devices/sync/position.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { profileHooks } from '../../../src/runtime/browser/sessions.ts';
 import { Net, link } from './sync-net.ts';
+import { idOf, linkedBoth, linkedPair, settle, tunnelTo } from './mesh-nodes.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, until, type HomePc } from './home-rig.ts';
 
 const KB = 1024;
@@ -76,6 +80,23 @@ async function pair(first: Way = 'tunnel', files: Record<string, Buffer> = {}, p
   link(a, b);
   say();
   return pair;
+}
+
+/** What two real meshes say of each other while their link moves from the tunnel to a direct way (mesh-direct.ts), in order. */
+async function saidOnTheMove(): Promise<Way[][]> {
+  const { a: home, b: away } = await linkedPair({ connectOnPair: false });
+  const both = [[home, away], [away, home]] as const;
+  for (const [node, other] of both) node.mesh.setMeeting({ addresses: () => [], tunnel: async () => tunnelTo(other) });
+  away.down = true; // nobody can dial it: the link starts on the tunnel, and only its own dial finds the direct way
+  await home.mesh.connect(idOf(away));
+  await until(() => linkedBoth(home, away), 'the link over the tunnel');
+  await settle();
+  const vias = () => both.map(([node, other]) => node.mesh.list().find(({ id }) => id === idOf(other))?.via).join();
+  assert.equal(vias(), 'tunnel,tunnel');
+  const from = both.map(([node]) => node.events.length);
+  for (let i = 0; i < 3 && vias() !== 'direct,direct'; i++) { for (const [node] of both) node.timers.fire(5_000); await settle(); }
+  return both.map(([node, other], i) => node.events.slice(from[i]).filter(({ event, data }) => event === 'device.upserted' && (data as Device).id === idOf(other))
+    .map(({ data }) => ((data as Device).status === 'online' ? (data as Device).via as Way : 'none')));
 }
 
 test('a message and a small file arrive while a large file is on its way over the tunnel', async () => {
@@ -170,6 +191,26 @@ test('past the day\'s share the small file comes and the large one waits, told a
   await until(() => has(b, 'large.bin', large), 'the large file on the straight way');
   await told(b, 0);
   assert.deepEqual(await share(b, 'waiting'), [], 'nothing is left of it');
+});
+
+test('a link that moves to a direct way while it runs starts the waiting file, with nobody gone in between', async () => {
+  const said = await saidOnTheMove();
+  for (const ways of said) assert.deepEqual([ways.includes('none'), ways.at(-1)], [false, 'direct'], `what a mesh said: ${ways.join()}`);
+  const { a, b, reach, sum } = await pair();
+  await calm();
+  allowanceOf(b.h.services).carried('A', NEARLY_ALL);
+  const large = randomBytes(800 * KB);
+  await put(a.root, 'large.bin', large);
+  await a.changed('large.bin');
+  await calm();
+  await told(b, 1);
+  assert.equal(sum('large.bin'), 0, 'it waits');
+  assert.deepEqual(waitsOf(b.h.db, 'A', 'tunnel'), { waiting: { files: 1, bytes: large.length } }, 'the device row says so');
+  assert.deepEqual(waitsOf(b.h.db, 'A', 'direct'), {}, 'on a direct link there is nothing to say');
+  for (const way of said[1]!) reach(way); // exactly what a mesh said, and no more
+  await until(() => has(b, 'large.bin', large), 'the file over the direct link');
+  await told(b, 0);
+  assert.deepEqual(failures(b), []);
 });
 
 test('what does not fit today comes tomorrow; the count outlives a restart; the other PC\'s count holds too', async () => {

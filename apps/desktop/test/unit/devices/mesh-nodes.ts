@@ -10,6 +10,7 @@ import { DeviceMesh, type Timers } from '../../../src/runtime/devices/mesh.ts';
 import { SILENT_CLOSE, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from './socket-pair.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { LinkTraffic } from '../../../src/runtime/devices/link-traffic.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
 
@@ -23,6 +24,8 @@ export interface Node {
   db: ReturnType<typeof memoryDb>;
   events: Array<{ event: string; data: unknown }>;
   timers: ManualTimers; clock: ManualClock;
+  /** What its links carry, by the way they run over. */
+  traffic: LinkTraffic;
   /** What each `accept` of a dial to this PC resolved to ('failed': it threw). */
   accepted: Array<string | undefined>;
   /** Simulates a PC that is switched off: dials to it fail. */
@@ -103,9 +106,10 @@ export async function makeNode(name: string, address: string, log: Logger = sile
   const clock = new ManualClock();
   const { bus, events } = recordingBus();
   const timers = manualTimers();
+  const counts = new LinkTraffic(silentLog, () => clock.now());
   const identity = await DeviceIdentity.load({ db, host, clock, name });
   const mesh = new DeviceMesh({
-    db, identity, clock, log, bus, timers, random: () => 0.5, // the retries' spread at its middle: exact steps
+    db, identity, clock, log, bus, timers, traffic: counts, random: () => 0.5, // the retries' spread at its middle: exact steps
     dial: async (target) => {
       const self = nodes.get(address)!;
       await self.hold;
@@ -128,7 +132,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
     },
   });
   mesh.updateSelf({ addresses: [address] });
-  const node: Node = { name, address, identity, mesh, db, events, timers, clock, accepted: [], down: false };
+  const node: Node = { name, address, identity, mesh, db, events, timers, clock, traffic: counts, accepted: [], down: false };
   nodes.set(address, node);
   return node;
 }

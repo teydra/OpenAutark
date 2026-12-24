@@ -180,6 +180,8 @@ test('the quiet line: what it is, the day it was added beside a twin, and how a 
   assert.deepEqual(deviceFacts(row({ via: 'rtc' })), ['PC', 'Direct link']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel' })), ['PC', 'Through the meeting server']);
   assert.deepEqual(deviceFacts(row({ via: 'tunnel', status: 'offline' })), ['PC'], 'no route without a live link');
+  assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 3, bytes: 13_002_342 } })), ['PC', 'Through the meeting server', '3 files wait for a direct link (12.4 MB)']);
+  assert.deepEqual(deviceFacts(row({ via: 'tunnel', waiting: { files: 1, bytes: 800 * 1024 } })).at(-1), '1 file waits for a direct link (800 KB)');
 });
 
 // Sicher-Runde 19.11.2026: a PC that said goodbye (device.bye) reads what it is doing, not "Not reachable".

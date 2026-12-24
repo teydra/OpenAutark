@@ -33,7 +33,7 @@ import { sendWake, wakeKey, type Waker } from './wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
-import { behindOf } from './sync/health.ts';
+import { behindOf, waitsOf } from './sync/health.ts';
 
 export type { Timers };
 export { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
@@ -95,7 +95,7 @@ export class DeviceMesh implements DeviceService {
       link: (id) => (this.live(id) ? this.links.get(id) : undefined),
       ways: (id) => { const record = this.wanted(id); return record && { ...this.ways(record, false), fingerprint: record.fingerprint }; },
       wanted: (id) => { const record = this.wanted(id); return Boolean(record && !record.away); },
-      peerOf: (id, channel) => this.peerOf(id, channel), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
+      peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
     });
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
     this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
@@ -269,7 +269,7 @@ export class DeviceMesh implements DeviceService {
       const known = () => { const record = this.repo.byFingerprint(fingerprintOf(peerPub)); return record && this.linkable(record) && record.publicKey === b64url(peerPub) && (!expect || record.fingerprint === expect) ? record.id : undefined; };
       return known() ?? (!expect && rows.length && await this.company?.admit(rows, b64url(peerPub), claimedId) ? known() : undefined); // P5: a PC unknown here, by its signed row
     }, undefined, (peerPub, version) => this.company?.refusal?.(b64url(peerPub), version.app)); (socket as { trusted?: () => void }).trusted?.(); // a data channel (rtc-socket.ts) lifts its pre-handshake caps
-    const peer = this.peerOf(channel.peerId, channel);
+    const peer = this.peerOf(channel.peerId, channel, via);
     return this.attach(channel.peerId, peer, channel.peerId, via) === peer ? channel.peerId : undefined;
   }
 
@@ -325,7 +325,7 @@ export class DeviceMesh implements DeviceService {
       const peer = this.live(deviceId);
       if (peer) return peer; // the link the other PC dialed meanwhile stays
     } else if ('channel' in result) {
-      const way = ways.way(), peer = this.attach(deviceId, this.peerOf(deviceId, result.channel), this.deps.identity.deviceId, way);
+      const way = ways.way(), peer = this.attach(deviceId, this.peerOf(deviceId, result.channel, way), this.deps.identity.deviceId, way);
       if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
       return peer;
     }
@@ -339,10 +339,10 @@ export class DeviceMesh implements DeviceService {
   /** The live link's peer, if one is up. */
   private live(deviceId: string): RpcPeer | undefined { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; }
 
-  /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
-  private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
+  /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind; `via`: the way it counts under. */
+  private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0], via: Via = 'direct'): RpcPeer {
     const below = belowFloor(channel.peerVersion);
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)), this.deps.traffic?.link(deviceId, channel, () => this.links.get(deviceId)?.via));
+    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)), this.deps.traffic?.link(deviceId, channel, via));
   }
 
   private redial(deviceId: string): void {
@@ -421,7 +421,7 @@ export class DeviceMesh implements DeviceService {
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member'; // 2.1.83: a member's security is the CEO's word
     const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
-    const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
+    const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via, ...waitsOf(this.deps.db, record.id, link.via) } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
 

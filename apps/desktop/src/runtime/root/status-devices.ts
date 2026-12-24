@@ -7,13 +7,15 @@
 // state is its phone link's (phone/linked.ts), waiting since it was last seen. A colleague's device (not linked until P6),
 // a browser and a PC still pairing stay out. Times are UTC like the problems below them and never relative, so the page
 // and the prompt's "System:" line stay the same until a state changes. The Sync line (identity-sync P6) names the devices
-// that lag behind in the version-vector sync the same way, with their last complete link-up.
+// that lag behind in the version-vector sync the same way, with their last complete link-up, and the files that wait for a
+// direct link (16.1.4): they come by themselves, so the line stays as good as it is without them.
 // Owns: these facts, their lines and their words. Never: pings, or reads more than the device rows and the agents.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { StatusLine, StatusWord } from './status.ts';
 import { cleanLabel } from '../accounts/plan-hold.ts';
 import { DevicesRepo, type DeviceRecord } from '../devices/repo.ts';
+import { sizeText } from '../devices/landing.ts';
 import { linkQuality } from '../devices/link-quality.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { agentPlaces } from '../devices/agent-homes.ts';
@@ -42,8 +44,8 @@ export interface DeviceFact {
 /** A device with agents off (as "3 Pixel") and the agents that still run there. */
 export interface CommOnlyHome { device: string; agents: string[] }
 
-/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, and the lines this PC could not read for it (asked for again at each pull). */
-export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number }
+/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, the lines this PC could not read for it (asked for again at each pull), and the files from it that wait for a direct link. */
+export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number; waiting?: { files: number; bytes: number } }
 
 /** Entries that wait until their cause changes (devices/sync/health.ts stuckCounts). */
 export interface SyncStuck { unreadable: number; refused: number }
@@ -87,15 +89,20 @@ export function syncLine(devices: readonly SyncFact[], stuck: SyncStuck = { unre
   return waits.length ? { word: 'needs you', part: 'Sync', reason: [...waits, ...(lag.word === 'ok' ? [] : [lag.reason])].join('; ') } : lag;
 }
 
+/** "; 3 files (12 MB) from 2 Tower wait for a direct link and come by themselves" ('' when none does). */
+function waitingText(devices: readonly SyncFact[]): string {
+  return devices.map(({ n, name, waiting }) => (!waiting ? '' : `; ${waiting.files} ${waiting.files === 1 ? 'file' : 'files'} (${sizeText(waiting.bytes)}) from ${numbered(n, name)} ${waiting.files === 1 ? 'waits for a direct link and comes by itself' : 'wait for a direct link and come by themselves'}`)).join('');
+}
+
 function lagLine(devices: readonly SyncFact[]): StatusLine {
   const behind = devices.filter((device) => device.behind > 0 || device.unread);
-  if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})` };
+  if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})${waitingText(devices)}` };
   const last = (fact: SyncFact) => (fact.linkedAt === undefined ? 'never linked up yet' : `last complete link-up ${at(fact.linkedAt)}`);
   const lag = (fact: SyncFact) => [
     fact.behind > 0 ? `up to ${fact.behind} changes behind` : '',
     fact.unread ? `${fact.unread} ${fact.unread === 1 ? 'change' : 'changes'} not readable here (asked for again until they read; the log says why)` : '',
   ].filter(Boolean).join(', ');
-  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: ${lag(fact)}, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up` };
+  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: ${lag(fact)}, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up${waitingText(devices)}` };
 }
 
 const versionOf = (version: string | undefined): string => (version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40);
