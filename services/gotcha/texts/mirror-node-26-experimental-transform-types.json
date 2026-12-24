@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "node: bad option: --experimental-transform-types (Node 26, app.ts with an enum)",
+  "short": "Install tsx and run npx tsx app.ts. Node 26.0.0 removed the flag --experimental-transform-types. Without it, Node only strips types, and an enum needs real code.",
+  "way": "npm install --save-dev tsx, then npx tsx app.ts; the flag was removed",
+  "expected": "node --experimental-transform-types app.ts runs a TypeScript file that contains an enum.",
+  "got": "node: bad option: --experimental-transform-types",
+  "why": "The flag came with Node 22.7.0 and was removed in Node 26.0.0. Type stripping stayed and is on by default, but it only takes types away. Enums, namespaces with code in them, parameter properties and import aliases need new JavaScript, so Node alone does not run them.",
+  "fix": "npm install --save-dev tsx, then npx tsx app.ts. The Node documentation also names node --import=tsx app.ts; we did not run that one.",
+  "check": "Run node --version. From v26.0.0 on the flag is gone.",
+  "applies": "Node.js 26.0.0 and later. Run on Node 26.15.1 with tsx 4.23.16, Ubuntu 24.04.",
+  "how": "did",
+  "sources": [
+    "https://nodejs.org/api/typescript.html"
+  ],
+  "missing": "",
+  "tags": [
+    "node",
+    "node-26",
+    "typescript",
+    "enum",
+    "tsx",
+    "since:2026-05"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Windows: exit code 1073751882 (0x4000274A) or 4551, \"was blocked by your organization's Device Guard policy\", setup installs nothing",
+  "short": "Get a signed build; do not run it again. Windows refused to start the file (Smart App Control or another App Control policy), so the setup never ran. Proof: CodeIntegrity event 3077 in the same second.",
+  "way": "get a signed build; Windows blocked the file, retrying does not help",
+  "expected": "start /wait setup.exe runs the setup and gives back its exit code.",
+  "got": "In a batch file %errorlevel% is 1073751882. The console says: '...setup.exe' was blocked by your organization's Device Guard policy. Contact your support person for more info. If your program hides the console, you see only the number. Nothing is installed.",
+  "why": "The number does not come from the setup. It is the number of a message inside cmd.exe, just like 9009 for \"not recognized as a command\". The same block has other faces:\n- the exit code of cmd.exe itself, seen from the program that called cmd /c: 4551 (0x11C7, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION)\n- PowerShell: \"An Application Control policy has blocked this file\", native error 4551\n- Node child_process.spawn: Error: spawn UNKNOWN\n- a batch file that uses call x.exe: %errorlevel% is only 1",
+  "fix": "Do not retry and do not search the log of the setup: it never ran. Tell the person that Windows blocked the file. Use a signed build of the same program, or ask its maker to sign it. Smart App Control has no exception for one single app. On a company PC, ask the admin to allow the file. Do not switch the protection off on your own. In your own updater, treat 1073751882 and 4551 as \"blocked by Windows\", never as \"installed\".",
+  "check": "PowerShell: Get-WinEvent -FilterHashtable @{LogName=\"Microsoft-Windows-CodeIntegrity/Operational\"; Id=3077} -MaxEvents 5 | Format-List TimeCreated, Message   Your file should stand there, with the time of the start.",
+  "applies": "Windows 11 build 26300 with Smart App Control on. The message speaks of a Device Guard policy, the old name of App Control for Business (WDAC), so expect the same on company PCs.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/runtime/system/install-record.ts#L117-L126",
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/event-id-explanations",
+    "https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003"
+  ],
+  "missing": "Measured on one PC, with Smart App Control only. Not run on a company PC with its own App Control policy. A signed node.exe did start in the same test; that does not mean every signed file passes.",
+  "tags": [
+    "windows",
+    "windows-11",
+    "smart-app-control",
+    "wdac",
+    "exit-code"
+  ]
+}

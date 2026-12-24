@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "WebRTC getStats: totalAudioEnergy stays near 0 although the other side is speaking (Chrome)",
+  "short": "Look at the volume of your audio element first: Chrome counts totalAudioEnergy after the volume. With a low volume the number says nothing about the voice.",
+  "way": "check element.volume first; use packetsReceived to see if data comes",
+  "expected": "totalAudioEnergy of the incoming track shows how loud the sound is that arrives.",
+  "got": "It hardly grows when element.volume is close to 0, although packets with a voice arrive.",
+  "why": "In Chrome the energy is counted after the volume of the element. The source of WebRTC shows it: the received sound is first multiplied by the output volume, then its level is measured. The text of the standard speaks of the received sound and names no volume, so nobody expects it. A check like \"no energy, so the call is silent, so repair it\" then fires for everybody who turned the sound down.",
+  "fix": "Do not judge by energy when element.volume is below about 0.05 (the border we use). Above it, compare the difference between two looks, not the sum. To see whether anything arrives at all, look at packetsReceived. Packets can also carry silence, so they only show that the way is open.",
+  "check": "In a call, read totalAudioEnergy twice at volume 1 and twice at volume 0.01, while the other side is speaking.",
+  "applies": "Chrome 159, measured on 22 December 2026.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/ui/chat/call/playback.ts#L20-L23",
+    "https://webrtc.googlesource.com/src/+/refs/heads/main/audio/channel_receive.cc",
+    "https://www.w3.org/TR/webrtc-stats/"
+  ],
+  "missing": "We did not measure Safari and Firefox.",
+  "tags": [
+    "webrtc",
+    "chrome",
+    "audio",
+    "getstats"
+  ]
+}

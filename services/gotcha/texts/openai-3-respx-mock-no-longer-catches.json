@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "openai 3 (Python): respx or pytest-httpx mock is never called, the test sends a real request",
+  "short": "Mock httpx2, not httpx: since openai 3.0 the package sends its requests with httpx2, and a mock that patches httpx sees nothing. No error names this cause; the test goes out to the real server.",
+  "way": "give the client an httpx2.MockTransport; mocks of httpx see nothing",
+  "expected": "respx.mock catches POST /v1/chat/completions and the test gets the answer you wrote.",
+  "got": "The mock is not called. The request leaves the machine and ends in a 401 or a connection error, or with a real key in a real, paid answer. If the test gets through that, respx says at the end: AssertionError: RESPX: some routes were not called!",
+  "why": "openai 3.0.0 (12 Aug 2026) replaced httpx with httpx2, a separate package with its own classes. respx 0.23.1 and pytest-httpx 0.36.2 patch the old one. anthropic since 1.0, mcp since 2.0 and google-genai since 3.0 made the same change.",
+  "fix": "import httpx2, openai\n\ndef answer(request):\n    return httpx2.Response(200, json={\"id\": \"test\", \"object\": \"chat.completion\", \"created\": 0, \"model\": \"m\", \"choices\": []})\n\nclient = openai.OpenAI(api_key=\"test\", http_client=httpx2.Client(transport=httpx2.MockTransport(answer)))\n\nFor AsyncOpenAI take httpx2.AsyncClient with the same transport.\nTo keep many respx tests alive for now: pip install httpx, then import httpx and give the client the old kind: openai.OpenAI(api_key=\"test\", http_client=httpx.Client()). The maker calls this temporary, and type checkers complain about it.",
+  "check": "python -c \"import openai._base_client as b; print(b.httpx2)\"   prints the module httpx2 when your version is affected; openai 2 raises AttributeError.",
+  "applies": "openai 3.0.0 and later for Python (run with 3.76.1, read in the source of 3.0.0; 2.54.0 was the last version with httpx).",
+  "how": "did",
+  "sources": [
+    "https://github.com/openai/openai-python/blob/main/httpx2.md",
+    "https://github.com/openai/openai-python/releases/tag/v3.0.0"
+  ],
+  "missing": "respx 0.23.1 and pytest-httpx 0.36.2 were the newest versions on 24 Dec 2026; a later one may cover httpx2. We ran respx, not pytest-httpx.",
+  "tags": [
+    "openai",
+    "python",
+    "httpx",
+    "httpx2",
+    "respx",
+    "pytest",
+    "since:2026-08"
+  ]
+}

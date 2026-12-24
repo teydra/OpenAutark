@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "web",
+  "title": "Cloudflare D1: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow",
+  "short": "Now: wait until midnight UTC or upgrade; until then the queries fail. For good: add an index for the columns in WHERE, because D1 counts the rows it looks at, not the rows it returns.",
+  "way": "wait for midnight UTC or upgrade; then add an index for the WHERE",
+  "expected": "A small site on the free plan never gets near 5 million rows a day.",
+  "got": "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.",
+  "why": "Free is 5 million rows read and 100,000 rows written a day. Since 1 September 2026 Cloudflare enforces this: over the limit, queries fail until midnight UTC. A query without a fitting index reads the whole table: 1,000 calls on a table of 5,000 rows are already 5 million rows.",
+  "fix": "Look for the query that reads most: the result of a D1 query carries meta.rows_read. Add an index for its WHERE. An index costs one more written row for each write that touches it. Keep answers that change rarely in the cache. After an upgrade the daily limits go away, typically within minutes.",
+  "check": "const r = await env.DB.prepare(sql).all(); console.log(r.meta.rows_read, r.results.length);   A first number much larger than the second often means that an index is missing. COUNT(*) and other sums read many rows by nature.",
+  "applies": "Cloudflare D1 on the Workers Free plan, docs as of 24 December 2026.",
+  "how": "read",
+  "sources": [
+    "https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/",
+    "https://developers.cloudflare.com/d1/platform/pricing/"
+  ],
+  "missing": "We did not run into the limit ourselves.",
+  "tags": [
+    "cloudflare",
+    "d1",
+    "free-plan",
+    "index",
+    "since:2026-09"
+  ]
+}

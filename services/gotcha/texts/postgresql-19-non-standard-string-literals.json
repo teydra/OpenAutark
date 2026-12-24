@@ -1,0 +1,31 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19: ERROR: non-standard string literals are not supported (standard_conforming_strings = off)",
+  "short": "Remove \"standard_conforming_strings = off\" from your settings and make old dumps again with pg_dump 19. Do not just delete the line from an old dump: doubled backslashes in its strings would stay doubled, without an error.",
+  "way": "remove the setting; make old dumps again with pg_dump 19",
+  "expected": "set standard_conforming_strings = off; works, as in PostgreSQL 18.",
+  "got": "ERROR:  non-standard string literals are not supported\nERROR:  unrecognized configuration parameter \"escape_string_warning\"",
+  "why": "PostgreSQL 19 no longer lets a backslash be special in a plain '...' string. The release notes say that a dump made by an older pg_dump with this setting \"off\" does not load properly into 19. The setting escape_string_warning is gone too, so a script that only sets it stops as well. SET standard_conforming_strings = on still works.",
+  "fix": "Delete both settings from scripts, postgresql.conf, roles and databases, for example: alter role app reset standard_conforming_strings;\nWhere a string needs a backslash with a meaning, write E'...', as in E'a\\nb'. Write a quote as two quotes: 'it''s'.\nFor an old server that runs with \"off\", make the dump with the pg_dump of version 19.\nWhat happens if you only delete the line: 'c:\\\\temp' was c:\\temp on 18 with \"off\". On 19 it is c:\\\\temp, with two backslashes.",
+  "check": "On the old server: show standard_conforming_strings;   It must say on. For single roles and databases: select * from pg_db_role_setting where setconfig::text like '%standard_conforming_strings%';   Every row with off is a place to clean.",
+  "applies": "PostgreSQL 19.0. Both settings still work on 18.6.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/docs/19/release-19.html",
+    "https://www.postgresql.org/docs/19/runtime-config-compatible.html",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J",
+    "https://dbfiddle.uk/JvboFjEP",
+    "https://dbfiddle.uk/W6hiE_6r"
+  ],
+  "missing": "We ran the SET commands and the strings on both versions. That pg_dump 19 is the way for such a server we read in the release notes. We did not load a dump and did not run pg_upgrade.",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "pg-dump",
+    "upgrade",
+    "since:2026-11"
+  ]
+}

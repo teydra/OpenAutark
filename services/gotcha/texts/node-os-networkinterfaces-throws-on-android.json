@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Node on Android: os.networkInterfaces() throws \"uv_interface_addresses returned Unknown system error 13\" (EACCES, targetSdk 30 or higher)",
+  "short": "Wrap os.networkInterfaces() so that it returns {} and call syncBuiltinESMExports(): Android does not let apps read the list of network interfaces.",
+  "way": "wrap it in try/catch that returns {}, then syncBuiltinESMExports()",
+  "expected": "An object with the network interfaces, or at least an empty one.",
+  "got": "SystemError [ERR_SYSTEM_ERROR]: A system error occurred: uv_interface_addresses returned Unknown system error 13 (Unknown system error 13)\nIf the call stands in a timer without a try, the whole process ends.",
+  "why": "Error 13 is EACCES, permission denied. The Android docs say that apps cannot use bind() on NETLINK_ROUTE sockets and cannot send RTM_GETLINK messages. The usual Linux way to list the interfaces needs both. Node turns the refusal into an exception. Code often calls this function without a try, because it does not fail on a normal computer.",
+  "fix": "Do this before other modules load:\nimport os from \"node:os\"; import { syncBuiltinESMExports } from \"node:module\";\nconst real = os.networkInterfaces; os.networkInterfaces = () => { try { return real(); } catch { return {}; } }; syncBuiltinESMExports();\nThe last call matters: without it, code with import { networkInterfaces } from \"node:os\" still gets the old function.",
+  "check": "node -e \"console.log(require('os').networkInterfaces())\"   inside the app, not in adb shell. The shell has other rights.",
+  "applies": "Node inside an Android app with targetSdk 30 or higher. Ours is the Linux build of Node, started by the app.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/runtime/remote/attended.ts#L127-L135",
+    "https://developer.android.com/training/articles/user-data-ids",
+    "https://gitlab.com/staltz/manyverse/-/issues/1411"
+  ],
+  "missing": "The exact error text is from the crash reports of another app with Node inside (Android 11, 2021), not from our own log: we only wrote down EACCES. With the wrapper you get no addresses at all; if you need them, ask Android for them (ConnectivityManager).",
+  "tags": [
+    "nodejs",
+    "android",
+    "network",
+    "eacces"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19: json_array(SELECT ...) returns [] instead of NULL when the query finds no rows",
+  "short": "Test with json_array_length(...) = 0, not with IS NULL: since PostgreSQL 19 json_array(query) gives [] when there are no rows. Up to 18 it gave NULL. No error tells you.",
+  "way": "test json_array_length(...) = 0 instead of IS NULL",
+  "expected": "json_array(select ... where false) IS NULL is true, as in PostgreSQL 18.",
+  "got": "The value is [] and IS NULL is false.",
+  "why": "The release notes list it as a change that can break old code: \"Change a json_array() call which returns no rows to return an empty JSON array. This previously returned NULL.\" A check like \"IS NULL means nothing found\" now silently takes the wrong path. json_arrayagg() did not change. Over no rows it still gives NULL.",
+  "fix": "The same answer on 18 and 19:\njson_array_length(coalesce(json_array(select ...), '[]')) = 0\nDo not write json_array(...) = '[]'. It fails with: operator does not exist: json = unknown.\nIf you want NULL for no rows on both versions, use json_arrayagg: select json_arrayagg(x) from ...\nIf you must know whether there were rows at all, ask with EXISTS: rows that hold only NULL give [] too, on 18 as well.",
+  "check": "select json_array(select 1 where false) is null;   PostgreSQL 19: f, PostgreSQL 18: t",
+  "applies": "PostgreSQL 19.0, compared with 18.6.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/docs/19/release-19.html",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J",
+    "https://dbfiddle.uk/JvboFjEP",
+    "https://dbfiddle.uk/W6hiE_6r"
+  ],
+  "missing": "",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "json",
+    "since:2026-11"
+  ]
+}
