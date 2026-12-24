@@ -113,13 +113,14 @@ export function otherReads(chat: TalkingChat): boolean {
 
 /**
  * What calls.start answered, as the chat keeps it. 7.1.14: with `own` nothing starts here, and this device stays in the call
- * without a sound.
+ * without a sound; beside another device (`joined`) that one reads the replies until a line is said here – also in a call taken by its id.
  */
 export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undefined): void {
   if (call?.own) throw new Error(ON_OTHER_DEVICE);
   chat.callId = call?.callId ?? chat.callId;
   chat.holder = call?.holder;
   chat.joined = call?.joined === true;
+  if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
 }
 
 /** The newest words said in the call by others, by row (the echo check). */

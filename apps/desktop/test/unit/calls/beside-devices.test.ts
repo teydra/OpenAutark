@@ -125,3 +125,20 @@ test('its Join then brings the call to the window', async (t) => {
   await window.join(s.record().id);
   assert.deepEqual([window.talks(), phone.talks(), s.legs()], [true, false, ['device:pc', 'device:dev_phone quiet']]);
 });
+
+for (const way of ['realtime', 'none'] as const) {
+  test(`a call taken by its id that another person's device holds by then (first voice: ${way}): what that device reads out is not read here too, the answer to a line heard here is`, async (t) => {
+    const s = stage(t);
+    const window = await s.page(OWNER), phone = await s.page(PHONE, way);
+    await window.tap();
+    s.someoneElse();
+    await phone.accept(s.record().id);
+    assert.deepEqual([window.talks(), phone.talks(), s.legs()], [true, true, ['device:pc', 'device:dev_phone']]);
+    await s.answer('The plan is ready.');
+    assert.deepEqual(window.read, ['The plan is ready.']);
+    assert.deepEqual(phone.read, [], 'the other device reads it');
+    await phone.say('And what does it cost?');
+    await s.answer('It costs nothing.');
+    assert.deepEqual(phone.read, ['It costs nothing.']);
+  });
+}
