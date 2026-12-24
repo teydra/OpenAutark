@@ -10,7 +10,7 @@
 // dark mid-dictation; the app has no background audio, so a locked screen would end the recording): isIdleTimerDisabled,
 // back on as soon as neither runs or the sheet goes. Each take has a file of its own (KeptDictations, 24.12.2026) and stays until
 // the inbox holds it or the person discards it: with an unsent one the sheet opens on that one (Senden, Discard, or the microphone
-// for a new one) instead of recording at once, and a sheet swiped away ends its recording and keeps it.
+// for a new one) instead of recording at once, and closing or swiping away the sheet ends its recording and keeps it.
 // Never: keeps a recording after it was sent or discarded, loses one that was not, or records without the person's tap.
 import AVFoundation
 import SwiftUI
@@ -18,7 +18,7 @@ import UIKit
 import AutarkCore
 
 @MainActor
-final class Dictation: ObservableObject {
+final class Dictation: NSObject, ObservableObject, AVAudioRecorderDelegate {
     @Published var recording = false { didSet { keepAwake() } }
     @Published var seconds = 0
     @Published var line = "Tap the microphone to speak."
@@ -26,15 +26,23 @@ final class Dictation: ObservableObject {
 
     /// The screen stays on exactly while a recording runs or goes out; the sheet's going lets it lock again (DictationView).
     private func keepAwake() { UIApplication.shared.isIdleTimerDisabled = recording || busy }
+    private var session: AVAudioSession?
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     /// The unsent take Senden and Discard are for: the one just recorded, else the newest one kept.
     @Published private(set) var take: KeptDictations.Take?
     /// The client id of the take that records now.
     private var clientId = ""
-    /// The sheet is there; the microphone never starts for one that went while iOS asked for the permission.
-    private var shown = false
-    private let kept = Dictation.keptOnPhone()
+    @Published private(set) var ready = false
+    @Published private(set) var hasMore = false
+    /// A permission reply or a slow post belongs to exactly one appearance, even if SwiftUI reuses this object.
+    private(set) var sheet: UUID?
+    private let kept: KeptDictations
+
+    init(kept: KeptDictations? = nil) {
+        self.kept = kept ?? Dictation.keptOnPhone()
+        super.init()
+    }
 
     /// In the app's own folder, which iOS never clears; not in a backup, as the temporary folder was not.
     private static func keptOnPhone() -> KeptDictations {
@@ -44,106 +52,178 @@ final class Dictation: ObservableObject {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
-        return KeptDictations(folder: folder)
+        let kept = KeptDictations(folder: folder)
+        kept.adopt(FileManager.default.temporaryDirectory.appendingPathComponent("autark-dictation.wav"))
+        return kept
     }
 
     /// The sheet opened: an unsent take is offered; without one it listens at once (the person asked to dictate).
     func appear() {
-        shown = true
-        guard !recording, !busy else { return }
-        kept.adopt(FileManager.default.temporaryDirectory.appendingPathComponent("autark-dictation.wav"))
+        guard sheet == nil else { return }
+        sheet = UUID()
         offer()
         if take == nil { start() }
     }
 
-    /// The sheet went: a recording ends here and is kept, and the screen may lock again.
+    /// Close and swipe do exactly the same thing. A post may still finish after this; it owns no more UI.
     func disappear() {
-        shown = false
+        guard sheet != nil else { return }
+        sheet = nil
         if recording { stop() }
-        UIApplication.shared.isIdleTimerDisabled = false
+        busy = false
     }
 
-    private func offer() {
+    /// Retention counts even bytes behind an unfinished header. Sending needs actual decodable sound.
+    private static func playable(_ url: URL) -> Bool {
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0,
+              file.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM,
+              let frame = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1) else { return false }
+        do {
+            try file.read(into: frame, frameCount: 1)
+            return frame.frameLength == 1
+        } catch { return false }
+    }
+
+    private func offer(prefer id: String? = nil, next: Bool = false) {
         let unsent = kept.unsent()
-        take = unsent.first
+        hasMore = unsent.count > 1
+        if next, let index = unsent.firstIndex(where: { $0.clientId == take?.clientId }) {
+            take = unsent[(index + 1) % unsent.count]
+        } else {
+            take = unsent.first { $0.clientId == id } ?? unsent.first
+        }
+        ready = take.map { Self.playable($0.file) } ?? false
         guard let take = take else { line = "Tap the microphone to speak."; return }
-        line = "Not sent yet: a dictation of \(take.seconds) s" + (unsent.count > 1 ? ", and \(unsent.count - 1) more" : "") + ". Send it, discard it, or tap the microphone for a new one."
+        guard ready else {
+            line = "This recording cannot be played. It stays on the phone. Tap the microphone for a new one."
+            return
+        }
+        line = "Not sent yet: a dictation of \(take.seconds) s" + (hasMore ? ", and \(unsent.count - 1) more" : "") + ". Send it, discard it, or tap the microphone for a new one."
+    }
+
+    func nextTake() {
+        guard !recording, !busy else { return }
+        offer(next: true)
     }
 
     func toggle() { recording ? stop() : start() }
 
-    func start() {
+    private func start() {
+        guard let sheet else { return }
         AVAudioApplication.requestRecordPermission { granted in
             Task { @MainActor in
-                guard self.shown, !self.recording, !self.busy else { return }
+                guard self.sheet == sheet, !self.recording, !self.busy else { return }
                 guard granted else { self.line = "Allow the microphone for Autark in Settings to dictate."; return }
                 let clientId = QuickSend.clientId() // a new take, a new to-do, a file of its own
+                self.clientId = clientId
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    try session.setCategory(.record, mode: .spokenAudio)
+                    try session.setCategory(.record, mode: .default)
                     try session.setActive(true)
+                    self.session = session
                     let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
                                                    AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
                     let next = try AVAudioRecorder(url: try self.kept.file(for: clientId), settings: settings) // .wav: a WAVE file
-                    guard next.record() else { self.kept.drop(clientId); self.line = "The microphone did not start."; return }
                     self.recorder = next
-                    self.clientId = clientId
-                    self.take = nil // a kept one waits on the phone meanwhile
-                    self.recording = true
-                    self.seconds = 0
-                    self.line = "Listening…"
-                    self.timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor [weak self] in self?.seconds += 1 } }
+                    next.delegate = self
+                    guard next.record() else {
+                        self.stop(problem: "The microphone did not start.")
+                        return
+                    }
+                    self.started(clientId)
                 } catch {
-                    self.kept.drop(clientId) // nothing was recorded into it
-                    self.line = "The microphone did not start: " + error.localizedDescription
+                    self.stop(problem: "The microphone did not start: " + error.localizedDescription)
                 }
             }
         }
     }
 
-    func stop() {
+    func started(_ id: String) {
+        clientId = id
+        take = nil // a kept one waits on the phone meanwhile
+        ready = false
+        recording = true
+        seconds = 0
+        line = "Listening…"
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.recording, self.clientId == id else { return }
+                guard let recorder = self.recorder, recorder.isRecording else {
+                    self.interrupted()
+                    return
+                }
+                self.seconds = Int(recorder.currentTime)
+            }
+        }
+    }
+
+    /// A late callback for a previous file must not stop a new recording.
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let url = recorder.url
+        Task { @MainActor [weak self] in self?.interrupted(file: url) }
+    }
+
+    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
+        let url = recorder.url
+        Task { @MainActor [weak self] in self?.interrupted(file: url) }
+    }
+
+    func interrupted(file: URL? = nil) {
+        guard recording else { return }
+        if let file, file.deletingPathExtension().lastPathComponent != clientId { return }
+        stop(problem: "Recording stopped unexpectedly.")
+    }
+
+    private func stop(problem: String? = nil) {
+        recorder?.delegate = nil
         recorder?.stop()
         recorder = nil
         timer?.invalidate()
         timer = nil
         recording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        take = kept.unsent().first { $0.clientId == clientId }
-        if let take = take {
-            line = "Recorded \(take.seconds) s. Send it, discard it, or tap the microphone for a new one – this one stays."
-        } else {
-            kept.dropIfEmpty(clientId) // stopped before a word
-            offer()
-        }
+        try? session?.setActive(false, options: .notifyOthersOnDeactivation)
+        session = nil
+        kept.dropIfEmpty(clientId)
+        offer(prefer: clientId)
+        if let problem { line = problem + " " + line }
     }
 
     /// The take as a task: kept in the inbox with the take's client id (the recording file goes then; the inbox holds its copy), sent
-    /// at once when the PC answers. True when it is kept (sent now or waiting for the link); until then its file stays.
-    func send() async -> Bool {
+    /// at once when the PC answers. Only the sheet that initiated it may be dismissed or release its screen lock.
+    func send(from sheet: UUID,
+              post: @MainActor (String, [OutFile], String, @Sendable () -> Void) async throws -> Bool = QuickCenter.post) async -> Bool {
+        guard self.sheet == sheet, !busy else { return false }
         if recording {
             stop()
             guard take?.clientId == clientId else { return false } // stopped before a word: never an older one in its place
         }
         guard let take = take else { line = "Nothing recorded yet."; return false }
-        guard let data = try? Data(contentsOf: take.file) else { line = "This recording could not be read. It stays on the phone."; return false }
+        guard ready, Self.playable(take.file), let data = try? Data(contentsOf: take.file), !data.isEmpty else {
+            ready = false
+            line = "This recording could not be read. It stays on the phone."
+            return false
+        }
         busy = true
-        defer { busy = false }
+        defer { if self.sheet == sheet { busy = false } }
         line = "Sending to Autark…"
         do {
             let audio = OutFile(name: QuickSend.dictationName(seconds: take.seconds), mime: "audio/wav", data: Bytes(data))
-            let went = try await QuickCenter.post(text: "", files: [audio], clientId: take.clientId, onKept: { [kept] in kept.drop(take.clientId) })
+            let went = try await post("", [audio], take.clientId, { [kept] in kept.drop(take.clientId) })
+            guard self.sheet == sheet else { return false }
             self.take = nil
             line = went ? "Sent to Autark as a task." : QuickCenter.keptNote
             return true
         } catch {
+            guard self.sheet == sheet else { return false }
             line = (error as? AutarkError)?.message ?? error.localizedDescription
             return false
         }
     }
 
-    /// The person throws the take away – the one that records now, else the one offered; the next unsent one is offered.
+    /// Only the explicit destructive button discards an unsent take.
     func discard() {
-        if recording { stop(); kept.drop(clientId) } else if let take = take { kept.drop(take.clientId) }
+        guard !recording, !busy, let take else { return }
+        kept.drop(take.clientId)
         offer()
     }
 }
@@ -166,6 +246,9 @@ struct DictationView: View {
                 Text(dictation.recording ? "\(dictation.seconds) s" : " ").font(.title3.monospacedDigit())
                 Text(dictation.line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if dictation.take != nil {
+                    if dictation.hasMore {
+                        Button("Next unsent recording", action: dictation.nextTake).disabled(dictation.busy)
+                    }
                     Button("Discard", role: .destructive, action: dictation.discard).disabled(dictation.busy)
                 }
                 Spacer()
@@ -174,21 +257,29 @@ struct DictationView: View {
             .navigationTitle("Diktat an Autark")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { // Cancel throws away what records now; Close keeps an unsent take
-                    Button(dictation.recording ? "Cancel" : "Close") {
-                        if dictation.recording { dictation.discard() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        dictation.disappear()
                         model.dictating = false
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Senden") {
-                        Task { if await dictation.send() { model.dictating = false } }
+                        guard let sheet = dictation.sheet else { return }
+                        Task { [dictation] in
+                            if await dictation.send(from: sheet), dictation.sheet == sheet { model.dictating = false }
+                        }
                     }
-                    .disabled(dictation.busy)
+                    .disabled(dictation.busy || (!dictation.recording && !dictation.ready))
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notice in
+                if notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
+                    dictation.interrupted()
                 }
             }
             .onDisappear { dictation.disappear() } // a sheet swiped away never keeps the microphone or the screen on
-            .task { dictation.appear() }
+            .onAppear { dictation.appear() }
         }
     }
 }
