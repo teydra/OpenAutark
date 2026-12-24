@@ -8,6 +8,7 @@ import { build, test } from '../../helpers/esbuild-gate.ts';
 const ui = path.resolve(import.meta.dirname, '../../../src/ui');
 const stubs: Record<string, string> = {
   'lib/rpc.ts': `export const desktopPort = globalThis.desktop ? {} : undefined, errorText = String;
+    export class RpcError extends Error {}
     export const rpc = { on: () => () => {}, onOpen: () => () => {}, call: globalThis.call };`,
   'lib/store.ts': 'export const isMobile = { value: false }, todoClock = { value: 0 };',
   'lib/header.tsx': 'export const Header = () => null;',
