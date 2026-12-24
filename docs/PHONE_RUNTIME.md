@@ -356,6 +356,17 @@ that process ends with it.
 
 Whether a file exists, its size and its times stay visible. The gate's own attacks run with `native/code/test.sh` on both processors.
 
+**From the PC to the phone.** It is one tool for what would else need a new one per idea: a fresh position, a sensor, Bluetooth, order in the
+photos. It works the same on a phone a PC reaches and on the phone an agent lives on.
+- **The way.** `runtime/phone/script-tool.ts` (the tool) → `script.ts` (limits, waiting time, the answer's text) → `phoneUse.request` with op
+  `code` and `{code, seconds}` (`shared/api/methods-phone.ts`) → the app. The PC waits the code's seconds and 80 more, because the person's
+  time at a permission question does not count. A stopped run sends `done` with its job, and that ends the code on the phone.
+- **Who allows it.** The app's own switch "Code from agents", off at first and for each company separately; an agent cannot turn it on.
+  Beyond that a call counts as using the phone and as running code: in Secure mode the person is asked for both, each time, with the
+  whole code to read, and a yes never holds for the next code.
+- **Where it does not run.** On an iPhone (the runtime sends nothing there: Apple's App Store rules), in the edition from Google Play, on a
+  32-bit Android and in an older app (the phone says so), and on a phone that only ADB reaches. It never falls back to a shell.
+
 ## What was measured
 
 Runs 50980135664, 50981129569 and 50983275168, 22 Dec 2026; a range is the lowest and highest of the three. The emulators have 4 processors and 6 GB of

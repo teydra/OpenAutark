@@ -9,6 +9,10 @@ export const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on thi
 /** The first version whose phone app and tools know the key show. */
 export const SHOW_SINCE = '0.3.76-beta.8';
 const NO_SHOW = 'The Autark app on this phone does not know show yet; it needs an app newer than 0.3.76-beta.7. So I press lock, then wakeup: the cover goes, and the person unlocks the phone themselves.';
+/** True for every phone that does not know the step: an older app from our site, and the Google Play edition, which never has it. */
+export const NEEDS_CODE_APP = 'The Autark app on this phone cannot run code: that needs the newest one from openautark.com on an Android phone (it updates itself; the edition from Google Play has no code field). Nothing ran.';
+/** The first version that has phone.script: an older PC that holds the phone gets no call. The one place that names it. */
+export const SCRIPT_SINCE = '0.3.76-beta.8';
 
 /** For a step's catch: an app that does not know `op` yet gives `message`; every other error stays as it is. */
 export const tooOldFor = (op: PhoneUseOp, message: string) => (error: unknown): never => {

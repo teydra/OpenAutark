@@ -308,6 +308,8 @@ export class AppPhones implements PhoneDriver {
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
     const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
   }
+  /** An agent's own code in the app (phone.script): script.ts decides where it goes, how long to wait and what the answer says. */
+  async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
 
   // ---------------------------------------------------------------- internals
 
