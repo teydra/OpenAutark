@@ -78,6 +78,8 @@ test('a second clock stands there only where it differs from the reader\'s', () 
   // every week at 16:00 UTC is 18:00 in summer and 17:00 in winter; where no clock changes, one is enough
   assert.match(vienna.when('20260401T160000Z', '', true), /6:00.PM · Europe\/Vienna\n.*4:00.PM · UTC$/);
   assert.match(dates('en-US', 'Asia/Tokyo').when('20260401T160000Z', '', true), /^[^\n]*1:00.AM$/);
+  // Lebanon and Egypt change to summer time weeks apart, and are together before and after
+  assert.match(dates('en-US', 'Asia/Beirut').when('20240105T100000', 'Africa/Cairo', true), /Beirut\n.*Cairo$/);
   // Morocco leaves its summer time for the weeks of Ramadan only
   assert.match(dates('en-US', 'Africa/Lagos').when('20260401T180000', 'Africa/Casablanca', true), /Lagos\n.*Casablanca$/);
 });

@@ -103,11 +103,11 @@ export function dates(language?: string, local = new Intl.DateTimeFormat().resol
     if ((utc || sameClock(source, ms)) && (!series || steady(source, ms))) return here;
     return here + ' · ' + local + '\n' + there;
   }
-  /** Whether the reader's clock keeps its distance for a year from then on. Summer time can last seven months and end within weeks, a change for Ramadan lasts one: so every four weeks are asked. */
+  /** Whether the reader's clock keeps its distance for a year from then on. Two countries may change theirs a week apart, so every week is asked. */
   function steady(source: Intl.DateTimeFormat, ms: number): boolean {
     const reader = clock(local);
     const apart = (at: number) => reader && wallTime(reader, at) - wallTime(source, at);
-    return Array.from({ length: 13 }, (_, i) => ms + (i + 1) * 28 * day).every((at) => apart(at) === apart(ms));
+    return Array.from({ length: 53 }, (_, i) => ms + (i + 1) * 7 * day).every((at) => apart(at) === apart(ms));
   }
   function sameClock(source: Intl.DateTimeFormat, ms: number): boolean {
     const reader = clock(local);
