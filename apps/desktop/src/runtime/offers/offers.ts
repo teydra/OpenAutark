@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { todos } from '../agents/chat-line.ts';
 import { messageIdFor } from '../chat/message-repo.ts';
+import { withoutOthers } from '../chat/own-pair.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { cardsText } from '../onboarding/brief.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
@@ -49,7 +50,7 @@ export function offerMoment(s: Services): boolean {
     if (!isNew(s, now) || !firstAnswered(s) || !s.settings.get().onboarding.completed) return false;
     if (s.dispatcher.activity().length || lineSince(s, now - QUIET_MS) || asked(s)) return false;
     const manager = managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
-    const chat = manager ? managerFirstChat(s.chats.list(), manager.id) : undefined;
+    const chat = manager ? managerFirstChat(withoutOthers(s, s.chats.list()), manager.id) : undefined;
     const body = /^```ui\n[\s\S]*?\n```$/m.exec(cardsText(s))?.[0];
     if (!manager || !chat || !body || homeElsewhere(s, manager.id)) return false;
     todos(s, s.chats.send({ conversationId: chat.id, body, authorId: manager.id, authorKind: 'agent', clientId: CARD_KEY }));

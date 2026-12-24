@@ -1,0 +1,100 @@
+// Two CEOs in one company: a row says `human` for whichever of them it means, so a chat of `human` and one agent does not
+// say whose it is. This names the CEO it belongs to: settings.ownOf, written when the chat is made (direct.ts, create.ts),
+// else what the chat's id shows – the device it was made on, and whose that device was then. What cannot be told stays
+// unknown, and an unknown chat is treated as before: every CEO has it. With one CEO nothing here changes anything.
+// Owns: whose own chat with one agent a chat is. Never: writes, guesses, or speaks about groups, people's chats, a voice room, a task's room.
+
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { Conversation, Member } from '../../shared/model/chat.ts';
+import { parseStamp } from '../../shared/stamp.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { deviceKey, giftOf, givenAt } from '../devices/sync/kinds/assigned.ts';
+import '../contracts/numbers.ts';
+
+export type OwnDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>;
+type Chat = Pick<Conversation, 'id' | 'createdBy' | 'createdAt' | 'settings'>;
+type InChat = Pick<Member, 'memberId' | 'kind'> & Partial<Pick<Member, 'leftAt'>>;
+
+export interface OwnChats {
+  /** The CEO of this PC, by their record: `human` is the first CEO, `per_…` a later one. */
+  me: string;
+  /** The company has, or had, another CEO. */
+  several: boolean;
+  /** Whose own chat with one agent this is, by their record; undefined: nobody's own, or not known. */
+  of(chat: Chat, members: readonly InChat[]): string | undefined;
+  /** It is known to be another CEO's own. */
+  others(chat: Chat, members: readonly InChat[]): boolean;
+  /** The same for the CEO `ref`, whose phone asks this PC (devices/sync/phone-chats.ts). */
+  hiddenFrom(ref: string, chat: Chat, members: readonly InChat[]): boolean;
+}
+
+/** Whose a device is. `given`: a CEO gave it to them – from `since` on (undefined: not known when); who had it before is not kept. */
+interface Maker { ref: string; ceo: boolean; given: boolean; since?: number }
+
+/** The rule for this PC's CEO; undefined on a member's PC and before the numbers are given – there nothing is told apart. */
+export function ownChats(s: OwnDeps): OwnChats | undefined {
+  const numbers = s.numbers;
+  const self = numbers?.self();
+  if (!numbers || !self) return undefined;
+  const people = numbers.users().filter((user) => user.kind === 'human');
+  const mine = people.find((user) => user.n === self.user);
+  if (mine?.role !== 'ceo' || mine.status !== 'active') return undefined;
+  const me = mine.ref;
+  const several = people.some((user) => user.role === 'ceo' && user.ref !== me);
+  const later = people.filter((user) => user.role === 'ceo' && user.ref !== HUMAN_ID).map((user) => user.addedAt ?? 0);
+  /** From here on "the CEO" an agent wrote to could be a later one. */
+  const second = later.length ? Math.min(...later) : Infinity;
+
+  const makers = new Map<number, Maker | undefined>();
+  const makerOf = (n: number): Maker | undefined => {
+    if (makers.has(n)) return makers.get(n);
+    const device = numbers.device(n);
+    const user = device && people.find((entry) => entry.n === device.user);
+    const given = device !== undefined && giftOf(s.db, deviceKey(device)).from !== undefined;
+    const since = given ? givenAt(s.db, deviceKey(device)) : undefined;
+    const maker = user && { ref: user.ref, ceo: user.role === 'ceo', given, ...(since === undefined ? {} : { since }) };
+    makers.set(n, maker);
+    return maker;
+  };
+  let moved: boolean | undefined;
+  /** Whether any device of the company ever went to another person: then an id without a device says nothing. */
+  const anyMoved = (): boolean =>
+    (moved ??= numbers.devices({ withRemoved: true }).some((device) => giftOf(s.db, deviceKey(device)).from !== undefined));
+
+  const byId = (chat: Chat): string | undefined => {
+    const stamp = parseStamp(chat.id);
+    if (!stamp?.device) return anyMoved() ? undefined : HUMAN_ID; // older than the numbers: then only the first CEO had a PC here
+    const maker = makerOf(stamp.device);
+    if (!maker || (maker.given && (maker.since === undefined || chat.createdAt < maker.since))) return undefined;
+    if (maker.ref !== HUMAN_ID) return maker.ceo && chat.createdBy === HUMAN_ID ? maker.ref : undefined;
+    // An agent on the first CEO's PC may have opened it to report to the other one.
+    return chat.createdBy === HUMAN_ID || chat.settings.direct || chat.createdAt < second ? HUMAN_ID : undefined;
+  };
+
+  const isTaskRoom = (id: string): boolean => s.db.get('SELECT 1 AS found FROM tasks WHERE id = ?', [id]) !== undefined;
+
+  const whose: OwnChats['of'] = (chat, members) => {
+    if (chat.settings.system || chat.settings.room) return undefined; // a voice room is open to the whole company
+    const active = members.filter((member) => member.leftAt === undefined && member.kind !== 'external');
+    const person = active.find((member) => member.kind === 'human');
+    if (!person || active.length > 2 || active.some((member) => member !== person && member.kind === 'human')) return undefined;
+    if (person.memberId !== HUMAN_ID) return people.find((user) => user.ref === person.memberId)?.role === 'ceo' ? person.memberId : undefined;
+    return chat.settings.ownOf ?? (several ? byId(chat) : undefined);
+  };
+  const hiddenFrom: OwnChats['hiddenFrom'] = (ref, chat, members) => {
+    const owner = whose(chat, members);
+    return owner !== undefined && owner !== ref && !isTaskRoom(chat.id); // a task's room is the company's
+  };
+  const others: OwnChats['others'] = (chat, members) => hiddenFrom(me, chat, members);
+  const of: OwnChats['of'] = (chat, members) => {
+    const owner = whose(chat, members);
+    return owner === me || others(chat, members) ? owner : undefined;
+  };
+  return { me, several, of, others, hiddenFrom };
+}
+
+/** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */
+export function withoutOthers<T extends Chat & { members: readonly InChat[] }>(s: OwnDeps, chats: T[]): T[] {
+  const own = chats.length ? ownChats(s) : undefined;
+  return own ? chats.filter((chat) => !own.others(chat, chat.members)) : chats;
+}

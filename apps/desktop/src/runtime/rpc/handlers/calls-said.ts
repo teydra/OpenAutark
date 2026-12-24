@@ -10,7 +10,7 @@ import { afterModel, nameModel, spokenModel, type ReadSpoken } from '../../calls
 import { isNamed } from '../../calls/spoken-name.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { whileHere } from '../../devices/removed-here.ts';
-import { readerDevice } from '../actor.ts';
+import { actorOf, readerDevice } from '../actor.ts';
 import { bad, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
@@ -26,7 +26,7 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
     if (!words) bad('words', 'the spoken words');
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx), whileHere(ctx.services.db))) ?? null;
+    return (await autoCall(ctx.services, words, actorOf(ctx).listed(ctx.services.chats.list()), running, readerDevice(ctx), whileHere(ctx.services.db))) ?? null;
   });
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
@@ -55,7 +55,7 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
     const after = optText(o, 'after', { max: 200 });
-    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, model);
+    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, actorOf(ctx).listed(ctx.services.chats.list()), running, model);
     const model = spokenModel(ctx.services);
     return after ? saidAfter(after, words, afterModel(ctx.services), model, read) : read(model);
   });

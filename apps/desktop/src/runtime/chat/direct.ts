@@ -6,19 +6,24 @@
 // a task lives in its own room (tasks/thread.ts).
 // A 1:1 comes into being on first open (rpc chats.direct) or first line – never at a hire or a start. An archived agent
 // takes its 1:1 with the owner out of the list (keepArchivedDirects); restored, the same chat comes back.
+// Two CEOs (own-pair.ts): each has their own default 1:1 with an agent, though both rows say `human`. A new one names its CEO
+// (settings.ownOf); another CEO's is never found or adopted here, and one nobody can be named for stays the first CEO's.
 // Owns: finding, adopting and creating the default 1:1 on demand, and keeping it hidden while its agent is archived.
 // Never: makes one at a hire or a start, adds a third member, renames a chat, adopts a chat named after a topic.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import type { ConversationSettings } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { onlyNames } from '../../shared/text/chat-names.ts';
 import type { Logger, OrgService, RuntimeServices } from '../contracts.ts';
 import { activePerson } from '../people/repo.ts';
+import { ownChats, type OwnChats, type OwnDeps } from './own-pair.ts';
+import { json } from '../db/database.ts';
 import { memberName } from './titles.ts';
 import '../contracts/people.ts';
 
-type DirectDeps = Pick<RuntimeServices, 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people' | 'clock' | 'settings'>> & { org?: Pick<OrgService, 'get'> };
+type DirectDeps = Pick<RuntimeServices, 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people' | 'clock' | 'settings' | 'numbers'>> & { org?: Pick<OrgService, 'get'> };
 /** What the archive follow needs: the org's agents, the bus that announces an archive or a restore, a log for a failure. */
 type FollowDeps = DirectDeps & Pick<RuntimeServices, 'bus'> & { org: Pick<OrgService, 'get' | 'list'>; log?: Pick<Logger, 'warn'> };
 
@@ -37,27 +42,54 @@ export function pairOf(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
+interface OwnRow { id: string; created_by: string; created_at: number; settings: string }
+const OWN_ROW = 'c.id, c.created_by, c.created_at, c.settings';
+
+/** The rule that tells the CEOs' 1:1s apart, for the pair of a CEO and an agent; undefined for every other pair. */
+function ownersOf(s: OwnDeps, a: string, b: string): OwnChats | undefined {
+  const other = a === HUMAN_ID ? b : b === HUMAN_ID ? a : undefined;
+  return other === undefined || isPersonId(other) ? undefined : ownChats(s);
+}
+
+/** Whose 1:1 this row is. The pair alone counts: an older mark may hold a further member. */
+function ownerOf(own: OwnChats, row: OwnRow, agentId: string): string | undefined {
+  return own.of({ id: row.id, createdBy: row.created_by, createdAt: row.created_at, settings: json<ConversationSettings>(row.settings, {}) },
+    [{ memberId: HUMAN_ID, kind: 'human' }, { memberId: agentId, kind: 'agent' }]);
+}
+
 /** The default 1:1 of `a` and `b` (archived too; a visible one first, should there be more); undefined when none. */
-export function findDirect(s: Pick<RuntimeServices, 'db'>, a: string, b: string, pairOnly = false): string | undefined {
+export function findDirect(s: OwnDeps, a: string, b: string, pairOnly = false): string | undefined {
   const [low, high] = pairOf(a, b);
-  return s.db.get<{ id: string }>(
-    `SELECT c.id FROM conversations c WHERE json_extract(c.settings, '$.direct') = 1 AND ${BOTH}${pairOnly ? ` AND ${COUNT} = 2` : ''}
+  const rows = s.db.all<OwnRow>(
+    `SELECT ${OWN_ROW} FROM conversations c WHERE json_extract(c.settings, '$.direct') = 1 AND ${BOTH}${pairOnly ? ` AND ${COUNT} = 2` : ''}
        AND ((json_extract(c.settings, '$.directPair[0]') = ? AND json_extract(c.settings, '$.directPair[1]') = ?)
          OR (json_extract(c.settings, '$.directPair') IS NULL AND ${COUNT} = 2))
-     ORDER BY c.archived_at IS NOT NULL, ${NEWEST} LIMIT 1`,
+     ORDER BY c.archived_at IS NOT NULL, ${NEWEST}`,
     [a, b, low, high],
-  )?.id;
+  );
+  const own = rows.length ? ownersOf(s, a, b) : undefined;
+  if (!own) return rows[0]?.id;
+  const agentId = a === HUMAN_ID ? b : a;
+  const mine = rows.find((row) => ownerOf(own, row, agentId) === own.me);
+  if (mine || own.me !== HUMAN_ID) return mine?.id;
+  return rows.find((row) => ownerOf(own, row, agentId) === undefined)?.id; // nobody else's for certain: it was the first CEO's before
 }
 
 /** The newest chat of exactly `a` and `b` that may become their default 1:1 (see the header). */
 function findAdoptable(s: DirectDeps, a: string, b: string): string | undefined {
-  const rows = s.db.all<{ id: string; title: string; title_named: number }>(
-    `SELECT c.id, c.title, c.title_named FROM conversations c WHERE c.archived_at IS NULL AND ${BOTH} AND ${COUNT} = 2
+  const rows = s.db.all<OwnRow & { title: string; title_named: number }>(
+    `SELECT ${OWN_ROW}, c.title, c.title_named FROM conversations c WHERE c.archived_at IS NULL AND ${BOTH} AND ${COUNT} = 2
        AND COALESCE(json_extract(c.settings, '$.hiddenFromList'), 0) = 0 AND json_extract(c.settings, '$.room') IS NULL ORDER BY ${NEWEST}`,
     [a, b],
   );
   const names = [a, b].map((id) => memberName(s, id)).filter((name): name is string => Boolean(name));
-  return rows.find((row) => !row.title_named || onlyNames(row.title, names))?.id;
+  const own = rows.length ? ownersOf(s, a, b) : undefined;
+  // Adopting names the CEO for good, so with two of them only a chat that is certainly this one's.
+  const mine = (row: OwnRow): boolean => {
+    const owner = own && ownerOf(own, row, a === HUMAN_ID ? b : a);
+    return !own || owner === own.me || (!own.several && owner === undefined);
+  };
+  return rows.find((row) => (!row.title_named || onlyNames(row.title, names)) && mine(row))?.id;
 }
 
 /** `id` may have a default 1:1: the owner, an active person, or an agent the org knows. */
@@ -80,7 +112,8 @@ export function findOrCreateDirect(s: DirectDeps, a: string, b: string, opts: { 
   checkMember(s, a);
   checkMember(s, b);
   const by = opts.createdBy ?? a;
-  const mark = { direct: true, directPair: pairOf(a, b) };
+  const own = ownersOf(s, a, b);
+  const mark = { direct: true, directPair: pairOf(a, b), ...(own?.several ? { ownOf: own.me } : {}) };
   return s.db.tx(() => {
     const found = findDirect(s, a, b, opts.pairOnly);
     if (found) return found;
@@ -123,7 +156,7 @@ function ownerPartners(s: Pick<RuntimeServices, 'db'>): Map<string, boolean> {
  * The first run's chat (main.ts, right after the seed makes the Manager): the person's 1:1 with the Manager, so the list is
  * not empty and onboarding.start finds it. The one 1:1 that is made without a first open or line. Never throws.
  */
-export function firstDirect(s: Pick<FollowDeps, 'db' | 'chats' | 'org' | 'log'>, agentId: string): string | undefined {
+export function firstDirect(s: Pick<FollowDeps, 'db' | 'chats' | 'org' | 'log' | 'numbers'>, agentId: string): string | undefined {
   try {
     return findOrCreateDirect(s, HUMAN_ID, agentId, { createdBy: HUMAN_ID });
   } catch (error) {
@@ -133,7 +166,7 @@ export function firstDirect(s: Pick<FollowDeps, 'db' | 'chats' | 'org' | 'log'>,
 }
 
 /** The owner's default 1:1 with an archived agent leaves the list (archive: history kept; events as the person's own archive); returns whether it did. */
-function hideDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): boolean {
+function hideDirect(s: Pick<DirectDeps, 'db' | 'chats' | 'numbers'>, agentId: string): boolean {
   const id = findDirect(s, HUMAN_ID, agentId);
   if (!id || s.chats.get(id)?.archivedAt !== undefined) return false;
   s.chats.archive(id);
@@ -141,7 +174,7 @@ function hideDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): boole
 }
 
 /** A restored agent's default 1:1 is back in the list – the same chat (findDirect), never a new one. */
-function showDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): void {
+function showDirect(s: Pick<DirectDeps, 'db' | 'chats' | 'numbers'>, agentId: string): void {
   const id = findDirect(s, HUMAN_ID, agentId);
   if (id && s.chats.get(id)?.archivedAt !== undefined) s.chats.unarchive(id);
 }

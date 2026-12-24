@@ -15,6 +15,7 @@ import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
+import { phoneChats } from './phone-chats.ts';
 import { pruneSometimes } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
@@ -48,7 +49,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
-  const epoch = epochFor(sync, self, peer);
+  const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
+  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '');
   /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
   const differs = (): Page | undefined => {
     if (peer.device.kind !== 'pc') return undefined;
@@ -83,8 +85,9 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
-    for (const one of outgoing(sync.s, wire, self, peer)) {
-      if (!mayHave(sync.s, one, self, peer)) continue;
+    for (const due of outgoing(sync.s, wire, self, peer)) {
+      const one = phone ? phone.give(due) : due;
+      if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
       if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
       for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
@@ -118,7 +121,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
  * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
  * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
  * A company's PC asks a member's from the start once more with the app that lets them take a to-do back ('.back'; '.areas'
- * before it): what they deleted or made private until then goes from there too.
+ * before it): what they deleted or made private until then goes from there too. A CEO's phone starts over when the other
+ * CEO's own chats, which it does not get, become others: servePage puts their mark (phone-chats.ts) behind this id.
  */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
   if (peer.user.n === self.user.n) return sync.feed.epoch();

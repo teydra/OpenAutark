@@ -36,6 +36,7 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
+import { OwnEvents } from './own-events.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { joinEventFor } from './join-codes.ts';
@@ -96,6 +97,7 @@ export class RpcServer {
   private readonly offKept: Array<() => void> = [];
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services());
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,
@@ -273,9 +275,11 @@ export class RpcServer {
   private releaseBus(): void {
     this.offBus?.();
     this.offBus = undefined;
+    this.ownEvents.forget();
   }
 
   private forward(event: EventName, data: unknown): void {
+    this.ownEvents.heard(event, data);
     if (event === 'run.upserted') this.rememberRun(data as Run);
     if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
@@ -305,6 +309,7 @@ export class RpcServer {
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
+    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
     if (event === 'calls.signal') {
       const visible = callSignalFor(this.deps.services(), client.scope, data);
       if (visible) this.send(client, { event, data: visible });
