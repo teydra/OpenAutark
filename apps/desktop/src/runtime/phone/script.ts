@@ -5,11 +5,12 @@
 // of the code's own time, so this PC waits SCRIPT_GRACE_S longer than the code may run.
 // Which phones have it: Android with the app from openautark.com. An iPhone never gets a request (its attach names the
 // hardware, "iPhone17,1"); the Google Play edition says so itself, because nothing in the attach names an edition.
-// Owns: the limits, the answer's shape check and its text, the refusals. Never: sends anything itself, falls back to ADB, or
+// Owns: the limits, how long this PC waits, the answer's shape check and its text, the refusals. Never: falls back to ADB, or
 // reads the code.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { PhoneStepOptions } from './driver.ts';
+import { NEEDS_CODE_APP, tooOldFor } from './old-app.ts';
 
 /** The longest code, in bytes as it travels. */
 export const SCRIPT_MAX_BYTES = 64 * 1024;
@@ -43,9 +44,11 @@ export interface ScriptPhone {
   noScript?(serial: string | undefined): string | undefined;
 }
 
-/** What the link route needs of AppPhones (app-driver.ts codeStep). */
+/** What the app's link gives (AppPhones, app-driver.ts); without `codeStep` it cannot carry code. */
 export interface ScriptLink {
-  codeStep(serial: string | undefined, args: ScriptArgs, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }>;
+  serials(): string[];
+  hardwareModel?(serial: string): string | undefined;
+  codeStep?(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }>;
 }
 
 export const NO_IPHONE = 'This is an iPhone: code cannot run inside the Autark app there, because Apple\'s App Store rules restrict that. Nothing was sent.';
@@ -58,6 +61,20 @@ const UNREADABLE = 'The phone answered this code with something I cannot read. T
 export const isApple = (model: string | undefined): boolean => /^(?:iPhone|iPad|iPod)/i.test(model ?? '');
 
 const whole = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined);
+
+/** Why the phone a step would take can never run an agent's code: an iPhone. */
+export function neverRuns(app: ScriptLink, serial: string | undefined): string | undefined {
+  const all = app.serials();
+  return isApple(app.hardwareModel?.(serial ?? (all.length === 1 ? all[0]! : ''))) ? NO_IPHONE : undefined;
+}
+
+/** Sends the code to the app. This PC waits longer than the code may run, for the person at a permission. */
+export async function runOnApp(app: ScriptLink, serial: string | undefined, args: ScriptArgs, step?: PhoneStepOptions): Promise<ScriptAnswer> {
+  const never = neverRuns(app, serial) ?? (app.codeStep ? undefined : ADB_ONLY);
+  if (never) throw new WorkforceError('unavailable', never);
+  const { serial: on, answer } = await app.codeStep!(serial, { code: args.code, seconds: args.seconds }, (args.seconds + SCRIPT_GRACE_S) * 1000, step).catch(tooOldFor('code', NEEDS_CODE_APP));
+  return scriptAnswerOf(on, answer);
+}
 
 /** The phone's answer, shape-checked and bounded: one without a plain `ok` is refused, never repaired. */
 export function scriptAnswerOf(serial: string, raw: unknown): ScriptAnswer {

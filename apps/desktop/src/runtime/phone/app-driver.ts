@@ -30,7 +30,7 @@ import { realTimers } from '../flow/timers.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
-import { NEEDS_BUBBLE_APP, NEEDS_CODE_APP, NEEDS_RECORD_APP, tooOldFor, tooOldForShow } from './old-app.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
 import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
@@ -40,7 +40,6 @@ import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiauto
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneAway, phoneGone, phoneLate } from './late.ts';
-import { isApple, NO_IPHONE, SCRIPT_GRACE_S, type ScriptArgs } from './script.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -309,20 +308,8 @@ export class AppPhones implements PhoneDriver {
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
     const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
   }
-
-  /** Why the phone a step would take can never run an agent's code: an iPhone (script.ts). */
-  noCode(serial: string | undefined): string | undefined {
-    const all = this.serials();
-    return isApple(this.hardwareModel(serial ?? (all.length === 1 ? all[0] : ''))) ? NO_IPHONE : undefined;
-  }
-
-  /** An agent's own code in the app (phone.script, script.ts): it waits longer than the code may run, for the person at a permission. */
-  async codeStep(serial: string | undefined, args: ScriptArgs, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
-    const device = this.pick(serial);
-    const never = this.noCode(device);
-    if (never) throw new WorkforceError('unavailable', never);
-    return { serial: device, answer: await this.ask(device, 'code', { code: args.code, seconds: args.seconds }, step, (args.seconds + SCRIPT_GRACE_S) * 1000).catch(tooOldFor('code', NEEDS_CODE_APP)) };
-  }
+  /** An agent's own code in the app (phone.script): script.ts decides where it goes, how long to wait and what the answer says. */
+  async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
 
   // ---------------------------------------------------------------- internals
 

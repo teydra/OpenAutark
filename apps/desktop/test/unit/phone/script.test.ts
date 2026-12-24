@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { NEEDS_CODE_APP } from '../../../src/runtime/phone/old-app.ts';
@@ -190,4 +191,20 @@ test('a PC named as the phone: its terminal; the Linux PC inside a phone: that p
 test('the description names the phone\'s switch, what iPhones and the Play edition lack, and where copies and PCs go', () => {
   const { description } = scriptTool({} as ScriptPhone);
   for (const part of [/phone\.files and phone\.push_media/, /shell\.exec/, /switches this on in the Autark app/, /iPhone/, /Google Play/, /ask the person for a permission/, /devices\/phone-script/]) assert.match(description, part);
+});
+
+test('the agents\' page: every example is a function body the phone\'s language can read, and it names all helpers', () => {
+  const page = readFileSync(new URL('../../../resources/skills/devices/phone-script.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const examples = [...page.matchAll(/```js\n([\s\S]*?)```/g)].map((found) => found[1]!);
+  assert.equal(examples.length, 4);
+  for (const code of examples) {
+    assert.doesNotThrow(() => new Function('context', 'autark', 'android', 'java', 'Packages', code), code);
+    assert.doesNotMatch(code, /\b(async|await)\b/);
+    assert.ok(Buffer.byteLength(code) < SCRIPT_MAX_BYTES);
+  }
+  const { description } = scriptTool({} as ScriptPhone);
+  for (const helper of ['log', 'ask', 'until', 'sleep', 'location', 'trash', 'restore']) {
+    assert.match(page, new RegExp(`autark\\.${helper}\\(`), helper);
+    assert.match(description, new RegExp(`autark\\.${helper}\\b`), helper);
+  }
 });
