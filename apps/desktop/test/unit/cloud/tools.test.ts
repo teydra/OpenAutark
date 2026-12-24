@@ -32,11 +32,11 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const paths = { data: dir('data'), workspace: dir('data/workspace'), temp: dir('data/tmp'), accounts: dir('logins'), resources: dir('res') };
   const kv = new KvRepo(memoryDb()); const clock = new FakeClock(); const cloud = new FakeMachine(clock);
   if (machine) kv.set('cloud.machines', 'cm_one', machineRow(machine), T0);
-  const wakes: CloudJob[] = [];
+  const wakes: CloudJob[] = []; const off = { now: false };
   const files = new CloudFiles({ data: path.join(paths.data, 'cloud'), workspace: paths.workspace });
-  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', changed: () => {}, clock, log: quiet });
+  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', off: () => off.now, changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
-  const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
+  const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), whole: (act) => { act(); }, clock, log: quiet });
   const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => planRow(), stopSignal: () => undefined, log: { info: () => {} } });
   const ctx = {
     agent: { id: 'ag_one', name: 'Mira' }, taskId: 'task_one', signal: new AbortController().signal,
@@ -52,7 +52,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
     const copies = path.join(paths.data, 'cloud', 'jobs');
     assert.deepEqual(existsSync(copies) ? readdirSync(copies) : [], []);
   };
-  return { root, paths, kv, clock, cloud, machines, jobs, wakes, call, put, nothingLeft };
+  return { root, paths, kv, clock, cloud, machines, jobs, wakes, off, call, put, nothingLeft };
 }
 
 test('no secret goes along: a handle, a stored value and a key by its shape are refused, in the script and in a file', async (t) => {
@@ -163,7 +163,9 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.match((await limit.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – goes on at .*\. Nothing was sent/);
   const unnamed = world(t, { state: 'limit', since: T0 });
   assert.match((await unnamed.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – next try at .*\. Nothing was sent/);
-  for (const w of [none, out, limit, unnamed]) w.nothingLeft();
+  const off = world(t); off.off.now = true; off.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  assert.match((await off.call('cloud.run', { script: 'true' })).said, /^This Claude plan is switched off in Settings › Models\. Nothing was sent/);
+  for (const w of [none, out, limit, unnamed, off]) w.nothingLeft();
   // once that time is over the next job tries, without a click of the person
   for (const over of [{ freeAt: T0 - 1 }, { since: T0 - 31 * 60_000 }]) {
     const free = world(t, { state: 'limit', ...over });
@@ -231,7 +233,7 @@ test('a start Claude refuses is said in the answer with its reason and time, and
   assert.match(out.said, /Cloud machine 2 did not start: Plan limit reached – goes on at .*\. The job stays in the line\. Cloud machines now: 0 free, 1 busy, 0 starting\. I am woken/, 'and no price of one it cannot have');
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'queued');
   assert.equal(w.jobs.get(w.id('Next'))!.further, undefined, 'said once');
-  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; that holds for all cloud machines\. Job /);
+  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; further cloud machines start only on the plan of Cloud machine\. Job /);
   await w.jobs.idle();
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'done');
 });
@@ -244,6 +246,18 @@ test('cloud.job machine: "new" starts one for a job that waits already, and for 
   assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^Cloud machine 2 is starting; if no job waits when its turn comes, its start is called off\. Job cj_\w+ "Next" waits for the first free cloud machine\./);
   assert.equal(w.machines.list().length, 2);
   w.jobs.close(); w.machines.close();
+});
+
+test('cloud.job by id says that the plan is switched off for a job that waits for it, not for the one that runs', async (t) => {
+  const w = world(t);
+  w.off.now = true; w.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  w.kv.set('cloud.jobs', 'cj_a', jobRow('cj_a', { state: 'running', sentAt: T0 }), T0);
+  w.kv.set('cloud.jobs', 'cj_b', jobRow('cj_b'), T0);
+  assert.match((await w.call('cloud.job', { id: 'cj_b' })).said, /^cj_b "cj_b" waits here for a free machine\. This Claude plan is switched off in Settings › Models\./);
+  assert.match((await w.call('cloud.job', { id: 'cj_a' })).said, /^cj_a "cj_a" is running\./);
+  assert.doesNotMatch((await w.call('cloud.job', { id: 'cj_a' })).said, /switched off/);
+  w.off.now = false; w.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  assert.doesNotMatch((await w.call('cloud.job', { id: 'cj_b' })).said, /switched off/);
 });
 
 test('cloud.job without id shows every machine by its name, how many jobs wait for a free one, and the same facts', async (t) => {

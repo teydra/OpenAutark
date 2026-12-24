@@ -23,7 +23,7 @@ import { input as paramsOf, onlyKeys, type Obj } from '../rpc/params.ts';
 import { openInPane, openUrlOf } from '../rpc/handlers/side-view.ts';
 import { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
 import type { PeerHandler } from './rpc-peer.ts';
-import { isCeoPc } from './sync/home.ts';
+import { isOwnPc } from './sync/home.ts';
 
 const VIA = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
@@ -31,8 +31,8 @@ const VIA = /^[A-Za-z0-9_.:@-]{1,128}$/;
 export type PaneMesh = { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void };
 
 /** Throws unless `from` is one of the CEO's own PCs linked here. */
-function ceoOnly(services: Pick<RuntimeServices, 'db'>, from: string): void {
-  if (!isCeoPc(services.db, from)) throw new WorkforceError('forbidden', 'Only the owner\'s own PCs see the browser of this PC.');
+function ownerOnly(services: Pick<RuntimeServices, 'db'>, from: string): void {
+  if (!isOwnPc(services.db, from)) throw new WorkforceError('forbidden', 'Only the owner\'s own PCs see the browser of this PC.');
 }
 
 /** The linked PC as a pull slot here: the PC alone for this PC's own person, else the PC and the person it calls for. */
@@ -82,7 +82,7 @@ export function registerSideView(mesh: PaneMesh, services: () => RuntimeServices
   }, EVERY_LINK);
   mesh.register('side.open', async (params, from) => {
     const s = services();
-    ceoOnly(s, from);
+    ownerOnly(s, from);
     const o = paramsOf(params);
     onlyKeys(o, ['url']);
     const tab = await openInPane(s, openUrlOf(o));

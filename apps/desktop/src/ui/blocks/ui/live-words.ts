@@ -20,6 +20,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { pcmLevel } from '../../../shared/voice/stamps.ts';
 import type { Piece } from '../../lib/take-pieces.ts';
 import { wordsPerMinute } from './prompter.ts';
+import { hearTake } from './take-microphone.ts';
 
 /** A piece is at least this long before a pause ends it. */
 const LIVE_MIN_MS = 1_500;
@@ -114,7 +115,7 @@ export interface LiveWords {
 export function liveDeps(stream: MediaStream): DictationDeps {
   return {
     problem: recordingProblem,
-    openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, stream }),
+    openMicrophone: async (onSamples) => hearTake(stream, onSamples) ?? openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, stream }),
     upload: (blob, name) => uploadRef(blob, name),
     transcribe: (params) => rpc.call('voice.transcribe', { ...params, live: true }),
     now: () => Date.now(),

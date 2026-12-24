@@ -18,6 +18,7 @@ import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
+import { ownRow } from '../../devices/sync/home.ts';
 import { bad, input, num, obj, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -47,12 +48,13 @@ function appOf(ctx: HandlerContext, others: boolean): DeviceRecord & { publicKey
 
 /**
  * This PC and my other PCs (no employer's, employee's or other CEO's PC) with the key the phone pins and – F29 – their peer
- * addresses. The phone that asks is this PC's user's (devices/phones/whose.ts); a PC the lists name no user of stays in.
+ * addresses. The phone that asks is this PC's user's (devices/phones/whose.ts); a PC the lists name no user of stays in,
+ * unless the company has several CEOs (devices/sync/home.ts ownRow).
  */
 export function myPcs(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>): PhonePc[] {
   const me = s.numbers?.self()?.user;
   const another = (record: DeviceRecord) => { const user = s.numbers?.deviceByRef(record.id)?.user; return me !== undefined && user !== undefined && user !== me; };
-  const own = (record: DeviceRecord) => !another(record) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
+  const own = (record: DeviceRecord) => !another(record) && ownRow(s.db, record.id) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
   return new DevicesRepo(s.db).list({ kinds: ['pc'] }).filter(own)
     .sort((a, b) => Number(b.self) - Number(a.self))
     .slice(0, 16)

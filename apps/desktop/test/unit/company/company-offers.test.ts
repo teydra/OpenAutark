@@ -23,6 +23,7 @@ import { settle, type Dev } from './rig.ts';
 const pub = (seed: number) => b64url(Buffer.alloc(32, seed));
 const newPc = (seed: number) => ({ id: `dev_pcnew00000${seed}`, pub: pub(seed), kind: 'pc' as const, addresses: [], name: 'Notebook' });
 const refused = /cannot take/;
+const OTHER_CEO = /belongs to another CEO/;
 const NOT_NOW = /could not be added now/;
 const here = (pc: Pc, dir: string): Here => { const dev = pc.devs.get(dir)!; return { app: pc.app(dir), db: dev.db, numbers: dev.numbers }; };
 /** The id of the folder here that holds the company `key`. */
@@ -211,8 +212,8 @@ test('whose a PC is, the list says at every question, whatever its link still co
   a1.numbers.put({ list: 'devices', entry: { ...a1.numbers.deviceByKey(a2.company.selfKey)!, user: 77 } });
   assert.equal(a1.numbers.deviceByKey(a2.company.selfKey)?.user, 77);
   assert.equal(linkKindOf(a1.db, a2.company.selfKey), 'ceo', 'the link still counts as his own');
-  assert.deepEqual(await ask('account.offers'), { offers: [] });
-  await assert.rejects(ask('account.grant', { company: b, device: { ...newPc(4), name: 'Laptop' } }), refused);
+  await assert.rejects(ask('account.offers'), OTHER_CEO);
+  await assert.rejects(ask('account.grant', { company: b, device: { ...newPc(4), name: 'Laptop' } }), OTHER_CEO);
   assert.ok('error' in await phone.tap(two, a2Dir, b), 'nor does a phone that asks through it');
   assert.deepEqual(await one.offers(a1Dir).forThisPc(), [], 'and it is not asked for its companies');
   assert.deepEqual([listed(b1, 'pc'), listed(b1, 'phone')], [['Desk'], []]);

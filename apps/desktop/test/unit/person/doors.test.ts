@@ -94,6 +94,7 @@ test('an agent\'s command line, which calls as the owner and names the agent', (
 test('a guest\'s window', (t) => shut(t, { kind: 'owner', desktop: true, person: true, guest: 'guest_1' } as unknown as ClientScope, refused));
 test('a paired phone on its own tunnel', (t) => shut(t, { kind: 'device', deviceId: 'dev_phone1', secure: true }, refused));
 test('a paired browser in the same network', (t) => shut(t, { kind: 'device', deviceId: 'dev_browser1', secure: false }, refused));
+test('a phone whose app shows on another display', (t) => shut(t, { kind: 'device', deviceId: 'dev_phone1', secure: true, aside: true }, refused));
 test('a person of the company, a CEO too', async (t) => {
   await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true } as ClientScope, refused);
   await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true, role: 'ceo' } as ClientScope, refused);
