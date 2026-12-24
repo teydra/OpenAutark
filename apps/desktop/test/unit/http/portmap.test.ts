@@ -338,6 +338,38 @@ test('a renewal asks for the outside port it already has first; once taken back,
   assert.deepEqual(ports(), ['removed 47832', '47812 > 47812']);
 });
 
+test('a router that does not answer in time is not asked for a spare port: it may have opened the first one all the same', async () => {
+  const calls: string[] = [];
+  const router = upnpRouter([], calls);
+  let late = true;
+  const fetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
+    const answer = await router.fetch(url, init as RequestInit);
+    if (late && init?.headers?.SOAPAction.includes('AddPortMapping')) throw new DOMException('too late', 'TimeoutError');
+    return answer;
+  }) as unknown as typeof globalThis.fetch;
+  const map = peerPortMap({ ...router, fetch });
+  assert.equal(await map.map(47812), undefined);
+  late = false;
+  assert.equal((await map.map(47812))?.url, 'http://198.51.100.7:47812');
+  assert.deepEqual(calls.map((call) => call.split(' ')[2]), ['47812', '47812'], 'no second opening that nobody would close');
+});
+
+test('a PC that gets another outside port takes back the one before too when it stops', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const calls: string[] = [];
+  const taken: number[] = [];
+  const keeper = new PortKeeper(peerPortMap(upnpRouter(taken, calls)), () => undefined);
+  await keeper.start(47812);
+  assert.equal(keeper.url(), 'http://198.51.100.7:47812');
+  taken.push(47812); // the PC has another home address now: the router keeps this port for the old one
+  t.mock.timers.tick(1_800_000);
+  for (let i = 0; i < 50 && keeper.url() !== 'http://198.51.100.7:47832'; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(keeper.url(), 'http://198.51.100.7:47832');
+  calls.length = 0;
+  await keeper.stop();
+  assert.deepEqual(calls.map((call) => call.split(' ').slice(0, 3).join(' ')).sort(), ['DeletePortMapping TCP 47812', 'DeletePortMapping TCP 47832']);
+});
+
 test('what the router still holds is removed although its last renewal got no answer: at a stop and at another port, not once its lease has ended', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
