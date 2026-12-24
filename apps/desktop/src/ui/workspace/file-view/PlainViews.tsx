@@ -3,7 +3,8 @@
 // long text shows its first part, so a phone never lays out 50 MB of log.
 // Owns: those five and TEXT_SHOWN. Never: runs a page's scripts.
 
-import { useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useMemo, useState } from 'preact/hooks';
 import { Markdown } from '../../blocks/markdown.tsx';
 import { fileSize } from '../../lib/format.ts';
 import { HtmlPage } from '../HtmlPage.tsx';
@@ -14,14 +15,25 @@ import { CannotShow, textOf, type ViewFile, type ViewProps } from './view-file.t
 /** How much of a long text is drawn at first, and by each tap on "Show more". */
 export const TEXT_SHOWN = 200_000;
 
-/** A file's words, at most TEXT_VIEW_MAX of its bytes. */
-async function words(file: ViewFile): Promise<{ text: string; cut: boolean }> {
+/** Slice before Parsed reads the bytes, not after reading the whole file into memory. */
+function Written({ file, children }: { file: ViewFile; children(text: string, cut: boolean): ComponentChildren }) {
   const cut = file.blob.size > TEXT_VIEW_MAX;
-  const text = textOf(new Uint8Array(await file.blob.slice(0, TEXT_VIEW_MAX).arrayBuffer()), cut);
-  if (text === null) throw new CannotShow('');
-  return { text, cut };
+  const part = useMemo(() => cut ? { ...file, blob: file.blob.slice(0, TEXT_VIEW_MAX) } : file, [file]);
+  const parse = (bytes: Uint8Array) => {
+    const text = textOf(bytes, cut);
+    if (text === null) throw new CannotShow('');
+    return text;
+  };
+  return (
+    <Parsed file={part} parse={parse}>
+      {(text) => text.trim() || cut ? children(text, cut) : <p class="workspace-start file-view-none">This file is empty.</p>}
+    </Parsed>
+  );
 }
-const parseWords = (_bytes: Uint8Array, file: ViewFile) => words(file);
+
+function StartOnly({ size }: { size: number }) {
+  return <p class="pane-note">This is the start of the file: {fileSize(TEXT_VIEW_MAX)} of {fileSize(size)}.</p>;
+}
 
 export function ImageView({ file }: ViewProps) {
   const [failed, setFailed] = useState(false);
@@ -41,11 +53,15 @@ export function PlayerView({ file }: ViewProps) {
 }
 
 export function PageView({ file }: ViewProps) {
-  return <Parsed file={file} parse={parseWords}>{({ text }) => <HtmlPage html={text} title={file.name} />}</Parsed>;
+  return <Written file={file}>{(text, cut) => <>{cut && <StartOnly size={file.blob.size} />}<HtmlPage html={text} title={file.name} /></>}</Written>;
 }
 
 export function MarkdownView({ file }: ViewProps) {
-  return <Parsed file={file} parse={parseWords}>{({ text }) => <div class="file-view-page"><Markdown text={text} class="pane-media-doc" /></div>}</Parsed>;
+  return (
+    <Written file={file}>
+      {(text, cut) => <div class="file-view-page"><Markdown text={text} class="pane-media-doc" />{cut && <StartOnly size={file.blob.size} />}</div>}
+    </Written>
+  );
 }
 
 function LongText(props: { text: string; cut: boolean; size: number }) {
@@ -55,11 +71,11 @@ function LongText(props: { text: string; cut: boolean; size: number }) {
     <div class="file-view-page">
       <pre class="pane-media-text">{more ? props.text.slice(0, shown) : props.text}</pre>
       {more && <button type="button" class="button secondary file-view-more" onClick={() => setShown((n) => n + TEXT_SHOWN)}>Show more</button>}
-      {!more && props.cut && <p class="pane-note">This is the start of the file: {fileSize(TEXT_VIEW_MAX)} of {fileSize(props.size)}.</p>}
+      {!more && props.cut && <StartOnly size={props.size} />}
     </div>
   );
 }
 
 export function TextView({ file }: ViewProps) {
-  return <Parsed file={file} parse={parseWords}>{({ text, cut }) => <LongText text={text} cut={cut} size={file.blob.size} />}</Parsed>;
+  return <Written file={file}>{(text, cut) => <LongText text={text} cut={cut} size={file.blob.size} />}</Written>;
 }

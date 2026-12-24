@@ -12,6 +12,13 @@
 .file-view-inner { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .file-view-inner-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
 
+/* a finger's targets */
+@media (pointer: coarse) {
+  .pane-media.kind-view .file-view .button { min-height: 44px; }
+  .file-view-inner .icon-button { position: relative; }
+  .file-view-inner .icon-button::after { content: ''; position: absolute; inset: -8px; }
+}
+
 /* A page of words that scrolls (text, Markdown, a mail) */
 .file-view-page { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; }
 .file-view-more { display: block; margin: 14px auto 0; }

@@ -10,8 +10,9 @@ import path from 'node:path';
 const PACKS = {
   'cmaps.bin': { folder: 'cmaps', takes: (name) => name.endsWith('.bcmap') },
   'fonts.bin': { folder: 'standard_fonts', takes: (name) => /\.(pfb|ttf)$/.test(name) },
-  // quickjs runs the scripts inside a PDF: left out on purpose
-  'wasm.bin': { folder: 'wasm', takes: (name) => ['openjpeg.wasm', 'jbig2.wasm', 'qcms_bg.wasm'].includes(name) },
+  // quickjs runs the scripts inside a PDF: left out on purpose. qcms (printers' colour profiles) only works when the worker fetches
+  // files itself, which it does not here (open-pdf.ts); without it pdf.js takes the plain colours
+  'wasm.bin': { folder: 'wasm', takes: (name) => ['openjpeg.wasm', 'jbig2.wasm'].includes(name) },
 };
 
 /** One pack: the list's length, the list as JSON [[name, length], …], the files. */

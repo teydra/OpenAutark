@@ -1,8 +1,9 @@
 // A zip as the folders and files in it (also a book, an app package): a tap goes into a folder or unpacks that one file and
-// opens it in the same place. Nothing is unpacked before it is asked for, and nothing is written anywhere.
-// Owns: that list and the folder shown. Never: unpacks the whole archive.
+// opens it in the same place; back from there the list stands where it stood. Nothing is unpacked before it is asked for, and
+// nothing is written anywhere.
+// Owns: that list and the place in it. Never: unpacks the whole archive.
 
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { mimeForPath } from '../../../../shared/files/mime.ts';
 import { fileSize } from '../../../lib/format.ts';
 import { toastError } from '../../../lib/toasts.ts';
@@ -15,24 +16,33 @@ import { folderRows, type ArchiveRow } from './rows.ts';
 /** Rows drawn at first, and by each tap on "Show more". */
 const ROWS_SHOWN = 300;
 const parse = (bytes: Uint8Array<ArrayBuffer>) => new Zip(bytes);
+/** Where a zip's list stood when a file of it was opened: this view goes then, and comes anew with Back. */
+const places = new WeakMap<Blob, { folder: string; shown: number; top: number }>();
 
-function Listing(props: { zip: Zip; onOpen(inner: ViewFile): void }) {
-  const { zip, onOpen } = props;
-  const [folder, setFolder] = useState(''); // '' or 'a/b/'
-  const [shown, setShown] = useState(ROWS_SHOWN);
+function Listing(props: { zip: Zip; blob: Blob; onOpen(inner: ViewFile): void }) {
+  const { zip, blob, onOpen } = props;
+  const list = useRef<HTMLDivElement>(null);
+  const [folder, setFolder] = useState(places.get(blob)?.folder ?? ''); // '' or 'a/b/'
+  const [shown, setShown] = useState(places.get(blob)?.shown ?? ROWS_SHOWN);
   const [busy, setBusy] = useState<string | null>(null);
   const rows = folderRows(zip.items.values(), folder);
+  useLayoutEffect(() => {
+    list.current!.scrollTop = places.get(blob)?.top ?? 0;
+    places.delete(blob); // once: opened again from the chat, it starts at the top
+  }, [folder]);
   const enter = (next: string) => { setFolder(next); setShown(ROWS_SHOWN); };
   const open = (row: ArchiveRow) => {
     if (row.folder) { enter(row.path); return; }
     setBusy(row.path);
     zip.read(row.path).then((bytes) => {
       const mime = mimeForPath(row.name);
-      if (bytes) onOpen({ name: row.name, mime, blob: new Blob([bytes], { type: mime }) });
+      if (!bytes) return;
+      places.set(blob, { folder, shown, top: list.current?.scrollTop ?? 0 });
+      onOpen({ name: row.name, mime, blob: new Blob([bytes], { type: mime }) });
     }).catch((error: unknown) => toastError(error, "Couldn't open the file")).finally(() => setBusy(null));
   };
   return (
-    <div class="file-view-page file-view-archive">
+    <div class="file-view-page file-view-archive" ref={list}>
       {folder && (
         <button type="button" class="archive-row" onClick={() => enter(folder.slice(0, folder.lastIndexOf('/', folder.length - 2) + 1))}>
           <Icon name="arrow-left" size={18} /><span class="archive-name">{folder.slice(0, -1)}</span>
@@ -52,5 +62,5 @@ function Listing(props: { zip: Zip; onOpen(inner: ViewFile): void }) {
 }
 
 export default function ArchiveView({ file, onOpen }: ViewProps) {
-  return <Parsed file={file} parse={parse}>{(zip) => <Listing zip={zip} onOpen={onOpen} />}</Parsed>;
+  return <Parsed file={file} parse={parse}>{(zip) => <Listing zip={zip} blob={file.blob} onOpen={onOpen} />}</Parsed>;
 }

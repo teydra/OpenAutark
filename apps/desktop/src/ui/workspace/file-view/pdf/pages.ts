@@ -18,10 +18,11 @@ export function drawScale(size: PageSize, width: number, ratio: number): number 
   return wanted * most;
 }
 
-export const zoomWithin = (zoom: number): number => Math.min(ZOOM_MAX, Math.max(1, zoom));
+/** A zoom within its limits; `least` below 1 for a view that also shrinks to an overview. */
+export const zoomWithin = (zoom: number, least = 1): number => Math.min(ZOOM_MAX, Math.max(least, zoom));
 
-/** Where to scroll so that what lay `at` pixels from the view's edge still lies there after everything grew by `ratio`. */
-export const scrollAfter = (scroll: number, at: number, ratio: number): number => Math.max(0, (scroll + at) * ratio - at);
+/** Where to scroll so that what lay `at` pixels from the view's edge lies `to` pixels from it (there still, without `to`) after everything grew by `ratio`. */
+export const scrollAfter = (scroll: number, at: number, ratio: number, to = at): number => Math.max(0, (scroll + at) * ratio - to);
 
 /** A pack's files by name: four bytes with the length of the list (little endian), the list as JSON [[name, length], …], the files one after another. */
 export function unpack(bytes: Uint8Array<ArrayBuffer>): Map<string, Uint8Array<ArrayBuffer>> {

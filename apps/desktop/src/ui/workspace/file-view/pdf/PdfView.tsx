@@ -1,15 +1,17 @@
 // A PDF in the Media tab where the page has no PDF viewer of its own (24.12.2026, the owner about an invoice on his phone: "das nervt,
 // dass es das nicht zeigen kann"): its pages one under another, as wide as the screen, drawn as they come near. Two fingers zoom,
-// text can be marked and copied, web links open, and a locked file asks for its password. The password stays in this view.
-// Owns: the pages on the screen, the zoom, that question. Never: reads the file itself (open-pdf.ts), or keeps a password.
+// text can be marked and copied, links work, and a locked file asks for its password. The password stays in this view.
+// Owns: the pages on the screen and that question. Never: reads the file itself (open-pdf.ts), or keeps a password.
 
-import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, Spinner } from '../../../lib/ui.tsx';
 import { CannotDraw } from '../Parsed.tsx';
 import type { ViewProps } from '../view-file.ts';
+import { pageLinks, type Place } from './links.ts';
 import { openPdf, pdfJs } from './open-pdf.ts';
-import { drawScale, scrollAfter, zoomWithin, type PageSize } from './pages.ts';
+import { drawScale, type PageSize } from './pages.ts';
+import { useZoom } from './zoom.ts';
 
 /** The widest a page is laid out at zoom 1 (a wide window reads better with a page of a sheet's size). */
 const WIDEST = 900;
@@ -25,9 +27,10 @@ export default function PdfView({ file }: ViewProps) {
     let alive = true;
     let close = () => {};
     void (async () => {
-      const opening = openPdf(new Uint8Array(await file.blob.arrayBuffer()), (give, wrong) => { if (alive) setQuestion({ give, wrong }); });
+      const bytes = new Uint8Array(await file.blob.arrayBuffer());
+      if (!alive) return;
+      const opening = openPdf(bytes, (give, wrong) => { if (alive) setQuestion({ give, wrong }); });
       close = opening.close;
-      if (!alive) { close(); return; }
       const pdf = await opening.ready;
       const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
       if (alive) { setQuestion(null); setDoc({ pdf, first: { width, height } }); }
@@ -51,7 +54,7 @@ function Locked(props: { question: Question; onSend(password: string): void }) {
       <Icon name="lock-simple" size={24} />
       <label for="pdf-password">{props.question.wrong ? 'That password is wrong. Try again.' : 'This PDF needs a password.'}</label>
       <input id="pdf-password" class="input" type="password" autocomplete="off" spellcheck={false} value={password} onInput={(event) => setPassword(event.currentTarget.value)} />
-      <button type="submit" class="button" disabled={!password}>Open</button>
+      <button type="submit" class="button primary" disabled={!password}>Open</button>
     </form>
   );
 }
@@ -59,11 +62,7 @@ function Locked(props: { question: Question; onSend(password: string): void }) {
 function Pages({ pdf, first }: { pdf: PDFDocumentProxy; first: PageSize }) {
   const view = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0); // a page's width at zoom 1
-  const [zoom, setZoom] = useState(1);
-  const [sharp, setSharp] = useState(1); // the zoom the pages are drawn for; follows once the fingers rest
-  const anchor = useRef<{ left: number; top: number } | null>(null);
-  const now = useRef(zoom);
-  now.current = zoom;
+  const { settled } = useZoom(view, 1, WIDEST + 2 * EDGE);
 
   useLayoutEffect(() => {
     const host = view.current!;
@@ -74,89 +73,73 @@ function Pages({ pdf, first }: { pdf: PDFDocumentProxy; first: PageSize }) {
     return () => watch.disconnect();
   }, []);
 
-  // The new zoom is on the page: scroll so that the point between the fingers stays under them.
-  useLayoutEffect(() => {
-    if (anchor.current) view.current!.scrollTo(anchor.current);
-    anchor.current = null;
-  }, [zoom]);
-  useEffect(() => {
-    if (zoom === sharp) return undefined;
-    const timer = setTimeout(() => setSharp(zoom), 180);
-    return () => clearTimeout(timer);
-  }, [zoom, sharp]);
-
-  useEffect(() => {
-    const host = view.current!;
-    const zoomAt = (next: number, x: number, y: number) => {
-      const to = zoomWithin(next);
-      const ratio = to / now.current;
-      if (ratio === 1) return;
-      const box = host.getBoundingClientRect();
-      anchor.current = { left: scrollAfter(host.scrollLeft, x - box.left, ratio), top: scrollAfter(host.scrollTop, y - box.top, ratio) };
-      now.current = to;
-      setZoom(to);
+  const sheets = useMemo(() => {
+    const go = (place: Place) => {
+      const host = view.current;
+      const page = host?.querySelectorAll('.pdf-page')[place.page]?.getBoundingClientRect();
+      if (host && page) host.scrollTo({ top: host.scrollTop + page.top - host.getBoundingClientRect().top + page.height * place.down - EDGE });
     };
-    let last = 0; // the fingers' distance; 0 while there are not two
-    const apart = (touches: TouchList) => Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY);
-    const start = (event: TouchEvent) => { last = event.touches.length === 2 ? apart(event.touches) : 0; };
-    const move = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !last) return;
-      event.preventDefault(); // the app's page stays as it is; only the PDF grows
-      const distance = apart(event.touches);
-      zoomAt(now.current * (distance / last), (event.touches[0]!.clientX + event.touches[1]!.clientX) / 2, (event.touches[0]!.clientY + event.touches[1]!.clientY) / 2);
-      last = distance;
-    };
-    const wheel = (event: WheelEvent) => { // Ctrl and the wheel, and two fingers on a touchpad
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      zoomAt(now.current * Math.exp(-event.deltaY / 300), event.clientX, event.clientY);
-    };
-    host.addEventListener('touchstart', start, { passive: true });
-    host.addEventListener('touchend', start, { passive: true });
-    host.addEventListener('touchmove', move, { passive: false });
-    host.addEventListener('wheel', wheel, { passive: false });
-    return () => {
-      host.removeEventListener('touchstart', start);
-      host.removeEventListener('touchend', start);
-      host.removeEventListener('touchmove', move);
-      host.removeEventListener('wheel', wheel);
-    };
-  }, []);
+    return Array.from({ length: pdf.numPages }, (_, at) => <Page key={at} pdf={pdf} number={at + 1} guess={first} room={room} zoom={settled} view={view} go={go} />);
+  }, [pdf, first, room, settled]);
 
   return (
-    <div class="pdf-pages" ref={view} style={{ '--pdf-zoom': String(zoom) }} role="document" aria-label={`PDF, ${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`}>
-      {room > 0 && <div class="pdf-sheets">
-        {Array.from({ length: pdf.numPages }, (_, at) => <Page key={at} pdf={pdf} number={at + 1} guess={first} width={room * zoom} sharpWidth={room * sharp} view={view} />)}
-      </div>}
+    <div class="pdf-pages" ref={view} role="document" aria-label={`PDF, ${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`}>
+      {room > 0 && <div class="pdf-sheets">{sheets}</div>}
     </div>
   );
 }
 
-function Page(props: { pdf: PDFDocumentProxy; number: number; guess: PageSize; width: number; sharpWidth: number; view: { current: HTMLDivElement | null } }) {
-  const { pdf, number, width, sharpWidth } = props;
+/** New content for a page's paper. An old drawing gives its pixels back at once, not whenever the browser gets to it. */
+function put(paper: HTMLElement, ...content: HTMLElement[]) {
+  const old = paper.querySelectorAll('canvas');
+  paper.replaceChildren(...content);
+  for (const canvas of old) canvas.width = canvas.height = 0;
+}
+
+interface PageProps {
+  pdf: PDFDocumentProxy;
+  number: number;
+  /** The first page's size, until this one is read. */
+  guess: PageSize;
+  /** A page's width on the screen at zoom 1. */
+  room: number;
+  /** The zoom to draw for: the view's, once the fingers rest. */
+  zoom: number;
+  view: { current: HTMLDivElement | null };
+  go(place: Place): void;
+}
+
+function Page({ pdf, number, guess, room, zoom, view, go }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
+  const read = useRef<PDFPageProxy | null>(null);
   const [near, setNear] = useState(false);
-  const [size, setSize] = useState(props.guess); // the first page's until this one is read
-  const [failed, setFailed] = useState(false);
+  const [size, setSize] = useState(guess);
+  const [shows, setShows] = useState<'nothing' | 'page' | 'failed'>('nothing');
 
   useEffect(() => {
-    const watch = new IntersectionObserver((seen) => setNear(seen[seen.length - 1]!.isIntersecting), { root: props.view.current, rootMargin: '100% 0px' });
+    const watch = new IntersectionObserver((seen) => setNear(seen[seen.length - 1]!.isIntersecting), { root: view.current, rootMargin: '100% 0px' });
     watch.observe(box.current!);
     return () => watch.disconnect();
   }, []);
 
   useEffect(() => {
     const host = paper.current!;
-    if (!near) { host.replaceChildren(); return undefined; } // far away its pixels are freed
+    if (!near) { // far away its pixels and its pictures are freed
+      put(host);
+      read.current?.cleanup();
+      setShows('nothing');
+      return undefined;
+    }
     let stop = () => {};
     let alive = true;
     void (async () => {
       const [lib, page] = await Promise.all([pdfJs(), pdf.getPage(number)]);
       if (!alive) return;
+      read.current = page;
       const own = page.getViewport({ scale: 1 });
       if (own.width !== size.width || own.height !== size.height) setSize({ width: own.width, height: own.height });
-      const viewport = page.getViewport({ scale: drawScale(own, sharpWidth, window.devicePixelRatio || 1) });
+      const viewport = page.getViewport({ scale: drawScale(own, room * zoom, window.devicePixelRatio || 1) });
       const canvas = document.createElement('canvas');
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
@@ -168,34 +151,29 @@ function Page(props: { pdf: PDFDocumentProxy; number: number; guess: PageSize; w
       words.className = 'pdf-words';
       const layer = new lib.TextLayer({ textContentSource: page.streamTextContent(), container: words, viewport: own });
       stop = () => layer.cancel();
-      host.replaceChildren(canvas, words); // only now: until then the old drawing stays, stretched
-      setFailed(false);
+      // pdf.js lays the words out on the page as it was before it was turned; the styles turn them with it
+      const turned = own.rotation % 180 !== 0;
+      words.style.width = turned ? `${(own.height / own.width) * 100}%` : '100%';
+      words.style.height = turned ? `${(own.width / own.height) * 100}%` : '100%';
+      put(host, canvas, words); // only now: until then the old drawing stays, stretched
+      setShows('page');
       await layer.render();
-      if (!alive) return;
-      for (const note of await page.getAnnotations()) {
-        if (!alive || note.subtype !== 'Link' || typeof note.url !== 'string' || !/^(https?|mailto|tel):/i.test(note.url)) continue;
-        const [x1, y1, x2, y2] = own.convertToViewportRectangle(note.rect) as [number, number, number, number];
-        const link = document.createElement('a');
-        link.className = 'pdf-link';
-        link.href = note.url;
-        link.target = '_blank';
-        link.rel = 'noreferrer noopener';
-        link.title = note.url;
-        link.style.cssText = `left:${(Math.min(x1, x2) / own.width) * 100}%;top:${(Math.min(y1, y2) / own.height) * 100}%;width:${(Math.abs(x2 - x1) / own.width) * 100}%;height:${(Math.abs(y2 - y1) / own.height) * 100}%`;
-        host.append(link);
-      }
+      const links = alive ? await pageLinks(pdf, page, own, go) : [];
+      if (alive) host.append(...links);
     })().catch((error: unknown) => {
       if (!alive) return;
       console.error('[file-view] pdf page', number, error);
-      if (!host.firstChild) setFailed(true);
+      if (!host.firstChild) setShows('failed');
     });
     return () => { alive = false; stop(); };
-  }, [near, sharpWidth, pdf]);
+  }, [near, room, zoom, pdf]);
 
+  const waits = near && shows === 'nothing';
   return (
-    <div class="pdf-page" ref={box} style={{ width: `${width}px`, height: `${(width * size.height) / size.width}px`, '--total-scale-factor': String(width / size.width) }}>
+    <div class="pdf-page" ref={box} aria-busy={waits} style={{ '--pdf-room': `${room}px`, '--pdf-scale': String(room / size.width), aspectRatio: `${size.width} / ${size.height}` }}>
+      {waits && <span class="pdf-waits"><Spinner label={`Loading page ${number}`} /></span>}
       <div class="pdf-paper" ref={paper} />
-      {failed && <p class="pane-note">Autark can't show page {number}.</p>}
+      {shows === 'failed' && <p class="pane-note">Autark can't show page {number}.</p>}
     </div>
   );
 }
