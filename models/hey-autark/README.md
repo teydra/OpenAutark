@@ -1,8 +1,25 @@
-# "Hey Autark" – the wake word model
+# Hey Autark – Teydra Lab's first own speech AI model
 
-A small neural net that listens for the two words "Hey Autark" and says when it heard them. It runs on a phone, without
-the internet. The [Autark](https://github.com/teydra/OpenAutark) app for Android uses it to notice its name; this folder
-holds the same file.
+**Hey Autark lets a phone hear its name.** It is a wake word model: it listens for the words "Hey Autark" and notices the
+moment somebody has said them. It is the first speech AI model that Teydra Lab has made itself, by Stanislaus Hees. The
+[Autark](https://github.com/teydra/OpenAutark) app for Android listens with it, and this folder holds the same file, open
+for everyone.
+
+- **Trained from scratch.** Its weights began as random numbers; no finished model was taken and adapted
+  ([train.py](https://github.com/teydra/OpenAutark/blob/main/apps/android/hotword/train.py)).
+- **Trained on 823,062 clips:** 102,842 of the words, 163,730 of other sentences in the same voices and 556,490 of real
+  talk. Computer voices say the words; some clips are joined from a "hey" and an "autark" of real recordings.
+- **Made for many accents.** Beside German and English voices it learned from 48 voices of 28 other languages, from Arabic
+  to Vietnamese. How well it hears each accent is not measured yet.
+- **Runs on the phone, without the internet.** The whole model is one file of 506 KB, and the app runs it in plain Java,
+  without an AI library.
+- **Open.** The model, the example and the scripts that trained it are under the Apache License 2.0.
+
+In its first measurement it heard 93 % of 360 German test calls, spoken by computer voices in quiet rooms, beside a
+television and over music. How often it starts by mistake stands under [How well it hears](#how-well-it-hears), and what
+nobody has measured yet under [Limits](#limits).
+
+The model's own page: [stanislaushees.com/modelle/hey-autark](https://stanislaushees.com/modelle/hey-autark/en/)
 
 **Download: [hey_autark.bin](https://github.com/teydra/OpenAutark/raw/main/models/hey-autark/hey_autark.bin)** (506 KB)
 
