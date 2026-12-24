@@ -17,7 +17,7 @@ export {
   type Entries, type Finish, type Standing,
 } from './list.ts';
 export {
-  cannotJoin, cannotLetIn, fallsWith, firstList, give, hear, joinList, MAX_ENTRIES, noticeFor, removalOf, take,
+  cannotJoin, cannotLetIn, fallsWith, firstList, give, hear, joinList, MAX_ENTRIES, MAX_WRONG, noticeFor, removalOf, take,
   type Falls, type NoRoom, type Notice, type Taken,
 } from './taking.ts';
 export { isPersonNumber, longOf, MAX_LINKS, personNumberOf, proofOf, proofOk, type PersonLink, type PersonProof } from './proof.ts';
