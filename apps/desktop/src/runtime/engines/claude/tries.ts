@@ -20,7 +20,7 @@ import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import { runCli } from '../../accounts/cli.ts';
-import { limitViews } from '../../accounts/limits.ts';
+import { joinReading } from '../../accounts/limits.ts';
 import { paidCause } from '../../accounts/paid-lock.ts';
 import { isRecord, tryJson } from '../shared.ts';
 import { LEAN_ENV, NO_HUB, baseArgs, promptArgs } from './lean.ts';
@@ -80,10 +80,10 @@ export class ClaudeTries {
     const newer = newerKnown(models);
     if (!newer.length) return models;
     const now = this.deps.now();
-    const views = limitViews(account.limits, reading).map((limits) => ({ ...account, limits }));
+    const current = { ...account, limits: reading ? joinReading(account.limits, reading) : account.limits };
     const known = newer.map((entry) => ({ entry, yes: this.deps.store.get<Yes>(NS, `${account.id}:${entry.model}`) }));
     const due = known.filter(({ entry, yes }) => (!yes || now - yes.at >= YES_MS) && now >= (this.waits.get(`${account.id}:${entry.model}`) ?? 0)
-      && reading !== undefined && !isCooling(account, now) && views.every((view) => paidCause(view, now, entry.model) === undefined));
+      && reading !== undefined && !isCooling(account, now) && paidCause(current, now, entry.model) === undefined);
     if (due.length && !this.running.has(account.id)) {
       this.running.add(account.id);
       void this.ask(exe, account, due.map(({ entry }) => entry.model)).catch(() => undefined).finally(() => this.running.delete(account.id));

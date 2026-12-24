@@ -5,13 +5,14 @@ import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker } from './src/config.mjs';
+import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker, stores } from './src/config.mjs';
 import { groups, allFeatures, STATUS } from './src/data/features.mjs';
 import { faq } from './src/data/faq.mjs';
 import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
 import { brandFiles } from './src/brand.mjs';
 import { guestAssets, guestModule } from './src/guest-assets.mjs';
 import { validateRelease } from './src/release-check.mjs';
+import { SUMS_PATH, sumsText, redirectsFile, headersFile } from './src/file-links.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, 'dist');
@@ -24,7 +25,7 @@ const siteDir = join(dist, sub);
 const out = (rel, data) => write(join(siteDir, rel), data);
 const outRoot = (rel, data) => write(join(dist, rel), data);
 // ── 1. current release facts ──
-// The download snapshot is reviewed with the R2 map, not fetched from GitHub at build time.
+// The download snapshot is reviewed with the release map, not fetched from GitHub at build time.
 const rel = {
   ...structuredClone(release.fallback),
   sums: JSON.parse(await readFile(join(root, 'src/data/release-sums.json'), 'utf8')),
@@ -79,10 +80,12 @@ listed.splice(listed.indexOf('privacy') + 1, 0, 'terms');
 console.log('pages', built.map((s) => `/${s}`).join(' '));
 
 // ── 3. stable file links ──
-// /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
-// on Vercel; these small pages do the same on any other host.
-// 24.11.2026: on openautark.com the Cloudflare worker (worker/worker.mjs) answers /get/<id> with a redirect to the newest file, and the\n// platform pages' buttons point there. These pages are what any other static host serves: /get/<id> leads to that platform's page.
-const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.page || d.id}/`);
+// On openautark.com _redirects sends /get/<id> straight to the reviewed file on GitHub (src/file-links.mjs) and wins over
+// the small pages below. Those, and vercel.json, are for any other host: there /get/<id> leads to that platform's page.
+await out(SUMS_PATH, sumsText(rel.sums));
+await outRoot('_redirects', redirectsFile(undefined, BASE));
+await outRoot('_headers', headersFile(BASE));
+const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/${SUMS_PATH}` : `${site.url}/download/${d.page || d.id}/`);
 const fileRedirect = (d) => {
   const target = fileTarget(d);
   return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Downloading ${site.name} · ${d.os}</title><meta http-equiv="refresh" content="0;url=${target}"><link rel="canonical" href="${site.url}/download/"><p>Taking you to the page for it. If not, <a href="${target}">click here</a>.</p><script>location.replace(${JSON.stringify(target)})</script>`;
@@ -111,7 +114,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-10', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-24', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';
@@ -137,7 +140,7 @@ const llms = `# ${site.name}
 
 Key facts:
 - Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) contains the same notarized app. Linux x64: a .deb for Ubuntu and Linux Mint (about ${rel.linuxDeb.sizeMb} MB) and an AppImage for other distributions (about ${rel.linux.sizeMb} MB).
-- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: the native app (iOS 17+, TestFlight, not in the App Store yet) joins the same way and reaches the company's devices through the meeting server end-to-end encrypted. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
+- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: the native app (iOS 17+, App Store: ${stores.apple}) joins with the user's My ID and reaches the company's devices through the meeting server end-to-end encrypted. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
 - Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No Autark server holds user data; one meeting server run by Teydra Lab helps the user's devices find each other and passes only end-to-end encrypted traffic. What agents read for a task goes to the AI providers the user connects.
 - Privacy: no tracking of individuals (no device or installation ID, account, cookie or fingerprint). The apps and the download buttons add anonymous usage counts to plain counters: at most once an hour, platform and hour only (since 0.3.38 also on how many of the last 7 days the app was used, a number 1 to 7); a computer always counts (no switch since 0.3.71); the Android app has its own switch "Count my use anonymously", on by default, which covers only that phone's signal, sent only while the app is in front; the iPhone app sends none. No IP address is stored by us. Details: ${site.url}/privacy/#counts
@@ -209,7 +212,7 @@ await out('facts.json', JSON.stringify({
     macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'Notarized by Apple', arch: 'universal', zip: { ...rel.macZip, signed: 'Notarized app' }, selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, deb: rel.linuxDeb, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
     android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
-    iphone: { page: `${site.url}/download/iphone/`, status: 'native app in TestFlight, not in the App Store yet', minIos: 17, appStore: false, phoneControl: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
+    iphone: { page: `${site.url}/download/iphone/`, status: 'native app in the App Store', minIos: 17, appStore: stores.apple, phoneControl: false, connects: 'with the My ID through the meeting server, end-to-end encrypted' },
   },
   repository: release.repoUrl,
   downloads: Object.fromEntries(downloads.map((d) => [d.id, { stable: `${site.url}/${d.path}`, page: fileTarget(d) }])),

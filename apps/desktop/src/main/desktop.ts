@@ -18,7 +18,7 @@ import { IPC } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
-import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
+import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startCompanyAfterQuit, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus, windowTitle } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
@@ -46,11 +46,11 @@ import { RendererLink } from './renderer-link.ts';
 import { MemoryTrail } from './runtime-exit.ts';
 import { RuntimeHost, type RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
-import { MediaArm } from './security.ts';
+import { watchRest } from './company-rest.ts'; import { MediaArm } from './security.ts'; // 23.12.2026: a still company rests
 import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { desktopStop } from './shutdown.ts'; import { applyWaker, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
+import { desktopStop } from './shutdown.ts'; import { onPassingScreen } from './linux-service.ts'; import { applyWaker, helperRuns, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
 import { MainWindow } from './window.ts';
@@ -80,7 +80,7 @@ export interface DesktopOptions {
 }
 
 export interface Desktop {
-  show(): void;
+  show(): void; startAgain(window: boolean): boolean; // a second start: true while this one ends (shutdown.ts)
   /** Settles when this company's runtime is up for the first time (index.ts wakes the other companies after an update then). */
   runtimeUp: Promise<void>;
 }
@@ -336,7 +336,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mainWindow = new MainWindow({
     paths,
     title: title(),
-    closing: () => stop.closing(),
+    closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
@@ -417,14 +417,14 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
     cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
-    bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
+    bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
     startSleeper: () => startSleeper(waker),
     releasePower: () => { stopPowerSource(); host.releaseAll(); },
     destroyTray: () => tray.destroy(),
     armDueStart: (by, ms) => task.quit(by, ms),
     appendSwitch: name => app.commandLine.appendSwitch(name),
-    quit: () => app.quit(), exit: () => app.exit(0),
+    again: window => startCompanyAfterQuit(company, window, next => app.relaunch(next)), quit: () => app.quit(), exit: () => app.exit(0),
   });
   app.on('before-quit', stop.beforeQuit);
   nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
@@ -438,12 +438,12 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   if (options.background) bubble.start();
   // ---------------------------------------------------------------- go
-  runtimeHost.start();
-  tray.create();
+  runtimeHost.start(); tray.create();
+  watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => !!mainWindow.browserWindow && (mainWindow.browserWindow.isVisible() || mainWindow.browserWindow.isMinimized()), bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
   void sweepCompanies().then(() => wakes.leftovers()); // a company removed before this start, then folders and wake registrations without one
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
   void broker.start(); // after the window: its dialog stands on it (a background start asks nothing)
-  return { show: () => mainWindow.show(), runtimeUp };
+  return { show: () => mainWindow.show(), startAgain: window => stop.startAgain(window), runtimeUp };
 }

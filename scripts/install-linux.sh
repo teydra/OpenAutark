@@ -14,6 +14,8 @@
 # Never: runs as root, touches Autark's data (~/.config/Autark), changes the system-wide user namespace switch, or
 # installs a system package that is already there.
 # libfuse2 is not needed (static AppImage runtime).
+# The file comes through openautark.com/get/, which leads to it in the GitHub release the website offers, and its checksum
+# from the website itself: both always belong to the same version. GitHub's newest release need not hold a checksum list.
 #
 # AUTARK_NO_START=1  install only, do not start Autark.
 
@@ -142,9 +144,9 @@ use_deb() {
 }
 
 install_deb() {
-  local base=https://github.com/teydra/OpenAutark/releases/latest/download
+  local base=https://openautark.com/get
   local asset=autark-linux-x64.deb
-  has_command sudo || die "sudo is needed to install the package. Download $base/$asset and install it as root: apt-get install ./$asset"
+  has_command sudo || die "sudo is needed to install the package. Download $base/linux-deb and install it as root: apt-get install ./$asset"
 
   # Not in the home folder: apt reads the file as its own user and must be able to open it.
   work=$(mktemp -d)
@@ -152,8 +154,8 @@ install_deb() {
   trap 'rm -rf "$work"' EXIT
 
   say 'Downloading Autark (about 130 MB) …'
-  fetch "$base/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
-  fetch "$base/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
+  fetch "$base/linux-deb" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
+  fetch "$base/checksums" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
   local want got
   want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
   [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
@@ -180,7 +182,7 @@ install_deb() {
 }
 
 install_appimage() {
-  local base=https://github.com/teydra/OpenAutark/releases/latest/download
+  local base=https://openautark.com/get
   local asset=autark-linux-x64.AppImage
   local data=${XDG_DATA_HOME:-$HOME/.local/share}
   local dir=$HOME/Applications
@@ -196,8 +198,8 @@ install_appimage() {
   trap 'rm -rf "$work"' EXIT
 
   say 'Downloading Autark (about 150 MB) …'
-  fetch "$base/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
-  fetch "$base/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
+  fetch "$base/linux" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
+  fetch "$base/checksums" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
   local want got
   want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
   [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."

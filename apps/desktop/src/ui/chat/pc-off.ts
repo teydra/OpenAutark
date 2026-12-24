@@ -28,9 +28,12 @@ export function agentsWithPcOff(members: readonly Pick<Member, 'memberId' | 'kin
   return found;
 }
 
-/** "Lukas runs on Tower. Tower is on, but Autark is closed there – the work waits until it starts." – with what is known of that PC. */
-export function pcOffLine({ name, pc }: Pick<PcOffAgent, 'name' | 'pc'>, known: Pick<StartView, 'waiting' | 'error'> = {}): string {
+/**
+ * `rests`: that PC's company stood still and ended itself; the work starts it (runtime/devices/rest-wake.ts).
+ * "Lukas runs on Tower. Tower is on, but Autark is closed there – the work waits until it starts." – with what is known of that PC. */
+export function pcOffLine({ name, pc }: Pick<PcOffAgent, 'name' | 'pc'>, known: Pick<StartView, 'waiting' | 'error'> & { rests?: boolean } = {}): string {
   if (known.error) return `${name} runs on ${pc}. ${known.error} The work waits there until it is back.`;
+  if (known.waiting && known.rests) return `${name} runs on ${pc}. Autark is resting there and starts by itself when there is work.`;
   if (known.waiting) return `${name} runs on ${pc}. ${pc} is on, but Autark is closed there – the work waits until it starts.`;
   if (known.waiting === false) return `${name} runs on ${pc}, and ${pc} can't be reached – it may be off, asleep or offline. The work waits there until it is back.`;
   return `${name} runs on ${pc}, and ${pc} can't be reached right now – the work waits there until it is back.`;

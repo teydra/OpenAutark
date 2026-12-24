@@ -91,10 +91,21 @@ export function appInfo(input: AppInfoInput): AppInfo {
 /**
  * Command-line flags main understands. `--background`: start with tray and runtime, no window;
  * `--launcher` (B-044): started by the OS launcher – launcher.ts decides at once whether to go on;
- * `--restarted`: the Windows task's start after an unexpected close handed over to this one (its notice).
+ * `--restarted`: the Windows task's start after an unexpected close handed over to this one (its notice);
+ * `--sign-in`: started by the Linux autostart entry.
  */
-export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean } {
-  return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted') };
+export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean; signIn: boolean } {
+  return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted'), signIn: argv.includes('--sign-in') };
+}
+
+/**
+ * A start that found this company's app already here. One that comes while it is ending starts it anew afterwards (shutdown.ts
+ * startAgain) – not the launcher's: there the wake helper does. Any other shows the window, unless it is a background start.
+ */
+export function secondStart(argv: readonly string[], running: { startAgain(window: boolean): boolean } | null, show: () => void): void {
+  const { background, launcher } = launchFlags(argv);
+  if (!launcher && running?.startAgain(!background)) return;
+  if (!background) show();
 }
 
 /** Only the resolved test profile can opt into a startup failure. */

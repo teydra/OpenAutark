@@ -7,7 +7,8 @@
 import Foundation
 
 public struct LiveState: Codable, Hashable, Sendable {
-    public enum Phase: String, Codable, Hashable, CaseIterable, Sendable { case working, asking, paused, ended }
+    /// `silent` is never sent: the phone itself shows it in place of `working` (seen).
+    public enum Phase: String, Codable, Hashable, CaseIterable, Sendable { case working, asking, paused, ended, silent }
 
     public static let jobMax = 64
     public static let byMax = 60
@@ -83,7 +84,14 @@ public struct LiveState: Codable, Hashable, Sendable {
     }
 
     /// The headline the activity shows: "<by> is using this phone".
-    public var headline: String { (by.isEmpty ? "Autark" : by) + " is using this phone" }
+    public var headline: String { (by.isEmpty ? "Autark" : by) + (state == .silent ? " was using this phone" : " is using this phone") }
+
+    /// What the activity shows. `stale`: iOS marked it, because no step came for a while. Then "working" may no longer be true, and with Autark
+    /// closed its buttons would reach no run. A pause and a question stay as they are: they wait for the person.
+    public func seen(stale: Bool) -> LiveState {
+        guard stale, state == .working else { return self }
+        return LiveState(job: job, by: by, line: "", state: .silent, at: at)
+    }
 
     /// True when Pause/Continue and Stop belong on the activity (working or paused); the question's buttons replace them while asking.
     public var controls: Bool { state == .working || state == .paused }

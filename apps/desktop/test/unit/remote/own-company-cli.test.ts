@@ -173,6 +173,32 @@ test('the alarm begins the work that came due while the phone slept: the agent w
   assert.equal(await phone.end(), 0);
 });
 
+test("the phone's networks from its app: they may stand right behind the key, a change of network runs the block once, and no address is in a line or the log", { timeout: 120_000 }, async (t) => {
+  const dir = folder(t);
+  const key = randomBytes(32).toString('base64');
+  const net = (address: string, ...more: string[]) => [{ name: 'wlan0', kind: 'wifi', addresses: [`${address}/24`, ...more], gateway: '192.0.2.1' }];
+  const phone = start(dir, OWN, [{ key }, { nets: net('192.0.2.23') }]);
+  await phone.heard('company');
+  const log = () => readFileSync(path.join(dir, 'logs', 'runtime.log'), 'utf8'); // the block says so there, not on stderr
+  const blocks = () => log().split('"network addresses changed"').length - 1;
+  const quiet = () => new Promise((resolve) => { setTimeout(resolve, 700); });
+  const ran = async (count: number, why: string) => {
+    for (const until = Date.now() + 10_000; blocks() < count && Date.now() < until;) await new Promise((resolve) => { setTimeout(resolve, 25); });
+    await quiet(); // and not once more
+    assert.equal(blocks(), count, `${why}; the log ends with ${log().slice(-600)}`);
+  };
+  await ran(0, 'the list at the start');
+  phone.send({ nets: net('192.0.2.23', '2001:db8::20/64') });
+  phone.send({ reconnect: true }); // an app from before the list: the mesh redials, the block is the 15 s check's
+  await ran(0, 'IPv6 alone, and the old line');
+  phone.send({ reconnect: true, nets: net('192.0.2.40') });
+  await ran(1, 'another address');
+  phone.send({ nets: [] });
+  await ran(2, 'the last network is gone');
+  assert.equal(await phone.end(), 0);
+  assert.doesNotMatch(phone.out() + phone.err() + log(), /192\.0\.2\.|2001:db8/);
+});
+
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {
   const dir = folder(t, false);
   const silent = start(dir, OWN);
