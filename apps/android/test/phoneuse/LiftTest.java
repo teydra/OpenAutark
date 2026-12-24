@@ -93,6 +93,7 @@ public final class LiftTest {
         softCall();
         ordinaryCall();
         speaksUp();
+        noClick();
         humAndKnock();
         backSlowly();
         television();
@@ -150,6 +151,24 @@ public final class LiftTest {
             double raw = level(take, f * 32, f * 32 + 32), now = level(louder, f * 32, f * 32 + 32);
             check(now <= Math.max(raw, 20 * Math.log10(Lift.LOUD)) + 1.5, "till then none is louder than the lift may make it: " + now + ", it was " + raw);
         }
+    }
+
+    /** A sound begins ten samples before a block ends: that block is still lifted in full, the next one by far less. From one to the
+     *  other there is no step, it would click. */
+    private static void noClick() {
+        int edge = (HIT / SpokenAudio.FRAME + 20) * SpokenAudio.FRAME;
+        short[] take = called(-80, -58, after(new short[edge - 10 - HIT], tone(500, 400, -43)));
+        short[] louder = lifted(take, HIT, LiveMic.BLOCK);
+        double before = 0, after = 100, step = 0;
+        for (int i = edge - 9; i < edge + SpokenAudio.FRAME; i++) {
+            if (Math.abs(take[i]) < 100 || Math.abs(take[i - 1]) < 100) continue; // rounding would count
+            double by = (double) louder[i] / take[i];
+            if (i < edge) before = Math.max(before, by);
+            else after = Math.min(after, by);
+            step = Math.max(step, Math.abs(by - (double) louder[i - 1] / take[i - 1]));
+        }
+        check(before > 1.5 * after && after > 0, "the lift falls from one block to the next: " + before + " times, then " + after);
+        check(step < 0.3, "and not in one step: " + step);
     }
 
     /** The phone shakes for the words, louder than he spoke, and something falls: the rest of a soft request is lifted all the same. */
