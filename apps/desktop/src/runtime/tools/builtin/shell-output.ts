@@ -35,13 +35,17 @@ function unsure(safe: string): number {
   return /[?:)\]>›]$/.test(word) || !/[\p{L}\p{N}\ufffd]/u.test(word) || /secret:\/\/[\w-]+$/.test(word) ? safe.length : at;
 }
 /** How many characters at the end belong to a private key whose last line is still to come, 0 if none do. The masker knows such a key by
- *  its shape, stored or not, but only whole (token-patterns.ts). One of 16,384 bits has 13 KB: what goes on longer only names one. */
+ *  its shape, stored or not, but only whole (token-patterns.ts). One of 16,384 bits has 13 KB, a PGP block with several keys more: what
+ *  goes on longer is one while nothing but the lines of a key follow; a text that only names a first line is let go. */
 const KEY_MOST = 16 * 1024;
+const NO_KEY = /[^\w+/=\s]|\w[ \t]+\w/;
 export function openKey(text: string): number {
   const key = text.lastIndexOf('-----BEGIN ');
-  if (key < 0 || text.length - key > KEY_MOST) return 0;
+  if (key < 0) return 0;
   const from = text.slice(key);
-  return /^-----BEGIN [A-Z ]{0,60}(?:$|PRIVATE KEY(?: BLOCK)?-----)/.test(from) && !/-----END [A-Z ]{0,60}PRIVATE KEY(?: BLOCK)?-----/.test(from) ? text.length - key : 0;
+  // Its headers stand in its first 1,024 characters, and its last line may be half there.
+  if (from.length > KEY_MOST && NO_KEY.test(from.slice(1024).replace(/\n[ \t]*-[A-Z -]*$/, ''))) return 0;
+  return /^-----BEGIN [A-Z ]{0,60}(?:$|PRIVATE KEY(?: BLOCK)?(?:-{0,4}$|-----))/.test(from) && !/-----END [A-Z ]{0,60}PRIVATE KEY(?: BLOCK)?-----/.test(from) ? text.length - key : 0;
 }
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
@@ -164,6 +168,10 @@ export function maskAfter(before: string, text: string, redact: Redactor): strin
 
 /** A log gets whole lines; an open one longer than this as it comes. No start of a value is this long either (MARGIN). */
 const LOG_LINE = 64 * 1024;
+const BEGIN = '-----BEGIN ';
+/** How many characters at the end of a very long line may begin a private key (openKey knows it from its first word on), at least two:
+ *  the first two of a value say nothing to `starts`. */
+const begun = (text: string) => { for (let n = BEGIN.length - 1; n > 2; n--) if (text.endsWith(BEGIN.slice(0, n))) return n; return 2; };
 /** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). What is written stays,
  *  so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in a very long
  *  line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds, and goes
@@ -173,7 +181,7 @@ export function logCut(all: string, redact: Redactor, starts: Starts): number {
   const long = all.length - line > LOG_LINE;
   const end = long ? all.length : line;
   const came = all.slice(0, end);
-  const half = (end && Math.max(starts(came), openKey(came))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  const half = end && Math.max(starts(came), openKey(came), long ? begun(came) : 0);
   if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
   try {
     const whole = redact(came);

@@ -351,17 +351,17 @@ test('the label before the move to the background, on its own pipe, or before a 
 });
 
 /** A made-up private key, line by line: nobody stored it, only its shape says what it is. */
-const pem = (name: string) => [`-----BEGIN ${name}-----`, ...Array.from({ length: 24 }, (_, index) => `QUJD${index}`.padEnd(64, 'x')), `-----END ${name}-----`];
-for (const name of ['PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) {
-  test(`a key nobody stored, printed line by line (${name}): its mark in the log, and after a Stop in the middle of it a note`, LIMIT, async (t) => {
+const pem = (name: string, lines = 24) => [`-----BEGIN ${name}-----`, ...Array.from({ length: lines }, (_, index) => `QUJD${index}`.padEnd(64, 'x')), `-----END ${name}-----`];
+for (const [name, lines] of [['PRIVATE KEY', 24], ['PGP PRIVATE KEY BLOCK', 24], ['PGP PRIVATE KEY BLOCK', 300]] as const) {
+  test(`a key nobody stored, printed line by line (${name}, ${lines} lines): its mark in the log, and after a Stop in the middle of it a note`, LIMIT, async (t) => {
     const f = await begun(t);
-    for (const line of ['step 1', ...pem(name), 'step 2']) f.out(`${line}\n`);
+    for (const line of ['step 1', ...pem(name, lines), 'step 2']) f.out(`${line}\n`);
     f.ends();
     await f.done;
-    assert.equal(f.written(), maskKeyShapes(`step 1\n${pem(name).join('\n')}\nstep 2\n`));
+    assert.equal(f.written(), maskKeyShapes(`step 1\n${pem(name, lines).join('\n')}\nstep 2\n`));
     assert.doesNotMatch(f.written(), /QUJD/);
     const s = await begun(t);
-    for (const line of ['step 1', ...pem(name).slice(0, 20)]) s.out(`${line}\n`);
+    for (const line of ['step 1', ...pem(name, lines).slice(0, lines - 4)]) s.out(`${line}\n`);
     t.mock.timers.tick(1_200_000);
     const result = textOf(await s.done);
     assert.ok(s.written().startsWith('step 1\n'));
@@ -378,6 +378,31 @@ test('the first line of a key and no last one: the log waits for 16 KB of it, no
   assert.ok(f.written().includes('no key at all'));
   f.ends();
   await f.done;
+});
+
+test('lines like those of a key without end: the log waits for 64 KB of them, not for good', LIMIT, async (t) => {
+  const f = await begun(t);
+  const lines = pem('PRIVATE KEY', 1_200).slice(0, -1);
+  for (let i = 0; i < lines.length; i += 100) f.out(`${lines.slice(i, i + 100).join('\n')}\n`);
+  assert.match(f.written(), /QUJD900x/);
+  f.ends();
+  await f.done;
+});
+
+test('a key right behind a very long line, cut anywhere in its first line: no line of it is in the log', LIMIT, async (t) => {
+  for (const name of ['PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) {
+    const [begin, ...rest] = pem(name);
+    for (let at = 0; at <= begin.length; at++) {
+      const f = await begun(t);
+      f.out(`${'x'.repeat(70_000)}${begin.slice(0, at)}`);
+      f.out(`${begin.slice(at)}\n`);
+      for (const line of rest) f.out(`${line}\n`);
+      f.ends();
+      await f.done;
+      assert.doesNotMatch(f.written(), /QUJD/, `${name}, cut after ${at}`);
+      assert.equal(f.written(), maskKeyShapes(`${'x'.repeat(70_000)}${pem(name).join('\n')}\n`), `${name}, cut after ${at}`);
+    }
+  }
 });
 
 test('moved to the background after more than it keeps whole: the end of what came is in the log, masked', LIMIT, async (t) => {

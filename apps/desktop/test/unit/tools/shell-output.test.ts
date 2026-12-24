@@ -5,7 +5,7 @@
 // Owns: these assertions only. Never: a real key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EDGE, MARGIN, ShellOutput, WITHHELD } from '../../../src/runtime/tools/builtin/shell-output.ts';
+import { EDGE, MARGIN, openKey, ShellOutput, WITHHELD } from '../../../src/runtime/tools/builtin/shell-output.ts';
 
 const value = 'synthetic-catalog-test-value-not-a-key';
 const marked = (text: string) => text.replaceAll(value, 'secret://fixture');
@@ -120,6 +120,27 @@ test('at rest: a question or a prompt shows to its end; a last word or a private
   const failing = new ShellOutput();
   failing.append('Overwrite? ');
   assert.equal(failing.atRest(() => { throw new Error('fixture redactor failed'); }), null);
+});
+
+test('a private key without its last line stays out however long it is, also cut in its first or last line; what only names one does not', () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => `QUJD${index}`.padEnd(64, 'x')).join('\n');
+  for (const begin of ['-----BEGIN PRIVATE KEY-----\n', '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\n', '-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: my own key, not in use\n\n']) {
+    for (const count of [3, 240, 400, 4_000]) {
+      for (const last of ['', '\n', '\n-----EN', '\n-----END PRIVATE KEY----']) {
+        const key = `${begin}${lines(count)}${last}`;
+        assert.equal(openKey(`step 1\n${key}`), key.length, `${begin}${count} lines, then ${JSON.stringify(last)}`);
+      }
+      const capture = new ShellOutput();
+      capture.append(`${'step 1\n'.repeat(100)}${begin}${lines(count)}\n`); // more than stopped cuts anyway
+      for (const shown of [capture.atRest((text) => text)!, capture.stopped((text) => text)!]) {
+        assert.ok(shown.startsWith('step 1\n'));
+        assert.doesNotMatch(shown, /QUJD/);
+      }
+    }
+    assert.equal(openKey(`${begin}${lines(3)}\n-----END PRIVATE KEY-----`), 0);
+    assert.equal(openKey(`${begin}${'a line of a manual\n'.repeat(1_000)}`), 0);
+  }
+  for (const [text, open] of [['-----BEGIN PRIVATE KEY-', 23], ['-----BEGIN PRIVATE KEY- no', 0], ['-----BEGIN CERTIFICATE-', 0]] as const) assert.equal(openKey(text), open, text);
 });
 
 test('a mask that fails leaves the next part of a log without what stood before it, and ends nothing', () => {
