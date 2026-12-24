@@ -695,6 +695,23 @@ test('a note that came by the sync moves a call only for a leg its sender speaks
   assert.deepEqual(one.legs(), ['stan_two/device:pc', 'stan_two/device:phone'], 'the PCs of one person speak for each other');
 });
 
+test('an employee\'s join or leave told to the person\'s other PC, while the call moves here, counts here too', async () => {
+  const d = desk();
+  for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+  const chat = d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id;
+  for (const one of ['per_max', 'per_lena']) d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)", [chat, one]);
+  const c = call(d, chat);
+  const max = { ...c.leg('max_pc'), personId: `user:${LENA}` };
+  await c.synced(max, false, 'lena_pc');
+  assert.deepEqual(c.legs(), [], 'another CEO\'s PC speaks for no employee');
+  await c.synced(max, false, 'stan_two');
+  assert.deepEqual(c.now().joined?.map((one) => [one.pc, one.personId]), [['max_pc', `user:${MAX}`]], 'whose leg it is says the PC\'s own record');
+  await c.synced(max, true, 'lena_pc');
+  assert.deepEqual(c.legs(), ['max_pc/device:pc']);
+  await c.synced(max, true, 'stan_two');
+  assert.deepEqual([c.legs(), c.now().endedAt], [[], undefined], 'he hung up, the call goes on');
+});
+
 test('a leave counts only for a leg that is in the call, an agent\'s picture among them', async () => {
   const d = desk();
   for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
@@ -725,6 +742,43 @@ test('a hang-up that comes before its join ends that stay: the join told late by
   assert.deepEqual(c.legs(), ['lena_pc/device:dev_phone'], 'who takes no part in the chat ends no stay');
   await c.synced(phone('stan_two', 'stay_2'), true);
   assert.deepEqual([c.legs(), c.now().out], [['lena_pc/device:dev_phone'], ['stay_1']], 'nobody ends a stay that is another person\'s in the row');
+});
+
+/** A call in a chat of three people, in which Lena has a second PC. */
+function threeIn() {
+  const d = desk();
+  d.repo.upsert(record('lena_two'));
+  d.numbers.put({ list: 'devices', entry: entry(5, LENA, 'lena_two') });
+  whose(d.db, { lena_two: LENA });
+  for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+  const chat = d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id;
+  for (const one of ['per_max', 'per_lena']) d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)", [chat, one]);
+  return { d, c: call(d, chat) };
+}
+
+test('the hang-up of a stay never makes the next stay\'s join too late', async () => {
+  const { c } = threeIn();
+  const phone = (pc: string, stay: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), stay });
+  await c.synced(phone('lena_two', 'stay_1'));
+  const join = c.line(phone('lena_pc', 'stay_2')), leave = c.line(phone('lena_pc', 'stay_1'), { left: true }); // her phone's app started again and joined by her other PC, which ends the stay before
+  await c.take('lena_pc', leave);
+  assert.deepEqual(c.legs(), [], 'the stay before is over');
+  await c.take('lena_pc', join);
+  assert.deepEqual(c.legs(), ['lena_pc/device:dev_phone'], 'the join told late');
+  await c.take('lena_two', leave);
+  assert.deepEqual(c.legs(), ['lena_pc/device:dev_phone'], 'the hang-up of the stay before, come again');
+});
+
+test('a hang-up told to the person\'s other PC ends its stay here, whatever the clocks say and whoever brings it first', async () => {
+  const { d, c } = threeIn();
+  const max = { ...c.leg('max_pc'), stay: 'stay_1' };
+  const leave = { ...c.line(max, { left: true }, '1.2.1'), by: 'stan_two' };
+  d.clock.advance(60_000); // this PC's clock is ahead of the other one's
+  c.note('max_pc', { device: max });
+  await c.take('lena_pc', leave);
+  assert.deepEqual(c.legs(), ['max_pc/device:pc'], 'another CEO\'s PC speaks for no employee');
+  await c.take('stan_two', leave);
+  assert.deepEqual(c.legs(), [], 'the PC he told it to brings it');
 });
 
 test('a hang-up ends a call between two people when it comes from one of them in it', async () => {

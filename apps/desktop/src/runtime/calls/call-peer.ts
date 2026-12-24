@@ -23,7 +23,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import { ceoReads } from '../devices/sync/co-ceo.ts';
-import { links, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
+import { links, onEmployeePc, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
 import { deviceRow } from '../numbers/store.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
@@ -58,17 +58,19 @@ export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversation
 
 /**
  * The join, leave or recording a stored line tells about a call that runs here, else undefined. A line that came by the sync
- * is history: it moves a call only for a leg its sender speaks for – its own, or one of the same person's other devices –,
- * and whose leg that is says the PC's own record, as with a note told directly (servePeer).
+ * is history: it moves a call only for a leg its sender speaks for – its own, or one of the same person's other devices; my own
+ * other PC also for an employee's linked here, who told it there while the call moved to this PC (servePeer) –, and whose leg
+ * that is says the PC's own record, as with a note told directly.
  */
 export function notedHere(s: Pick<RuntimeServices, 'db'>, message: Message): ReturnType<typeof notedDevice> {
   const noted = notedDevice(message);
   const from = noted && syncedFrom.get(message);
   if (!noted || !from) return noted;
   const { pc } = noted.device;
-  if (ownRow(s.db, from) && (!pc || pc === thisPc(s) || ownRow(s.db, pc))) return noted;
+  const mine = ownRow(s.db, from);
+  if (mine && (!pc || pc === thisPc(s) || ownRow(s.db, pc))) return noted;
   const person = rowPerson(s.db, from);
-  if (!pc || (pc !== from && (!person || rowPerson(s.db, pc) !== person))) return undefined;
+  if (!pc || (pc !== from && !(mine && onEmployeePc(s.db, pc)) && (!person || rowPerson(s.db, pc) !== person))) return undefined;
   return { ...noted, device: { ...noted.device, personId: personOfPc({ id: pc, user: deviceRow(s.db, 'id', pc)?.user }) } };
 }
 
