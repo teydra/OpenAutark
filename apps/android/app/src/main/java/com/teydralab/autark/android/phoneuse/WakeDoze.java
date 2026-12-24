@@ -1,6 +1,6 @@
 // Owns: Android's side of a nap of "Hey Autark" (WakeRhythm has its course): the exact alarm of its looks, the processor held while one
 // runs, the charger, the sensors, and the memory of the week's hours (WakeHabit), which stays in this phone's own settings.
-// TodoButton asks at each of its looks (follow) and says when the words were heard (called). Main thread.
+// TodoButton asks at each of its looks (follow) and says when the words were heard and something was asked. Main thread.
 // Never: the microphone, or whether anything of Autark is under way (Bubble.idle).
 package com.teydralab.autark.android.phoneuse;
 
@@ -68,11 +68,13 @@ final class WakeDoze implements WakeRhythm.Phone {
 
     boolean naps() { return rhythm.napping(); }
 
-    /** Somebody said the words. The bubble holds the processor from here on. */
-    void called() {
+    /** The words were heard. The bubble holds the processor from here on. */
+    void heard() { rhythm.called(); }
+
+    /** And something was asked behind them: only that makes it an hour somebody needs, a wrong start does not. */
+    void asked() {
         hour();
         habit.saw(WakeHabit.CALLED);
-        rhythm.called();
     }
 
     void close() {
