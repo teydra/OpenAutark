@@ -149,7 +149,7 @@ public final class Taking {
     /**
      * The list of device `me` once `firstList` has read what `by` gave it. `held`: what this device still has of the same person from before
      * (null: nothing); it belongs to its list again. `told`: what other devices answered when it asked for removals, each a list of
-     * entries. Those only decide whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join
+     * entries (null: nobody was asked). Those only decide whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join
      * this way, no more. An answer with too many wrong ones counts as none.
      */
     public static Joining joinList(DeviceList list, String me, String by, DeviceList held, List<?> told, Verify verify) {
@@ -157,7 +157,7 @@ public final class Taking {
         if (all.finish() != null) return new Joining(null, NoJoin.FINISHED);
         if (!together(all, me, by)) return new Joining(null, NoJoin.REMOVED);
         Set<String> known = all.ids();
-        for (Object answer : told) if (isList(answer, MAX_ENTRIES) && spoils(all, me, by, new Read(answer, known).entries, verify)) return new Joining(null, NoJoin.REMOVED);
+        if (told != null) for (Object answer : told) if (isList(answer, MAX_ENTRIES) && spoils(all, me, by, new Read(answer, known).entries, verify)) return new Joining(null, NoJoin.REMOVED);
         return new Joining(all, null);
     }
 
