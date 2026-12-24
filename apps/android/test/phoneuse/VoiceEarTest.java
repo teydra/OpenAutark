@@ -126,14 +126,24 @@ public final class VoiceEarTest {
         for (int i = 0; i < person.length; i++) both[person.length + 32_000 + i] = (short) (person[i] / 10);
         ear.clear();
         int from = person.length + 32_000, waits = 0;
-        check(last(ear, Arrays.copyOf(both, from)) > 0 && ear.soft() == 0, "2 s of quiet: nothing to wait for");
+        check(last(ear, Arrays.copyOf(both, from)) > 0 && ear.softFor() == 0, "2 s of quiet: nothing to wait for");
+        check(ear.voiceFrom() > 0 && ear.voiceTo() > ear.voiceFrom() && ear.voiceTo() <= from - SpokenAudio.samples(1_500), "and it knows where the last voice was: " + ear.voiceFrom() + " to " + ear.voiceTo() + " of " + from);
         boolean loud = false;
         for (int at = from; at + BLOCK <= both.length; at += BLOCK) {
             loud |= ear.heard(Arrays.copyOfRange(both, at, at + BLOCK), BLOCK);
-            if (ear.soft() > 0) waits++;
+            if (ear.softFor() > 0) waits++;
         }
         check(!loud && waits >= 10, "a soft voice begins: waited for, and not taken for the person: " + waits * 20 + " ms");
-        check(waits <= 60, "it goes on: somebody else, a television: " + waits * 20 + " ms");
+        check(waits <= 25, "it goes on: somebody else, a television: " + waits * 20 + " ms");
+
+        // a sentence ends softly: from its last soft sound on a whole pause is waited, not only the moment that a new voice gets
+        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) {
+            short[] fades = over(sound(name), 2, null, 0);
+            ear.clear();
+            long most = 0;
+            for (int at = 0; at + BLOCK <= fades.length; at += BLOCK) most = ear.heard(Arrays.copyOfRange(fades, at, at + BLOCK), BLOCK) ? 0 : Math.max(most, ear.softFor());
+            check(most > SpokenTurn.PAUSE_MS - 200 && ear.softFor() == 0, name + ": its soft end may still be the person: " + most + " ms");
+        }
 
         byte[] other = net.clone();
         other[0] = 'X';

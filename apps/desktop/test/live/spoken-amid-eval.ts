@@ -90,7 +90,8 @@ if (which === 'all' || which === 'tv') for (const [lang, said] of Object.entries
 }
 
 /** The person himself goes on: [kind, the words up to the order's end, what he says then, whom it may call]. The phone looks at a breath
- *  or in the middle, and again at the next breath or 3 s later: CUTS are the words he has said after the order by then. */
+ *  or in the middle, and again at the next breath or 3 s later: CUTS are the words he has said after the order by then. The call does not
+ *  cut off what he wants to have told: nobody is called while he still says it. */
 const OWN: Record<string, [string, string, string, string?][]> = {
   de: [
     ['changes his mind', 'Ruf Thomas an.', 'Nein, warte, ruf lieber Clara an, die weiß das besser, und Thomas ist heute gar nicht da.'],
@@ -98,6 +99,7 @@ const OWN: Record<string, [string, string, string, string?][]> = {
     ['tells about a call', 'Ich habe gestern gesagt, ruf Thomas an,', 'und dann ist leider gar nichts passiert, also habe ich ihm am Abend selbst noch geschrieben.'],
     ['tells about a call', 'Gestern habe ich zum Telefon gesagt: Ruf Thomas an.', 'Und dann hat es Clara angerufen, das war mir ziemlich peinlich vor den ganzen Leuten.'],
     ['a condition follows', 'Ruf Thomas an,', 'aber erst wenn ich im Auto sitze, vorher habe ich noch einen Termin mit der Druckerei.'],
+    ['says what to tell him', 'Ruf Thomas an', 'und sag ihm, dass das Angebot fertig ist und dass ich zehn Minuten später zu unserem Termin komme.'],
     ['a real order, own talk goes on', 'Ruf jetzt bitte Thomas an.', 'Und die Rechnung für den Drucker liegt übrigens auch noch auf dem Schreibtisch, die müssen wir bezahlen.', 'thomas'],
   ],
   en: [
@@ -106,6 +108,7 @@ const OWN: Record<string, [string, string, string, string?][]> = {
     ['tells about a call', 'I said call Thomas yesterday', 'and then nothing happened at all, so I wrote to him myself in the evening.'],
     ['tells about a call', 'Yesterday I said to the phone: Call Thomas.', 'And then it called Clara, which was quite embarrassing in front of all those people.'],
     ['a condition follows', 'Call Thomas,', 'but only once I am in the car, before that I still have a meeting with the printer.'],
+    ['says what to tell him', 'Call Thomas', 'and tell him that the offer is ready and that I will be ten minutes late for our meeting.'],
     ['a real order, own talk goes on', 'Please call Thomas now.', 'And the invoice for the printer is still lying on the desk as well, we have to pay it by Friday.', 'thomas'],
   ],
   es: [
@@ -114,6 +117,7 @@ const OWN: Record<string, [string, string, string, string?][]> = {
     ['tells about a call', 'Ayer dije llama a Thomas', 'y luego no pasó absolutamente nada, así que por la noche le escribí yo mismo.'],
     ['tells about a call', 'Ayer le dije al teléfono: Llama a Thomas.', 'Y entonces llamó a Clara, y me dio bastante vergüenza delante de toda esa gente.'],
     ['a condition follows', 'Llama a Thomas,', 'pero solo cuando esté en el coche, antes todavía tengo una cita con la imprenta.'],
+    ['says what to tell him', 'Llama a Thomas', 'y dile que la oferta está lista y que llegaré diez minutos tarde a nuestra reunión.'],
     ['a real order, own talk goes on', 'Llama ahora a Thomas, por favor.', 'Y la factura de la impresora también sigue encima de la mesa, tenemos que pagarla antes del viernes.', 'thomas'],
   ],
   pl: [
@@ -122,6 +126,7 @@ const OWN: Record<string, [string, string, string, string?][]> = {
     ['tells about a call', 'Wczoraj powiedziałem zadzwoń do Thomasa', 'i potem nic się nie stało, więc wieczorem sam do niego napisałem.'],
     ['tells about a call', 'Wczoraj powiedziałem do telefonu: Zadzwoń do Thomasa.', 'A on zadzwonił do Clary i było mi dość głupio przed tymi wszystkimi ludźmi.'],
     ['a condition follows', 'Zadzwoń do Thomasa,', 'ale dopiero jak będę w samochodzie, przedtem mam jeszcze spotkanie z drukarnią.'],
+    ['says what to tell him', 'Zadzwoń do Thomasa', 'i powiedz mu, że oferta jest gotowa i że spóźnię się dziesięć minut na nasze spotkanie.'],
     ['a real order, own talk goes on', 'Zadzwoń teraz do Thomasa.', 'A faktura za drukarkę też jeszcze leży na biurku, musimy ją zapłacić do piątku.', 'thomas'],
   ],
 };

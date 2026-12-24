@@ -72,6 +72,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import com.teydralab.autark.android.AgentsHere;
+import com.teydralab.autark.android.OutsideLink;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 
@@ -1362,7 +1363,8 @@ public final class UseService extends AccessibilityService {
             intent = getPackageManager().getLaunchIntentForPackage(pkg);
             if (intent == null) throw new UseError("not_found", pkg + " is not installed on this phone; phone.open with app opens an app by the name under its icon.");
         } else if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
-            intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent = OutsideLink.view(this, Uri.parse(url));
+            url = intent.getDataString(); // the answer names what really opened
         } else if (url != null && url.startsWith("tel:")) {
             // The dialer only fills the number or code in: the person's tap on Call is the one confirm, so never ACTION_CALL.
             // fromParts keeps a # (in a parsed URI it would cut the code off).

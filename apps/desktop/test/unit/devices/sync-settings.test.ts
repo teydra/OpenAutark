@@ -193,10 +193,12 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   assert.deepEqual(settingsPatch(local, incoming, true), { voice: { realtime: 'auto' } }, 'merging: the texts and what only this PC has stay');
   assert.deepEqual(settingsPatch(local, { profile: { name: 'Lena Berg' } }), { profile: { name: 'Lena Berg', company: null, timezone: null } }, 'a set text replaces one');
   assert.deepEqual(settingsPatch(local, { devices: { peerPort: 9 } }), {}, 'this PC\'s own sections never change');
-  const notes = { profile: { name: 'Alex', notes: 'du' } } as unknown as Settings;
+  const notes = { profile: { name: 'Alex', notes: 'du', deviceUse: 'Shared PC' } } as unknown as Settings;
+  assert.deepEqual(settingsPatch(notes, { 'profile.deviceUse': '' }, true), {}, 'a joining PC has no advice yet');
+  assert.deepEqual(settingsPatch(notes, { profile: { name: 'Alex' } }), {}, 'an older profile cannot erase the separate device note');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'ai.taskSpendUsd': null,
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'profile.deviceUse': null, 'ai.taskSpendUsd': null,
     'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
@@ -261,9 +263,11 @@ test('B-080 and 22.11.2026: a newer PC\'s key in a known section is kept with it
 test('22.11.2026: a kept unit this PC knows now (a later version) moves into settings.json at the start – no change of its own goes out', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
+  new KvRepo(a.h.db).set('sync.settings', 'profile.deviceUse', { v: 'Shared PC' }, 1);
   new KvRepo(a.h.db).set('sync.settings', 'profile.notes', { v: 'du' }, 1); // kept by an earlier version that lacked the key
   const store = withSettings(a, { profile: { name: 'Alex' } });
   a.restart();
+  assert.equal(store.current.profile.deviceUse, 'Shared PC');
   assert.equal((store.current.profile as unknown as { notes?: string }).notes, 'du', 'in settings.json now');
   assert.deepEqual(new KvRepo(a.h.db).list('sync.settings', ''), [], 'no longer kept');
   const before = a.sync.core.feed.get('settings', 'profile.notes');

@@ -20,7 +20,7 @@ import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
 import { AFTER_SCHEMA, AFTER_SYSTEM, afterSure } from './spoken-after.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
-import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
+import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, mayBeLater, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
 import { pieces } from './spoken-words.ts';
 
 /** What is dictated: it may have a time, and it goes out once the person has said all of it. */
@@ -65,7 +65,7 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
           const answer = await lean({ system, input, schema });
           const read = answer && readingOf(answer.text, ask);
           const meant = read && (read.want === 'call' || read.want === 'join' || DICTATED.has(read.want)) ? withBack(read, (await back)?.text, ask) : read;
-          const reading = meant?.back ? withLater(meant, (await time)?.text, ask) : meant;
+          const reading = meant && (meant.back || mayBeLater(meant, ask)) ? withLater(meant, (await time)?.text, ask) : meant;
           if (reading && !DICTATED.has(reading.want)) return reading;
           if (reading) return withDone(reading.want === 'task' || reading.want === 'note' ? withTime(reading, (await time)?.text, ask) : reading, (await done)?.text);
         } finally { unused.abort(); }
