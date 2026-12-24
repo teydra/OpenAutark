@@ -25,6 +25,7 @@ import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
 import { loginStores } from '../system/paths.ts';
+import { byAddress } from './address-home.ts';
 import { homeKey } from './company-homes.ts';
 import { claimDefault, claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
@@ -43,14 +44,15 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 export const SIGNED_OUT = 'accounts.signed-out';
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
-export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
+/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
+export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
 
 export function readNote(home: string): HomeNote {
   try {
     const value = JSON.parse(readFileSync(path.join(home, NOTE), 'utf8')) as Record<string, unknown> | null;
     return {
       ...(typeof value?.email === 'string' && value.email ? { email: value.email } : {}),
+      ...(typeof value?.who === 'string' && value.who ? { who: value.who } : {}),
       ...(typeof value?.signedOut === 'number' ? { signedOut: value.signedOut } : {}),
       ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
       ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
@@ -92,18 +94,21 @@ export const signedOut = {
 /** A plan login in this PC's logins folder, whichever company made it; `signedIn` undefined: its login is no file here (macOS Keychain). */
 export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; signer?: HomeNote['signer']; company?: string }
 
+/** The homes Autark made for plans of one CLI in a store, <accounts>/<provider>/<id>; none behind a link. */
+export function storedHomes(accounts: string, provider: ProviderId): Array<{ id: string; home: string }> {
+  try {
+    const dir = path.join(accounts, provider);
+    if (!lstatSync(accounts).isDirectory() || !lstatSync(dir).isDirectory()) return [];
+    return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== 'default' && /^[\w-]{1,100}$/.test(entry.name))
+      .map(({ name }) => ({ id: name, home: path.join(dir, name) }));
+  } catch { return []; }
+}
+
 /** The Codex and Claude Code homes in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
 export function sharedLogins(accounts: string, platform: NodeJS.Platform = process.platform): SharedLogin[] {
   const found: SharedLogin[] = [];
   for (const provider of ['codex', 'claude'] as const) {
-    let ids: string[] = [];
-    try {
-      const dir = path.join(accounts, provider);
-      if (!lstatSync(accounts).isDirectory() || !lstatSync(dir).isDirectory()) continue;
-      ids = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== 'default' && /^[\w-]{1,100}$/.test(entry.name)).map((entry) => entry.name);
-    } catch { continue; }
-    for (const id of ids) {
-      const home = path.join(accounts, provider, id);
+    for (const { id, home } of storedHomes(accounts, provider)) {
       const note = readNote(home);
       const file = loginFiles(provider, platform)[0];
       const signedIn = note.signedOut !== undefined ? false : file ? (loginIn(provider, home, file)?.at ?? 0) > 0 : undefined;
@@ -155,6 +160,17 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
   try { return named((JSON.parse(readFileSync(path.join(home, 'google_accounts.json'), 'utf8')) as { active?: unknown } | null)?.active, undefined); } catch { return {}; }
 }
 
+/**
+ * Which workspace a plan's login is for, to tell two plans of one address apart: what came with the login from another PC
+ * (devices/sync/kinds/logins.ts: a Claude Code login file names none, and its .claude.json stays where it was signed in),
+ * else what its home says. Undefined: not known here.
+ */
+export function planWho({ provider, home, email }: Pick<Account, 'provider' | 'home' | 'email'>, env?: NodeJS.ProcessEnv, homeDir?: string): string | undefined {
+  if (home) return readNote(home).who ?? whoseLogin(provider, home);
+  const own = defaultLogin(provider, env, homeDir);
+  return sameEmail(email, own.email) ? own.who : undefined;
+}
+
 /** Two logins of one e-mail are one login: neither says whose it is, or both name the same. */
 export const oneLogin = (a: string | undefined, b: string | undefined): boolean => !a || !b || a === b;
 
@@ -190,7 +206,7 @@ export function onePerPc(provider: ProviderId, own: boolean): boolean {
 /**
  * The home here of a plan that arrives from a linked PC. `own`: it is no one-per-PC login there. The one home of that login
  * on this PC (by its note's e-mail), else a new one; null: the CLI's default home – undefined when that may be another
- * person's and the CLI has no other.
+ * person's and the CLI has no other. A sign-out of that home stays until a login shows that it is this plan's (kinds/logins.ts).
  */
 export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email }: Pick<Account, 'id' | 'provider' | 'email'>, own: boolean): string | null | undefined {
   if (!own && claimDefault(app, provider)) return null;
@@ -232,6 +248,7 @@ export const withPage = (account: Account, { started: _started, url, ...how }: S
 
 export interface CliHomeDeps {
   accounts: string; // the accounts folder (Paths.accounts)
+  db: Db;
   app?: AccountServiceDeps['app'];
   /** The env and the user's home folder the CLIs' default homes are found by (CODEX_HOME, else <homeDir>/.codex). */
   env?: NodeJS.ProcessEnv;
@@ -291,16 +308,23 @@ export class CliHomes {
     });
   }
 
-  /** The account to sign in: from a home another person may run too it moves to one of its own first. `synced`: for a sign-in a linked PC sent. */
+  /** The account to sign in: from a home that is another's (isAnothers) it moves to one of its own first. `synced`: for a sign-in a linked PC sent, which finds out itself whose login lies there (devices/sync/kinds/logins.ts). */
   async forSignIn(account: Account, synced = false): Promise<Account> {
-    return account.auth === 'cli' && ownHomes(account.provider) && sharedWithOthers(this.deps.app, account) ? this.leave(account, synced) : account;
+    return account.auth === 'cli' && ownHomes(account.provider) && (synced ? sharedWithOthers(this.deps.app, account) : this.isAnothers(account)) ? this.leave(account, synced) : account;
   }
 
-  /** The account moves to a home of its own, with no sign-in in it yet; the one it ran in stays as it is. */
-  async leave(account: Account, synced = false): Promise<Account> {
-    const home = this.homeFor(account.provider, account.id, synced);
+  /** Whether another person may run the account's home too, or it may hold the login of another plan at its address (address-home.ts). */
+  isAnothers(account: Account): boolean { return sharedWithOthers(this.deps.app, account) || byAddress.has(this.deps.db, account); }
+
+  /** The account as its removal may name it: not by a home its address alone led to (address-home.ts); any other account is itself. */
+  itself(account: Account): Account { return byAddress.itself(this.deps.db, account); }
+
+  /** The account moves to `home`, else to a new one of its own with no sign-in in it yet; the one it ran in stays as it is. */
+  async leave(account: Account, synced = false, home = this.homeFor(account.provider, account.id, synced)): Promise<Account> {
     await this.mkdir(home);
-    return this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
+    const moved = this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
+    byAddress.clear(this.deps.db, account.id);
+    return moved;
   }
 
   private homeFor(provider: ProviderId, id: string, synced = false): string {

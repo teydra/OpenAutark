@@ -163,11 +163,7 @@ final class BubbleNow {
         return !row.task ? line : line.equals("To-do") ? "" : line.startsWith("To-do · ") ? line.substring("To-do · ".length()) : line;
     }
 
-    /** The lock screen's line: how many things are up (no words). */
-    static String waiting(int count) {
-        if (count <= 0) return "Nothing is up right now.";
-        return count == 1 ? "1 thing is up – unlock to see it." : count + " things are up – unlock to see them.";
-    }
+    static final String NOTHING = "Nothing is up right now.";
 
     /** messages.list's answer (oldest first): the newest lines people and agents wrote – no silent, status or unfinished one. */
     static List<Line> lines(Object messages) {

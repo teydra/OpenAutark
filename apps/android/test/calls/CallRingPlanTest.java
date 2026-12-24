@@ -231,6 +231,20 @@ public final class CallRingPlanTest {
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");
+        String sound = source(base + "CallSound.java");
+        check(sound.contains("boolean mode = keeper.gone(audio.getMode());") && sound.contains("CallAudioRoute.mode(app);\n        }\n        if (!mode && !CallAudioRouteRule.ours(focused, Build.VERSION.SDK_INT) || !keeper.strayed(CallAudioRoute.strayed(app))) return;") && sound.contains("MAIN.postDelayed(LOOK, CallAudioRouteRule.ModeKeeper.LOOK_MS);") && sound.contains("MAIN.postDelayed(SOON, CallAudioRouteRule.ModeKeeper.SOON_MS);")
+                && sound.contains("audio.registerAudioPlaybackCallback(PLAYERS, MAIN);") && sound.contains("audio.registerAudioRecordingCallback(RECORDINGS, MAIN);"), "a call mode that nobody has comes back right after each sound or recording that changes, and at every look, as often as it takes (10.1.6)");
+        check(route.contains("switched = device -> { CallSound.moved(); CallLoudness.moved(); changed.run(); };") && sound.contains("static void moved() { keep(); }")
+                && sound.contains("CallAudioRoute.look();\n        keep();") && route.contains("if (audio == null || !started || CallConnectionService.accepted() != null) return false;"),
+                "a route the web view changed goes back at once, also with the mode in order; Telecom's call and an ended one are left alone (10.1.6)");
+        String begin = route.substring(route.indexOf("static synchronized void begin("), route.indexOf("static synchronized void mend("));
+        check(begin.contains("keeper = new CallAudioRouteRule.RouteKeeper();") && begin.contains("if (chosen) keeper.sent(true, chosenAt);")
+                && begin.indexOf("keeper.sent(true, chosenAt);") > begin.indexOf("keeper = new "), "a headset chosen just before the call starts gets its time to connect: the new call's keeper knows when it was asked for (10.1.6)");
+        String mode = route.substring(route.indexOf("static synchronized void mode("), route.indexOf("static synchronized boolean strayed("));
+        check(mode.contains("audio.setMode(AudioManager.MODE_IN_COMMUNICATION);") && !mode.contains("go("), "a lost call mode comes back without asking a connecting headset again (10.1.6)");
+        String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
+        check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
+                && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");
         check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected, starting)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
                 && keep.indexOf("if (pageConnected) CallSound.connected();\n        }") > keep.indexOf("CallAudioRoute.begin(this)") && !source(base + "CallSound.java").contains("\"connected\".equals"), "every kind of call voice says that it is up, by one way: KeepAlive (2.1.193)");
         check(port.contains("in.optBoolean(\"starting\")") && port.contains("listener.voiceLive(on, kind, connected, starting);"), "the app hears that a call only starts: its sound waits for the voice (7.1.13; ShareEndsTest plays it through)");

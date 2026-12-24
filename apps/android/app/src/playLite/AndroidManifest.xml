@@ -4,10 +4,31 @@
      capability at all (UseConsent.available() is then false; UseLink attaches without phone use, and the website lite
      offers its phone-use build through its own installer: PhoneUseUpgrade). Nothing else in the merged manifest is on
      Play Protect's hard-block list (SMS read/receive, notification listener, accessibility); build.ps1 checks the lite APK.
+     And what code from agents may ask for (src/site): that needs the switch "Agents may work on this phone", which this build has not.
      Never: adds anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.NFC" tools:node="remove" />
     <application>
         <service android:name=".phoneuse.UseService" tools:node="remove" />
         <activity android:name=".phoneuse.UseDisclosure" tools:node="remove" />
+        <activity android:name=".code.CodeSetup" tools:node="remove" />
+        <activity android:name=".code.CodeAsk" tools:node="remove" />
+        <service android:name=".code.CodeService" tools:node="remove" />
     </application>
 </manifest>

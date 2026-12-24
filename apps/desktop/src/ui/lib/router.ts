@@ -100,6 +100,22 @@ export function parseRoute(hash: string): Route {
   }
 }
 
+const VIEWS: ReadonlySet<string> = new Set(['chat', 'chats', 'meeting', 'calls', 'tasks', 'team', 'settings']);
+
+/**
+ * An address of this app that someone else wrote (a page's wf.open) as its route; undefined when it is no address of the app
+ * at all but a website's. parseRoute opens Tasks for whatever it does not know; here that is an error, so the writer hears of it.
+ */
+export function appAddress(address: string): Route | undefined {
+  if (!address.startsWith('#')) return undefined;
+  const [, view = '', rest = ''] = /^#\/([^/?]*)(?:\/([^/?]*))?/.exec(address) ?? [];
+  let to: Route | undefined;
+  try { to = VIEWS.has(view) ? parseRoute(address) : undefined; } catch { /* a broken %-escape */ }
+  if (to?.view === 'tasks' && rest && !to.task) throw new Error(`${address} is no address in Autark: ${rest} is no task id, one looks like 1.1.56.`);
+  if (!to) throw new Error(`${address} is no address in Autark. A chat is #/chat/<id>, a task #/tasks/<id>.`);
+  return to;
+}
+
 export function formatRoute(route: Route): string {
   const enc = encodeURIComponent;
   switch (route.view) {

@@ -1,0 +1,180 @@
+// Who may remove a device of the person or begin anew (person/own-screen.ts, design 1.4 'Own screen'): only a press in this
+// very window, and this device's own agent. Every other way in is refused here, one test each, through the real calls, and
+// after each of them the list is what it was. The office PC has a laptop beside it, which the caller wants out.
+
+import { before, beforeEach, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
+import { watched } from '../../../src/runtime/devices/tools.ts';
+import { pressOf, type AgentRule, type Press } from '../../../src/runtime/person/own-screen.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { scopeDenial } from '../../../src/runtime/rpc/table.ts';
+import type { ToolDef } from '../../../src/runtime/tools/types.ts';
+import { open, root, TWO, WINDOW, type Company } from './app.ts';
+import { comesIn, home, type Home } from './homes.ts';
+
+const table = createHandlerTable();
+const forbidden = (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden';
+const refused = (error: unknown) => error instanceof WorkforceError && (error.code === 'forbidden' || error.code === 'unavailable');
+
+const outside = mkdtempSync(path.join(os.tmpdir(), 'wf-outside-'));
+before((t) => { (t as TestContext).after(() => rmSync(outside, { recursive: true, force: true })); });
+let round = 0;
+beforeEach(() => useOutsideFolder(path.join(outside, String(++round))));
+
+interface Desk { office: Home; laptop: Home; app: Company; keys(): Promise<string[]> }
+
+async function desk(t: TestContext): Promise<Desk> {
+  const [office, laptop] = [await home(t, 'office', undefined), await home(t, 'laptop', undefined)];
+  await office.service.start();
+  await comesIn(laptop, office);
+  const app = open(t, root(t), { service: office.service });
+  return { office, laptop, app, keys: async () => (await office.get()).devices.map(({ key }) => key).sort() };
+}
+
+/** Both signing calls from `scope`: refused by the table's rule or by the handler, and nothing changed. */
+async function shut(t: TestContext, scope: ClientScope, check: (error: unknown) => boolean = forbidden): Promise<void> {
+  const { app, laptop, office, keys } = await desk(t);
+  const was = await keys();
+  assert.equal(was.length, 2);
+  for (const [method, params] of [['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }]] as const) {
+    if (scopeDenial(table.get(method)!.rule, scope) !== undefined) continue;
+    await assert.rejects(app.call(method, params, scope), check, method);
+  }
+  assert.deepEqual(await keys(), was);
+  assert.equal((await office.get()).is, 'in');
+}
+
+test('the check itself, without the calls before it: every part of it is needed', () => {
+  assert.ok(pressOf(WINDOW));
+  const window = { kind: 'owner', desktop: true, person: true };
+  for (const [why, scope] of Object.entries({
+    'no window': { kind: 'owner', person: true }, 'a window nobody signed in to': { kind: 'owner', desktop: true }, 'the main process': { ...window, main: true },
+    'an agent\'s command line': { ...window, agentId: 'ag_1' }, 'a guest': { ...window, guest: 'guest_1' },
+    'a phone that says it is a window': { ...window, kind: 'device', deviceId: 'dev_1' }, 'a linked PC that says so': { ...window, kind: 'peer', deviceId: 'dev_2' }, 'a person that says so': { ...window, kind: 'person', personId: 'per_1', deviceId: 'dev_3' },
+  })) assert.equal(pressOf(scope as unknown as ClientScope), undefined, why);
+  const agent = { kind: 'agent', agentId: 'ag_1', runId: 'run_1' } as ClientScope;
+  const rule = (over: Partial<AgentRule> = {}): AgentRule => ({ trusted: () => true, ceo: () => true, name: () => 'Ida', ...over });
+  assert.equal(pressOf(agent, rule())?.agent, 'Ida');
+  assert.equal(pressOf(agent), undefined, 'a step for the person alone');
+  assert.equal(pressOf(agent, rule({ trusted: () => false })), undefined, 'Secure mode');
+  assert.equal(pressOf(agent, rule({ ceo: () => false })), undefined, 'a member\'s PC');
+  assert.equal(pressOf(agent, rule({ name: () => undefined })), undefined, 'no such agent');
+});
+
+test('the window of this PC: a press there removes the laptop', async (t) => {
+  const { app, laptop, office, keys } = await desk(t);
+  assert.deepEqual(await app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW), { ok: true });
+  assert.deepEqual(await keys(), [office.pc.me]);
+});
+
+test('the person\'s token over the loopback address, and the repair page', (t) => shut(t, { kind: 'owner', person: true }));
+test('the launch token, which any program of this user can read', (t) => shut(t, { kind: 'owner' }));
+test('the main process\'s own port', (t) => shut(t, { kind: 'owner', main: true, person: true, desktop: true }));
+test('an agent\'s command line, which calls as the owner and names the agent', (t) => shut(t, { kind: 'owner', desktop: true, person: true, agentId: 'ag_ida00001' }));
+test('a guest\'s window', (t) => shut(t, { kind: 'owner', desktop: true, person: true, guest: 'guest_1' } as unknown as ClientScope, refused));
+test('a paired phone on its own tunnel', (t) => shut(t, { kind: 'device', deviceId: 'dev_phone1', secure: true }, refused));
+test('a paired browser in the same network', (t) => shut(t, { kind: 'device', deviceId: 'dev_browser1', secure: false }, refused));
+test('a person of the company, a CEO too', async (t) => {
+  await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true } as ClientScope, refused);
+  await shut(t, { kind: 'person', personId: 'per_1', deviceId: 'dev_1', secure: true, role: 'ceo' } as ClientScope, refused);
+});
+test('a linked PC', (t) => shut(t, { kind: 'peer', deviceId: 'dev_pc2' }, refused));
+test('a scope that says of itself it is an agent, over the calls', (t) => shut(t, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, refused));
+
+test('reading is for this device\'s person too: a phone, a linked PC, another person and a guest get neither number nor devices', async (t) => {
+  const { app, laptop } = await desk(t);
+  const others = [{ kind: 'device', deviceId: 'dev_phone1', secure: true }, { kind: 'peer', deviceId: 'dev_pc2' }, { kind: 'person', personId: 'per_ben', deviceId: 'dev_b', role: 'ceo' }, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, { ...WINDOW, guest: 'guest_1' }];
+  for (const scope of others) for (const [method, params] of [['myId.get', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: laptop.pc.me }]] as const) {
+    await assert.rejects(async () => app.call(method, params, scope as unknown as ClientScope), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable', `${scope.kind} ${method}`);
+  }
+});
+
+test('none of these ways is in the table\'s own rule for people and linked devices', () => {
+  for (const method of ['myId.remove', 'myId.first'] as const) {
+    const { rule } = table.get(method)!;
+    for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
+      assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
+    }
+  }
+});
+
+// A row that came over from another device, devices.decide from one, linkPhone and linkPc with `byHand`, remote.invite with
+// role "own": all five let something into one company, and end there as a row of the same person. They know a person only by
+// hearsay and have no press to hand on.
+test('a device of the same person that came into the company through any of them is not in the person\'s own list', async (t) => {
+  const app = open(t, root(t), { seed: TWO });
+  assert.equal((await app.get()).is, 'ask');
+  assert.deepEqual(app.s.numbers!.devices().map(({ name }) => name).sort(), ['Notebook', 'Tower']);
+  await app.call('myId.first');
+  app.bus.emit('numbers.changed', {} as never);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual((await app.get()).devices.map(({ name }) => name), ['Tower']);
+});
+
+test('what such a door could hand on instead of a press is refused', async (t) => {
+  const { office, laptop, keys } = await desk(t);
+  const was = await keys();
+  for (const press of [{}, { agent: 'Ida' }, { byHand: true }, { role: 'own' }] as Press[]) {
+    await assert.rejects(office.service.remove({ key: laptop.pc.me, asked: [], mine: [] }, press), forbidden);
+    await assert.rejects(office.service.first({ instead: true }, press), forbidden);
+  }
+  assert.deepEqual(await keys(), was);
+});
+
+/** Who outside runtime/person/ may reach the person's service or key at all, and why. */
+const KNOWN = [
+  'devices/tools.ts', // asks only whether it is on, to note another device's click
+  'main.ts', // starts it, wakes it, stops it
+  'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
+];
+
+test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
+  const src = path.resolve(import.meta.dirname, '../../../src/runtime');
+  // shared/person is the bare rule of the list: it holds no key and no service.
+  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\.myId\b/;
+  const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
+    .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
+  assert.deepEqual(found.sort(), KNOWN);
+});
+/** computer.act as a linked PC calls it here, in the company `app`. */
+function clicks(app: Company, fromPc: string | undefined, name = 'computer.act') {
+  const tool = { name, run: async () => { await click?.(); return 'done'; } } as unknown as ToolDef;
+  let click: (() => Promise<void>) | undefined;
+  const activity = { run: (_info: unknown, work: (signal: AbortSignal) => unknown) => work(new AbortController().signal) };
+  return (meanwhile?: () => Promise<void>) => {
+    click = meanwhile;
+    return watched(tool, activity as never).run({}, { agent: { id: 'a', name: 'A' }, services: { ...app.s, secrets: { redact: (text: string) => text } }, ...(fromPc ? { fromPc } : {}) } as never);
+  };
+}
+
+test('Autark\'s own remote control: a linked PC\'s agent that clicks in this window is not the person', async (t) => {
+  const { app, laptop, keys } = await desk(t);
+  const was = await keys();
+  const remove = () => app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW);
+  // While its step runs, and what the click set off a moment later.
+  await clicks(app, 'Ben PC')(async () => { await assert.rejects(remove(), forbidden); });
+  await assert.rejects(remove(), (error: unknown) => forbidden(error) && /Another device is working/.test((error as Error).message));
+  assert.deepEqual(await keys(), was);
+});
+
+test('another company\'s process carried that click: its note counts here too', async (t) => {
+  const { app, laptop, keys } = await desk(t);
+  const folder = path.join(outside, String(round));
+  await clicks(app, 'Ben PC')();
+  useOutsideFolder(folder); // this process remembers nothing itself
+  await assert.rejects(app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW), forbidden);
+  assert.equal((await keys()).length, 2);
+});
+
+test('looking from another device locks nobody out, and neither does this PC\'s own agent at work', async (t) => {
+  const { app, laptop } = await desk(t);
+  await clicks(app, 'Ben PC', 'computer.ui_tree')();
+  await clicks(app, undefined)();
+  assert.deepEqual(await app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW), { ok: true });
+});

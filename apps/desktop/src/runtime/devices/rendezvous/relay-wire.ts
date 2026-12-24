@@ -1,7 +1,13 @@
-// What the meeting server's frames may hold, as relay-client.ts reads them: a PC's fingerprint, a direct address, a
-// pairing source tag, the server's day for its budgets, the plain line for a socket that did not connect, and the limits it keeps.
+// What the meeting server's frames may hold, as relay-client.ts reads them: a PC's fingerprint, a direct address, a pairing
+// source tag, the devices found by a code, the answer about a person's number (My ID), the server's day for its budgets, the
+// plain line for a socket that did not connect, and the limits it keeps.
 // Split out of relay-client.ts (0.3.25, its hard line limit) without a change in behaviour.
 // Owns: these shapes and lines. Never: opens a connection, logs, or trusts a value it did not check.
+
+import { boxSigned } from '../../../shared/link/index.ts';
+import { fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
+import { isKey, longOf, personNumberOf, proofOk, type Verify } from '../../../shared/person/index.ts';
+import type { NumberReply, RelayEntry, RelayPerson } from './relay-shapes.ts';
 
 export const FINGERPRINT = /^[0-9a-f]{64}$/;
 const DIRECT = /^https?:\/\/[^/?#@\s]{1,120}$/;
@@ -10,6 +16,44 @@ export const SOURCE_TAG = /^[0-9a-f]{16}$/;
 /** At most 4 http(s) addresses from a presence entry. */
 export function addressesOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && DIRECT.test(item)).slice(0, 4) : [];
+}
+
+/** The devices of a `found` answer whose box key their own key signed, at most 4. */
+export async function entriesIn(reply: Record<string, unknown>): Promise<RelayEntry[]> {
+  const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
+  const out: RelayEntry[] = [];
+  for (const entry of entries) {
+    if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
+    const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
+    out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
+  }
+  return out;
+}
+
+/** So many devices of one person the server names (services/remote-relay). */
+const MAX_OWN = 8;
+const verify: Verify = (key, text, sig) => verifyEd25519(key, Buffer.from(text, 'utf8'), sig);
+
+/** The devices in a `found` answer for the person's number `digits`, at most 8: their key gives these very digits, the signatures lead
+ * from it to the device, and the device signed its box key. Undefined: none did. The server could name anybody; what it cannot do is
+ * show another person's device as one of this person's. Neither can it say who is still in: that only the person's own list does. */
+export async function personIn(reply: Record<string, unknown>, digits: string): Promise<RelayPerson | undefined> {
+  const { root } = reply;
+  if (!isKey(root) || !Array.isArray(reply.entries) || await personNumberOf(await longOf(root)) !== digits) return undefined;
+  const devices: RelayPerson['devices'] = [];
+  for (const entry of reply.entries.slice(0, MAX_OWN) as Array<Record<string, unknown> | null>) {
+    const { pub, box, boxSig, links } = entry ?? {};
+    if (!isKey(pub) || devices.some((other) => other.pub === pub) || !(await boxSigned(pub, box, boxSig))) continue;
+    const proof = proofOk({ root, links }, pub, verify);
+    if (proof) devices.push({ fp: fingerprintOf(fromB64url(pub)), pub, box: box as string, links: proof.links });
+  }
+  return devices.length ? { root, devices } : undefined;
+}
+
+/** The answer to `take` and `have`. Without `yes` it is neither yes nor no: why, and the seconds the server asks to wait. */
+export function numberIn(reply: Record<string, unknown>): NumberReply {
+  if (reply.t === 'number' && typeof reply.yes === 'boolean') return { yes: reply.yes };
+  return { code: typeof reply.code === 'string' ? reply.code.slice(0, 20) : 'unreadable', ...(Number.isFinite(reply.wait) ? { wait: reply.wait as number } : {}) };
 }
 
 /** The server's UTC day (its budgets start at 0 each day). */
@@ -26,6 +70,8 @@ export function socketError(error: unknown): string {
 
 export const PROBE_MS = 5_000;
 export const OPEN_TIMEOUT_MS = 10_000;
+/** `take` and `have` wait for the server's database; a lost answer is asked again (My ID). */
+export const NUMBER_TIMEOUT_MS = 20_000;
 export const MAX_INCOMING_PER_PEER = 2;
 export const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
