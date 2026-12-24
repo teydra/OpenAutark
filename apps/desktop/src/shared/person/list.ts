@@ -9,7 +9,8 @@
 // A list has one `open`, the one it began with. R's private half should be gone after the first signature; whoever kept it
 // could otherwise begin the list a second time, with a device that no removal ever reaches.
 // A list that reaches a limit is finished: it takes nothing more and nobody is let in or trusted by it (runtime/person).
-// Cutting off by arrival instead would leave good devices with different lists for good.
+// Cutting off by arrival instead would leave good devices with different lists for good. A finished list goes to nobody, so no
+// device signs the entry that would finish its own list: roomIn for an `add`, mayRemove for a `remove`.
 // A list is always closed: every signer in it was ever in. So a device hands over its whole list, never a part.
 // Owns: the rule, joining two lists, the limits. Never: checks a signature (entries.ts), decides from whom (taking.ts).
 
@@ -82,12 +83,18 @@ function limits(entries: Entries) {
   };
   for (const entry of entries) count(entry);
   const reached = (): Finish | undefined => (adds >= MAX_ADDS ? 'devices' : most >= MAX_REMOVALS || removals >= MAX_REMOVALS_ALL ? 'removals' : undefined);
-  return { count, reached, adds: () => adds };
+  return { count, reached, adds: () => adds, removals: () => removals, by: (key: string) => signed.get(key) ?? 0 };
 }
 
 export const finishOf = (entries: Entries): Finish | undefined => limits(entries).reached();
 /** How many more devices may be let in before this My ID is finished; the one that would finish it is not counted. */
 export const roomIn = (entries: Entries): number => (finishOf(entries) ? 0 : MAX_ADDS - 1 - limits(entries).adds());
+
+/** Whether `me` may sign one more removal without finishing this My ID with it: then the others would go on trusting the one it removes. */
+export function mayRemove(entries: Entries, me: string): boolean {
+  const { reached, removals, by } = limits(entries);
+  return !reached() && by(me) < MAX_REMOVALS - 1 && removals() < MAX_REMOVALS_ALL - 1;
+}
 
 /** A list that begins with `open`. */
 export const begun = (open: Open): Entries => [open];

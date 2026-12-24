@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { PersonRecord, RecordError } from '../../../src/runtime/person/record.ts';
 import { sealOf } from '../../../src/runtime/person/seal.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
-import { standingOf } from '../../../src/shared/person/index.ts';
+import { MAX_REMOVALS, standingOf } from '../../../src/shared/person/index.ts';
 import { portabilityFixture } from '../portability/fixture.ts';
 import { add, key, open, remove, verify } from './people.ts';
-import { BEGIN, joins, meet, pc, removes, seal, type Pc } from './pcs.ts';
+import { BEGIN, joins, meet, pc, removes, seal, sent, type Pc } from './pcs.ts';
 
 /** Runs other-process.ts and waits for its first word; `ended`: when the process is gone. */
 async function other(t: TestContext, what: 'hold' | 'die', dir: string): Promise<{ kill(): void; ended: Promise<unknown> }> {
@@ -79,7 +79,7 @@ test('what could not be written is not said', async (t) => {
   const join = 'j'.repeat(22);
   const newer = await pc(t, 'newer');
   await newer.speaker.newKey();
-  const word = newer.speaker.joinBy({ root: before.root!, by: me, join });
+  const { sig: word } = newer.speaker.joinBy({ root: before.root!, by: me, join }) as { sig: string };
   const full = /disk full/;
   assert.throws(() => a.speaker.letIn({ key: newer.store.look().joining!.key, join, sig: word }), full);
   assert.throws(() => removes(a, b.me), full);
@@ -266,7 +266,9 @@ test('a My ID that reached its limit trusts nobody any more, and a new one can b
   await a.restart();
   assert.equal(a.is, 'in');
   assert.equal(a.speaker.trusts(stays.pub) && a.speaker.proof()?.root === root.pub, true);
-  assert.equal(typeof removes(a, last.pub), 'object', 'the 50th');
+  assert.equal(removes(a, last.pub), 'full', 'its own 50th is not signed');
+  assert.equal(a.is, 'in');
+  a.speaker.take(stays.pub, sent(rest.slice(0, MAX_REMOVALS).map((one) => remove(root, stays, [one]))));
   assert.equal(a.is, 'finished');
   assert.equal(a.speaker.trusts(stays.pub) || a.speaker.proof() !== undefined || a.speaker.give(stays.pub) !== undefined, false);
   assert.throws(() => a.speaker.leave(), /in no My ID/);

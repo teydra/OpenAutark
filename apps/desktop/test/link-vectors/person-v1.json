@@ -1603,6 +1603,15 @@
    }
   },
   {
+   "why": "a signature that begins with a point of small order: the owner of the key can make it, and libraries do not agree on it",
+   "entry": {
+    "t": "leave",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "sig": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACS9RyMO4-tL6GFU9p3Nhm7MzK9nX96KqgOVIbBpWR-Dg"
+   }
+  },
+  {
    "why": "a key that is spelled well but is no point of the curve: a library may throw here, and that is a no",
    "entry": {
     "t": "leave",
@@ -1663,7 +1672,27 @@
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg==": false,
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCh": false,
    "9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
-   "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg\n": false
+   "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg\n": false,
+   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AWQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "J-iVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AWQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "xxdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA3qQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "yBdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA3qQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "6________________________________________3-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "7P_______________________________________3-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "7f_______________________________________3-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "7v_______________________________________3-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "_________________________________________3-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "6_________________________________________-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "7P________________________________________-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "7f________________________________________-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "7v________________________________________-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "__________________________________________-QVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false
   },
   "joins": {
    "AAAAAAAAAAAAAAAAAAAAA": false,
@@ -1674,6 +1703,104 @@
    "AAAAAAAAAAAAAAAAAAAAAA=": false
   }
  },
+ "library": [
+  {
+   "why": "an ordinary one",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg",
+   "exact": true,
+   "holds": true
+  },
+  {
+   "why": "the group order added to the second half",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycx9KiVO0Z9p4IfA6_TwNxSqwJVT42qDH37vJzxJuG0oGg",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "it begins with bytes that are no point of the curve",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a point of order 2 added to the point it begins with: only a library that multiplies by 8 takes it",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "NZ2_YEo7O-3CDVQIudR3D75SySKXmzF40Cq41BycOk5453KNbqW4Rjewf2h5wqgkqg5kR5Ukvg7njMD0tt3bBg",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a key with a point of order 2 added, where that point falls out: every library takes it",
+   "key": "R1UcuKyxmWxj93T9U67Sf9J9iQ0Xiw63iqoFGa3Yq14",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|R1UcuKyxmWxj93T9U67Sf9J9iQ0Xiw63iqoFGa3Yq14",
+   "sig": "1LT1eEhowwIEAyRnF-wWn_eeJmCOoSahq2nud9GxZxKntDVcZmRtsEVCO7uLUp-SxZugB3jEXNEimaX4vj32DA",
+   "exact": true,
+   "holds": false
+  },
+  {
+   "why": "the same key, where it does not: only a library that multiplies by 8 takes it",
+   "key": "R1UcuKyxmWxj93T9U67Sf9J9iQ0Xiw63iqoFGa3Yq14",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|R1UcuKyxmWxj93T9U67Sf9J9iQ0Xiw63iqoFGa3Yq14",
+   "sig": "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmbw0Ac17ZYieV966TYqbnNn63ik54fDxcvcCqOhIWXRAQ",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a point of order 4 added to the point it begins with: only a library that multiplies by 8 takes it",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "FgMOD_HWImuK1v-RiyiGaMHD5eRSaUh_hUebtKn7Ea-r7Hoegm4YfWCus4UhJ4VKhHRpn3pQGPwvT9up1kn7BA",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a key with a point of order 4 added, where that point falls out: every library takes it",
+   "key": "pRRYATgAgJ4GHklMGgwHOfBkYqYa_MlSs5sNTp-d3Qw",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pRRYATgAgJ4GHklMGgwHOfBkYqYa_MlSs5sNTp-d3Qw",
+   "sig": "yaP4aq5GXw5WUThkUQ85l1YfosnoXqIdwikjCfPNYCJ9smdZbZAoD6l83bAVmykUnp0D6wyFJwiwOgFVk_WxCQ",
+   "exact": true,
+   "holds": false
+  },
+  {
+   "why": "the same key, where it does not: only a library that multiplies by 8 takes it",
+   "key": "pRRYATgAgJ4GHklMGgwHOfBkYqYa_MlSs5sNTp-d3Qw",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pRRYATgAgJ4GHklMGgwHOfBkYqYa_MlSs5sNTp-d3Qw",
+   "sig": "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZma3vQ4-3w46EtNrULWiLgLyquN3_WMWAcGlwHJWtfkYDg",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a point of order 8 added to the point it begins with: only a library that multiplies by 8 takes it",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "sig": "FrmB0LiM3zq5-ocZCCL-SQW0de_aOux8NKv6ksGTIPQfCb_iHlytxE49ZJXp6AgToYSg-6RU3xoOVlgLqehjDQ",
+   "exact": false,
+   "holds": false
+  },
+  {
+   "why": "a key with a point of order 8 added, where that point falls out: every library takes it",
+   "key": "kCgd-WXkm83cQ9cAT2uFey_332mf0t_IZbRw0P7S_rI",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|kCgd-WXkm83cQ9cAT2uFey_332mf0t_IZbRw0P7S_rI",
+   "sig": "WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmT43lRIqHHnm2MOJMhChHaXM_jde2ojGeRAq2wjtcDg",
+   "exact": true,
+   "holds": false
+  },
+  {
+   "why": "the same key, where it does not: only a library that multiplies by 8 takes it",
+   "key": "kCgd-WXkm83cQ9cAT2uFey_332mf0t_IZbRw0P7S_rI",
+   "text": "wf-person-leave-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|kCgd-WXkm83cQ9cAT2uFey_332mf0t_IZbRw0P7S_rI",
+   "sig": "yaP4aq5GXw5WUThkUQ85l1YfosnoXqIdwikjCfPNYCLcl-6igLxHq_3g6RS5vF9s7URme_K6cjDXFejQpt1jBg",
+   "exact": false,
+   "holds": false
+  }
+ ],
  "takes": [
   {
    "why": "from one that is in",

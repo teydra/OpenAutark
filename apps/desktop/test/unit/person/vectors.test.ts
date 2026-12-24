@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { entryOk, isKey, leaveText, proofOk, type Entry } from '../../../src/shared/person/index.ts';
+import { entryOk, isKey, isSig, proofOk, type Entry } from '../../../src/shared/person/index.ts';
+import { signedBy } from '../../../src/shared/person/keys.ts';
 import * as server from '../../../../../services/remote-relay/src/numbers.ts';
 import { PERSON_VECTORS_FILE, personVectors } from '../../link-vectors/person.ts';
 import { key, listOf, model, shuffled, randomFrom, standingNames, verify } from './people.ts';
@@ -30,10 +31,27 @@ test('every entry holds as the file says, over the texts it names; every refused
   for (const { why, entry: one } of file.refused) assert.equal(entryOk(one, verify), undefined, why);
 });
 
-test('the key of small order in the file is dangerous: its signature fits every text, only the check of the key stops it', () => {
-  const { entry: one } = file.refused.find(({ why }: { why: string }) => why.startsWith('a key of small order'));
-  for (const text of [leaveText(one.root, one.by), 'anything', '']) assert.equal(verify(fromB64url(one.by), text, fromB64url(one.sig)), true);
-  assert.equal(isKey(one.by), false);
+test('the key of small order and the signature that begins with one are refused by the rule itself: libraries do not agree on them', () => {
+  const [weak, begins] = ['a key of small order', 'a signature that begins with'].map((start) => file.refused.find(({ why }: { why: string }) => why.startsWith(start)).entry);
+  assert.deepEqual([isKey(weak.by), isSig(weak.sig)], [false, true]);
+  assert.deepEqual([isKey(begins.by), isSig(begins.sig)], [true, false]);
+  for (const one of [weak, begins]) assert.equal(entryOk(one, () => true), undefined);
+});
+
+test('Same list everywhere: of the signatures on which libraries do not agree only the ordinary one holds, whatever the library says', () => {
+  assert.deepEqual(file.library.map(({ holds }: { holds: boolean }) => holds), [true, ...Array(11).fill(false)]);
+  for (const { why, key: pub, text, sig, exact, holds } of file.library) {
+    assert.deepEqual([isKey(pub), isSig(sig)], [true, true], why);
+    assert.equal(verify(fromB64url(pub), text, fromB64url(sig)), exact, why); // what the library here says to it
+    for (const library of [verify, () => true]) assert.equal(signedBy(library, pub, text, sig), holds, why);
+    assert.equal(signedBy(() => false, pub, text, sig), false, 'and never against the library');
+  }
+});
+
+test('the meeting server and the app agree on what is a key and what is a signature', () => {
+  for (const [text, is] of Object.entries(file.spelling.keys)) assert.deepEqual([isKey(text), server.isPersonKey(text)], [is, is], text);
+  for (const [text, is] of Object.entries(file.spelling.signatures)) assert.deepEqual([isSig(text), server.isPersonSig(text)], [is, is], text);
+  for (const text of [undefined, null, 5, {}, ['A']]) assert.deepEqual([server.isPersonKey(text), server.isPersonSig(text)], [false, false]);
 });
 
 test('the lists are the model\'s, in any order', () => {

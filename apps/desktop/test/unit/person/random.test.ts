@@ -41,7 +41,7 @@ function life(seed: number) {
     const target = pick([...standingOf(by.list).ever]);
     const mine = fallsWith(by.list, by.key.pub, target).map((one) => one.key).filter(() => chance(0.5));
     const said = removalOf(by.list, by.key.pub, target, mine);
-    if (!said) return;
+    if (typeof said !== 'object') return;
     const before = standingOf(by.list).in;
     by.list = joined(by.list, [remove(R, by.key, byPub(said.out), byPub(said.stay))]);
     const after = standingOf(by.list).in;

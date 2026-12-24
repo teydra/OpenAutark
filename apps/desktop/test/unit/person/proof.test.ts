@@ -7,6 +7,7 @@ import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts'
 import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import { addText, isPersonNumber, longOf, MAX_LINKS, openText, personNumberOf, proofOf, proofOk, type PersonProof } from '../../../src/shared/person/index.ts';
 import * as server from '../../../../../services/remote-relay/src/numbers.ts';
+import { fromPointOne } from '../../link-vectors/odd-signatures.ts';
 import { add, key, listOf, open, said, verify, type Key } from './people.ts';
 
 const R = key('R');
@@ -73,14 +74,33 @@ test('a proof that is changed in any place is refused by both', async () => {
   for (const value of [undefined, null, 0, '', 'proof', [], [proof], {}]) assert.equal(await both(value, C.pub), undefined);
 });
 
-test('both take the same loose spellings, and give back the one spelling', async () => {
+test('Same answer everywhere: a proof is judged by its keys and signatures, never by what a library makes of them', async () => {
   const [A, B] = ['A', 'B'].map(key);
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const loose = (text: string): string => text.slice(0, -1) + letters[letters.indexOf(text.at(-1)!) + 1];
   const proof = proofOf(chain([A, B]), B.pub)!;
-  assert.deepEqual(await both({ root: loose(R.pub), links: proof.links.map((link) => ({ ...link, pub: loose(link.pub) })) }, B.pub), proof);
+  const bad: Array<[string, unknown]> = [
+    ['another spelling of the root', { ...proof, root: loose(R.pub) }],
+    ['another spelling of a key', { ...proof, links: [{ ...proof.links[0], pub: loose(A.pub) }, proof.links[1]] }],
+    ['another spelling of a signature', { ...proof, links: [proof.links[0], { ...proof.links[1], sig: loose(proof.links[1].sig) }] }],
+    ['a root of small order', { ...proof, root: `AQ${'A'.repeat(41)}` }],
+    ['a signature that begins with a point of small order', { ...proof, links: [proof.links[0], { ...proof.links[1], sig: fromPointOne(A, addText(R.pub, A.pub, B.pub, proof.links[1].join!)) }] }],
+  ];
+  for (const [why, value] of bad) {
+    assert.equal(await both(value, B.pub), undefined, why);
+    assert.equal(proofOk(value, B.pub, () => true), undefined, `${why}, whatever the library says`);
+  }
+  assert.equal(proofOk(proof, loose(B.pub), () => true), undefined);
+});
+
+test('both take a shorter join value than the list does, and leave out what does not belong into a proof', async () => {
+  const [A, B] = ['A', 'B'].map(key);
+  const proof = proofOf(chain([A, B]), B.pub)!;
   const short = { root: R.pub, links: [proof.links[0], { pub: B.pub, join: 'x', sig: A.sign(addText(R.pub, A.pub, B.pub, 'x')) }] };
   assert.ok(await both(short, B.pub), 'a short join value: the server takes it, the list does not');
+  const signed = (join: string): PersonProof => ({ root: R.pub, links: [proof.links[0], { pub: B.pub, join, sig: A.sign(addText(R.pub, A.pub, B.pub, join)) }] });
+  assert.ok(await both(signed('x'.repeat(64)), B.pub));
+  for (const join of ['', 'x'.repeat(65), 'x y', 'x|y', 'x=', 'x\n', 'é']) assert.equal(await both(signed(join), B.pub), undefined, `signed, but no join value: ${JSON.stringify(join)}`);
   assert.deepEqual(await both({ ...proof, more: 1, links: proof.links.map((link) => ({ ...link, more: 1 })) }, B.pub), proof, 'fields it does not know are left out');
   assert.deepEqual(await both({ ...proof, links: [{ ...proof.links[0], join: 'first has none' }, proof.links[1]] }, B.pub), proof);
 });

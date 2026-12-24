@@ -59,20 +59,27 @@ export async function pc(t: TestContext, name: string): Promise<Pc> {
 /** As it goes over the line. */
 export const sent = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
-/** `newer` joins through `older`, up to the list that comes back. */
-export async function letIn(newer: Pc, older: Pc): Promise<{ key: string; list: unknown }> {
+/** `newer` joins through `older`, up to the list that comes back; a text: why its key gave no word. */
+async function asks(newer: Pc, older: Pc): Promise<{ key: string; list: unknown } | 'removed' | 'finished'> {
   const key = await newer.speaker.newKey();
   const join = randomBytes(16).toString('base64url');
   const { root, me } = older.store.look();
-  const sig = newer.speaker.joinBy({ root: root!, by: me!, join });
-  const entry = older.speaker.letIn({ key, join, sig });
+  const word = newer.speaker.joinBy({ root: root!, by: me!, join });
+  if (typeof word === 'string') return word;
+  const entry = older.speaker.letIn({ key, join, ...word });
   assert.equal(typeof entry, 'object', `not let in: ${String(entry)}`);
   const given = older.speaker.give(key);
   assert.ok(given && 'list' in given);
   return { key, list: sent(given.list) };
 }
+export async function letIn(newer: Pc, older: Pc): Promise<{ key: string; list: unknown }> {
+  const got = await asks(newer, older);
+  assert.ok(typeof got === 'object', `no word: ${String(got)}`);
+  return got;
+}
 export async function joins(newer: Pc, older: Pc, told?: readonly unknown[]): Promise<string> {
-  return newer.speaker.joined((await letIn(newer, older)).list, told);
+  const got = await asks(newer, older);
+  return typeof got === 'object' ? newer.speaker.joined(got.list, told) : got;
 }
 
 /** The two connect and each says what it has for the other. */
