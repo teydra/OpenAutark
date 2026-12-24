@@ -451,6 +451,33 @@ test('ending while the chat is looked up starts nothing: no session, held topic 
   assert.ok(!f.views.some((entry) => entry?.status === 'listening'), 'nothing shows as listening');
 });
 
+test('hanging up one chat leaves the start of another alone: while the microphone opens, and while its chat is looked up', async () => {
+  const f = setup({ holdMic: true });
+  const a = assert.rejects(f.conversation.start('ch_a'), { name: 'ConversationCancelled' });
+  const b = f.conversation.start('ch_b');
+  f.conversation.stop('ch_a');
+  f.releaseMic();
+  await a;
+  await b;
+  assert.deepEqual(f.conversation.chats().map((entry) => entry.conversationId), ['ch_b']);
+  assert.ok(!f.log.includes('microphone closed'));
+
+  const held = setup({ holdChat: true });
+  const talking = held.conversation.start('ch_a');
+  await tick();
+  held.releaseChat();
+  await talking;
+  const next = held.conversation.start('ch_b');
+  await tick();
+  held.conversation.stop('ch_a'); // the last chat that talks, but ch_b is about to
+  held.releaseChat();
+  await next;
+  assert.deepEqual(held.conversation.chats().map((entry) => entry.conversationId), ['ch_b']);
+  assert.ok(!held.log.includes('microphone closed'), 'the microphone stays open for it');
+  held.conversation.stop('ch_b');
+  assert.ok(held.log.includes('microphone closed'));
+});
+
 test('a second tap while the microphone opens joins the first: one microphone, one session', async () => {
   const f = setup({ holdMic: true, holdChat: true });
   const first = f.conversation.start('ch_1');

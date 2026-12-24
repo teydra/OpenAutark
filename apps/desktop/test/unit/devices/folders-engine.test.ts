@@ -227,6 +227,82 @@ test('a transfer that breaks off goes on where it stopped; a full disk holds one
   assert.deepEqual(b.tree(), a.tree());
 });
 
+test('a member that cannot be reached: asked once in a pass however many files wait, named once in the log, and all of it comes when it is back', async (t) => {
+  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
+  const { put, held } = b.source;
+  let busy = true, looked = 0;
+  b.source.put = async (rel, change) => (rel === 'busy' && busy ? 'later' : put.call(b.source, rel, change));
+  b.source.held = (sha, size) => { looked++; return held.call(b.source, sha, size); };
+  a.write('busy', 'in use');
+  await net.calm();
+  assert.equal(b.engine.problems().get('busy'), SAID.busy);
+  net.cut = () => true; // their rows arrive, their contents do not
+  for (let i = 0; i < 40; i++) a.write(`many/${i}`, `text ${i}`);
+  await net.calm();
+  net.off('a');
+  busy = false;
+  [b.tried, looked, b.logged] = [0, 0, []];
+  const pass = () => b.engine['run'](() => b.engine['pass']());
+  await pass();
+  assert.deepEqual([b.read('busy'), b.tried, looked, b.logged.length], ['in use', 1, 2, 1], 'what lies here whole is placed; the disk is asked for it and for the first that waits');
+  await pass();
+  assert.deepEqual([b.tried, looked, b.logged.length], [2, 3, 1]);
+  assert.equal([...b.engine.problems().values()].filter((why) => why === SAID.away).length, 40, 'each still says why it waits');
+  b.write('same', 'text 7');
+  await net.calm();
+  assert.equal(b.read('many/7'), 'text 7', 'a content that is here by now needs nobody');
+  net.off();
+  net.cut = undefined;
+  await net.calm();
+  assert.deepEqual([b.tree(), b.engine.problems().size], [a.tree(), 0]);
+  net.off('a');
+  b.logged = [];
+  await b.engine.settle('f', 'x', 'a');
+  assert.deepEqual(b.logged, []);
+});
+
+test('a member that is there but whose folder is not (a drive that is out): asked once in a pass too, and all of it comes when it is back', async (t) => {
+  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
+  net.cut = () => true;
+  for (let i = 0; i < 20; i++) a.write(`many/${i}`, `text ${i}`);
+  await net.calm();
+  net.cut = undefined;
+  const pass = (pc: typeof a) => pc.engine['run'](() => pc.engine['pass']());
+  renameSync(a.root, `${a.root} out`);
+  await pass(a);
+  assert.ok(a.engine.hold);
+  a.asked = [];
+  await pass(b);
+  assert.deepEqual([a.asked.length, [...b.engine.problems().values()].filter((why) => why === SAID.away).length], [1, 20]);
+  renameSync(`${a.root} out`, a.root);
+  await pass(a);
+  await net.calm();
+  assert.deepEqual([b.tree(), b.engine.problems().size], [a.tree(), 0]);
+});
+
+test('thousands of files that wait for a member do not hold the process: the pass gives way in between', async (t) => {
+  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
+  net.cut = () => true;
+  for (let i = 0; i < 40; i++) a.write(`many/${i}`, `text ${i}`);
+  await net.calm();
+  net.off('a');
+  const pass = () => b.engine['run'](() => b.engine['pass']());
+  await pass(); // from here on nothing is asked but the records
+  const { store } = b.engine['o'], { rows } = store;
+  let turns = 0, at = -1, reads = 0, most = 0, on = true;
+  const turn = (): void => { turns++; if (on) setImmediate(turn); };
+  store.rows = (rel) => {
+    reads = turns === at ? reads + 1 : 1;
+    [at, most] = [turns, Math.max(most, reads)];
+    for (const until = performance.now() + 5; performance.now() < until;); // as slow as a big folder's records
+    return rows.call(store, rel);
+  };
+  setImmediate(turn);
+  await pass();
+  on = false;
+  assert.ok(most > 0 && most <= 10, `${most} reads of 5 ms in one block`);
+});
+
 test('a crash at any point of a placement: the old or the new file is there, and it ends as if nothing had happened', async (t) => {
   for (const at of ['aside moved', 'new one placed', 'removed', 'only noted'] as const) {
     const [net, a, b] = await setup(t, ['a', 'b'], { f: 'old', keep: 'k' });

@@ -37,3 +37,4 @@
 - `shared/home-address.ts` - builds and parses the address of a device's home
 - `shared/jsonc.ts` - parses JSON with comments
 - `shared/windows-args.ts` - quotes arguments for Windows command lines
+- `shared/person` - The rules of a person's own device list (My ID), pure: the signed entries, who is in, what a device takes from another, the proof for the meeting server | worth a look: the phones carry the same rules, held together by test/link-vectors/person-v1.json

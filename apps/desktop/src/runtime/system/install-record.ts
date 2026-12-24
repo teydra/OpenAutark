@@ -39,19 +39,20 @@ export interface InstallRecord { to?: string; from: string; installer?: string; 
 
 /** The start notice for this start (undefined when nothing happened worth saying); `install`: an install this start answers. */
 export function startNotice(input: { previous?: string; version: string; interrupted: number; continued: number; at: number; install?: InstallRecord; blocked?: boolean; reinstalled?: boolean }): StartNotice | undefined {
-  const tasks = `${input.continued} task${input.continued === 1 ? '' : 's'} continued`;
+  // 6.1.10: with nothing to go on there is no number: "0 tasks continued" read as if work was lost
+  const tasks = input.continued ? ` · ${input.continued} task${input.continued === 1 ? '' : 's'} continued` : '';
   const notice = (text: string): StartNotice => ({ id: `start:${input.at}`, text, at: input.at });
   // 28.11.2026: a build of the same version (an app.install of the running version – no latest.yml, so no `to`) that the
   // helper's installer ran without an error is a reinstall, not a failed update (the S9 showed "did not install · still on 0.3.21").
-  if (input.install && input.reinstalled && !input.blocked && !input.install.to && input.version === input.install.from) return notice(`Reinstalled ${input.version} · ${tasks}`);
+  if (input.install && input.reinstalled && !input.blocked && !input.install.to && input.version === input.install.from) return notice(`Reinstalled ${input.version}${tasks}`);
   if (input.install && !landed(input.install, input.version)) {
     const update = `The update${input.install.to ? ` to ${input.install.to}` : ''}`;
     return { ...notice(input.blocked
       ? `${update} did not install: Windows Smart App Control blocked its setup (Autark is not code-signed yet) · still on ${input.version}`
       : `${update} did not install · still on ${input.version}`), failed: true, ...(input.install.to ? { to: input.install.to } : {}) };
   }
-  if (input.install || (input.previous && input.previous !== input.version)) return notice(`Updated to ${input.version} · ${tasks}`);
-  if (input.interrupted > 0) return notice(`Restarted after an interruption · ${tasks}`);
+  if (input.install || (input.previous && input.previous !== input.version)) return notice(`Updated to ${input.version}${tasks}`);
+  if (input.interrupted > 0) return notice(`Restarted after an interruption${tasks}`);
   return undefined;
 }
 

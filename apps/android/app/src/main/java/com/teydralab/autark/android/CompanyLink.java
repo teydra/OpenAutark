@@ -67,6 +67,9 @@ final class CompanyLink {
     /** The kept wishes to leave a company, next to the company list (LeaveWishes). */
     static LeaveWishes wishes(Context context) { return new LeaveWishes(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
 
+    /** The pair link that waits for a newer WebView. */
+    static WaitingLink waitingLink(Context context) { return new WaitingLink(store(context.getSharedPreferences("pairing", Context.MODE_PRIVATE))); }
+
     /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
      *  this phone into both, before 23.12.2026), else null. */
     static PhoneConnection sharing(PhoneConnection.Paired paired) {

@@ -8,7 +8,7 @@ import type { Later } from './last-words.ts';
 
 /**
  * Whether a Live voice's answer was asked for (the greeting, the person's words, a post to pass on); a status note asks for
- * none. Decided when the answer ends: an unasked answer is a filler, heard but never kept (voice-events.ts).
+ * none. Decided when the answer ends: an unasked answer is a filler: in the call's transcript, but no line for the agents (voice-events.ts).
  */
 export class Asked {
   private asked = true; // the greeting

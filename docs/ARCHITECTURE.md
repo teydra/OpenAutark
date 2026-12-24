@@ -118,8 +118,9 @@ the workspace of every company but the first is `<data>/workspace`, and `AUTARK_
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
 `folderOf`), so two companies of the same name are told apart. The profile menu (`ui/shell/ProfileMenu.tsx`, desktop)
-lists the companies (the label from the profile's company or name, the folder under a name another company shares);
-its plus offers "New company", "Connect to an existing company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
+lists the companies (the label from the profile's company or name, under it only the person's name; two of the same name
+get no folder or number, their logos tell them apart); its plus offers "New company", "Connect to an existing company" and
+"Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
 first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
 `ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
@@ -753,7 +754,8 @@ reads at its next step that it ends now with what it has. **A part's background 
 over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
 ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
 result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
-keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+keeps this over a restart. A cloud job a part started has such a row too and the same rules; since it runs on while Autark is off, a restart
+leaves the row as running and its real end comes later (`settle` compares rows and jobs once both are back). The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1018,7 +1020,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
 * **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
-  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
+  the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
+  text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
   go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
   hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
@@ -1634,7 +1638,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
+  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
+  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
+  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
@@ -2128,7 +2135,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
   `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
-  Companies lists what the person's other PCs hold and this device does not: `companies.offers` asks the linked PCs of the same
+  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
+  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
   key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
@@ -2169,8 +2177,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
   or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
-  kept folders; the job's agent is woken once at its end, and until then the job counts as its task's coming wake
-  (`tasks/ownership.ts`). Limits: 25 MB in, 5 MB out, no live screen.
+  kept folders; the job's agent is woken once at its end, or the part of it that started the job reads it (`splits/commands.ts`), and until then the job counts as its task's coming wake
+  (`tasks/ownership.ts`), except one that a finished part left running. Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
