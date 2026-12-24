@@ -601,6 +601,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await field.waitFor({ timeout: 5000 });
     if (!phone) assert.doesNotMatch(await text(), /scan/i);
     await shoot(`${at}-stop-rest`);
+    await put({ joining: { stop: 'two-ids' } });
+    await see(phone ? 'Two different My IDs answer to this number. Scan the QR code on your other device.' : /^Two different My IDs answer to this number\. On your other device choose .Use another My ID., then type the new number here\.$/);
+    await field.waitFor({ timeout: 5000 });
+    assert.equal(await page.getByRole('img', { name: /^Your two numbers/ }).count(), 0, 'no digits to type');
+    if (!phone) assert.doesNotMatch(await text(), /scan/i);
     await put({ joining: { stop: 'declined' } });
     await answer('again', { error: 'No connection' }, undefined);
     await button('New numbers').click();

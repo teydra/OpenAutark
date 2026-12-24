@@ -62,6 +62,7 @@ export interface MyIdAsking {
 /** Why this device's own request stands still. */
 export type JoinStop =
   | 'no-match' // a wrong proof, or two right ones: "New numbers"
+  | 'two-ids' // devices of two different My IDs answer to this number: a scan, or a new number there
   | 'late' // nobody typed the digits in time
   | 'declined'
   | 'nobody' // no device answers under this number

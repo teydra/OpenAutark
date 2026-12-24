@@ -16,7 +16,7 @@ import {
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
 const EVERY_IS: MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
-const STOPS: Record<JoinStop, true> = { 'no-match': true, late: true, declined: true, nobody: true, full: true, rest: true, offline: true, busy: true, 'old-app': true, removed: true, finished: true };
+const STOPS: Record<JoinStop, true> = { 'no-match': true, 'two-ids': true, late: true, declined: true, nobody: true, full: true, rest: true, offline: true, busy: true, 'old-app': true, removed: true, finished: true };
 const NO: Record<Extract<MyIdEntered, { no: string }>['no'], true> = { 'no-match': true, two: true, full: true, none: true, scan: true };
 const time = (at: number) => `time ${at}`;
 const day = (at: number) => `day ${at}`;
@@ -47,6 +47,8 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
     assert.doesNotMatch(line, /this (phone|PC)/i, stop);
   }
   assert.match(stopOf('busy', false, '14:30').line, /14:30/);
+  assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
+  assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
   for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc'), /scan/i, no);
   assert.doesNotMatch(tooMany('pc'), /scan/i);
   assert.match(tooMany('phone'), /scan it with the new device/);
@@ -109,6 +111,7 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
 test('the phone app may say every state of the contract, also that this device is a copy', () => {
   for (const is of EVERY_IS) assert.equal(readMyId({ is, devices: [], companies: 0, news: [] })?.is, is);
   assert.equal(readMyId({ is: 'mine', devices: [], companies: 0, news: [] }), undefined);
+  for (const stop of Object.keys(STOPS)) assert.deepEqual(readMyId({ is: 'ask', devices: [], companies: 0, news: [], joining: { stop } })?.joining, { stop }, 'and every reason a request stands still');
 });
 
 test('an answer that has not its shape is no answer: least of all a yes', () => {

@@ -61,6 +61,7 @@ export function stopOf(stop: JoinStop, phone: boolean, when?: string): Stop {
   const scan = (line: string, pc: string) => (phone ? line : pc);
   switch (stop) {
     case 'no-match': return { line: `That did not match. If you had not typed yet, somebody else answered.${scan(' Scan the QR code instead.', '')}`, next: 'again', button: 'New numbers' };
+    case 'two-ids': return { line: `Two different My IDs answer to this number. ${scan('Scan the QR code on your other device.', 'On your other device choose “Use another My ID”, then type the new number here.')}`, next: 'type' };
     case 'late': return { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' };
     case 'declined': return { line: 'Your other device declined.', next: 'again', button: 'New numbers' };
     case 'nobody': return { line: 'No device answers under this number. Open Autark on your other device.', next: 'again', button: 'Try again' };
