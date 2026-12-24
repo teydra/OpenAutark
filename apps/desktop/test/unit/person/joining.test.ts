@@ -117,7 +117,7 @@ test('its own number is refused; another My ID is left only once the new one let
   await typed(laptop, office, { instead: true });
   await knows(laptop, 'Laptop,Office');
   assert.equal(laptop.pc.store.look().root, office.pc.store.look().root);
-  await knows(tower, 'Tower');
+  await until('the old one hears that it left', async () => (await tower.get()).devices.some(({ name, left }) => name === 'Laptop' && left !== undefined));
 });
 
 test('a number needs the internet, and a number nobody has finds nobody', async (t) => {
