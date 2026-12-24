@@ -1,0 +1,59 @@
+# Throwaway proof for the phone app's fast start: one short job, no timings.
+name: phone fast start proof
+on:
+  push:
+    branches: ['ci/phone-fast-start']
+permissions:
+  contents: read
+concurrency:
+  group: phone-fast-start-proof
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node node_modules/playwright/cli.js install --with-deps chromium
+      - run: node scripts/build.mjs --only ui
+      - name: Browser test
+        timeout-minutes: 8
+        run: |
+          set -o pipefail; mkdir -p ../../fast-start-out
+          node --test --test-concurrency=1 --test-reporter=spec --import ./test/ui/lib/env.mjs test/ui/phone-fast-start.test.mjs 2>&1 | tee ../../fast-start-out/browser-test.txt
+      - name: Boundaries, changed files and texts
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/check-boundaries.mjs
+          node scripts/texts-manifest.mjs --check
+          for file in src/shared/ids.ts src/ui/chat/row-preview.ts src/ui/lib/chat-lines.ts src/ui/lib/local-store.ts src/ui/pwa/device-copy.ts src/ui/pwa/first-screen.ts src/ui/pwa/idb.ts src/ui/pwa/local-page.ts src/ui/pwa/unit-views.ts src/ui/pwa/units.ts src/ui/shell/connection-line.ts test/ui/lib/phone-page.mjs test/ui/phone-fast-start.test.mjs test/unit/ui/first-screen.test.ts test/unit/ui/idb-connection.test.ts test/unit/ui/phone-unread.test.ts; do node --check "$file"; done
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: npm run typecheck
+      - name: Phone and chat unit tests
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=1 --test-reporter=spec test/unit/ui/{first-screen,phone-local,phone-unread,device-copy,phone-companies,not-paired-recovery,rpc-refusal,idb-connection,catch-up,connection-line}.test.ts
+      - name: Each rule taken out once
+        if: ${{ !cancelled() }}
+        run: |
+          cp ../../.github/phone-fast-start/p1-counter.test.ts test/unit/ui/p1-counter.test.ts
+          node --test --test-reporter=spec test/unit/ui/p1-counter.test.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: phone-fast-start
+          path: fast-start-out
+          include-hidden-files: true
+          retention-days: 5
