@@ -193,7 +193,8 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
         pullMark.rootView = AutarkLoader(moves: true)
         reload()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        // 1.7 s: the dot has drawn the A and landed in its middle, so the mark stops as the whole logo (LoaderMotion, 60 % of a round)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
             MainActor.assumeIsolated {
                 control.endRefreshing()
                 self?.pullMark.rootView = AutarkLoader(moves: false)

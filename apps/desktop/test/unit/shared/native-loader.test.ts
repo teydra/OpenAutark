@@ -100,11 +100,11 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
   const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '');
   const swift = files('ios/Autark', /\.swift$/), java = files('android/app/src', /\.(java|kt|xml)$/);
   assert.ok(swift.length > 20 && java.length > 100, 'both apps are read');
-  for (const file of swift) assert.doesNotMatch(code(file), /\bProgressView\b|\bUIActivityIndicatorView\b/, `${file}: use AutarkLoader`);
+  for (const file of swift) assert.doesNotMatch(code(file), /\bProgressView\b|\bUIActivityIndicatorView\b|\brepeatForever\b|\brotationEffect\b/, `${file}: use AutarkLoader`);
   // UpdateBar's bar shows the download's real percentage; that is no load icon.
   for (const file of java) {
     const source = code(file).replace(/new ProgressBar\([^;]*progressBarStyleHorizontal\)/g, '');
-    assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator/, `${file}: use AutarkLoader`);
+    assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator|\bRotateAnimation\b|\.INFINITE\b|android:indeterminate|<(?:animated-)?rotate\b/, `${file}: use AutarkLoader`);
   }
   // iOS brings its own spinner with a pull; Autark's loader stands in its place.
   assert.match(read('ios/Autark/App/PageBridge.swift'), /refresh\.tintColor = \.clear[\s\S]{0,400}refresh\.addSubview\(mark\)/);

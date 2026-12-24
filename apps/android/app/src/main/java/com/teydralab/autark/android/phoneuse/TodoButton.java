@@ -2894,7 +2894,7 @@ final class TodoButton {
     /** The place of rows that are still being fetched: Autark's loader where the first row's words begin. */
     private View loadingRow() {
         AutarkLoader mark = new AutarkLoader(service, Color.WHITE);
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(28), dp(28));
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(20), dp(20)); // with its margins as high as a row of words
         at.setMargins(dp(4), dp(4), 0, dp(4));
         mark.setLayoutParams(at);
         return mark;

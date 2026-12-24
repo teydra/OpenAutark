@@ -1,7 +1,8 @@
 // One loader (owner 24.12.2026: "remove the load icons from the app, on everything … it calls one thing of our system"):
 // the Autark mark of shared/brand/loader.ts and styles/loader.css is the only sign for "this is loading" in the app's
 // pages, the bubble's page and the website. This test reads every page's source and names a second one: a turning
-// keyframe or icon, an old ring, a bar that only runs back and forth, a spinner made by hand, "Loading…" as bare text.
+// keyframe or icon, any movement without an end that is not in STATES, an old ring, a skeleton, a bar that only runs back
+// and forth, a spinner made by hand, "Loading…" as bare text.
 // A real share (.b-bar with a width, Ring) and a state such as "recording" or "online" are something else and stay.
 // Owns: that rule, with an example of every kind, and the places that use the loader without Preact. Never: how it looks.
 
@@ -23,8 +24,21 @@ const MAKERS = new Set(['desktop/src/ui/lib/ui.tsx', 'desktop/src/shared/brand/l
 const FINE: Record<string, string> = {
   'desktop/src/ui/blocks/ui/media-link.tsx: "Loading ${noun}…': 'stands beside the loader and carries the percent',
   'website/src/assets/stats.js: "Loading': 'the private statistics page, words in its one status line',
-  'website/src/assets/home.css: the endless movement "ride"': 'a drawing on the home page, nothing loads',
-  'website/src/assets/styles.css: the endless movement "marquee"': 'a band of names on the website, nothing loads',
+};
+/** Every movement without an end that is not the loader, and the state it stands for. A new one belongs here only when nothing loads while it runs. */
+const STATES: Record<string, string> = {
+  'desktop/src/main/float-bar-page.ts pulse': 'the bubble records or an agent works',
+  'desktop/src/ui/styles/base.css avatar-working': 'an agent works',
+  'desktop/src/ui/styles/call.css call-ringing': 'a call rings',
+  'desktop/src/ui/styles/call.css call-speaking': 'someone speaks',
+  'desktop/src/ui/styles/calls.css call-pulse': 'a call is recorded or runs',
+  'desktop/src/ui/styles/chat.css wf-caret': 'where the next word appears',
+  'desktop/src/ui/styles/widgets.css wf-rec': 'the microphone records',
+  'website/src/assets/home.css blink': 'the caret in a drawing',
+  'website/src/assets/home.css ride': 'a drawing',
+  'website/src/assets/styles.css drip': 'the line that says there is more below',
+  'website/src/assets/styles.css flow': 'a drawing',
+  'website/src/assets/styles.css marquee': 'a band of names',
 };
 
 // #region rule
@@ -49,13 +63,15 @@ function loadingSigns(files: ReadonlyMap<string, string>): string[] {
       for (const match of text.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)) {
         const name = match[1]!, steps = match[2]!;
         if (/\brotate/.test(steps)) say(match.index, `the turning keyframe "${name}"`);
-        else if (endless.has(name) && /translate|background-position|\b(left|right|width|margin[\w-]*)\s*:/.test(steps)) say(match.index, `the endless movement "${name}"`);
+        else if (endless.has(name) && !(`${file} ${name}` in STATES)) say(match.index, `the endless movement "${name}"`);
       }
+      // in one line, or this test could not tell which movement never ends
+      all(/\banimation-name\s*:|\banimation-iteration-count\s*:\s*infinite\b|\banimation(?:Name|IterationCount)\s*:/g, () => 'a movement in several parts, write it as one `animation:`');
     }
     all(/<animateTransform\b|\biterations:\s*Infinity\b/g, () => 'an endless movement written by hand');
     all(/\bcircle-notch\b|\bname="spinner[\w-]*"/g, (m) => `the loading icon ${m[0]}`);
     all(/\bindeterminate\b|<progress(?![^>]*\bvalue=)[^>]*>/g, () => 'a bar without a share');
-    all(/\bspin-ring\b|\.(?:spin|spinning|loader|loading-(?:dots|bar|ring))(?=\s*[{,:.>])/g, (m) => `the class "${m[0]}"`);
+    all(/\bspin-ring\b|\.(?:spin|spinning|loader|skeleton|shimmer|loading-(?:dots|bar|ring))(?=\s*[{,:.>])/g, (m) => `the class "${m[0]}"`);
     if (!MAKERS.has(file)) all(/\bclass(?:Name)?\s*[=:]\s*\{?\s*["'`](?:[^"'`]*\s)?(?:spinner|spin|spinning|loader)(?=[\s"'`$])/g, () => 'a spinner made by hand');
     all(/["'`>]\s*(Loading\b[^"'`<\n]*?(?:…|\.\.\.))/g, (m) => `"${m[1]}" as bare text`);
   }
@@ -90,7 +106,11 @@ test('every kind of a second loading sign is named with its file and line', () =
     [css, '.a { color: red; }\n@keyframes turn { to { transform: rotate(360deg); } }', ':2 the turning keyframe "turn"'],
     [css, '.b { animation: run 1s infinite; }\n@keyframes run { to { transform: translateX(100%); } }', ':2 the endless movement "run"'],
     [css, '@keyframes gleam { to { background-position: 200% 0; } }\n.c { animation: gleam 2s linear infinite; }', ':1 the endless movement "gleam"'],
+    [css, '.d { animation: breathe 2s infinite; }\n@keyframes breathe { 50% { opacity: .4; } }', ':2 the endless movement "breathe"'],
+    [css, '.e { animation-name: run; }', ':1 a movement in several parts, write it as one `animation:`'],
+    [css, '.f { animation: run 1s; animation-iteration-count: infinite; }', ':1 a movement in several parts, write it as one `animation:`'],
     [css, '.spin-ring { border: 2px solid; }', ':1 the class "spin-ring"'],
+    [css, '.skeleton { opacity: .5; }', ':1 the class ".skeleton"'],
     [css, '.b-bar.indeterminate { width: 30%; }', ':1 a bar without a share'],
     [page, 'const a = <span class="row spinner" />;', ':1 a spinner made by hand'],
     [page, 'const a = <Icon name="circle-notch" />;', ':1 the loading icon circle-notch'],
@@ -101,7 +121,7 @@ test('every kind of a second loading sign is named with its file and line', () =
   ] as const) assert.deepEqual(one(file, text), [file + what]);
   // what stays: a share, a state's pulse, a movement that ends, a comment, a label for the loader
   for (const [file, text] of [
-    [css, '.b-bar > i { width: 40%; }\n.live { animation: pulse 2s infinite; }\n@keyframes pulse { 50% { opacity: .4; } }'],
+    ['desktop/src/ui/styles/widgets.css', '.b-bar > i { width: 40%; }\n.live { animation: wf-rec 2s infinite; }\n@keyframes wf-rec { 50% { opacity: .4; } }'],
     [css, '.sheet { animation: rise .2s; }\n@keyframes rise { from { transform: translateY(8px); } }\n/* .spin-ring is gone */'],
     [page, '// "Loading…" stood here\nconst a = <Spinner inline label="Loading the list" />;\nconst b = <progress value={share} />;'],
   ] as const) assert.deepEqual(one(file, text), []);
