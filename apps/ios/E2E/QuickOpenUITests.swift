@@ -7,8 +7,8 @@ import XCTest
 final class QuickOpenUITests: XCTestCase {
     private var dir = ""
     private var app: XCUIApplication!
-    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    private let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    @MainActor private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    @MainActor private var settings: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.Preferences") }
 
     override func setUpWithError() throws {
         continueAfterFailure = true
