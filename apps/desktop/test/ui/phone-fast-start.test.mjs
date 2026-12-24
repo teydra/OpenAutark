@@ -51,8 +51,8 @@ async function whileHeld(phone, check) {
   }
 }
 
-/** Wait for the app's own list and both rooms, not merely a key or a timed delay. */
-const firstRowsWritten = (page) => page.waitForFunction(() => new Promise((resolve, reject) => {
+/** The app's own list and both rooms, read together after the write committed. */
+const hasFirstRows = (page) => page.evaluate(() => new Promise((resolve, reject) => {
   const req = indexedDB.open('workforce-pwa', 1);
   req.onerror = () => reject(req.error);
   req.onsuccess = () => {
@@ -66,7 +66,17 @@ const firstRowsWritten = (page) => page.waitForFunction(() => new Promise((resol
       && chat.result?.ids.at(-1) === 'msg_zz_0' && room.result?.ids.length > 0);
     req.result.close();
   };
-}), undefined, { ...LONG, polling: 250 });
+}));
+
+async function firstRowsWritten(page) {
+  // waitForFunction stops at the first truthy return, even a Promise that resolves to false. Poll the resolved value.
+  const until = Date.now() + LONG.timeout;
+  do {
+    if (await hasFirstRows(page)) return;
+    await page.waitForTimeout(250);
+  } while (Date.now() < until);
+  assert.fail('the app did not save its chat list, newest chat line and task room for the next start');
+}
 
 test('the first start with the store of the version before shows the chat and prepares the next start', { timeout: 90_000 }, async () => {
   const older = path.join(root, 'older');
