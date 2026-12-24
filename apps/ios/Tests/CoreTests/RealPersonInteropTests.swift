@@ -162,7 +162,7 @@ final class RealPersonInteropTests: XCTestCase {
         let number = try found(text(try pcs.page("Office"), "number"))
 
         try phone.comesIn(through: "Office", pcs)
-        until("they meet") { online(try phone.page()) == ["Office"] && online(try pcs.page("Office")) == ["Pocket"] }
+        until("they meet") { try online(phone.page()) == ["Office"] && online(pcs.page("Office")) == ["Pocket"] }
         XCTAssertEqual(text(try phone.page(), "is"), "in")
         XCTAssertEqual(text(try phone.page(), "number"), number, "one number for both")
         XCTAssertEqual(rows(try phone.page()).first { $0["name"] as? String == "Office" }?["kind"] as? String, "pc")
@@ -174,7 +174,7 @@ final class RealPersonInteropTests: XCTestCase {
         try phone.letsIn("Laptop", pcs)
         phone.isNow(called: "Big Pocket") // its app started again with the first one
         until("a PC that came in through the phone meets both") {
-            online(try phone.page()) == ["Office", "Laptop"] && online(try pcs.page("Office")) == ["Big Pocket", "Laptop"] && online(try pcs.page("Laptop")) == ["Big Pocket", "Office"]
+            try online(phone.page()) == ["Office", "Laptop"] && online(pcs.page("Office")) == ["Big Pocket", "Laptop"] && online(pcs.page("Laptop")) == ["Big Pocket", "Office"]
         }
         XCTAssertEqual(text(try pcs.page("Laptop"), "number"), number)
 
@@ -195,7 +195,7 @@ final class RealPersonInteropTests: XCTestCase {
         XCTAssertNil(gone["number"])
         XCTAssertTrue(rows(gone).isEmpty)
         until("the other PC knows it, and the phone knows that") {
-            online(try pcs.page("Office")) == ["Big Pocket"] && online(try phone.page()) == ["Office"] && !isBehind(try phone.page())
+            try online(pcs.page("Office")) == ["Big Pocket"] && online(phone.page()) == ["Office"] && !isBehind(phone.page())
         }
 
         // a PC removes the phone
@@ -218,7 +218,7 @@ final class RealPersonInteropTests: XCTestCase {
         try pcs.ask("starts", "Study", ["server": false, "near": true])
         until("the PC is in") { text(try pcs.page("Study"), "is") == "in" }
         try phone.comesIn(through: "Study", pcs)
-        until("they meet") { online(try phone.page()) == ["Study"] && online(try pcs.page("Study")) == ["Home phone"] }
+        until("they meet") { try online(phone.page()) == ["Study"] && online(pcs.page("Study")) == ["Home phone"] }
         XCTAssertNil(try phone.page()["number"], "no server said yes to it")
 
         // a key that is not in the list, straight at the PC's door: 4003, and not one message
@@ -264,7 +264,7 @@ final class RealPersonInteropTests: XCTestCase {
 
         try pcs.ask("starts", "Kitchen")
         try phone.letsIn("Kitchen", pcs)
-        until("they meet") { online(try phone.page()) == ["Kitchen"] && online(try pcs.page("Kitchen")) == ["First phone"] }
+        until("they meet") { try online(phone.page()) == ["Kitchen"] && online(pcs.page("Kitchen")) == ["First phone"] }
         until("the PC has the number of the phone") { text(try pcs.page("Kitchen"), "number") == number }
         XCTAssertFalse(try pcs.logged("Kitchen", [number, try found(phone.me).text]), "a number or a key in a log")
     }
