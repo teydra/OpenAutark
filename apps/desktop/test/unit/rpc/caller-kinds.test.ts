@@ -26,6 +26,9 @@ const MEMBER = [
    'tasks.give', 'tasks.list', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
    'voice.transcribe',
 ];
+/** A member on a secure transport alone (24.12.2026): their phone, on its tunnel, asks a runtime on a phone for a way of its own.
+ * Whoever else asks gets an empty list (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. */
+const MEMBER_SECURE = ['direct.open'];
 /** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */
 const CEO = [
    'agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
@@ -41,16 +44,16 @@ const reach = (scope: ClientScope): string[] => {
   return table.methods().filter((method) => scopeDenial(table.get(method)!.rule, scope) === undefined);
 };
 
-test('a person of the organisation reaches exactly the member methods, on any transport', () => {
+test('a person of the organisation reaches exactly the member methods on any transport, a way of their phone only on a secure one', () => {
   assert.deepEqual(reach(person('member', false)), MEMBER);
-  assert.deepEqual(reach(person('member', true)), MEMBER);
+  assert.deepEqual(reach(person('member', true)), [...MEMBER, ...MEMBER_SECURE].sort());
 });
 
 // identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
 // the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
-test('a CEO reaches the member methods and the CEO ones on any transport, the devices list only on a secure one', () => {
+test('a CEO reaches the member methods and the CEO ones on any transport, the devices list and a way of their phone only on a secure one', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
-  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...CEO_SECURE].sort());
+  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...MEMBER_SECURE, ...CEO, ...CEO_SECURE].sort());
 });
 
 test('one handler serves every kind of caller where the registration says so; a second handler for the same callers is refused', async () => {
