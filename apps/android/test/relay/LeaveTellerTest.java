@@ -122,26 +122,29 @@ public final class LeaveTellerTest {
         }
     }
 
-    /** 8.1.8: {t:'removed'} from a PC this phone pins runs the listener; from another device of the company, or with nobody listening, nothing happens. */
+    /** 8.1.8: {t:'removed'} from a PC this phone pins runs the listener; from another device of the company, or with nobody listening,
+     *  nothing happens. 2.1.199: only with gone:true did the company let the phone go. */
     private static void removed() throws Exception {
         byte[] companySeed = Crypto.newSeed(), phoneSeed = seed(0x11);
         String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
         Membership member = Membership.of(Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "k"), "name", "Teydra Lab"), "cert", cert(companySeed, 3, phone),
                 "row", Json.map("user", Json.map("name", "Ana", "ref", "per_other"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y"),
                 "me", Json.map("user", 2, "device", 3)))), phone);
-        for (String who : new String[] { "pinned", "mate", "unheard" }) {
+        for (String who : new String[] { "pinned", "gone", "mate", "unheard" }) {
             FakeMeeting.Pc pinned = new FakeMeeting.Pc(Crypto.newSeed()), mate = new FakeMeeting.Pc(Crypto.newSeed()), says = who.equals("mate") ? mate : pinned;
             mate.cert = cert(companySeed, 2, mate.pub);
-            says.says = Json.map("t", "removed");
+            says.says = who.equals("pinned") ? Json.map("t", "removed") : Json.map("t", "removed", "gone", true);
             try (FakeMeeting meeting = new FakeMeeting()) {
                 meeting.online(says);
-                AtomicInteger heard = new AtomicInteger();
+                AtomicInteger heard = new AtomicInteger(), letGo = new AtomicInteger();
                 PhoneConnection link = new PhoneConnection(paired(meeting, phoneSeed, member, pinned), (text, connected) -> {});
-                if (!who.equals("unheard")) link.onRemoved(heard::incrementAndGet);
+                if (!who.equals("unheard")) { link.onRemoved(heard::incrementAndGet); link.onLetGo(letGo::incrementAndGet); }
                 link.start();
                 check(waitFor(() -> says.channels.get() >= 1), who + ": the channel stands");
-                if (who.equals("pinned")) check(waitFor(() -> heard.get() == 1), "the pinned PC's word reaches the listener");
-                else { Thread.sleep(1_000); check(heard.get() == 0, who + ": nothing happens"); }
+                boolean counts = who.equals("pinned") || who.equals("gone");
+                if (counts) check(waitFor(() -> heard.get() == 1), who + ": the pinned PC's word reaches the listener");
+                if (who.equals("gone")) check(waitFor(() -> letGo.get() == 1), "gone:true: the company let this phone go");
+                else { Thread.sleep(1_000); check(letGo.get() == 0 && (counts || heard.get() == 0), who + ": the phone is not taken for removed"); }
                 check(waitFor(() -> link.pcName() != null), who + ": the link itself stays until the PC closes it");
                 link.stop();
             }

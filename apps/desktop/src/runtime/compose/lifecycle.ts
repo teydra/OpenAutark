@@ -10,6 +10,7 @@
 import { startupOwnership } from '../../host/company-ownership.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Host } from '../host.ts';
+import { newCompanyPending, openAsNewCompany } from '../portability/new-company.ts';
 import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
 import { stopCalls } from '../calls/wiring.ts';
@@ -20,8 +21,8 @@ import { clearBrowserTmp } from '../secrets/browser-copy.ts';
 import type { Core } from './services.ts';
 
 /**
- * Applies a restore staged by system.restore (before createCore opens the database); true when
- * applied (applyPendingRestore logs the outcome with its details). Ownership conflicts stop startup with the marker intact.
+ * Puts a staged backup into this new company (portability/new-company.ts), before createCore opens the database; true when
+ * it did. A restore staged over an existing company stays refused (applyPendingRestore). Ownership conflicts stop startup with the marker intact.
  */
 export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, log: Logger, host: Pick<Host, 'extendBoot'>): Promise<boolean> {
   startupOwnership(paths.data).close();
@@ -29,6 +30,7 @@ export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, l
   if (restorePending(paths.data)) await host.extendBoot?.('restore').catch(() => undefined);
 
   try {
+    if (newCompanyPending(paths.data)) return openAsNewCompany(paths.data, log, { workspace: paths.workspace });
     return applyPendingRestore(paths.data, log, { workspace: paths.workspace });
   } catch (error) {
     log.error('staged restore failed', { error: String(error) });
@@ -43,7 +45,7 @@ export interface StopStep {
 }
 
 /**
- * Stop order: the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
+ * Stop order: the work state's last word, the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
  * watchers, the PC's cleaning, the client-facing servers with the device connections (meeting server, LAN
  * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
  * folder before its watcher, and the database last.
@@ -51,6 +53,7 @@ export interface StopStep {
 export function stopSteps(core: Core, network: Network): StopStep[] {
   const s = core.services;
   return [
+    { name: 'work state', run: () => core.workState.stop() }, // 12.1.3: the word before a turn is cut, for the next start
     { name: 'restart pause', run: () => network.restartPause?.close() }, // 16.11.2026: its timer ends; nothing starts the dispatcher again
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close

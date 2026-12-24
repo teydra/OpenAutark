@@ -36,7 +36,8 @@ import { keyWord } from '../../accounts/new-key.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
-import { selfId } from './home.ts';
+import { selfId, syncedFrom } from './home.ts';
+import { tellAgain } from './came-again.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -46,8 +47,8 @@ import { toTask } from '../../../shared/model/from-row.ts';
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
 
-/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made. */
-export interface Apply { s: RuntimeServices; first: boolean; at?: number }
+/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
+export interface Apply { s: RuntimeServices; first: boolean; at?: number; from?: string }
 
 export interface Table {
   name: string;
@@ -63,6 +64,8 @@ export interface Table {
   drop(id: string, ctx: Apply): void | 'kept';
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
+  /** A row held here came again from `ctx.from` (kinds/kind.ts). */
+  again?(row: Wire, ctx: Apply): void;
   /** What stands of a row whatever the versions say (kinds/kind.ts). */
   stands?(id: string, came: Wire | null, gone: boolean, db: Db): 'here' | 'came' | undefined;
   /** The column that names the row's chat: nothing is taken for a deleted one (deleted-chats.ts). */
@@ -371,11 +374,19 @@ const messages: Table = {
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
   // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
-  emit: (id, { s }, existed) => {
+  emit: (id, { s, from }, existed) => {
     const message = s.chats.message(id);
     if (!message) return;
+    if (from) syncedFrom.set(message, from);
     s.bus.emit(existed ? 'message.updated' : 'message.created', message);
+    if (from && existed) tellAgain(s.bus, message);
     if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+  },
+  again: (row, { s, from }) => {
+    if (row.kind !== 'status' || !from) return;
+    const message = toMessage({ ...row, seq: 0 }); // as that device says it
+    syncedFrom.set(message, from);
+    tellAgain(s.bus, message);
   },
   // The person's own rule (people/access.ts): their chats' messages from their join on, unless the chat shares its history.
   employee: (row, personId, db) => {

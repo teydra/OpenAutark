@@ -5,12 +5,17 @@
 import type WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../mesh.ts';
+import type { RelayAddressFile } from './relay-dial.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import type { Cert } from '../../../shared/company/index.ts';
+import type { PersonLink } from '../../../shared/person/index.ts';
 
 export interface RelayPeer { fp: string; pub: string }
 /** A device found by a code: its key, box key (signed by it), and – protocol 2 – its certificate and the user `as` whose Personal ID it is. */
 export interface RelayEntry { fp: string; pub: string; box: string; cert?: unknown; as?: number }
+/** The devices online under a person's number (My ID): `root` is that person's key, which gives the digits, and each device brings the
+ * signatures from it down to its own key. All of it checked (relay-wire.ts personIn). */
+export interface RelayPerson { root: string; devices: Array<{ fp: string; pub: string; box: string; links: PersonLink[] }> }
 /** P5: what protocol 2 registers besides the pins (runtime/company relay()). */
 export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
 export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
@@ -32,5 +37,12 @@ export interface RelayClientDeps {
   timers?: Timers;
   random?: () => number;
   socket?: (url: string) => WebSocket;
+  /** Where the server's last addresses are kept, for a name lookup that fails (relay-dial.ts). Absent: the lookup only. */
+  addresses?: RelayAddressFile;
   now?: () => number;
+  /** My ID: the connection of a person. To a server that gives out no numbers it says nothing at all. */
+  numbersOnly?: boolean;
 }
+
+/** What the server said to `take` or `have`. */
+export type NumberReply = { yes: boolean } | { yes?: undefined; code: string; wait?: number };

@@ -51,6 +51,12 @@ export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sen
   return { type: 'choice', question: questionOf(request), options, moreLabel: MORE_WORD } as unknown as UiBlock;
 }
 
+/** True for a to-do that asks for the person's click: the one approval choice without a lasting answer. Read from the to-do itself, since another PC may hold its request. */
+export function asksClick(task: { widget?: unknown }): boolean {
+  const options = (task.widget as { options?: Array<{ value?: unknown }> } | undefined)?.options;
+  return Array.isArray(options) && !options.some((option) => LASTING.has(option?.value as ApprovalAnswer));
+}
+
 /** The question and the to-do's title: who asks, then the plain sentence (one that already starts with the name stands alone). */
 export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentence'>): string {
   return request.sentence.startsWith(`${request.agentName} `) ? request.sentence : `${request.agentName}: ${request.sentence}`;

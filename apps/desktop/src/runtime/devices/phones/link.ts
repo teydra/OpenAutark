@@ -16,6 +16,8 @@
 // proof, and signs on to nothing again (2.1.121). A connection the RPC server closes (a removed device, a person whose
 // rights changed) ends every channel of that phone: it links again with its new scope or is refused. A phone that has no scope
 // here any more hears {t:'removed'} first (23.12.2026, 8.1.8): it lets go at once of what only a phone of this company may hold.
+// With gone:true (2.1.199) the company itself let it go (scope.ts phoneGone), not only this PC: its screen says so.
+// Where this PC itself was removed (5.1.20) its phones hear only the close: they are still the company's.
 // Owns: the phones' links, their connections, calls to them and the beat. Never: decides trust (the handshake did) or a
 // scope's rights (scope.ts, the RPC server), or retries a call (an effect must not run twice).
 
@@ -42,6 +44,10 @@ export interface PhoneLinksDeps {
   rpc: RpcAttach;
   /** The scope of a phone by its row (scope.ts); undefined: no longer accepted – its channel ends. */
   scope(deviceId: string): ClientScope | undefined;
+  /** Whether the company itself let that phone go (scope.ts phoneGone), not only this PC. */
+  gone(deviceId: string): boolean;
+  /** This PC itself is out of the company: it serves no phone, and says nothing about them – they go on with another PC. */
+  out?(): boolean;
   bus: Pick<Bus, 'on' | 'emit'>;
   log: Logger;
   timers?: Timers;
@@ -194,7 +200,7 @@ export class PhoneLinks {
 
   /** A phone's channel (any way); refused when its row gives no scope any more. True when it serves now. */
   add(channel: SecureChannel, deviceId: string, path?: 'direct' | 'relay'): boolean {
-    const scope = this.deps.scope(deviceId);
+    const scope = this.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
     const fresh = !link || link.over;
@@ -217,20 +223,26 @@ export class PhoneLinks {
   expect(deviceId: string): () => void { return this.links.get(deviceId)?.expect() ?? (() => {}); }
 
   /** Whether the phone's row gives it a scope here – asked in its handshake, so a phone without one (removed, or its person revoked) is refused there. */
-  may(deviceId: string): boolean { return this.deps.scope(deviceId) !== undefined; }
+  may(deviceId: string): boolean { return this.scope(deviceId) !== undefined; }
+
+  private scope(deviceId: string): ClientScope | undefined { return this.deps.out?.() ? undefined : this.deps.scope(deviceId); }
 
   /** The devices list changed: a phone whose row gives another scope now (its person changed, company/give.ts) loses its
    *  channels – it links again with the new one or is refused. */
   rescope(): void {
     for (const link of [...this.links.values()]) {
-      if (!link.over && JSON.stringify(this.deps.scope(link.deviceId)) !== link.scope) link.end(this.bye(link.deviceId));
+      if (!link.over && JSON.stringify(this.scope(link.deviceId)) !== link.scope) link.end(this.bye(link.deviceId));
     }
   }
 
-  /** The last frame of a link that ends for its phone's rights: {t:'removed'} when the phone has none here any more. Nothing
-   *  when it has others now (it links again) and while the PC stops, also when its rows cannot be read any more. */
+  /** The last frame of a link that ends for its phone's rights: {t:'removed'} when the phone has none here any more, with
+   *  gone:true when the company let it go. Nothing when it has others now (it links again), when this PC is the one that is
+   *  out, and while the PC stops, also when its rows cannot be read any more. */
   private bye(deviceId: string): unknown {
-    try { return this.deps.scope(deviceId) ? undefined : { t: 'removed' }; } catch { return undefined; }
+    try {
+      if (this.deps.out?.() || this.deps.scope(deviceId)) return undefined;
+      return this.deps.gone(deviceId) ? { t: 'removed', gone: true } : { t: 'removed' };
+    } catch { return undefined; }
   }
 
   /** True while a phone has an open channel here. */

@@ -1,4 +1,4 @@
-// The pauses of the loops that look after the cloud machines (cloud/jobs.ts): one at a time per machine, and each can be cut.
+// The pauses of the loops that look after the cloud machines (cloud/jobs.ts, cloud/calls.ts): one at a time per machine, and each can be cut.
 // A pause given as a function is a plan: when the line of jobs changes it is asked again, and what has passed counts. So a job
 // that comes in during a long pause brings the next look forward, without a look for every job that comes.
 // Owns: the running pauses. Never: how long one is (cloud/line.ts lookIn), or a look.

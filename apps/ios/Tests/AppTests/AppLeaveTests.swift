@@ -121,14 +121,15 @@ final class AppLeaveTests: XCTestCase {
     func testADeletionTheAppDidNotLiveToEndIsFinishedAtTheNextStart() async throws {
         let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22), phone = paired(company, studio, seed: 0x31)
         _ = Companies(store: store).add(phone)
-        Leaving(store: store).keep(phone, at: 1_766_400_000_123, port: Companies.firstPort)
+        let at = Clock.nowMs() // a wish older than a year is dropped (Leaving.keepMs)
+        Leaving(store: store).keep(phone, at: at, port: Companies.firstPort)
         relay.addPc(studio); relay.attachPcs = [studio.attachRow]
         let model = try model(store)
         model.start(arguments: [])
         XCTAssertEqual(model.screen, .start, "the company does not open once more")
         XCTAssertTrue(Companies(store: store).ids.isEmpty)
         await waitFor("the PC told") { model.leaving.wishes.isEmpty }
-        XCTAssertEqual(calls("phone.leave").map { Int64(Json.num($0, "at", 0)) }, [1_766_400_000_123])
+        XCTAssertEqual(calls("phone.leave").map { Int64(Json.num($0, "at", 0)) }, [at])
     }
 
     func testAPcThatSaysThePersonLeftTakesTheCompanyOffThisPhone() async throws {

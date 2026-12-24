@@ -8,6 +8,7 @@
 
 import type { AskAbout } from '../../shared/text/permission-words.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { Device } from '../../shared/model/devices.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
@@ -219,6 +220,8 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   /** Its `device` names a phone, not a PC: the registry finds the PC that holds it, and the tool reads the phone as
    *  `serial` (placement.ts) – the field every older PC and every older call knows. */
   onPhone?: true;
+  /** Why this phone tool runs nothing for a PC's number, and where that work goes; without it such a number picks the PC that holds the phone (placement.ts). */
+  onPc?(pc: Device, devices: readonly Device[]): string;
   /** Old names of this tool: a call under one runs here, its arguments through the function first where their shape changed,
    *  and its answer starts with the current name (old-names.ts). */
   replaces?: Readonly<Record<string, true | ((args: Record<string, unknown>) => Record<string, unknown>)>>;

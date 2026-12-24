@@ -321,7 +321,7 @@ test('silence that is five minutes old just when the limit comes is told once, w
 test('of a long log only its end is read, in whole characters', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.background();
-  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file? `);
+  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file?\n`);
   await f.minutes(1);
   let said = '';
   for (let i = 0; i < 100 && !said.includes('Overwrite'); i++) { const wait = f.run({ wait: id, seconds: 1 }); await f.tick(1_000); said = textOf(await wait); }
@@ -386,6 +386,23 @@ test('moved to the background while its silence was not read yet: the answer has
   f.children[0].say(QUESTION);
   await f.minutes(8);
   assert.ok(textOf(await f.run({ wait: id, background: true })).includes(`Its last line, not in the log yet: ${QUESTION}`));
+});
+
+test('and a stored secret in that line comes masked there, half of one not at all; a line that is whole stands in the log alone', LIMIT, async (t) => {
+  const f = masked(fixture(t));
+  const moved = async (end: string) => {
+    const id = await f.hold(LONG);
+    f.children.at(-1)!.say(end);
+    await f.minutes(8);
+    const said = textOf(await f.run({ wait: id, background: true }));
+    f.children.at(-1)!.close(0); await flush();
+    return said;
+  };
+  assert.match(await moved(`Use ${catalog}`), /Its last line, not in the log yet: Use secret:\/\/fixture\n/);
+  const half = await moved(`Use ${catalog.slice(0, 20)}`);
+  assert.match(half, /shows no sign of work/);
+  assert.ok(!half.includes(catalog.slice(0, 9)), half);
+  assert.doesNotMatch(await moved('packing\n'), /not in the log yet/);
 });
 
 test('at the end of a silent command a stored secret and a key come masked, and half of one not at all', LIMIT, async (t) => {

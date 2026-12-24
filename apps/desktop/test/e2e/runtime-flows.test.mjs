@@ -62,17 +62,19 @@ test('one tier: the phone page manages agents and chats and answers a secret for
   // stores it in the catalog for every agent, saved from the domain (29.10.2026: no binding); only the handle reaches
   // the to-do, the chat and the agent.
   await client.call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
-  const form = { type: 'form', title: 'Shop login', fields: [{ name: 'user', label: 'User' }, { name: 'password', label: 'Password', kind: 'secret', domain: 'login.shop.example', required: true }] };
-  await client.call('messages.send', { conversationId: chat.id, body: `Ask me for the login [[ui:${JSON.stringify(form)}]]` });
+  // 04.12.2026 (A3 rule 3, catalog.ts askProblem): an ask that becomes the person's to-do says what and why – a title of
+  // at least 12 characters and the text around it.
+  const form = { type: 'form', title: 'Login for the shop account', fields: [{ name: 'user', label: 'User' }, { name: 'password', label: 'Password', kind: 'secret', domain: 'login.shop.example', required: true }] };
+  await client.call('messages.send', { conversationId: chat.id, body: `Ask me for the login, the order waits for it [[ui:${JSON.stringify(form)}]]` });
   await client.waitFor(MESSAGE_EVENTS, finalFrom(chat.id, hired.id, /```ui/), 60_000);
   let ask;
   for (let i = 0; i < 40 && !ask; i++) {
-    ask = (await full.call('todos.list')).find((item) => item.widget?.type === 'form' && item.widget.title === 'Shop login');
+    ask = (await full.call('todos.list')).find((item) => item.widget?.type === 'form' && item.widget.title === form.title);
     if (!ask) await new Promise((resolve) => setTimeout(resolve, 250));
   }
   assert.ok(ask, 'the form reaches the phone\'s list');
   await full.call('tasks.finish', { id: ask.id, answer: { values: { user: 'ada', password: 'Phone-typed-Secret-42' } } });
-  const stored = (await client.call('secrets.list')).find((entry) => entry.label === 'Shop login · Password');
+  const stored = (await client.call('secrets.list')).find((entry) => entry.label === `${form.title} · Password`);
   assert.ok(stored, 'stored in the vault');
   const done = await client.call('tasks.get', { id: ask.id });
   assert.equal(done.status, 'done');
@@ -85,8 +87,9 @@ test('restart keeps chats, tasks and agents', { timeout: 120_000 }, async (t) =>
   const first = await startRuntime({ keepData: true });
   const { client } = first;
   const { manager, chat } = await managerChat(client, 'Persistence');
-  await client.call('messages.send', { conversationId: chat.id, body: 'Note [[tool:tasks.add {"title":"Survives restart"}]]' });
+  await client.call('messages.send', { conversationId: chat.id, body: 'Note [[tool:tasks.add {"title":"Survives restart"}]] [[tool:tasks.add {"title":"Sign the shop lease","for":"person"}]]' });
   const task = await client.waitFor('task.upserted', (item) => item.title === 'Survives restart', 90_000);
+  const mine = await client.waitFor('task.upserted', (item) => item.title === 'Sign the shop lease' && item.assigneeKind === 'human', 90_000);
   await client.waitFor(MESSAGE_EVENTS, finalFrom(chat.id, manager.id, /tasks\.add/), 90_000);
   await first.stop();
 
@@ -94,8 +97,12 @@ test('restart keeps chats, tasks and agents', { timeout: 120_000 }, async (t) =>
   t.after(() => second.stop());
   const chats = await second.client.call('chats.list');
   assert.ok(chats.some((item) => item.id === chat.id), 'the chat is still there');
-  const tasks = await second.client.call('tasks.list', { conversationId: chat.id });
-  assert.ok(tasks.some((item) => item.id === task.id), 'the task is still there');
+  // A task an agent makes from a chat lives in no chat (tasks rebuild P2: the chat is its origin), so it is read by its
+  // id and on the list of all tasks, not under the chat.
+  const kept = await second.client.call('tasks.get', { id: task.id });
+  assert.deepEqual([kept.title, kept.assigneeId, kept.origin?.source], ['Survives restart', manager.id, `chat:${chat.id}`], 'the task is still there');
+  assert.ok((await second.client.call('tasks.list', {})).some((item) => item.id === task.id), 'and on the list of tasks');
+  assert.ok((await second.client.call('todos.list')).some((item) => item.id === mine.id), "the person's to-do is still on their list");
   const agents = await second.client.call('agents.list');
   assert.equal(agents.filter((agent) => agent.template === 'manager').length, 1, 'no second manager is seeded');
 });
