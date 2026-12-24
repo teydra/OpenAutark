@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { App } from 'electron';
 import { companyArgs } from './companies.ts';
-import { BACKGROUND_FLAG, type LaunchMode } from './launcher.ts';
+import { BACKGROUND_FLAG, SIGN_IN_FLAG, type LaunchMode } from './launcher.ts';
 import { linuxPackageDeps, signInProgram } from './linux-package.ts';
 import { launcherArgs, windowsTask, type RunCommand, type WindowsTaskDeps } from './launcher-windows.ts';
 
@@ -109,7 +109,7 @@ function quoteExec(value: string): string {
 
 export function linuxAutostartEntry(input: { name: string; executable: string; company?: string | null }): string {
   const name = input.name.replace(/[\r\n]/g, ' ');
-  const args = [BACKGROUND_FLAG, ...companyArgs(input.company)].join(' ');
+  const args = [BACKGROUND_FLAG, SIGN_IN_FLAG, ...companyArgs(input.company)].join(' ');
   return ['[Desktop Entry]', 'Type=Application', `Name=${name}`, `Exec=${quoteExec(input.executable)} ${args}`, 'Terminal=false', 'X-GNOME-Autostart-enabled=true', ''].join('\n');
 }
 

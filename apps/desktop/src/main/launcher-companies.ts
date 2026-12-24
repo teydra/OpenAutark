@@ -51,6 +51,14 @@ export function companyLaunchMode(companiesDir: string, dataDir: string): Launch
   return launchMode(login, wakesWhileClosed(dataDir));
 }
 
+/**
+ * A start that is no launcher's goes on whatever the switches say. Only the one at sign-in (the Linux autostart entry, the macOS
+ * login item) does not open a company this PC was taken out of either (12.1.13), as companyLaunchMode has it for the launchers.
+ */
+export function ordinaryLaunchMode(dataDir: string, atSignIn: () => boolean): LaunchMode {
+  return readWorkState(dataDir)?.removed === true && atSignIn() ? 'off' : 'login';
+}
+
 /** How the task's own company may start, after looking after the others once. */
 export function launchWindowsCompanies(input: {
   companies: Companies | null; // null for WORKFORCE_TEST_DATA

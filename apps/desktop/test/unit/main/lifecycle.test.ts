@@ -29,10 +29,11 @@ test('app paths follow the build layout; AppInfo points the runtime at the app r
   const info = appInfo({ version: '0.2.0', packaged: true, paths, executable: 'C:\\Program Files\\Workforce\\Workforce.exe' });
   assert.equal(info.resourcesDir, paths.root);
   assert.equal(info.dataDir, paths.data);
-  assert.deepEqual(launchFlags(['app.exe', '--background']), { background: true, launcher: false, restarted: false });
-  assert.deepEqual(launchFlags(['app.exe', '--background', '--launcher']), { background: true, launcher: true, restarted: false });
-  assert.deepEqual(launchFlags(['app.exe', '--background', '--restarted']), { background: true, launcher: false, restarted: true });
-  assert.deepEqual(launchFlags(['app.exe']), { background: false, launcher: false, restarted: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background']), { background: true, launcher: false, restarted: false, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--launcher']), { background: true, launcher: true, restarted: false, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--restarted']), { background: true, launcher: false, restarted: true, signIn: false });
+  assert.deepEqual(launchFlags(['app.exe', '--background', '--sign-in']), { background: true, launcher: false, restarted: false, signIn: true });
+  assert.deepEqual(launchFlags(['app.exe']), { background: false, launcher: false, restarted: false, signIn: false });
 });
 
 test('forced startup failure requires a test profile and the exact opt-in flag', () => {
