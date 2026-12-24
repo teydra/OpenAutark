@@ -10,6 +10,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { record } from '../devices/sync-net.ts';
+import { offline } from './fake.ts';
 import { MIN, TWO, world } from './line-world.ts';
 import { app, jobWakes, tick, type App } from './part-world.ts';
 
@@ -118,4 +119,24 @@ test('two machines: jobs whose rows cannot be kept go out on neither, and once t
   full = false; await w.clock.run(5 * MIN);
   assert.deepEqual([w.states().cj_c, w.states().cj_d, w.ran('cj_c'), w.ran('cj_d')], ['stopped', 'stopped', [], []]);
   assert.deepEqual([...w.ran('cj_x'), ...w.ran('cj_y')].sort(), ['cm_one', 'cm_two'], 'side by side');
+});
+
+test('its stop cannot be kept and no look gets through: once it can be kept, the cancel goes out, and "stopped" waits for the word of the machine', async (t) => {
+  for (const reached of ['sent', 'running'] as const) {
+    const w = world(undefined, { plan: () => ({ ms: 40 * MIN }) }); const machine = w.at('cm_one'); const look = machine.look.bind(machine);
+    const cancels = () => machine.sent.filter((message) => message.modes.includes('cancel')).length;
+    w.add('cj_a'); await w.clock.run(reached === 'sent' ? 100 : 30_000);
+    assert.deepEqual(w.states(), { cj_a: reached });
+    machine.look = async () => { throw offline(); };
+    const set = w.kv.set.bind(w.kv); let full = true;
+    const saves = t.mock.method(w.kv, 'set', (...row: Parameters<typeof set>) => { if (full && (row[2] as CloudJob).stopping) throw new Error('disk full'); set(...row); });
+    assert.throws(() => w.jobs.stopAll('Stop all'), /disk full/);
+    await w.clock.run(5 * MIN);
+    if (reached === 'running') assert.equal(cancels(), 0, 'nothing says yet that it is to stop');
+    full = false; await w.clock.run(3 * MIN);
+    assert.deepEqual([cancels() > 0, w.states()], [true, { cj_a: reached }], reached);
+    machine.look = look; await w.clock.run(10 * MIN);
+    assert.deepEqual([w.states(), w.ran('cj_a'), w.wakes], [{ cj_a: 'stopped' }, ['cm_one'], []], reached);
+    saves.mock.restore();
+  }
 });
