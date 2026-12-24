@@ -85,7 +85,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         if (back) took.wire = { ...took.wire, l: line.l + 1 }; // still that member's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
-      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
+      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+        const now = sync.feed.get(took.wire.k, took.wire.id);
+        return now !== undefined && !newer(took.wire, now, from, self);
+      } };
       if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
@@ -161,11 +164,14 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   };
   if (kind.async) {
     if (state === null) {
-      if (existed && await kind.drop(id, ctx) === 'kept') return after('kept', await kind.read(id));
+      const dropped = existed ? await kind.drop(id, ctx) : undefined;
+      if (dropped === 'overtaken') return 'same';
+      if (dropped === 'kept') return after('kept', await kind.read(id));
       keep(null);
       return 'applied';
     }
     const written = await kind.write(id, state, ctx, existed);
+    if (written === 'overtaken') return 'same';
     return after(written, await readable());
   }
   return sync.s.db.tx(() => {

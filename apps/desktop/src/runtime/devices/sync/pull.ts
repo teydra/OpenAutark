@@ -74,7 +74,7 @@ export class DeviceSync {
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
-  private readonly pulls = new Map<string, { again: boolean; done: Promise<boolean> }>();
+  private readonly pulls = new Map<string, { again: boolean; over: boolean; done: Promise<boolean> }>(); // the last run per device; `over`: ended, or left behind
   private readonly tries = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly looking = new Map<string, Promise<void>>();
@@ -351,34 +351,34 @@ export class DeviceSync {
   }
 
   /** Another link to `id` took over: a run that may still wait for an answer over the one before is left behind, the next one starts anew. */
-  relinked(id: string): void { this.pulls.delete(id); }
+  relinked(id: string): void { const run = this.pulls.get(id); if (run) run.over = true; }
 
   /** A pull, a change being noted or a notice is under way. */
-  get busy(): boolean { return this.pulls.size > 0 || this.looking.size > 0 || this.notices.busy; }
+  get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looking.size > 0 || this.notices.busy; }
 
   /** Takes what `id` has new, to the end; one run per device, and once more when asked meanwhile. A broken run goes again (false). */
   pull(id: string): Promise<boolean> {
     const running = this.pulls.get(id);
-    if (running) { running.again = true; return running.done; }
-    const run = { again: false, done: Promise.resolve(true) };
+    if (running && !running.over) { running.again = true; return running.done; }
+    const run = { again: false, over: false, done: Promise.resolve(true) };
     this.pulls.set(id, run);
     clearTimeout(this.timers.get(id)); this.timers.delete(id); // this run is what it waited for; a long wait must not hold back the next one's
-    const current = () => this.pulls.get(id) === run; // else left behind (relinked)
+    const current = () => !run.over; // else left behind (relinked): then the run after it says whether all is here
+    const after = () => (this.pulls.get(id) === run ? false : this.pulls.get(id)!.done);
     run.done = (async () => {
       try {
         let left: Position['retry'] = [];
         do { run.again = false; left = await this.pullAll(id, current); } while (run.again && current());
+        if (!current()) return after();
         // What could not be written is asked for again, ever more rarely.
         if (left.length) this.later(id, (tries) => leftAgainIn(tries, left.every(([kind]) => this.kinds.get(kind)?.backsOff))); else this.tries.delete(id);
-        return current();
+        return true;
       } catch (error) {
-        if (!current()) return false;
+        if (!current()) return after();
         this.s.log.info('sync not complete', { peer: id, error: errorText(error) });
         this.later(id, (tries) => pullAgainIn(tries, error));
         return false;
-      } finally {
-        if (current()) this.pulls.delete(id);
-      }
+      } finally { run.over = true; }
     })();
     return run.done;
   }

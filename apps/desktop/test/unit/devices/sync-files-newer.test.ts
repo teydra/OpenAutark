@@ -107,3 +107,80 @@ test('a file changed under the same size and mtime while its pull runs stays', a
   assert.deepEqual(await arrive({ sha: sha('gold'), size: 4 }, 100), []);
   assert.equal(text(), 'teal', 'the save during the pull stays');
 });
+
+/** Two runs write the same file here: every piece asked for is read on the other PC at once and arrives when its `fetches` entry is called. */
+async function twoRuns(t: TestContext, before: string | null = 'blue') {
+  const rig = await receiver(t);
+  if (before !== null) { rig.save(before, AT - 2000); await rig.scan(); }
+  const there = path.join(rig.root, 'there.css');
+  const fetches: Array<() => void> = [];
+  Object.assign(rig.pc.h.services.devices, {
+    online: () => true,
+    call: async (_peer: string, _method: string, params: { offset: number }) => {
+      const piece = await readPiece(there, params.offset);
+      await new Promise<void>((arrives) => { fetches.push(arrives); });
+      return piece;
+    },
+  });
+  /** Until `n` fetches are under way; a write that waits its turn asks for none, so this gives up soon. */
+  const fetching = async (n: number) => { for (let i = 0; i < 30 && fetches.length < n; i++) await new Promise((resolve) => setTimeout(resolve, 10)); };
+  const version = () => { const line = rig.core.feed.get('file', KEY); return { l: line?.l, gone: Boolean(line?.gone) }; };
+  const on = (value: string) => { writeFileSync(there, value); return { sha: sha(value), size: value.length }; };
+  return { ...rig, fetches, fetching, version, on };
+}
+
+test('a run left behind puts the version before in place: the newest one still wins, and nothing older goes back', async (t) => {
+  const { arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const left = arrive(on('gold'), 100); // read on the other PC before it saved the next version
+  await fetching(1);
+  const next = arrive(on('teal'), 101); // the run after the link moved
+  await fetching(2);
+  fetches[0]();
+  assert.deepEqual(await left, []);
+  await fetching(2);
+  fetches[1]();
+  assert.deepEqual(await next, []);
+  assert.equal(text(), 'teal');
+  assert.deepEqual(version(), { l: 101, gone: false }, 'the version it came with: no change of this PC');
+});
+
+test('an older version that waited for the newest one does not replace it', async (t) => {
+  const { arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const newest = arrive(on('teal'), 101);
+  await fetching(1);
+  const older = arrive({ sha: sha('gold'), size: 4 }, 100); // its line was looked at before the newest one was noted
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  on('gold'); // another PC that still has it
+  fetches[0]();
+  assert.deepEqual(await newest, []);
+  await fetching(2);
+  fetches[1]?.();
+  await older;
+  assert.equal(text(), 'teal');
+  assert.deepEqual(version(), { l: 101, gone: false });
+});
+
+test('a removal and a version under way: the newer of the two stands', async (t) => {
+  await t.test('an older removal takes nothing', async (sub) => {
+    const { arrive, text, fetches, fetching, version, on } = await twoRuns(sub);
+    const newest = arrive(on('teal'), 101);
+    await fetching(1);
+    const removal = arrive(null, 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fetches[0]();
+    assert.deepEqual([await newest, await removal], [[], []]);
+    assert.equal(text(), 'teal');
+    assert.deepEqual(version(), { l: 101, gone: false });
+  });
+  for (const before of ['blue', null]) await t.test(before ? 'a newer removal stands, of a file known here' : 'a newer removal stands, of a file new here', async (sub) => {
+    const { arrive, text, fetches, fetching, version, on } = await twoRuns(sub, before);
+    const older = arrive(on('gold'), 100);
+    await fetching(1);
+    const removal = arrive(null, 101);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fetches[0]();
+    assert.deepEqual([await older, await removal], [[], []]);
+    assert.equal(text(), null);
+    assert.deepEqual(version(), { l: 101, gone: true });
+  });
+});

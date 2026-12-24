@@ -13,7 +13,8 @@
 // (security/topics.ts) before it is put in place. The merge rule is in the write: the newer version wins (the unit's
 // version order; at the first sync the older device's); a file saved here since its last look is a change of its own –
 // the later writer wins (over a removal too), and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
-// failed is answered as failed and comes again (engine retry, then the next link-up).
+// failed is answered as failed and comes again (engine retry, then the next link-up). What arrives for one path is written
+// one after the other: two runs side by side (a link that moved, two PCs) never take each other's file for a save here.
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
 import { createHash } from 'node:crypto';
@@ -22,6 +23,7 @@ import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
+import { keyedQueue } from '../../../../shared/serial.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { DevicesRepo } from '../../repo.ts';
@@ -53,6 +55,7 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   let scanning: Promise<unknown> = Promise.resolve();
+  const inTurn = keyedQueue();
 
   /** The guard of the folder a path lies in (<data>, or the workspace for skills/) – one per job. */
   const guards = (): ((rel: string) => Guard) => {
@@ -143,7 +146,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return now !== (mine?.sha ?? '');
   };
 
-  const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
+  const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | 'overtaken' | undefined> => {
     const rel = relOf(key);
     const sha = String(state.sha ?? '');
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
@@ -158,6 +161,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const file = path.join(guard.root, ...rel.split('/'));
     const holders = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
     let stays = false;
+    let late = false;
     await mkdir(path.dirname(file), { recursive: true });
     try {
       await pull({
@@ -168,6 +172,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
           if (kv.get<Seen>(NS, rel)?.sha === sha) return false; // an overlapping pull put it in place
           // From here on in one synchronous step: no save here can land between the last look and the file in place.
           if (changedHere(rel, file, mine)) { stays = true; return false; }
+          if (ctx.overtaken?.()) { late = true; return false; }
           if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, readFileSync(temp, 'utf8')); // not put back as an edit (Secure mode)
           putInPlaceSync(temp, file, options.move);
           const info = lstatSync(file);
@@ -177,6 +182,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     } catch (error) {
       throw new Error(`not pulled: ${errorText(error)}`); // answered as failed: it comes again
     }
+    if (late) return 'overtaken';
     if (!stays) return undefined;
     await check(rel, guardOf); // saved here while its pull ran: that file stays and goes back
     return 'kept';
@@ -191,17 +197,18 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     },
     has: (key) => Boolean(kv.get<Seen>(NS, relOf(key))?.sha),
     keys: () => kv.list<Seen>(NS, '').filter(({ value }) => value?.sha).map(({ key }) => PREFIX + key),
-    write,
-    drop: async (key, ctx) => {
+    write: (key, state, ctx) => inTurn(relOf(key), () => write(key, state, ctx)),
+    drop: (key, ctx) => inTurn(relOf(key), async () => {
       const rel = relOf(key);
       const guard = guards()(rel);
       if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
       if (await savedLater(rel, ctx.at)) return 'kept';
+      if (ctx.overtaken?.()) return 'overtaken';
       if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, null);
       rmSync(path.join(guard.root, ...rel.split('/')), { force: true });
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
       return undefined;
-    },
+    }),
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed: Changed) => {
