@@ -236,6 +236,6 @@ test('calls.said takes doubt, called, locked and amid, and without a model it ho
   await assert.rejects(owner.call('calls.said', { words, called: 'yes' }), /called/);
   assert.deepEqual(await owner.call('calls.said', { words, called: true }), { kind: 'send', text: 'The button is too small' });
   // Taken and not passed on it would change nothing here, where no model answers: the reading would lose it unseen.
-  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*amid: optBool\(o, 'amid'\)/);
-  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*called: optBool\(o, 'called'\)/);
+  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls-said.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*amid: optBool\(o, 'amid'\)/);
+  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls-said.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*called: optBool\(o, 'called'\)/);
 });
