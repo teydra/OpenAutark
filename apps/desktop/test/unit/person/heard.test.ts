@@ -9,7 +9,7 @@ import { SecureChannel } from '../../../src/runtime/devices/channel.ts';
 import { Near } from '../../../src/runtime/person/near.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
-import { comesIn, home, press, until } from './homes.ts';
+import { comesIn, home, press, until, type Home } from './homes.ts';
 import { digitsOf, isIn, LIMITS, numberOf, online, quick, rings } from './joining-homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -26,6 +26,14 @@ function network(): (host: string) => Partial<MyIdDeps> {
       may: () => Promise.resolve(true), bind: host, targets: () => [...HOSTS], port: at,
     }, hear),
   });
+}
+
+/** Nobody speaks for this device any more: whoever needs its key next has it. */
+async function free({ pc }: Home): Promise<boolean> {
+  const next = await pc.store.speak();
+  if (typeof next === 'string') return false;
+  next.release();
+  return true;
 }
 
 type Way = 'the own network' | 'the meeting server';
@@ -75,10 +83,11 @@ function slowToOpen(t: TestContext): void {
 }
 
 for (const way of ['the own network', 'the meeting server'] as const) {
-  test(`the last word of a removed device arrives over ${way}`, async (t) => {
-    const { removes, told } = await two(t, way);
+  test(`the last word of a removed device arrives over ${way}, and then its key is free`, async (t) => {
+    const { laptop, removes, told } = await two(t, way);
     await removes();
     await until('the one that removed it knows', told, 3_000);
+    await until('its key is free', () => free(laptop), 3_000);
   });
 
   test(`the last word of a removed device arrives over ${way}, however long the other one takes to open it`, async (t) => {
@@ -125,9 +134,7 @@ test('Autark ends on a removed device: its line is closed and its key is free', 
   const { laptop, open } = await unanswered(t);
   laptop.service.stop();
   assert.equal(open(), false);
-  const next = await laptop.pc.store.speak();
-  assert.ok(typeof next === 'object', `the key: ${String(next)}`);
-  next.release();
+  assert.ok(await free(laptop));
 });
 
 test('a removed device lets nobody in while its last word is on the way', async (t) => {

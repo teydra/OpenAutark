@@ -340,6 +340,7 @@ test('a removed device that was off for months hears it, also through one that h
 /** The office removes the phone and never answers its last word. The phone has a line to the laptop as well. */
 async function unanswered(t: TestContext) {
   const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
+  laptop.speaker.take(office.me, list(office)); // it knows the phone, or it would give it no line
   const at = net();
   const [b, p] = [site(t, at, laptop), site(t, at, phone)];
   b.links.reach(); p.links.reach();
