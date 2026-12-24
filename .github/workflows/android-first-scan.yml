@@ -1,6 +1,7 @@
 # Owns: the first Google scan of a release's two Android files. Google Play Protect asks for "Scan app" on every phone until one phone
 # has scanned exactly that file, so a new emulated phone does it for everybody, once per file (apps/android/tools/first-scan).
-# When: publish-release.yml starts it for the tag it just published; a pull request that changes it runs it on the newest release.
+# When: a run of publish-release.yml has published a release, never after a dry run. It is a run of its own, so the release run ends
+# without waiting for it and needs no right to start it. A pull request that changes it runs it on the newest release.
 # Red: the file is public all the same, but phones may still be asked, or Google blocks it. Look at the pictures, then rerun the job.
 # Never: uses a secret, signs in to Google, or changes a release.
 name: Android first scan
@@ -12,6 +13,10 @@ on:
         description: Published release vX.Y.Z or vX.Y.Z-beta.N
         type: string
         required: true
+  workflow_run: # GitHub starts this one from main only; the run's title is the tag, or "Dry run of ..."
+    workflows: ["Publish release (an official version needs Stanislaus's approval)"]
+    types: [completed]
+    branches: [main]
   pull_request:
     paths:
       - .github/workflows/android-first-scan.yml
@@ -21,11 +26,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-first-scan-${{ inputs.tag || github.ref }}
+  group: android-first-scan-${{ inputs.tag || github.event.workflow_run.display_title || github.ref }}
   cancel-in-progress: true
 
 jobs:
   scan:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +50,7 @@ jobs:
       - name: Install the file as a person does, and tap "Scan app" when Google asks
         env:
           GITHUB_TOKEN: ${{ github.token }} # reads the release; without it GitHub limits the runner's shared address
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.workflow_run.display_title }}
           FILE: ${{ matrix.file }}
         run: node apps/android/tools/first-scan/scan.mjs --file "$FILE" --tag "$RELEASE_TAG" --out "$RUNNER_TEMP/scan"
       - name: The phone's screens

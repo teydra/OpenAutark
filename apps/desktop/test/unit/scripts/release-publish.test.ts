@@ -143,16 +143,23 @@ test('a tag that only looks like a beta is no release tag', async () => {
 test('the workflow: an official version waits in the environment "release", only a beta runs without it', () => {
   const text = readFileSync(new URL('../../../../../.github/workflows/publish-release.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const jobs = Object.fromEntries(text.slice(text.indexOf('\njobs:\n') + 7).split(/^ {2}(?=\w+:)/m).slice(1).map((job) => [job.slice(0, job.indexOf(':')), job]));
-  assert.deepEqual(Object.keys(jobs), ['publish', 'beta', 'scan']);
+  assert.deepEqual(Object.keys(jobs), ['publish', 'beta']);
   const onMain = "if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && ";
   assert.ok(jobs.publish.includes(`${onMain}!contains(inputs.tag, '-beta.')\n`));
   assert.match(jobs.publish, /^ {4}environment: release\b/m);
   assert.ok(jobs.beta.includes(`${onMain}contains(inputs.tag, '-beta.')\n`));
   assert.doesNotMatch(jobs.beta, /^ {4}environment:/m);
   for (const job of [jobs.publish, jobs.beta]) assert.match(job, /node apps\/desktop\/scripts\/release-publish\.mjs --tag "\$RELEASE_TAG" \$dry/);
-  // After a real publish, never on a dry run, Google's first scan starts as a run of its own; this job can neither publish nor fail the release.
-  assert.ok(jobs.scan.includes("if: ${{ !cancelled() && !inputs.dry_run && (needs.publish.result == 'success' || needs.beta.result == 'success') }}\n"));
-  assert.match(jobs.scan, /^ {4}permissions:\n {6}actions: write\b[^\n]*\n {4}steps:/m);
-  assert.match(jobs.scan, /gh workflow run android-first-scan\.yml --ref main [^\n]*-f tag="\$RELEASE_TAG" \\\n +\|\| echo "::warning::/);
-  assert.doesNotMatch(jobs.scan, /release-publish|checkout|environment:/);
+});
+
+test("after a real publish Google's first scan starts as a run of its own, for the tag in the release run's title", () => {
+  const read = (name: string) => readFileSync(new URL(`../../../../../.github/workflows/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const publish = read('publish-release.yml'), scan = read('android-first-scan.yml');
+  const name = /^name: (.+)$/m.exec(publish)![1];
+  assert.ok(scan.includes(`\n  workflow_run: `) && scan.includes(`\n    workflows: ["${name}"]\n    types: [completed]\n    branches: [main]\n`), 'GitHub finds the release run by its name, letter by letter');
+  assert.ok(publish.includes("\nrun-name: ${{ inputs.dry_run && 'Dry run of ' || '' }}${{ inputs.tag }}\n"));
+  assert.ok(scan.includes("\n    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))\n"), 'not after a failed release run or a dry run');
+  assert.ok(scan.includes('\n          RELEASE_TAG: ${{ inputs.tag || github.event.workflow_run.display_title }}\n'));
+  assert.match(scan, /^permissions:\n {2}contents: read\n\n/m);
+  assert.doesNotMatch(scan, /secrets\.|: write\b/);
 });

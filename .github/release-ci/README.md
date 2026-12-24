@@ -85,8 +85,9 @@ source or provenance you have not checked.
 Google Play Protect asks "Scan app" on every phone that installs one of our files from the website, until one phone has
 scanned **exactly that file**. After that it lets the file through on the next phones without the question; the next
 release has new files and starts again (tested 24.12.2026 with new emulated Android 16 phones, runs 51656157232 and 51667452369).
-So `publish-release.yml` starts **Android first scan** for the tag it just published: two new emulated phones install Lite
-and the whole version through Chrome, as a person does, and tap "Scan app". Nothing has to be started by hand.
+So **Android first scan** starts by itself after each run of `publish-release.yml` that published a release: two new emulated
+phones install Lite and the whole version through Chrome, as a person does, and tap "Scan app". It is a run of its own, so the
+release run never waits for it. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
 
 Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared the
 question. Red: the release is public all the same, but phones may still be asked, or Google blocks the file. Look at the
