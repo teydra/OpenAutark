@@ -27,7 +27,7 @@ import { heldPairing } from '../numbers/pairing.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
-import { broughtBy, broughtOf, HeardList, noteBrought, removalsOf, standsFor, type Brought, type Dated, type Heard } from './heard.ts';
+import { broughtBy, broughtOf, HeardList, noteBefore, noteBrought, originsOf, removalsOf, standsFor, type Brought, type Dated, type Heard } from './heard.ts';
 import type { CompanyKeys } from './keys.ts';
 import { SKEW_MS } from './leave.ts';
 import { bringsBack, isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
@@ -155,7 +155,10 @@ export class CompanyState {
   }
 
   /** Keeps a removal made here. */
-  keepOwn(numbers: Numbers, removal: Removal): void { this.keep(numbers, removal, { at: this.now() }); }
+  keepOwn(numbers: Numbers, removal: Removal): void {
+    noteBefore(this.deps.db, removal.at);
+    this.keep(numbers, removal, { at: this.now() });
+  }
 
   /** The earliest time a removal of `key` can have to be among those kept here: an older one no other PC would hear of. */
   from(key: string): number {
@@ -229,7 +232,14 @@ export class CompanyState {
     const through = (await Promise.all((Array.isArray(word?.through) ? word.through : []).slice(0, MAX_THROUGH).map((one) => removalOk(one)))).flatMap((one) => (one && one.sig !== removal.sig ? [one] : []));
     const time = (value: unknown): number | undefined => (Number.isSafeInteger(value) ? value as number : undefined);
     const heard = !through.length && removal.by === told.from ? undefined : time(word?.heard); // when its own word was heard no device says itself
-    return { at: Math.min(heard ?? now, now), ...(through.length ? { words: chain([removal, ...through]) } : {}), ...(told.from ? { told: { by: told.from, at: now } } : {}) };
+    const brought = this.speaksForItself(removal, told.from) ? undefined : originsOf(told.listed, [removal, ...through].map((one) => one.by), now);
+    return { at: Math.min(heard ?? now, now), ...(brought ? { brought } : {}), ...(through.length ? { words: chain([removal, ...through]) } : {}), ...(told.from ? { told: { by: told.from, at: now } } : {}) };
+  }
+
+  /** Whether the device `from` is the one this removal has out, or goes with it: what it says about who took it out does not count. */
+  private speaksForItself(removal: Removal, from: string | undefined): boolean {
+    const numbers = this.deps.numbers();
+    return from !== undefined && (from === removal.key || (numbers !== undefined && broughtBy(this.deps.db, numbers, removal.key, removal.at).includes(from)));
   }
 
   /**
