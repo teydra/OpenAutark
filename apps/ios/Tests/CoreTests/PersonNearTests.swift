@@ -64,7 +64,8 @@ final class PersonNearTests: XCTestCase {
             _ = bench.told()
             let fp = fingerprint(person("B").key)
             var got = [Bool]()
-            try XCTUnwrap(bench.near.way(fp)) { got.append($0 != nil) }
+            let dial = try XCTUnwrap(bench.near.way(fp))
+            dial { got.append($0 != nil) }
             let dialled = try XCTUnwrap(bench.dialled.last)
             XCTAssertNotNil(bench.near.way(fp), "still there while it is being dialled")
             if ends {
@@ -86,7 +87,8 @@ final class PersonNearTests: XCTestCase {
         let bench = NearBench(listens: nil), fp = fingerprint(person("B").key)
         bench.near.start()
         bench.gets(bench.word("B", "q", bench.his), bench.there)
-        try XCTUnwrap(bench.near.way(fp)) { _ in }
+        let dial = try XCTUnwrap(bench.near.way(fp))
+        dial { _ in }
         bench.wakes()
         bench.gets(bench.word("B", "q", bench.his), bench.there)
         bench.dialled.first?.gone()
