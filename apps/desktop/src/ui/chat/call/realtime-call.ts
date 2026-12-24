@@ -312,12 +312,13 @@ export function leaveUnheld(call: typeof rpc.call, conversationId: string, callI
 
 /**
  * 7.1.13: the link went away under a start that is given up now, so the PC may have opened or taken a call for it. This device
- * leaves it once the link is back, when it still runs: `callId`, else the chat's (a call it is not in stays as it is).
+ * leaves it once the link is back, when it still runs: `callId`, else the chat's calls (one it is not in stays as it is: the PC
+ * refuses the leave).
  */
 export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string): Promise<void> {
   const mine = (one: { callId: string; conversationId: string; state: string }) => one.state === 'running' && (callId ? one.callId === callId : one.conversationId === conversationId);
-  const id = await throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.find(mine)?.callId).catch(() => callId);
-  if (id) leaveUnheld(call, conversationId, id);
+  const left = await throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.filter(mine).map((one) => one.callId)).catch(() => (callId ? [callId] : []));
+  for (const id of left) leaveUnheld(call, conversationId, id);
 }
 
 /** Live starts whose call the PC still opens. */

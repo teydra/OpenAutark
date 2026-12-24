@@ -5,7 +5,7 @@
 // reach it is said once more when the link is back. When the page moved to another PC of the company, that one takes the call
 // out of its list once it finds the first PC gone; the call's row, which nobody ended, tells it from a call that is over.
 // A short break ends no call: what a line said meanwhile needs sent goes out again (throughBreak). 7.1.13: neither does it end
-// a start on its way: what the start asks is asked again, for DROP_GRACE_MS at most, then the person reads that it did not start.
+// a start on its way: what the start asks is asked again while it has time (start-turn.ts), then the person reads that it did not start.
 // 8.1.22: a live voice that did not connect asks who holds its call by now, before another voice goes on with it.
 // Owns: that wait, that second word, those two questions and those repeats. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
 // a call record.
@@ -17,6 +17,7 @@ import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { UNLINKED_PHONE, connectionFailure, errorText } from '../../lib/rpc-error.ts';
 import { callLinkLost } from './call-link.ts';
+import { startLeft } from './start-turn.ts';
 import { leaving } from './stay.ts';
 
 /** Runs `gone` once the link to the PC, up before, was down for DROP_GRACE_MS without a break; returns the end of the watch. */
@@ -72,19 +73,21 @@ const REPEATS = 2;
 /**
  * Sends what a line of the call needs sent; when the link broke under it, again as soon as the link is back (the PC takes a
  * message's clientId once, and a start asked twice finds the call the first one opened), REPEATS times at most. Not once `over`
- * says its call ended meanwhile: a late line would bring this device back into it. `longest`: how long one break may last.
+ * says its call ended meanwhile: a late line would bring this device back into it. `left`: how many ms it may still wait for the
+ * link; with none left it is not sent again, the link back or not.
  */
-export async function throughBreak<T>(send: () => Promise<T>, over: () => boolean, longest?: number): Promise<T> {
-  for (let left = REPEATS; ; left--) {
+export async function throughBreak<T>(send: () => Promise<T>, over: () => boolean, left?: () => number): Promise<T> {
+  for (let repeats = REPEATS; ; repeats--) {
     try { return await send(); } catch (error) {
-      if (!connectionFailure(error) || left <= 0) throw error;
-      if (!await linkedAgain(error, longest) || over()) throw error;
+      if (!connectionFailure(error) || repeats <= 0) throw error;
+      const longest = left?.();
+      if (longest === 0 || !await linkedAgain(error, longest) || over()) throw error;
     }
   }
 }
 
-/** throughBreak for what a start asks: as long as a PC keeps a device whose link is down. */
-export const startThroughBreak = <T>(send: () => Promise<T>, over: () => boolean): Promise<T> => throughBreak(send, over, DROP_GRACE_MS);
+/** throughBreak for what a start asks: while that start has time (start-turn.ts startLeft). */
+export const startThroughBreak = <T>(send: () => Promise<T>, over: () => boolean): Promise<T> => throughBreak(send, over, startLeft);
 
 /** Whether the link that broke with `error` came back, within `longest` ms. */
 function linkedAgain(error: unknown, longest?: number): Promise<boolean> {

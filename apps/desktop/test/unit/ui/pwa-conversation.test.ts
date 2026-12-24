@@ -15,6 +15,7 @@ import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/vo
 import { CALL_LOST, REPEAT_HINT, spokenMeta } from '../../../src/shared/voice/conversation.ts';
 import { connectionFailure, LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
+import { START_ASK_MS } from '../../../src/ui/chat/call/start-turn.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { ECHO_TAIL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
 import { browserSpeech } from '../../../src/ui/chat/composer/device-speech.ts';
@@ -469,7 +470,7 @@ test('7.1.13: a link that stays away under a start ends it in words the person s
     let failed: unknown = null;
     void f.conversation.start('ch_1').catch((error: unknown) => { failed = error; });
     await tick();
-    t.mock.timers.tick(DROP_GRACE_MS);
+    t.mock.timers.tick(START_ASK_MS);
     await tick();
     assert.equal(f.conversation.active, false, lost);
     assert.ok(f.log.includes('microphone closed'), lost);

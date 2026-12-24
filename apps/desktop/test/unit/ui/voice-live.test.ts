@@ -103,6 +103,20 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
   stop();
 });
 
+test('7.1.13: a call that starts is a call for the app before any voice, not connected; the desktop window and the bubble wait for the voice', () => {
+  const starting = signal<string | null>(null);
+  const dictation = signal(false);
+  const voice = voiceSignals({ dictation, chats: signal<readonly TalkingChat[]>([]), realtime: signal<string | null>(null), phase: signal('listening' as const), starting, title: () => 'Call' });
+  const now = () => [voice.kind.value, voice.connected.value, voice.held.value, voice.live.value, voice.call.value];
+  assert.deepEqual(now(), [null, false, null, false, 'null']);
+  starting.value = 'a';
+  assert.deepEqual(now(), ['call', false, null, false, 'null']);
+  dictation.value = true;
+  assert.equal(voice.kind.value, 'call', 'before a dictation');
+  starting.value = null;
+  assert.equal(voice.kind.value, 'dictation');
+});
+
 test('7.1.7: the app hears which chat holds the live voice (one PC has its session); a voice conversation, spoken through the chat, names none', () => {
   const chats = signal<readonly TalkingChat[]>([{ conversationId: 'c' }]);
   const realtime = signal<string | null>(null);

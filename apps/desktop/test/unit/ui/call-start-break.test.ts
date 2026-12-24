@@ -3,16 +3,21 @@
 // its line up after 4 s + 3 s (lib/rpc.ts), and the call that was starting was gone without a word. Now the start is asked again
 // once the link is back, and there is one call; a link that stays away ends the start with a sentence the toasts do show; hung up
 // meanwhile, nothing starts, and a call the PC opened for it is left. The PC here answers like runtime/calls/call-log.ts start: a
-// device that is in the chat's call already gets that call.
+// device that is in the chat's call already gets that call. The phone's app hears of the call from its tap on (boot/voice-live.ts),
+// so a hang-up on its bubble ends a start that still waits.
 // Owns: these assertions only. Never: audio, a microphone or a runtime.
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { signal } from '@preact/signals';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
+import { reportToApp, voiceSignals } from '../../../src/ui/boot/voice-live.ts';
 import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
-import { liveEngine, realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { throughBreak } from '../../../src/ui/chat/call/lost-pc.ts';
+import { leaveLost, liveEngine, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { START_ASK_MS, startingChat } from '../../../src/ui/chat/call/start-turn.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { connectionFailure, LOST_TEXT, NOT_SENT_PHONE, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 
@@ -115,16 +120,16 @@ test('the link goes away under a join: it goes on once the link is back', async 
   assert.deepEqual([p.opened, p.left], [[], []]);
 });
 
-for (const [name, start] of [
-  ['a call', (deps: TalkDeps) => startCall(CHAT, undefined, deps)],
-  ['a join', (deps: TalkDeps) => joinCall(CHAT, 'call_run', deps)],
+for (const [name, start, longest] of [
+  ['a call', (deps: TalkDeps) => startCall(CHAT, undefined, deps), START_ASK_MS],
+  ['a join', (deps: TalkDeps) => joinCall(CHAT, 'call_run', deps), DROP_GRACE_MS],
 ] as const) {
-  test(`the link stays away under ${name}: after the grace the person reads that it did not start, and the PC's call is left`, async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+  test(`the link stays away under ${name}: after ${longest / 1000} s the person reads that it did not start, and the PC's call is left`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const p = phone(['calls.start'], true, name === 'a join' ? 'call_run' : undefined);
     const work = settled(start(p.deps));
     await flush();
-    t.mock.timers.tick(DROP_GRACE_MS - 1);
+    t.mock.timers.tick(longest - 1);
     await flush();
     assert.equal(work.done, false);
     t.mock.timers.tick(1);
@@ -138,6 +143,120 @@ for (const [name, start] of [
     assert.equal(p.times('calls.start'), 1, 'nothing starts late');
   });
 }
+
+test('the breaks of one start share its time: two of them never add up to a microphone that opens long after the tap', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const p = phone(['calls.engines', 'calls.start'], true);
+  const work = settled(startCall(CHAT, undefined, p.deps));
+  await flush();
+  t.mock.timers.tick(10_000);
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(p.times('calls.engines'), 2, 'the first break is over');
+  assert.equal(rpc.status.peek(), 'closed', 'and the next one is there');
+  t.mock.timers.tick(START_ASK_MS - 10_001);
+  await flush();
+  assert.equal(work.done, false);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.match(String((work.error as Error)?.message), /the call did not start here/);
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([p.left, p.voices, p.mics(), p.times('calls.start')], [['call_1'], [], 0, 1]);
+});
+
+test('with no time left nothing is sent again, although the link is back', async () => {
+  rpc.status.value = 'open';
+  let sent = 0;
+  const send = async () => { sent++; throw new RpcError({ code: 'unavailable', message: LOST_TEXT }); };
+  await assert.rejects(throughBreak(send, () => false, () => 0));
+  assert.equal(sent, 1);
+});
+
+for (const [name, start] of [
+  ['a ring answered on the PC that rang', (deps: TalkDeps) => startCall(CHAT, 'call_run', deps, true)],
+  ['a join', (deps: TalkDeps) => joinCall(CHAT, 'call_run', deps)],
+] as const) {
+  test(`${name}: the PC took the first ask, the next one never went out, then the person hung up: the call is left all the same`, async () => {
+    const p = phone(['calls.start'], true, 'call_run');
+    let pauses = 0;
+    const work = settled(start({ ...p.deps, pause: async () => { if (++pauses === 2) stopRealtime(CHAT); } }));
+    await flush();
+    if (!work.done) { // the join waits for the link: it is back for a moment only
+      rpc.status.value = 'open';
+      rpc.status.value = 'closed';
+      await flush();
+      stopRealtime(CHAT);
+    }
+    assert.ok(p.times('calls.start') >= 2, 'it was asked again');
+    rpc.status.value = 'open';
+    await flush();
+    assert.deepEqual([work.done, work.error], [true, undefined]);
+    assert.deepEqual([p.left, p.voices, p.mics()], [['call_run'], [], 0]);
+  });
+}
+
+test('given up without a call id while a second call of the chat runs: this device leaves its own, the PC refuses the other', async () => {
+  rpc.status.value = 'open';
+  const ended: string[] = [];
+  const call = (async (method: string, params?: { callId?: string }) => {
+    if (method === 'calls.live') return { calls: ['call_other', 'call_mine'].map((callId) => ({ callId, conversationId: CHAT, state: 'running' })).concat({ callId: 'call_elsewhere', conversationId: 'ch_else', state: 'running' }) };
+    if (params?.callId !== 'call_mine') throw new RpcError({ code: 'forbidden', message: 'This device is not in the call.' });
+    ended.push(params.callId);
+    return { ok: true };
+  }) as unknown as TalkDeps['call'];
+  await leaveLost(call, CHAT);
+  await flush();
+  assert.deepEqual(ended, ['call_mine']);
+});
+
+/** What the phone's app hears of the page's voice, wired like boot/desktop.ts. */
+function app() {
+  const voice = voiceSignals({ dictation: signal(false), chats: signal([]), realtime: realtimeChat, phase: realtimePhase, starting: startingChat, title: () => 'Call' });
+  const heard: Array<{ on: boolean; connected?: true }> = [];
+  const stop = reportToApp(voice.kind, { send: ({ on, connected }) => { heard.push({ on, ...(connected ? { connected } : {}) }); return true; }, onPort: () => () => undefined }, voice.connected, voice.held);
+  return { heard, stop, live: voice.live };
+}
+
+test('the phone app hears of the call from its tap on, and hung up there while the link is away nothing starts any more', async () => {
+  const p = phone(['calls.start'], true);
+  const phoneApp = app();
+  const work = settled(startCall(CHAT, undefined, p.deps));
+  await flush();
+  assert.deepEqual(phoneApp.heard, [{ on: true }], 'a call on its way, not connected: its End goes to the page');
+  assert.equal(phoneApp.live.peek(), false, 'no voice yet for the desktop window');
+  stopRealtime(); // what the app's voice.stop does here (boot/desktop.ts stopAllVoice)
+  assert.deepEqual(phoneApp.heard, [{ on: true }, { on: false }]);
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([work.done, p.voices, p.mics(), p.left], [true, [], 0, ['call_1']]);
+  assert.equal(phoneApp.heard.length, 2, 'and the app hears of no call after it');
+  phoneApp.stop();
+});
+
+test('the phone app hears one call from the tap to the voice, never off between them; a start that failed is off again', async (t) => {
+  const p = phone(['calls.start'], true);
+  const phoneApp = app();
+  void settled(startCall(CHAT, undefined, p.deps));
+  await flush();
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(realtimeChat.peek(), CHAT);
+  assert.ok(phoneApp.heard.length >= 2 && phoneApp.heard.every((one) => one.on), JSON.stringify(phoneApp.heard));
+  stopRealtime();
+  assert.deepEqual(phoneApp.heard.at(-1), { on: false });
+  await flush();
+  phoneApp.heard.length = 0;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const lost = phone(['calls.start'], false);
+  const work = settled(startCall(CHAT, undefined, lost.deps));
+  await flush();
+  t.mock.timers.tick(START_ASK_MS);
+  await flush();
+  assert.equal(work.done, true);
+  assert.deepEqual(phoneApp.heard, [{ on: true }, { on: false }]);
+  phoneApp.stop();
+});
 
 test('hung up while the link is away: nothing starts when it is back, and the call the PC opened is left', async () => {
   const p = phone(['calls.start'], true);

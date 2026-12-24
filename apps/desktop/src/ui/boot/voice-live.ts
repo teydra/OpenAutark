@@ -6,6 +6,8 @@
 // the page and the microphone running in the background; `connected` once a call's voice is up, so a call from the phone
 // bubble can step back behind the person's app; `held`: the chat of a live voice, whose session one PC holds – after a link
 // break the app brings the page back to that PC, relay/PcLinks.java; sent on change, when a port arrives and when the page shows again).
+// 7.1.13: the app hears of a call from its tap on, before any voice: its start may wait for a broken link, and a hang-up on the
+// phone's bubble or its call notice must reach it. The desktop window and the floating bubble still follow the voice itself.
 // Beside it the call the page holds, as the floating bubble shows it (bubbleCall).
 // Owns: the rule what counts as live, which chat is the call, and reporting both on change. Never: starts or stops
 // voice, or reads the page's stores itself (the sources come in).
@@ -28,6 +30,8 @@ export interface VoiceSources {
   chats: ReadonlySignal<readonly TalkingChat[]>;
   realtime: ReadonlySignal<string | null>;
   phase?: ReadonlySignal<CallPhase>;
+  /** The chat whose call starts now (chat/call/start-turn.ts startingChat). */
+  starting?: ReadonlySignal<string | null>;
   title(conversationId: string): string;
 }
 
@@ -52,13 +56,13 @@ export function callChat(facts: VoiceFacts): string | null {
   return facts.realtime ?? facts.chats.find((chat) => chat.listening)?.conversationId ?? facts.chats[0]?.conversationId ?? null;
 }
 
-/** "Voice live", what kind, whether a call is connected, and the bubble's call (as JSON, 'null' without one – a string,
- *  so an equal call is no change). */
+/** "Voice live", what the Android app hears of it (`kind`: a call from its tap on), whether a call is connected, and the bubble's
+ *  call (as JSON, 'null' without one – a string, so an equal call is no change). */
 export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; held: ReadonlySignal<string | null>; call: ReadonlySignal<string> } {
   const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value });
   return {
     live: computed(() => isVoiceLive(facts())),
-    kind: computed(() => voiceKind(facts())),
+    kind: computed(() => (sources.starting?.value ? 'call' : voiceKind(facts()))),
     connected: computed(() => callConnected(facts(), sources.phase?.value)),
     held: sources.realtime,
     call: computed(() => {

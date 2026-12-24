@@ -12,11 +12,13 @@
 // A hang-up or a newer start ends a start that is still on its way (start-turn.ts): no voice of it opens, and a call the PC
 // opened or took for it is left; one that may have opened it, its answer lost with the connection, too. A ring it was to answer
 // and nobody took is declined, or its card would come back.
-// 7.1.13: a short break of the link under a start does not end it: its questions are asked again (lost-pc.ts startThroughBreak).
-// A link that stays away does, and the person reads it; no other voice is tried, it would not get through either.
+// 7.1.13: a short break of the link under a start does not end it: its questions are asked again (lost-pc.ts startThroughBreak),
+// for START_ASK_MS in all; into a call that rings or runs already for as long as a PC keeps a device whose link is down.
+// A link that stays away ends it, and the person reads it; no other voice is tried, it would not get through either.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { CALL_ENDED, TAKEN_OVER } from '../../../shared/model/call.ts';
+import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { VOICE_LEFT } from '../../../shared/model/call-voice-keys.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
@@ -29,7 +31,7 @@ import { clearCallEnded, toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
 import { startError, startThroughBreak } from './lost-pc.ts';
 import { discardRealtimeOutput, leaveLost, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
-import { inTurn, startsNow } from './start-turn.ts';
+import { inTurn, START_ASK_MS, startsNow } from './start-turn.ts';
 import { staying } from './stay.ts';
 
 /** What the paths reach for (the tests script it). */
@@ -75,7 +77,7 @@ export async function startCall(conversationId: string, callId?: string, deps: T
 
 /** Runs a start in its turn; one the link stayed away from ends in words, and the PC's side of it is left once the link is back. */
 async function begun(conversationId: string, callId: string | undefined, deps: TalkDeps, run: (still: () => boolean) => Promise<void>): Promise<void> {
-  try { await inTurn(conversationId, run); } catch (error) {
+  try { await inTurn(conversationId, run, callId === undefined ? START_ASK_MS : DROP_GRACE_MS); } catch (error) {
     if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId);
     throw startError(error);
   }
@@ -128,7 +130,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     // refused when it rings no more: then somebody took it, or it is over
     if (!opened && callId && !startsNow(conversationId)) void deps.call('calls.decline', { callId }).catch(() => undefined);
     if (opened) leaveUnheld(deps.call, conversationId, opened);
-    else if (connectionFailure(error) === 'lost') void leaveLost(deps.call, conversationId, callId);
+    else if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId); // the last ask may not have gone out, but one before it
   };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
@@ -203,7 +205,7 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
   try { started = await startThroughBreak(() => deps.call('calls.start', { conversationId, callId }), () => !still()); } catch (error) {
     deps.discard(output);
     if (still()) throw error;
-    if (connectionFailure(error) === 'lost') leaveUnheld(deps.call, conversationId, callId);
+    if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId);
     return;
   }
   if (!still()) { deps.discard(output); leaveUnheld(deps.call, conversationId, callId); return; }
