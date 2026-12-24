@@ -1864,6 +1864,84 @@
     ],
     "sig": "jBf4aD-9mBovhhn2cHELJiQFcekpmzjFZjQwcoOJ-c4eUPH4ch6R7iIrSSonzTmKJcpqahwN1305nHJ6wpfPDA"
    }
+  },
+  {
+   "why": "the last signature in a second spelling: open",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "yes": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ",
+    "sig": "WnV_QUWDQ7WaqcAPzBkX-VGMpwNqECczX1v5wCJiBywX1ajqmciejGiAAn-XRB-BlohytnSIpXgJ0I5UksD-DR"
+   }
+  },
+  {
+   "why": "the last signature in a second spelling: add",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "KLvfCqVJG7VY1TgdtBCEZ9whwL5egHnOozC_HGXpvuc7vwwgpJBC3pEuRoAJZdR7zGurCerpT_chBw1c-IxTCg",
+    "sig": "ryl2Dlj3fm_yT-48-R9Zt9XqdxL9h7-SGsQ5JEj5-TasFrGMYmmL_OJx01GfQMJd6f1xiK5q-kNmeU6dU2WiAh"
+   }
+  },
+  {
+   "why": "the last signature in a second spelling: remove",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [],
+    "sig": "U2eDMzu1LLkjB-XQqRpAVWUHMpl-7wXk1mdKDI3Qpekwr0ooe0A4SYhkbx8GnDWFvwtxPwFD8kWDITC2Kjj_Bh"
+   }
+  },
+  {
+   "why": "the last signature in a second spelling: leave",
+   "entry": {
+    "t": "leave",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "sig": "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCh"
+   }
+  },
+  {
+   "why": "the signer in a second spelling: add",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "zZH8Gk7IU7rHB53-fguUJlVkKE1cxJw0F2NVExSruM8OeyvqSinsLmWWoqUK-GIbUMcDniMbvrBq6keQAVArCA",
+    "sig": "WPnjKxqKFC0NyfsoJ1fDHyENlYRo7Wxjvglg5U2_OQSa4CE6CP6IX5eI9FBPU9dP40FWnmz_JE37zLKoIctVAg"
+   }
+  },
+  {
+   "why": "the signer in a second spelling: remove",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [],
+    "sig": "baMBPSsw4ZXDQUythEMwDWI16wDkuFOchl6sA6C3cKpFmvnyqekz26qJZCtnhvTUPotQ_mhvC4WWfzYrYerCBA"
+   }
+  },
+  {
+   "why": "the signer in a second spelling: leave",
+   "entry": {
+    "t": "leave",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+    "sig": "Od8TNFf8thWHMHeIRkVeORNeTcF2poNMPkacOgNtEGcoIieXhZDWnRKzPpX0k1Fm_mE-UMPrb1EwKSie3btaDg"
+   }
   }
  ],
  "spelling": {
