@@ -7,11 +7,15 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
+import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
 import { liveCalls, registerCallNotices } from '../../../src/ui/chat/call/call-notices.ts';
 import { startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { showVoiceState } from '../../../src/ui/chat/composer/voice-state.ts';
+import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
+import { time } from '../../../src/ui/lib/format.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { messagesFor } from '../../../src/ui/lib/store.ts';
 import { dismissToast, pushToast, toastError, toasts } from '../../../src/ui/lib/toasts.ts';
 import { visibleNotices } from '../../../src/ui/shell/notices.ts';
 
@@ -35,6 +39,21 @@ test('no Join while the page\'s PC does not answer – and it is offered again w
   assert.deepEqual(offered(), ['Sound on test-pc [Join]']);
   // the chat header's button and the Calls page take their Join from the same list
   for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
+});
+
+test('the chat list\'s line of a running call says what its card says while the PC does not answer: no clock that runs on', (t) => {
+  const startedAt = Date.now() - 42_000;
+  const list = messagesFor('ch_dead');
+  t.after(() => { list.value = []; rpc.status.value = 'connecting'; });
+  const row = (call: object) => {
+    list.value = [{ id: 'm_dead', conversationId: 'ch_dead', seq: 1, authorId: 'system', authorKind: 'system', kind: 'status', body: '', attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { call: { startedAt, lines: [], ...call } }, createdAt: startedAt }] as unknown as Message[];
+    return rowPreview({ id: 'ch_dead', members: [] } as unknown as ConversationSummary, () => undefined);
+  };
+  rpc.status.value = 'open';
+  assert.match(row({}), /^On call · .+ · 0:4\d$/);
+  rpc.status.value = 'closed';
+  assert.equal(row({}), `Connection lost · ${time(startedAt)}`);
+  assert.equal(row({ endedAt: startedAt + 30_000 }), `Call ended · ${time(startedAt)} · 0:30`, 'an end the PC wrote stays');
 });
 
 test('why a conversation ended by itself stays until Dismiss or the next call, and no newer toast pushes it out', async (t) => {
