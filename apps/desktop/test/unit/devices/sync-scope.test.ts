@@ -7,6 +7,8 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { POSITION_NS, positionOf } from '../../../src/runtime/devices/sync/position.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import { syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
@@ -134,7 +136,7 @@ test('a person\'s change reaches their other PC also when another person\'s PC a
   link(a, a2);
   await settled();
   net.part(a, a2);
-  edit(a, { profile: { notes: 'short lines' }, preferences: { theme: 'dark' } }, 100);
+  edit(a, { profile: { notes: 'short lines', deviceUse: 'Phone: shared' }, preferences: { theme: 'dark' } }, 100);
   await settled(); // Mia's PC has heard of it, and A2 has heard from Mia's
   net.together(a, a2);
   relink(net);
@@ -142,7 +144,36 @@ test('a person\'s change reaches their other PC also when another person\'s PC a
   assert.equal(part(a2, 'profile')!.notes, 'short lines');
   assert.equal(part(a2, 'preferences')!.theme, 'dark');
   assert.equal(part(mia, 'profile')!.notes, undefined);
+  assert.equal(part(a2, 'profile')!.deviceUse, 'Phone: shared');
+  assert.equal(part(mia, 'profile')!.deviceUse, undefined);
   assert.equal(part(mia, 'preferences')!.theme, 'light');
+});
+
+test('device advice goes only to an updated PC of this person; upgrading recovers it after the cursor passed it', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
+  const mia = withStore(net, 'dev_mia', { profile: { name: 'Mia' } });
+  net.member('per_mia', 'Mia').role = 'ceo';
+  link(a, b);
+  link(a, mia, 'per_mia');
+  await settled();
+  edit(a, { profile: { deviceUse: 'Shared PC' } }, 100);
+  await settled();
+
+  const core = a.sync.core;
+  const key = 'profile.deviceUse';
+  const { who } = await core.serve({}, b.id);
+  const old = await core.serve({ who }, b.id);
+  assert.ok(old.rows.length && !old.rows.some((row) => row.id === key), 'a client unaware of the user scope gets no copy to relay');
+  const kv = new KvRepo(b.h.db);
+  kv.set(POSITION_NS, a.id, { after: old.next, epoch: old.epoch, retry: [], first: false, ownRow: true, cleared: true, terms: true, back: true }, 0);
+  const position = positionOf(kv, b.sync.core.peer(a.id)!, [], b.sync.core.self()!.user, b.h.db);
+  assert.deepEqual(position.retry, [['settings', key]]);
+  const updated = await core.serve({ ...position, who, deviceUse: true }, b.id);
+  assert.equal(updated.rows.find((row) => row.id === key)?.s?.value, 'Shared PC');
+  const other = await core.serve({ who: (await core.serve({}, mia.id)).who, deviceUse: true, retry: position.retry }, mia.id);
+  assert.ok(other.rows.length && !other.rows.some((row) => row.id === key), 'not even another CEO explicitly requesting the unit gets it');
 });
 
 type Id = 'x' | 'y';
@@ -271,19 +302,19 @@ test('a time zone and notes changed on one PC reach a PC that holds only the per
   const one = pcOf('x', 'y'); const two = pcOf('y');
   link(one.y.pc, two.y.pc);
   await rest();
-  const own = () => [one.x, one.y, two.y].map(({ store }) => { const { timezone, notes } = store.get().profile; return [timezone, notes]; });
+  const own = () => [one.x, one.y, two.y].map(({ store }) => { const { timezone, notes, deviceUse } = store.get().profile; return [timezone, notes, deviceUse]; });
   one.x.pc.h.clock.advance(10);
-  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short' } }); // x is on this PC only
+  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short', deviceUse: 'Phone: shared' } }); // x is on this PC only
   await rest();
-  assert.deepEqual(own(), Array(3).fill(['Europe/Lisbon', 'English, short']));
+  assert.deepEqual(own(), Array(3).fill(['Europe/Lisbon', 'English, short', 'Phone: shared']));
   const quiet = rows();
   await rest();
   assert.equal(rows(), quiet, 'nothing goes on');
 
   two.y.pc.h.clock.advance(50);
-  two.y.store.update({ profile: { timezone: 'Europe/Vienna', notes: null } as never }); // cleared notes travel too
+  two.y.store.update({ profile: { timezone: 'Europe/Vienna', notes: null, deviceUse: null } as never }); // cleared notes travel too
   await rest();
-  assert.deepEqual(own(), Array(3).fill(['Europe/Vienna', '']), 'back to the company on the first PC alone');
+  assert.deepEqual(own(), Array(3).fill(['Europe/Vienna', '', '']), 'back to the company on the first PC alone');
   const after = rows();
   await rest();
   assert.equal(rows(), after, 'nothing goes on');

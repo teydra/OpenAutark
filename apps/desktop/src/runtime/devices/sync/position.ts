@@ -20,12 +20,13 @@ export const POSITION_NS = 'sync.pos';
  * member's row out when its agents switch had changed, and its position went past it – that PC never sends it again by itself.
  * `cleared`: that PC was asked once for the calls the person took out of their list (1.1.33), `terms`: once for who accepted
  * the terms. An app from before these kinds passed over their lines, and its position went past them.
+ * `deviceUse`: ask once for the person's own device note, withheld by serve.ts from older clients.
  * `back`: a CEO's PC read a member's list from the start once with the app that takes a to-do off when they took it back
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; plans?: true; planTurn?: number }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
@@ -34,7 +35,7 @@ export interface Position { after: number; epoch: string; retry: Array<[string, 
  */
 export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], own: UserEntry | undefined, db: Db): Position {
   const saved: Position = kv.get<Position>(POSITION_NS, peer.id) ??
-    { after: 0, epoch: '', retry: [], first: true, ownRow: true, cleared: true, terms: true, back: true, plans: true };
+    { after: 0, epoch: '', retry: [], first: true, ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true };
   const asks: Position['retry'] = [];
   const turn = kv.get<number>(PLAN_PERSON, 'turn');
   if (turn && saved.planTurn !== turn && own && peer.user.role === 'ceo') {
@@ -52,7 +53,7 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.cleared) asks.push([CALLS_CLEARED, CLEARED_LIST]); // another person's PC, or one without the unit, answers nothing for it
   if (!saved.terms) for (const ref of people) asks.push(['terms', ref]);
   if (!saved.plans && peer.user.n === own?.n) for (const id of plansToAsk(db)) asks.push(['accounts', id]);
-
+  if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
-  return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, plans: true, retry: [...asks, ...saved.retry] };
+  return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry] };
 }

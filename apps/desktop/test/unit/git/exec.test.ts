@@ -18,7 +18,7 @@ test('resolve() never takes a git from a PATH entry inside the workspace or from
   const planted = path.join(paths.workspace, 'bin');
   const real = path.join(ROOT, 'tools', 'git', 'cmd');
   const seen: string[] = [];
-  const isFile = (file: string) => { seen.push(file); return true; };
+  const isFile = (file: string) => { seen.push(file); return !/(32|64)[\\/]bin[\\/]/.test(file); }; // no git behind the wrapper (itself.test.ts)
   const win = new GitRunner({ paths, platform: process.platform, isFile, env: { PATH: [planted, '.', 'bin', `"${real}"`].join(path.delimiter) } });
   const found = win.resolve();
   assert.equal(found, path.join(real, process.platform === 'win32' ? 'git.exe' : 'git'));

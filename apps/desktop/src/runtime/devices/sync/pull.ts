@@ -394,7 +394,7 @@ export class DeviceSync {
     for (let asked = false; ;) {
       const who = current() ? this.who(id) : undefined;
       if (!who) return [];
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who } satisfies Ask)) as Page;
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
       const now = this.who(id);
       if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same

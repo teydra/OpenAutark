@@ -12,14 +12,14 @@ export default function downloadPage(rel) {
   const W = rel.windows;
   const mac = platforms.find((p) => p.id === 'mac');
   const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, id: 'macZip', os: 'macOS (ZIP)', file: mac.alt.file }];
-  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : p.id === 'linux' ? [{ ...p, id: 'linuxDeb', os: 'Linux (.deb)', file: release.files.linuxDeb }, { ...p, os: 'Linux (AppImage)' }] : [p])), { id: 'android', os: 'Android', file: release.files.androidFull }];
+  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : p.id === 'linux' ? [{ ...p, id: 'linuxDeb', os: 'Linux (.deb)', file: release.files.linuxDeb }, { ...p, os: 'Linux (AppImage)' }] : [p])), { id: 'androidFull', os: 'Android, the whole version', file: release.files.androidFull }];
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
     mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
-    android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
+    android: stores.play ? `Get Lite from Google Play or this website. You need Autark on a computer.` : `Start with Lite. One download, with each step shown. Connect to your computer with your My ID.`,
     iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it with your My ID.`,
   };
 
@@ -82,7 +82,7 @@ ${rel.sums && Object.keys(rel.sums).length ? `      <table>
 
       <h2 id="updates">Updates</h2>
       <p>${site.name} checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. A small icon appears only when an update exists. On Windows and Linux one click downloads it, verifies it against the SHA-512 in the update manifest, installs it, and the app opens again by itself. Your agents, chats and settings stay where they are.</p>
-      <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app shows a line at the top when a new APK exists; <em>Update</em> downloads it in the app with its progress, and Android installs it after you confirm. A later update may also install by itself, without a dialog, while the app is idle (Android 12 or newer, once installs from ${site.name} are allowed; Android can still ask). Most changes need none, because the interface comes from your company’s devices.</p>
+      <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app from this website shows a line at the top when a new version exists: tap <em>Update</em> and confirm. Later updates may install by themselves while the app is idle (Android 12 or newer).${stores.play ? ' From Google Play, Google Play updates it.' : ''}</p>
 
       <h2 id="links">Permanent links</h2>
       <p>Use these addresses to link to ${site.name} from anywhere: in posts, docs or from the app itself. Each one opens the page for that platform here, even if the release channel moves; the file itself is on <a href="${site.url}/download/" rel="noopener">our download page</a>. The older <code>${site.url}/download/windows</code>, <code>/mac</code> and <code>/linux</code> addresses keep working and open the platform pages.</p>

@@ -32,6 +32,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { runInside } from '../host/inside-process.ts';
+import { endWith } from '../host/process-end.ts';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
 import { createNodeHost, dropKeyFile } from './host-node.ts';
@@ -83,13 +84,13 @@ async function main(): Promise<void> {
   if ((!dataDir && !bundleDir) || (process.argv.includes('--peer') && !PEER_MODES.includes(peer ?? '')) || (process.argv.includes('--join') && !join) || (attended && !!join)
     || relay === null || (process.argv.includes('--relay') && !arg('relay'))) {
     console.error(USAGE);
-    process.exit(2);
+    return endWith(2);
   }
   const own = process.argv.includes('--own');
   const keyIn = process.argv.includes('--key-in');
   if ((own || keyIn) && !attended) {
     console.error(`${own ? '--own' : '--key-in'} needs --attended: an app has to talk to this runtime over stdin.`);
-    process.exit(2);
+    return endWith(2);
   }
   const here = path.dirname(fileURLToPath(import.meta.url)); // app/ when bundled
   const appRoot = path.resolve(here, '..');
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
   const key = keyed && await readKey(keyed);
   if (key && 'why' in key) {
     console.error(`runtime not started: ${key.why}.`);
-    process.exit(3);
+    return endWith(3);
   }
   if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
@@ -184,5 +185,5 @@ async function main(): Promise<void> {
 
 main().catch((error) => {
   console.error('runtime failed to start:', error instanceof Error ? error.message : error);
-  process.exit(1);
+  endWith(1);
 });

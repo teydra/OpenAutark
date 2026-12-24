@@ -10,8 +10,8 @@
 // read mark stays the PC's 'reads' unit; until it comes back (the phone's sync link can be down for minutes), the line this
 // phone named in its chats.markRead stands in for it – the furthest of the two counts, as on the PC (never back), and it
 // goes when the unit reaches it or the call fails.
-// Owns: reading the store into the signals and keeping them current; a phone app's one store. Never: writes a unit (the PC
-// stamps every action), calls the PC, or runs outside a phone app.
+// Owns: reading the store into the signals, whether it was filled once, and keeping them current; a phone app's one store.
+// Never: writes a unit (the PC stamps every action), calls the PC, or runs outside a phone app.
 
 import { batch, effect } from '@preact/signals';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -22,6 +22,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversations, removeById, upsertById } from '../lib/store.ts';
 import { dropMessage, forgetChat, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
 import { isSending } from '../lib/chat-order.ts';
+import { storeFilled } from '../lib/local-store.ts';
 import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
@@ -59,9 +60,11 @@ export class LocalPage {
   async start(): Promise<number> {
     this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
     const chats = await this.read().catch((error: unknown) => { console.warn('[local] the store could not be read', error); return 0; }); // its changes still come: the page fills as units arrive
+    await this.units.readFilled().catch(() => undefined); // unknown: the next whole pull says it
     this.ready = true;
     const early = this.early.splice(0);
     if (early.length) this.apply(early);
+    this.stops.push(effect(() => { storeFilled.value = this.units.filled.value; })); // after the rows: no list is called empty before they show
     this.stops.push(onListChange((id) => this.touch(id)));
     this.stops.push(onRead((id, lineId) => this.readLocally(id, lineId)));
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).

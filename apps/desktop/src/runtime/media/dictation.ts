@@ -144,9 +144,8 @@ export class Dictation {
     const { key, file, write } = job;
     const s = this.deps.services();
     const stt = s.stt;
-    let state: string;
-    try { state = stt ? stt.state() : 'missing'; } catch { state = 'missing'; }
-    if (state !== 'ready') { this.finish(job, false); return; } // agents get the reason with the attachment
+    const ready = (): boolean => { try { return stt?.state() === 'ready'; } catch { return false; } };
+    if (!stt || !ready()) { this.finish(job, false); return; } // agents get the reason with the attachment
     let again = false;
     let wrote = false;
     try {
@@ -159,7 +158,7 @@ export class Dictation {
         if (text) { write({ text: heard.text, ...(marks ? { marks } : {}) }); wrote = true; }
       }
     } catch (error) {
-      again = mayPass(error); // busy, no network, a limit: later
+      again = mayPass(error) && ready(); // busy, no network, a limit: later – not when the last PC that could hear said it cannot (7.1.15)
       if (!again) s.log.debug('dictation not transcribed', { fileId: file.fileId, error: error instanceof WorkforceError ? error.code : 'failed' });
     }
     if (!again || tries >= HEAR_TRIES) { this.finish(job, wrote); return; }
