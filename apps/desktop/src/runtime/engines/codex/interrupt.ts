@@ -46,13 +46,16 @@ export function heldThreads(rpc: object): string[] { return [...ending.get(rpc)?
 /** The end of the thread's stopped turn, undefined when none runs. */
 export function stoppedTurn(rpc: object, threadId: string): Promise<void> | undefined { return ending.get(rpc)?.get(threadId); }
 
-/** Waits for the thread's stopped turn: false when it still runs after STOP_WAIT_MS; rejects when `signal` stops the waiting turn. */
+/** Waits until nothing holds the thread, also what came while it waited: false when held after STOP_WAIT_MS in all; rejects when `signal` stops the waiting turn. */
 export async function threadFree(rpc: object, threadId: string, signal: AbortSignal): Promise<boolean> {
-  const before = stoppedTurn(rpc, threadId);
-  if (!before) return true;
+  let held = stoppedTurn(rpc, threadId);
+  if (!held) return true;
   let timer: unknown;
   const late = new Promise<boolean>((resolve) => { timer = realTimers.set(() => resolve(false), STOP_WAIT_MS); });
-  try { return await orStopped(Promise.race([before.then(() => true), late]), signal); } finally { realTimers.clear(timer); }
+  try {
+    for (; held; held = stoppedTurn(rpc, threadId)) if (!(await orStopped(Promise.race([held.then(() => true), late]), signal))) return false;
+    return true;
+  } finally { realTimers.clear(timer); }
 }
 
 /**

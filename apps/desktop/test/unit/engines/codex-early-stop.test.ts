@@ -7,7 +7,7 @@
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { ASKS_MAX, STOP_END_MS, STOP_WAIT_MS, followTurn, stoppedTurn } from '../../../src/runtime/engines/codex/interrupt.ts';
+import { ASKS_MAX, STOP_END_MS, STOP_WAIT_MS, followTurn, holdThread, stoppedTurn, threadFree } from '../../../src/runtime/engines/codex/interrupt.ts';
 import { RpcClient } from '../../../src/runtime/engines/codex/rpc.ts';
 import { RECYCLE_GRACE_MS } from '../../../src/runtime/engines/codex/server.ts';
 import { PACE } from '../../../src/shared/flow/again.ts';
@@ -16,11 +16,12 @@ import { FakeChild, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput, unti
 afterEach(() => mock.timers.reset());
 
 /** An app-server like codex 0.180.0: a turn is `active` only when the test says so, and an interrupt counts only for the active turn. */
-function appServer(options: { holdStart?: boolean; refusal?: string; neverEnds?: boolean } = {}) {
+function appServer(options: { holdStart?: boolean; refusal?: string; neverEnds?: boolean; holdClean?: boolean } = {}) {
   const asked: string[] = [];
   const sent: string[] = []; // every request that names a thread
   const processes: FakeChild[] = [];
   const starts: any[] = [];
+  const cleans: (() => void)[] = []; // the answers held back by holdClean
   const running = new Set<string>();
   let active: string | undefined;
   let child!: FakeChild;
@@ -55,12 +56,13 @@ function appServer(options: { holdStart?: boolean; refusal?: string; neverEnds?:
           ok({});
           return complete(active, 'interrupted');
         case 'thread/unsubscribe': case 'thread/inject_items': return ok({});
+        case 'thread/backgroundTerminals/clean': if (options.holdClean) return void cleans.push(() => refuse('nope')); return refuse('nope');
         default: refuse('nope');
       }
     };
   });
   return {
-    spawn, asked, sent, processes, starts, running, answerStart, complete, child: () => child,
+    spawn, asked, sent, processes, starts, running, cleans, answerStart, complete, child: () => child,
     activate: (id: string, tell = true) => { active = id; if (tell) child.send({ method: 'turn/started', params: { threadId: 'thr_1', turn: { id, status: 'inProgress' } } }); },
   };
 }
@@ -391,13 +393,21 @@ test('"Stop all work" also ends what a stopped turn starts until it is over; its
   assert.equal(leaving(fake).length, 2, 'nothing of the next turn is ended');
 });
 
-test('a message on a thread that is just leaving waits until it has left, then resumes it', async () => {
-  const { fake, engine, turn } = await stoppedEarly({ neverEnds: true });
+for (const first of ['unload', 'message']) test(`a message on a thread that is just leaving waits until it has left, then resumes it (${first} first)`, async () => {
+  const options = { neverEnds: true, holdClean: false };
+  const { fake, engine, turn } = await stoppedEarly(options);
   const session = await released(turn);
-  const unloaded = engine.unload(turnInput().input.account, session.ref);
+  const leave = () => engine.unload(turnInput().input.account, session.ref);
+  let unloaded = first === 'unload' ? leave() : undefined;
   const next = engine.run(turnInput({ runId: 'run_3', session }).input);
   await settle();
+  unloaded ??= leave(); // the message waits already
+  await settle();
+  options.holdClean = true;
   fake.complete('turn_1', 'interrupted');
+  await settle();
+  assert.deepEqual([fake.cleans.length, fake.sent.at(-1)], [1, CLEAN], 'the turn is over, the thread still leaving: nothing of the message is sent');
+  fake.cleans[0]!();
   await unloaded;
   await untilSeen(() => fake.starts.length === 2, 'the next turn/start');
   assert.deepEqual(fake.sent.slice(-3), [LEAVE, 'thread/resume', 'turn/start'], 'unsubscribed after its resume, the turn would tell nothing');
@@ -405,6 +415,23 @@ test('a message on a thread that is just leaving waits until it has left, then r
   fake.complete('turn_2', 'completed');
   assert.equal((await next).stop, 'done');
   await engine.dispose();
+});
+
+test('a thread held anew while a message waits: the wait goes on, but never past STOP_WAIT_MS in all', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const rpc = {}, signal = new AbortController().signal;
+  let release = () => {};
+  void holdThread(rpc, 'thr_1', new Promise<void>((done) => { release = done; }));
+  const seen: boolean[] = [];
+  void threadFree(rpc, 'thr_1', signal).then((free) => seen.push(free));
+  void holdThread(rpc, 'thr_1', new Promise(() => {}));
+  mock.timers.tick(STOP_WAIT_MS - 1);
+  release();
+  await settle();
+  assert.deepEqual(seen, []);
+  mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(seen, [false]);
 });
 
 test('turn/started after the last ask: asked once more, and Codex ends the turn', async () => {
