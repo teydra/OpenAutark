@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.9
+- Pictures, voice messages and files of chats stay on the phone (16.1.20): what was shown, played, opened or sent in the phone app is there at the next start, also in flight mode. A new picture is fetched while the phone is connected, even if nobody opens the chat; a voice message, video or other file loads when it is played or opened. The phone keeps up to 256 MB of pictures and 512 MB of everything else per company; beyond that, or after 90 days unused, the longest unused go a few at a time. What is not on the phone says so and loads by itself once it is connected. A file goes from the phone with its message. The first time after this update each file still comes from the PC once. Nothing to repair.
+
 ## 0.3.76-beta.8
 - The switches "Shared files" and "Synced folders" on an Android phone (18.1.5): each now saves every way it can be moved. Check, once the phone runs this version: the person opens Settings › Devices › Shared files on the phone and looks whether both switches stand as they want them. Fix: they set the switch there once more; no agent does it for them.
 - The newest Claude models on the plan: Opus 5.6 and Sonnet 5.6 can now be chosen also where this PC's or phone's Claude Code is older and does not name them yet. Autark asks each Claude account once, with a very short question, whether it answers on them, and lists them a moment later. It asks only while the plan has included quota left, never where the question would cost extra money. And where Claude Code stays on its slower "stable" channel, Autark keeps a newer copy of its own (a few hundred MB) and leaves yours and its settings as they are. Nothing to repair.
