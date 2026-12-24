@@ -18,7 +18,7 @@ import type { Logger } from '../../contracts.ts';
 export type PhonePath = 'direct' | 'relay';
 
 /** The meeting server's tunnel budget per device key and UTC day (services/remote-relay limits.ts tunnelBytesPerDay, its
- *  default; a tunnel past it closes until the next day). This PC's sends to all its tunnels count against its key. */
+ *  default; past it its tunnels go on slowly until the next day). This PC's sends to all its tunnels count against its key. */
 export const RELAY_DAY_BUDGET = 256 * 1024 * 1024;
 /** One phone's share of that budget per day (both ways) before STATUS.md says so: phones move only data now. */
 export const PHONE_RELAY_SHARE = 0.25;

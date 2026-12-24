@@ -148,7 +148,7 @@ function meetingLine(meeting: NonNullable<StatusFacts['meeting']>): StatusLine {
 function phonesOverLine(over: NonNullable<NonNullable<StatusFacts['meeting']>['phonesOver']>): StatusLine {
   const share = Math.round(PHONE_RELAY_SHARE * 100);
   const budget = Math.round(RELAY_DAY_BUDGET / 2 ** 20);
-  return line('fallback', 'Meeting server', `${names(over.map((phone) => `${phone.name} (${phone.mb} MB)`))} through its tunnel today – past ${share} % of its daily budget per device (${budget} MB); a phone goes direct when it reaches an address of a device (same network, or the peer port open on the router), and past the budget a tunnel closes until 00:00 UTC`);
+  return line('fallback', 'Meeting server', `${names(over.map((phone) => `${phone.name} (${phone.mb} MB)`))} through its tunnel today – past ${share} % of its daily budget per device (${budget} MB); a phone goes direct when it reaches an address of a device (same network, or the peer port open on the router); past the budget the tunnel goes on slowly until 00:00 UTC: messages arrive, files take long`);
 }
 
 function phoneLines(phones: NonNullable<StatusFacts['phones']>): StatusLine[] {
