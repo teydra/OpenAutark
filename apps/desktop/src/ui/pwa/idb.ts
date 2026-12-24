@@ -158,6 +158,14 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
   });
 }
 
+/** These rows and every one under these prefixes go in one transaction: all of them or none (pairing.ts). */
+export function idbForget(keys: readonly string[], prefixes: readonly string[]): Promise<void> {
+  return write((store) => {
+    for (const key of keys) store.delete(key);
+    for (const prefix of prefixes) store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+  });
+}
+
 // ------------------------------------------------------------------ unsent takes (F07)
 
 /** A record widget's take that was not sent yet ("Resume unsent recording"). */

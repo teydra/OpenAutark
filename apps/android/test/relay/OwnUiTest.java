@@ -4,6 +4,7 @@
 // sockets and POSTs are a 404, an ```app frame the page handed over is served with its sandbox policy; the gate still
 // keeps other apps out; a taken company port is retried briefly and then reported, never swapped; the
 // page's policy is the one runtime/http/static.ts sends while that file is there.
+// 24.12.2026: index.html carries the mark of the pairing the entrance is open for, another pairing another one, nothing else does.
 // Never: a WebView or a PC (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -40,6 +41,7 @@ public final class OwnUiTest {
         } finally {
             entrance.close();
         }
+        pairingMark();
         rules();
         takenPort();
         sameCsp();
@@ -83,6 +85,33 @@ public final class OwnUiTest {
         check(get(port, "GET /sandbox/frame/msg_1-0 HTTP/1.1", false).status == 403, "the gate keeps other apps out of frames too");
         check(entrance.frame("../x", "a", "b") == null && get(port, "GET /sandbox/frame/other HTTP/1.1", true).status == 404, "a bad key is refused, an unknown frame is a 404");
     }
+
+    /** The page learns from its own document under which pairing it runs (ui/pwa/pairing.ts reads the same name and form). */
+    private static void pairingMark() throws Exception {
+        byte[] one = new byte[32], other = new byte[32];
+        java.util.Arrays.fill(one, (byte) 7);
+        java.util.Arrays.fill(other, (byte) 8);
+        String mark = PhoneConnection.mark(one);
+        check("e0d27de6b5f8d4612ded3237985e9999".equals(mark), "the same key gives the mark the iPhone app gives (CoreTests/UiTests.swift): " + mark);
+        check(!mark.equals(PhoneConnection.mark(other)) && !Crypto.fingerprint(one).contains(mark), "another key another mark, and it is no part of the fingerprint");
+        Map<String, byte[]> assets = new HashMap<>();
+        assets.put("index.html", bytes("<!doctype html><head><title>Ä</title></head>"));
+        assets.put("main.js", bytes("const text = '<head>'"));
+        Entrance entrance = new Entrance(0, "g4te", new UiFiles(assets::get), mark);
+        try {
+            String page = "<!doctype html><head><meta name=\"autark-pairing\" content=\"" + mark + "\"><title>Ä</title></head>";
+            for (String line : new String[] { "GET / HTTP/1.1", "GET /index.html HTTP/1.1", "GET /chats/ch_1 HTTP/1.1" }) {
+                Reply reply = get(entrance.port(), line, true);
+                check(reply.status == 200 && page.equals(reply.body) && String.valueOf(bytes(page).length).equals(reply.headers.get("content-length")), line + ": the document names its pairing: " + reply.body);
+            }
+            check("const text = '<head>'".equals(get(entrance.port(), "GET /main.js HTTP/1.1", true).body), "no other file is touched");
+        } finally {
+            entrance.close();
+        }
+        byte[] html = assets.get("index.html");
+        check(UiFiles.marked(html, null) == html && UiFiles.marked(html, "\"><script>") == html && UiFiles.marked(html, "") == html, "no mark, or one of another form: the document as it is");
+    }
+
     private static void rules() {
         check(!UiFiles.ours("GET /ws HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /rpc HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /mcp HTTP/1.1\r\n\r\n")
                 && !UiFiles.ours("GET /.well-known/workforce HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /peer/pair HTTP/1.1\r\n\r\n") && !UiFiles.ours("PUT /index.html HTTP/1.1\r\n\r\n"), "the PC's paths and other methods are not the interface's");

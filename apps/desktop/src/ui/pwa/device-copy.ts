@@ -48,6 +48,7 @@ import { readLocal, readsLocal } from '../lib/local-store.ts';
 import { localPage, type LocalPage } from './local-page.ts';
 import { forgetPictures } from './kept-pictures.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
+import { holdsCopies, marked, ownRow } from './pairing.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
  *  list (4: one agent list; drafts are the fields' own; 3: Einfach-Runde 29.11.2026 – one version for all three kinds, list rows without a preview
@@ -183,11 +184,11 @@ export interface CopyStore {
   forget(): Promise<void>;
 }
 
-export const idbCopyStore: CopyStore = {
-  readApp: () => idbGet<unknown>(APP_KEY),
+export const idbCopyStore: CopyStore = { // 24.12.2026: only this page's pairing reads its snapshot, and a tab of an earlier pairing writes nothing more (pairing.ts)
+  readApp: () => idbGet<unknown>(APP_KEY).then(ownRow),
   readChats: () => idbEntries(CHAT_PREFIX),
-  writeApp: (copy) => idbSet(APP_KEY, copy),
-  writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
+  writeApp: async (copy) => { if (holdsCopies()) await idbSet(APP_KEY, marked(copy)); },
+  writeChat: async (id, copy) => { if (holdsCopies()) await idbSet(CHAT_PREFIX + id, copy); },
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
   forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
 };

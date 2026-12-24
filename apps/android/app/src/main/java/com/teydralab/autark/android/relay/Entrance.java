@@ -34,15 +34,20 @@ public final class Entrance {
     private final ServerSocket server;
     private final String gate;
     private final UiFiles ui;
+    /** The mark of the pairing this entrance is open for; index.html carries it (UiFiles). */
+    private final String pairing;
     private final Map<String, String[]> frames = new LinkedHashMap<String, String[]>(FRAMES, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, String[]> eldest) { return size() > FRAMES; }
     };
     private volatile boolean closed;
 
     /** Listens on 127.0.0.1:`port` (0: any free one, for a test); a port still taken after BIND_TRIES throws. */
-    public Entrance(int port, String gate, UiFiles ui) throws IOException {
+    public Entrance(int port, String gate, UiFiles ui) throws IOException { this(port, gate, ui, null); }
+
+    public Entrance(int port, String gate, UiFiles ui, String pairing) throws IOException {
         this.gate = gate;
         this.ui = ui;
+        this.pairing = pairing;
         server = bind(port);
         Thread accept = new Thread(this::acceptLoop, "autark-entrance");
         accept.setDaemon(true);
@@ -104,7 +109,7 @@ public final class Entrance {
             String text = head == null ? null : new String(head, StandardCharsets.ISO_8859_1);
             OutputStream out = socket.getOutputStream();
             if (text == null || !hasGate(text)) { out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)); return; }
-            if (UiFiles.ours(text)) { ui.answer(text, out); return; } // the app's own interface
+            if (UiFiles.ours(text)) { ui.answer(text, out, pairing); return; } // the app's own interface
             String path = pathOf(text);
             String[] frame = null;
             if (path != null && path.startsWith(FRAME_PATH)) synchronized (frames) { frame = frames.get(path.substring(FRAME_PATH.length())); }

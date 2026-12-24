@@ -3,7 +3,8 @@
 // row, company key's public half, name, Company ID) and `companyKey` the company's private key, kept next to the device seed and
 // exactly like it (the keychain); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin
 // (and its own web storage); a new pairing of the same company (the same company key; a shared PC fingerprint where one of them has
-// no key yet, because one PC may hold several companies) replaces that company's record; the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
+// no key yet, because one PC may hold several companies) replaces that company's record – its name and logo stay, the person's name
+// and picture do not: another person may have paired it (24.12.2026); the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // identity-sync P8: a phone has no token – the link names it; an old record's token goes at the next save. Ported from Companies.java
 // (without the 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a
 // dictionary in the host tests.
@@ -65,8 +66,8 @@ public final class Companies {
 
     public var count: Int { list.count }
 
-    /// A finished pairing: the same company gets the new keys (same id, port, card), else a new one; returns its id. It becomes current,
-    /// unless `show` is off and another one is.
+    /// A finished pairing: the same company gets the new keys (same id, port, name and logo; the person's name and picture come
+    /// from the new page), else a new one; returns its id. It becomes current, unless `show` is off and another one is.
     @discardableResult
     public func add(_ paired: Paired, show: Bool = true) -> String {
         let before = current
@@ -78,8 +79,6 @@ public final class Companies {
             let old = list[index]
             var updated = record(id: Json.str(old, "id")!, port: Json.num(old, "port", Companies.firstPort), paired: paired)
             updated["name"] = old["name"]
-            updated["avatar"] = old["avatar"]
-            updated["person"] = old["person"]
             updated["logo"] = old["logo"]
             list[index] = updated
             current = Json.str(old, "id")

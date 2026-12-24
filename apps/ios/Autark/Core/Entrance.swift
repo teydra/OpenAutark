@@ -17,6 +17,8 @@ public final class Entrance {
     private let listener: LoopbackListener
     private let gate: String
     private let ui: UiFiles
+    /// The mark of the pairing this entrance is open for; index.html carries it (UiFiles).
+    private let pairing: String?
     private let lock = NSLock()
     /// key → (html, policy), the newest last.
     private var kept = [(key: String, html: String, policy: String)]()
@@ -25,9 +27,10 @@ public final class Entrance {
     private var closed = false
 
     /// Listens on 127.0.0.1:`port` (0: any free one, for a test); a port that stays taken throws.
-    public init(port: Int, gate: String, ui: UiFiles) throws {
+    public init(port: Int, gate: String, ui: UiFiles, pairing: String? = nil) throws {
         self.gate = gate
         self.ui = ui
+        self.pairing = pairing
         do { listener = try LoopbackListener(port: port, fallback: port == 0) }
         catch { throw AutarkError("Port \(port) on this phone is taken by another app.") }
         let listener = self.listener
@@ -73,7 +76,7 @@ public final class Entrance {
             conn.write(Crypto.utf8("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
             return
         }
-        if UiFiles.ours(head) { conn.write(ui.answer(head)); return } // the app's own interface
+        if UiFiles.ours(head) { conn.write(ui.answer(head, pairing: pairing)); return } // the app's own interface
         var found: (key: String, html: String, policy: String)?
         if let path = Entrance.pathOf(head), path.hasPrefix(Entrance.framePath) {
             let key = String(path.dropFirst(Entrance.framePath.count))

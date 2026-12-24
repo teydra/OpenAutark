@@ -1,6 +1,7 @@
 // UI composition root (desktop window and PWA – one bundle).
 // Order matters: on desktop the runtime connector is claimed before anything else, then appearance (no flash),
-// routing/layout, then – in the browser build – this device's copy of the last data and chats (pwa/device-copy.ts) and pairing (it
+// routing/layout, then – in the browser build – whose copies this device keeps (pwa/pairing.ts: a new pairing drops the old one's
+// before anything reads them), its copy of the last data and chats (pwa/device-copy.ts) and pairing (it
 // must finish before the first WebSocket Hello), then the first render (the frame), event wiring, the repair watch,
 // the person's theme.css, desktop bridge glue and finally the RPC connection.
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
@@ -22,6 +23,7 @@ import { theme, watchTheme } from './blocks/host.ts';
 import { readsLocal } from './lib/local-store.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreDeviceCopy } from './pwa/device-copy.ts';
+import { ownCopies } from './pwa/pairing.ts';
 import { watchGonePictures } from './pwa/gone-pictures.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneTerms } from './pwa/phone-terms.ts';
@@ -96,7 +98,8 @@ async function boot(): Promise<void> {
   startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)
   if (platform === 'pwa') {
     startPhoneTerms(); // before the copy and before anything else asks the PC: the question never comes after the company
-    const shown = new Promise<void>((resolve) => { void restoreDeviceCopy(undefined, undefined, resolve).finally(resolve); }); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
+    const own = await ownCopies(); // the phone was paired anew: what the pairing before showed goes before anything is read
+    const shown = !own ? Promise.resolve() : new Promise<void>((resolve) => { void restoreDeviceCopy(undefined, undefined, resolve).finally(resolve); }); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
     // 24.12.2026: a phone app draws once its first screen – the chat list, the open chat's newest lines – is read: the first
     // picture already shows them instead of an empty frame; the history follows behind it (pwa/local-page.ts).

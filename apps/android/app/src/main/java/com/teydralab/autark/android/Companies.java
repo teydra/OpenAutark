@@ -4,7 +4,8 @@
 // ID) and `companyKey` the company's private key, kept next to the device seed and exactly like it (app-private prefs,
 // backups off); the one-time move of 0.3.x's single 'pairing' record into c1 on port 47920 (its origin and web storage
 // stay); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin; a new
-// pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record; the list the
+// pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record – its name and logo stay,
+// the person's name and picture do not: another person may have paired it (24.12.2026); the list the
 // page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // 2.1.118: a pairing withdraws the kept wish to leave that company (LeaveWishes); while one is kept, the company never comes along with another.
 // 23.12.2026: on a screen an agent works on (AgentScreen) only the company this screen is for is here – current, listed, to
@@ -189,7 +190,8 @@ final class Companies {
         return names;
     }
 
-    /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new one. Becomes current; returns its id. */
+    /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, name and logo;
+     *  the person's name and picture come from the new page), else a new one. Becomes current; returns its id. */
     String add(PhoneConnection.Paired paired) { return add(paired, false); }
 
     String add(PhoneConnection.Paired paired, boolean extra) {
@@ -207,8 +209,6 @@ final class Companies {
         if (same != null) {
             Map<String, Object> updated = record((String) same.get("id"), (int) num(same.get("port"), FIRST_PORT), paired);
             updated.put("name", same.get("name"));
-            updated.put("avatar", same.get("avatar"));
-            updated.put("person", same.get("person"));
             updated.put("logo", same.get("logo"));
             list.set(list.indexOf(same), updated);
             current = (String) same.get("id");
