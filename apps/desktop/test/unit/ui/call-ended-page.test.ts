@@ -41,7 +41,7 @@ test('no Join while the page\'s PC does not answer – and it is offered again w
   for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
 });
 
-test('the chat list\'s line of a running call says what its card says while the PC does not answer: no clock that runs on', (t) => {
+test('the chat list\'s line of a running call: its start and no clock, and what its card says while the PC does not answer', (t) => {
   const startedAt = Date.now() - 42_000;
   const list = messagesFor('ch_dead');
   t.after(() => { list.value = []; rpc.status.value = 'connecting'; });
@@ -50,7 +50,7 @@ test('the chat list\'s line of a running call says what its card says while the 
     return rowPreview({ id: 'ch_dead', members: [] } as unknown as ConversationSummary, () => undefined);
   };
   rpc.status.value = 'open';
-  assert.match(row({}), /^On call · .+ · 0:4\d$/);
+  assert.equal(row({}), `On call · ${time(startedAt)}`, 'no length: the row is not drawn every second, it would stand still');
   rpc.status.value = 'closed';
   assert.equal(row({}), `Connection lost · ${time(startedAt)}`);
   assert.equal(row({ endedAt: startedAt + 30_000 }), `Call ended · ${time(startedAt)} · 0:30`, 'an end the PC wrote stays');
