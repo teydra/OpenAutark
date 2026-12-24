@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs and screen.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs and calls.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -45,14 +45,20 @@ export class EmulatorPhone {
   async state() { return JSON.parse(await this.tell('state')); }
   async agents() { return JSON.parse(await this.tell('agents')); }
 
-  launch() { return shell(`am start -W -n ${ACTIVITY}`); }
-  async open() {
-    await this.launch();
+  launch(extras = {}) { return shell(`am start -W -n ${ACTIVITY}${Object.entries(extras).map(([key, value]) => ` --es ${key} ${quoted(value)}`).join('')}`); }
+  async open(extras) {
+    await this.launch(extras);
+    await this.attach();
+  }
+  /** To the page of the app as it stands, without opening it. */
+  async attach() {
     if (!this.withPage) return;
     await this.tell('devtools');
     this.page?.close();
     this.page = await Page.open(this.until);
   }
+  /** The app opened at that place of its page. */
+  openAt(route, more = {}) { return this.open({ route, ...more }); }
   async openSettings(shows = MAIN) {
     await this.open();
     if (!this.withPage) return;
@@ -89,6 +95,8 @@ export class EmulatorPhone {
    *  rest gives no dump: then this is empty, never the screen before it. */
   onScreen() { return shell('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null || true'); }
   middles(seen, what) { return [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; }); }
+  /** The words on that screen, for a proof that misses one. */
+  words(seen) { return [...seen.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(([, word]) => word).join(' | '); }
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
   /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {

@@ -543,6 +543,18 @@ test('owner 19.11.2026: a joined device ends quietly when the call ends, not whe
   assert.equal(holder.voice.active, true);
 });
 
+test('8.1.22: the person took the call on another device and the row keeps this one as a quiet leg – its talk ends without calls.end; back beside a new holder after a lost connection it talks on', async () => {
+  const row = (leg: Record<string, unknown>) => ({ id: 'm_row', conversationId: 'ch_a', seq: 1, authorKind: 'system', kind: 'status', state: 'final', body: '', meta: { call: { id: 'call_ch_a', participant: 'device:dev_phone', name: 'Pixel', startedAt: 1, lines: [], joined: [{ participant: 'device:pc', name: 'laptop', ...leg }] } } }) as unknown as Message;
+  const taken = setup();
+  await taken.voice.start('ch_a');
+  taken.emit('message.updated', row({ quiet: true }));
+  assert.deepEqual([taken.voice.active, taken.states.at(-1)?.error, taken.ended], [false, undefined, []]);
+  const back = setup();
+  await back.voice.start('ch_a');
+  back.emit('message.updated', row({}));
+  assert.equal(back.voice.active, true);
+});
+
 // S9 finding 1.12.2026: the server had ended the call with the dropped connection, the phone still showed it with its timer.
 test('a call the PC ended without this device ends the chat and says to call again: told by its row, or asked once the connection is back', async () => {
   const row = (call: Record<string, unknown>) => ({ id: 'm_row', conversationId: 'ch_a', seq: 1, authorKind: 'system', kind: 'status', state: 'final', body: '', meta: { call: { id: 'call_ch_a', participant: 'device:pc', name: 'x', startedAt: 1, lines: [], ...call } } }) as unknown as Message;
@@ -788,4 +800,23 @@ test('7.1.8: a chat that ends by its own line leaves the waiting lines of the ot
   await tick();
   assert.deepEqual(t.sent.map((one) => [one.conversationId, one.body]), [['ch_b', 'Erste Zeile.'], ['ch_b', 'Zweite Zeile.']]);
   t.voice.stopAll();
+});
+
+test('7.1.9: nothing was understood in one chat\'s words while another listens: the other is not asked to say it again', async () => {
+  for (const lost of ['no words', 'not sent']) {
+    const gate = Promise.withResolvers<void>();
+    const t = setup([''], { gate: gate.promise });
+    if (lost === 'not sent') { t.failTranscription(new Error('offline')); t.failSend(new Error('offline')); }
+    await t.voice.start('ch_b');
+    const view = await t.voice.start('ch_a');
+    const line = t.voice.utterance(view.id, 'f1');
+    await tick();
+    await t.voice.start('ch_b'); // tapped: ch_b listens now
+    gate.resolve();
+    await line;
+    await tick();
+    assert.equal(t.mic()?.conversationId, 'ch_b');
+    assert.equal(t.mic()?.hint, undefined, lost);
+    t.voice.stopAll();
+  }
 });
