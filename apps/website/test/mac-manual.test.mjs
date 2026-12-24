@@ -45,9 +45,9 @@ test('dummy DMG: only /get/mac, the checksums file and the Mac facts change; eve
     assert.equal(after['/get/mac'], `https://github.com/teydra/OpenAutark/releases/download/v0.3.75/${r.name}`);
     assert.deepEqual({ ...after, '/get/mac': before['/get/mac'] }, before);
     for (const [from, target] of Object.entries(after)) assert.ok(!/latest|\.yml/.test(from + target), from);
-    // the checked copy validates and the upload list names exactly the two new objects
+    // the checked copy validates, and --out holds the checksum text with the new DMG in it
     execFileSync(process.execPath, ['--input-type=module', '-e', "import { validateRelease } from './src/release-check.mjs'; import { release } from './src/config.mjs'; import sums from './src/data/release-sums.json' with { type: 'json' }; validateRelease({ ...release.fallback, sums }); if (release.fallback.mac.version !== '0.3.75' || release.fallback.windows.version !== '0.3.75' || release.fallback.macZip.version !== '0.3.75') throw new Error('versions');"], { cwd: join(dir, 'site') });
-    assert.equal(readFileSync(join(dir, 'out/UPLOAD-LIST.txt'), 'utf8').trim().split('\n').length, 2);
+    assert.equal(readFileSync(join(dir, 'out/SHA256SUMS.txt'), 'utf8'), sumsText);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
