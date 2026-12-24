@@ -53,6 +53,7 @@ jobs:
           python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime piper-tts
           mkdir -p out ~/voice
           for f in onnx onnx.json; do curl -sfL -o ~/voice/v.$f "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/vctk/medium/en_GB-vctk-medium.$f"; done; ls -l ~/voice
+          mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy; ls /tmp/scrcpy
       - name: Emulator
         run: |
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"

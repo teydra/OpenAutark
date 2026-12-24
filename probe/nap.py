@@ -417,6 +417,63 @@ def noise_and_clicks(still):
     at = now(); sh('dumpsys battery unplug'); sh('dumpsys battery set status 3')
     begin = rested('nap after the charger', at, 400)
     keep(after_charger=begin and round(begin - at, 1))
+    if begin:
+        taken(begin)
+
+
+def monitor():
+    """Android's own list of who records just now, and who of them gets only silence."""
+    text = sh('dumpsys audio'); at = text.find('RecordActivityMonitor')
+    return [line.strip()[:220] for line in text[at:at + 9000].split('vents log')[0].splitlines()[1:16] if line.strip()]
+
+
+def deaf_or_not(name, since):
+    """What the app says it does and what Android says is open: 'listening' without a recording would be the fault."""
+    poll()
+    says = [t for _, t in logged(r'Hey Autark: (listening|another app|the microphone|nap over)', since)]
+    live = [r for r in recordings(now() - 1) if r[1] is None]
+    note(f'{name}: the app says {says[-3:]}; its own recordings open now {live}')
+    for line in monitor():
+        note('      ' + line)
+    return dict(says=says, open_now=bool(live))
+
+
+def taken(begin):
+    """Something else takes the microphone of a phone that naps, then the screen comes on; and the same with a microphone nobody can open."""
+    out = {}
+    while now() < begin + 17:
+        time.sleep(0.2)
+    at = now()
+    log = open(OUT + '/scrcpy.txt', 'w')
+    other = subprocess.Popen(['/tmp/scrcpy/scrcpy', '--no-video', '--no-window', '--no-control', '--no-playback', '--audio-source=mic-voice-communication', '--record=/tmp/other.mkv'], stdout=log, stderr=log)
+    time.sleep(25)
+    note(f'another app records since about {at:.3f}, still running: {other.poll() is None}')
+    out['other_app_dark'] = deaf_or_not('other app, dark', at)
+    lit = now(); sh('input keyevent 224'); time.sleep(6)
+    out['other_app_lit'] = deaf_or_not('other app, screen on', at)
+    note('\n'.join(ours(at)))
+    other.terminate(); time.sleep(8)
+    out['after_other_app'] = deaf_or_not('the other app is gone', lit)
+    out['words_after_other_app'] = bool(said('after the other app', words(0)[0])[2])
+    keep(taken=out); time.sleep(14)
+    begin = rested('nap before a refused microphone', lock())
+    if not begin:
+        return
+    while now() < begin + 17:
+        time.sleep(0.2)
+    at = now(); sh(f'appops set {PKG} RECORD_AUDIO deny'); note('refused: ' + sh(f'appops get {PKG} RECORD_AUDIO').strip().replace('\n', ' '))
+    time.sleep(12)
+    out['refused_dark'] = deaf_or_not('refused, dark', at)
+    lit = now(); sh('input keyevent 224'); time.sleep(6)
+    out['refused_lit'] = deaf_or_not('refused, screen on', at)
+    sh(f'appops set {PKG} RECORD_AUDIO allow'); back = now()
+    first = reopened(back, 100)
+    note(f'allowed again at {back:.3f}, a recording open {first and round(first - back, 1)} s later'); time.sleep(3)
+    out['after_refused'] = deaf_or_not('allowed again', lit)
+    out['words_after_refused'] = bool(said('after the refusal', words(1)[0])[2])
+    out['open_after_s'] = first and round(first - back, 1)
+    note('\n'.join(ours(at)))
+    keep(taken=out)
 
 
 def somebody(still):
