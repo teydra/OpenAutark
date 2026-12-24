@@ -196,6 +196,19 @@ for (const [name, start] of [
   });
 }
 
+test('a join beside another person whose voice does not start, while the link goes away under its leave: the PC hears of it once the link is back', async () => {
+  const p = phone(['calls.end'], false, 'call_run');
+  const call = (async (method: string, params?: object) => {
+    const answer = await (p.deps.call as (method: string, params?: object) => Promise<object>)(method, params);
+    return method === 'calls.start' ? { ...answer, joined: true } : answer;
+  }) as unknown as TalkDeps['call'];
+  const joining = settled(joinCall(CHAT, 'call_run', { ...p.deps, call, voice: async () => false }));
+  await flush();
+  assert.deepEqual([joining.done, joining.error, p.times('calls.end'), p.left], [true, undefined, 1, []], 'the leave did not reach the PC');
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([p.times('calls.end'), p.left], [2, ['call_run']]);
+});
 test('given up without a call id while a second call of the chat runs: this device leaves its own, the PC refuses the other', async () => {
   rpc.status.value = 'open';
   const ended: string[] = [];

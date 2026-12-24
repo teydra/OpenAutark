@@ -151,6 +151,10 @@ test('7.1.13: a call without a voice yet is told as starting, until its voice op
   starting.value = 'c';
   chats.value = [{ conversationId: 'c' }]; // a voice conversation is a voice too
   assert.deepEqual(told(), [liveMessage('dictation'), { ...call, starting: true }, { ...call, connected: true }]);
+  chats.value = [];
+  assert.deepEqual(told(), [{ ...call, starting: true }]);
+  chats.value = [{ conversationId: 'c', phase: 'starting' }]; // it holds the microphone, the PC has not answered yet
+  assert.deepEqual(told(), [call], 'only the word goes: told all the same');
   assert.deepEqual(liveMessage('dictation', false, null, true), liveMessage('dictation'), 'only a call starts');
   stop();
 });
