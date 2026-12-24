@@ -15,8 +15,8 @@
 // login-file.ts sameOwner): the plan moves to a home of its own first (accounts/home-access.ts). It is written whole (files/writer.ts: temp beside it, mode 0600) into the plan's home here – its own <accounts>/<provider>/<id>,
 // or a CLI's default home for a login found there – or into this PC's own account of the same login (provider and e-mail).
 // A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
-// time on this PC, whichever company it came to (system/pc-lock.ts); the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
-// login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
+// time on this PC, whichever company it came to (system/pc-lock.ts); the account is checked when it is not signed in yet.
+// 16.11.2026: a plan's home is this PC's one home of that login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
 // A CLI may renew a login the moment it arrives: what was written is noted, not what a later look finds, so that renewal
 // goes to the others too (kind.ts Written `left`).
 // With it travels which workspace a Claude Code login is for (two plans of one address stay two, accounts/removed-logins.ts:
