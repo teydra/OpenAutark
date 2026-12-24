@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
+import { claudeAccount as bareAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
 import { tick, type SpawnCall } from './fakes.ts';
 import { readTry } from '../../../src/runtime/engines/claude/tries.ts';
 import { CLAUDE_MODELS, newerKnown } from '../../../src/runtime/engines/claude/models.ts';
@@ -17,6 +17,11 @@ const SONNET = 'claude-sonnet-5-6';
 const EFFORTS = { supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] };
 const named = (...ids: string[]) => ({ models: ids.map((id) => ({ value: id, resolvedModel: id, displayName: id, description: '', ...EFFORTS })) });
 const OLD = named('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5');
+
+const NOW = 1_800_000_000_000; // the fixture's clock
+const weekly = (usedPercent: number, resetsAt?: number) => ({ name: 'weekly', windowMinutes: 10_080, usedPercent, ...(resetsAt ? { resetsAt } : {}) });
+/** A plan with included quota left by its last reading: without one, extra usage cannot be ruled out and nothing is tried. */
+const claudeAccount = (patch: Record<string, unknown> = {}) => bareAccount({ plan: 'max', limits: { windows: [weekly(20, NOW + 90 * 24 * 60 * 60_000)], readAt: NOW }, ...patch });
 
 const modelOf = (call: SpawnCall) => call.args[call.args.indexOf('--model') + 1]!;
 const yes = (model: string, contextWindow = 1_000_000) => ({ type: 'result', subtype: 'success', is_error: false, api_error_status: null, result: 'OK', modelUsage: { [model]: { inputTokens: 9, outputTokens: 4, contextWindow } } });
@@ -102,16 +107,14 @@ test('an unclear answer is no "no": not asked at every listing, asked again afte
   assert.ok((await s.list()).includes(OPUS));
 });
 
-test('nothing is tried when the program names the newest, without the store (test profile, demo), signed out, resting or out of quota', async () => {
-  const now = 1_800_000_000_000;
+test('nothing is tried when the program names the newest, without the store (test profile, demo), signed out or resting', async () => {
   const cases: Array<[string, Parameters<typeof setup>[1], Record<string, unknown>]> = [
     ['names 5.6', { init: named(OPUS, SONNET, 'claude-haiku-5-5') }, {}],
     ['names something newer', { init: named('claude-opus-5-7', 'claude-sonnet-6') }, {}],
     ['no store', { off: true }, {}],
     ['program too old to name any', { init: 'error' }, {}],
     ['signed out', {}, { state: 'needs_login' }],
-    ['resting', {}, { coolingUntil: now + 60 * 60_000 }],
-    ['out of quota', {}, { limits: { windows: [{ name: 'weekly', windowMinutes: 10_080, usedPercent: 100, resetsAt: now + 60 * 60_000 }], readAt: now } }],
+    ['resting', {}, { coolingUntil: NOW + 60 * 60_000 }],
   ];
   for (const [what, options, patch] of cases) {
     const s = setup((model) => [yes(model)], options);
@@ -119,6 +122,39 @@ test('nothing is tried when the program names the newest, without the store (tes
     await s.settle();
     assert.deepEqual(s.tried(), [], what);
   }
+});
+
+test('nothing is tried where the run could cost money beyond the plan: the cost lock decides, as for every turn', async () => {
+  const HOUR = 60 * 60_000;
+  const left = [weekly(20, NOW + 24 * HOUR)];
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['signed in with a Console login, billed per use', { plan: 'api' }],
+    ['out of quota', { limits: { windows: [weekly(100, NOW + HOUR)], readAt: NOW } }],
+    ['out of quota, its reset unknown', { limits: { windows: [weekly(100)], readAt: NOW } }],
+    ['already on extra usage', { limits: { windows: left, readAt: NOW, overageUntil: NOW + HOUR } }],
+    ['no reading', { limits: undefined }],
+    ['a reading from before the reset', { limits: { windows: [weekly(20, NOW - HOUR)], readAt: NOW - 2 * HOUR } }],
+    ['only the windows of the newer models used up', { limits: { windows: [...left, { ...weekly(100, NOW + HOUR), name: 'weekly-opus' }, { ...weekly(100, NOW + HOUR), name: 'weekly-sonnet' }], readAt: NOW } }],
+  ];
+  for (const [what, patch] of cases) {
+    const s = setup((model) => [yes(model)]);
+    assert.ok(!(await s.list(claudeAccount(patch))).includes(OPUS), what);
+    await s.settle();
+    assert.deepEqual(s.tried(), [], what);
+  }
+});
+
+test('extra usage a turn reported since is not taken back by the cached, older reading of the probe', async () => {
+  const DAY = 24 * 60 * 60_000;
+  const usage = { subscription_type: 'max', rate_limits_available: true, rate_limits: { seven_day: { utilization: 20, resets_at: new Date(NOW + DAY).toISOString() } } };
+  const s = setup((model) => [yes(model)], { script: { usage } });
+  await s.list(claudeAccount({ limits: { windows: [weekly(20, NOW + DAY)], readAt: NOW + 30_000, overageUntil: NOW + 60 * 60_000 } }));
+  await s.settle();
+  assert.deepEqual(s.tried(), [], 'the turn is newer than the probe');
+  const fresh = setup((model) => [yes(model)], { script: { usage } });
+  await fresh.list(claudeAccount({ limits: undefined }));
+  await until(() => fresh.told.length > 0, 400);
+  assert.deepEqual(fresh.tried(), [OPUS, SONNET], 'the probe\'s own reading is enough');
 });
 
 test('a yes outlives a restart, is asked again after a week, and a no then takes the model off the list', async () => {

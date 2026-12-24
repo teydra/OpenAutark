@@ -9,16 +9,17 @@
 // else (timeout, offline, limit, sign-in) says nothing about the model: asked again an hour later.
 // Like a turn, a run is no part of the account's check group (accounts/cli.ts claudeLogin): a model list or an account check
 // never waits for it. Like every Claude process it may be saving a refreshed sign-in and is never hard-killed at once (graceMs).
-// Never: holds up a model list, runs for an account that is cooling or out of quota (extra usage would pay), or logs what a run printed.
+// Never: holds up a model list, runs for an account that is cooling or where the run could cost money beyond the plan (the
+// cost lock's own rule, accounts/paid-lock.ts – also while paid use is on: nobody asked for this run), or logs what a run printed.
 
 import type { Account } from '../../../shared/model/providers.ts';
 import { isCooling } from '../../../shared/model/account-order.ts';
-import { quotaResetAt } from '../../../shared/model/plan-quota.ts';
 import type { EngineModel } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import { runCli } from '../../accounts/cli.ts';
+import { paidCause } from '../../accounts/paid-lock.ts';
 import { isRecord, tryJson } from '../shared.ts';
 import { LEAN_ENV, NO_HUB, baseArgs, promptArgs } from './lean.ts';
 import { newerKnown, windowFor } from './models.ts';
@@ -78,7 +79,7 @@ export class ClaudeTries {
     const now = this.deps.now();
     const known = newer.map((entry) => ({ entry, yes: this.deps.store.get<Yes>(NS, `${account.id}:${entry.model}`) }));
     const due = known.filter(({ entry, yes }) => (!yes || now - yes.at >= YES_MS) && now >= (this.waits.get(`${account.id}:${entry.model}`) ?? 0)
-      && !isCooling(account, now) && quotaResetAt(account.limits, now, entry.model) === undefined);
+      && !isCooling(account, now) && paidCause(account, now, entry.model) === undefined);
     if (due.length && !this.running.has(account.id)) {
       this.running.add(account.id);
       void this.ask(exe, account, due.map(({ entry }) => entry.model)).catch(() => undefined).finally(() => this.running.delete(account.id));

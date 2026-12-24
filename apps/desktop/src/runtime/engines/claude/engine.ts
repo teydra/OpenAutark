@@ -60,6 +60,7 @@ import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, En
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
+import { newerLimits } from '../../accounts/limits.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
@@ -159,7 +160,7 @@ export class ClaudeEngine implements Engine {
     if (probe?.failed && !probe.init) throw new Error('Claude Code did not answer the model list.');
     const windows = this.windows.get(account.id);
     const named = claudeModels(probe?.init, windows);
-    const models = exe && probe && !probe.failed && this.tries ? this.tries.extend(exe, { ...account, limits: probe.usage.limits ?? account.limits }, named, windows) : named;
+    const models = exe && probe && !probe.failed && this.tries ? this.tries.extend(exe, { ...account, limits: newerLimits(account.limits, probe.usage.limits) }, named, windows) : named;
     for (const m of models) {
       if (m.efforts.length) this.noEffort.delete(m.model);
       else this.noEffort.add(m.model);
