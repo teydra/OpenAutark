@@ -75,20 +75,22 @@ export interface Open {
   host?: Partial<RuntimeServices['host']>;
   /** A device of homes.ts speaks for this company, in the place of the wiring. */
   service?: MyIdService;
+  /** A device of company/rig.ts: its database, bus and numbers in the place of `seed`. */
+  on?: Pick<RuntimeServices, 'db' | 'bus' | 'numbers'>;
 }
 
 /** The company runs: like its process does after a start. */
-export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed = ONE, kind = 'electron', mode = 'trust', server, start = {}, host, service }: Open = {}): Company {
+export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed = ONE, kind = 'electron', mode = 'trust', server, start = {}, host, service, on: device }: Open = {}): Company {
   const dir = folder(at, id, person);
-  const db = database(seed);
+  const db = device?.db ?? database(seed);
   const clock = { now: Date.now } as RuntimeServices['clock'];
-  const bus = new Bus((error) => { throw error; });
+  const bus = device?.bus ?? new Bus((error) => { throw error; });
   const seen: Company['seen'] = { listeners: 0, timers: 0, tools: new Map(), events: 0, lines: [] };
   const on = bus.on.bind(bus);
   bus.on = ((event, listener) => { seen.listeners++; const off = on(event, listener); return () => { seen.listeners--; off(); }; }) as Bus['on'];
   bus.onAny((event) => { if (event === 'myId.updated') seen.events++; });
   const line = (message: string, fields?: unknown) => { seen.lines.push(JSON.stringify([message, fields])); };
-  const numbers = createNumbers({ db, clock, bus });
+  const numbers = device?.numbers ?? createNumbers({ db, clock, bus });
   const given = { is: mode };
   const agents = new Map([['ag_ida00001', { id: 'ag_ida00001', name: 'Ida' }]]);
   const s = {
@@ -103,7 +105,7 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
   };
   const wiring = startMyId(s, { on: true, timers, lookMs: 25, near: { may: () => Promise.resolve(false) }, relay: { ...(server ? { url: server.url } : {}), random: () => 0 }, ...(service ? { on: false } : start) });
   if (service) { s.myId = service; s.tools.register(removeMine()); }
-  at.close.push(() => { wiring.stop(); db.close(); });
+  at.close.push(() => { wiring.stop(); if (!device) db.close(); });
   const table = new HandlerTable();
   register(table);
   return {
