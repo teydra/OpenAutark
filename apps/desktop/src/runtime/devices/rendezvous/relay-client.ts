@@ -22,9 +22,9 @@ import { realTimers } from '../../flow/timers.ts';
 import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from '../../../shared/link/index.ts';
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
-import { localGone, overIpv6 } from '../net-change.ts';
+import { localGone } from '../net-change.ts';
 import { RelayDial } from './relay-dial.ts';
-import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, personIn, socketError, today } from './relay-wire.ts';
+import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, personIn, portTold, socketError, today } from './relay-wire.ts';
 
 export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -227,7 +227,7 @@ export class RelayClient {
         }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...this.portFrame(), ...this.companyFrame() });
+        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
         return;
       }
       case 'ready':
@@ -354,10 +354,7 @@ export class RelayClient {
     };
   }
 
-  /** The port that goes with the address the server sees this connection come from: the router's over IPv4, over IPv6 this PC's own. */
-  private portFrame(): { port?: number } { const port = overIpv6(this.ws) ? this.port : this.outside ?? this.port; return port ? { port } : {}; }
-
-  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.portFrame().port ?? 0, this.v2 ? this.company ?? null : null]); }
+  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, portTold(this.ws, this.port, this.outside).port ?? 0, this.v2 ? this.company ?? null : null]); }
 
   /** P5: the certificate, the users answered for and the removed fingerprints – to a server of protocol 2 only. */
   private companyFrame(): Record<string, unknown> {
@@ -370,7 +367,7 @@ export class RelayClient {
     const now = this.pins();
     if (now === this.announced) return;
     this.announced = now;
-    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...this.portFrame(), ...this.companyFrame() });
+    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
   }
 
   private ask(frame: Record<string, unknown>, expect: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {

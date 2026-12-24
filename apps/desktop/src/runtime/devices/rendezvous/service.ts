@@ -69,8 +69,7 @@ export interface MeetingDeps {
   /** This PC accepts connection requests (settings.devices.findable). */
   findable(): boolean;
   /** The peer listener's port while it listens, and the one the router gave it (the server builds this PC's public address from them). */
-  port(): number | undefined;
-  outsidePort?(): number | undefined;
+  port(): number | undefined; outsidePort?(): number | undefined;
   timers?: Timers;
   socket?: RelayClientDeps['socket'];
   addresses?: RelayClientDeps['addresses'];
