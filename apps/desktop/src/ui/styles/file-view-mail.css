@@ -1,5 +1,6 @@
 /* A mail or a saved web page in the Media tab (workspace/file-view/mail/MailPage.tsx, 24.12.2026). Plain words scroll with the head in
-   one page; a mail laid out as a page scrolls in its own frame under a head that takes at most half the height. */
+   one page; a mail laid out as a page scrolls in its own frame under a head that takes at most half the height.
+   Owns: the mail header, attachments, plain body and frame. Never: the document inside the frame. */
 .mail { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
 .mail-framed { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: auto; }
 .mail-framed > .mail-head { flex: none; max-height: 50%; overflow: auto; overscroll-behavior: contain; padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
