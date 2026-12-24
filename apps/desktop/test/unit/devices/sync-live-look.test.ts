@@ -259,15 +259,18 @@ test('an older PC is asked once for each link and shown as it sends', async () =
   assert.deepEqual(asks(), [false, true], 'it may have the new version now');
 });
 
-test('a PC that is not linked just now is not taken for an older one', async () => {
-  const { b, asks, work, held, look } = await pair();
-  const { call, online } = b.h.services.devices;
-  Object.assign(b.h.services.devices, { online: () => false, call: async () => { throw new WorkforceError('not_found', 'That device is not linked.'); } });
-  await look(true);
-  Object.assign(b.h.services.devices, { online, call });
+test('a PC that could not be reached is not taken for an older one: B asks again also when it hears a whole list', async () => {
+  const { a, look, work, step, asks, held } = await pair();
   await work(tom('run_1'));
-  assert.deepEqual(asks(), [false, true]);
-  assert.equal(held()[0]!.note, 'bash');
+  const answer = a.handlers.get(FOLLOW_METHOD)!;
+  a.handlers.set(FOLLOW_METHOD, async () => { throw new WorkforceError('unavailable', 'PC A is not reachable.'); }); // as devices/mesh.ts says it
+  await look(true);
+  a.handlers.set(FOLLOW_METHOD, answer);
+  await a.h.services.devices.call('pc_b', CHANGED_METHOD, { runs: [tom('run_1')] }); // A began anew and was not asked yet
+  await settle();
+  assert.deepEqual(asks(), [false, true, true]);
+  await step('one.pdf');
+  assert.match(held()[0]!.step ?? '', /one\.pdf/);
 });
 
 test('whatever is lost, late or looked at in between: B holds A\'s list again one round after the line is good', async () => {
@@ -325,7 +328,7 @@ test('rapid steps are gathered into one message, an end never waits for it', asy
   live.follow({ look: true }, 'pc_b');
   t.mock.timers.tick(1);
   for (const note of ['one', 'two', 'three']) { now([tom('run_1', { note }), tom('run_2')]); t.mock.timers.tick(100); }
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 0);
   t.mock.timers.tick(300);
   assert.deepEqual(sent.map((notice) => (notice as { live: { runs?: AgentActivity[] } }).live.runs?.map((run) => run.note)), [['three']]);
   now([tom('run_1', { note: 'three' })]);

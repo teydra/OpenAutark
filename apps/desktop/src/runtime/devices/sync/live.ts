@@ -225,7 +225,7 @@ export class LiveSync {
       this.hold(peer, held, display(answer.runs));
     } catch (error) {
       held.n = undefined;
-      held.older = (error as { code?: unknown }).code === 'not_found' && this.s.devices.online(peer);
+      held.older = (error as { code?: unknown }).code === 'not_found'; // it does not know the question; one out of reach is 'unavailable' (mesh.ts)
       return;
     } finally { held.asking = false; }
     if (held.missed > held.n || look !== this.looks()) void this.ask(peer, held);
