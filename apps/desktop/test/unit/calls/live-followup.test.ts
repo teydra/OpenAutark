@@ -10,7 +10,7 @@ import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
@@ -190,10 +190,12 @@ test("P2-5: the call's running lines go into a turn elsewhere without making the
   }
 });
 
-test('5.1.22: a hand-over whose turn is still being asked when the PC is removed wakes nobody afterwards', async () => {
-  for (const removal of [false, true]) {
+test('5.1.22: a hand-over whose turn is still being asked when the PC is removed wakes nobody, also when the PC is back in the company', async () => {
+  for (const removal of ['none', 'back later', 'back before the answer'] as const) {
     const s = liveSetup();
     new DevicesRepo(s.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true });
+    const listChanged = () => s.services.bus.emit('numbers.changed', { list: 'devices', n: 1 });
+    const back = () => { clearRemovedHere(s.db); listChanged(); };
     s.startCall();
     const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
     const work = await s.turn(s.work);
@@ -202,12 +204,16 @@ test('5.1.22: a hand-over whose turn is still being asked when the PC is removed
     sink.delegated('Do it now', 'next');
     await s.flush();
     assert.ok(go, 'the running turn is asked');
-    if (removal) setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+    if (removal !== 'none') { setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1); listChanged(); }
+    if (removal === 'back before the answer') back();
     go(false);
     await s.flush();
+    assert.equal(s.services.wakes.pending('ag_ava'), removal === 'none' ? 1 : 0, `what waits for the agent, removal: ${removal}`); // a removed PC starts no turn anyway: a wake left here would run after the rejoin
     work.finish();
     await s.flush();
-    assert.equal(s.executor.calls.length, removal ? 1 : 2, `removal: ${removal}`);
+    if (removal === 'back later') back();
+    await s.flush();
+    assert.equal(s.executor.calls.length, removal === 'none' ? 2 : 1, `turns, removal: ${removal}`);
   }
 });
 
