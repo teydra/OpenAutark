@@ -128,7 +128,7 @@ async function olgasPhone(t: TestContext) {
   await before.leave();
   before.stop();
   blank();
-  for (const [key, value] of [...STAYS, ['units.pos', { epoch: 'pc', after: { pc: 4 } }], ['devices', []], ['picture:fil_1', { at: 1 }], ['chat-lines:ch_9', { v: COPY_VERSION, at: 1, list: [] }]] as const) idb.rows.set(key, value);
+  for (const [key, value] of [...STAYS, ['units.pos', { epoch: 'pc', after: { pc: 4 } }], ['devices', []], ['picture:fil_1', { at: 1 }], ['file:fil_2', new Blob(['voice'])], ['file-facts:fil_2', { at: 1 }], ['file-ref:fil_2', { id: 'fil_2' }], ['file-ahead', {}], ['chat-lines:ch_9', { v: COPY_VERSION, at: 1, list: [] }]] as const) idb.rows.set(key, value);
   for (const [key, value] of Object.entries({ ...ENTRIES_STAY, ...ENTRIES_GO })) entries.set(key, value);
   assert.ok([...idb.rows.keys()].some((key) => key.startsWith('first:')), 'her last use wrote the first screen');
   /** The page opens: what stood on it at any moment, and what stood there when it was drawn. */

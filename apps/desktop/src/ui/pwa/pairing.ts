@@ -20,9 +20,9 @@ export const PAIRING_KEY = 'wf.pairing';
 /** Storage that has not answered by then counts as failed. */
 const DROP_MS = 10_000;
 
-/** What a PC showed here, by the rows' owners (pwa/idb.ts names them): the units, the first screen, a chat's lines, pictures, the device list. */
-const ROWS = ['units.pos', 'devices'];
-const ROWS_UNDER = ['unit:', 'first:', 'chat-lines:', 'picture:'];
+/** What a PC showed here, by the rows' owners (pwa/idb.ts names them): the units, the first screen, a chat's lines, pictures, the files of its chats, the device list. */
+const ROWS = ['units.pos', 'devices', 'file-ahead'];
+const ROWS_UNDER = ['unit:', 'first:', 'chat-lines:', 'picture:', 'file:', 'file-facts:', 'file-ref:'];
 /** The same in localStorage: the last chat, the app tabs, a page's fields, and that a person's access was here (person-access.ts). */
 const ENTRIES = ['wf.lastChat', 'wf.workspaceAppTabs', 'wf.workspaceTab', 'wf.person'];
 const ENTRIES_UNDER = 'wf.pageState.';
