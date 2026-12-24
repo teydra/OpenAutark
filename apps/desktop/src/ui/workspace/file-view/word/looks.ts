@@ -5,7 +5,7 @@
 // on paper, no colour of its own on a dark cell – gets one that can be read, because text must never go missing.
 // Owns: those numbers and every check of a value that came out of a file. Never: lets a style value through that it did not build.
 
-import { paragraphsOf, type Block, type Cell, type Edges, type FlowDocument, type Line, type Look, type Paragraph } from './model.ts';
+import { paragraphsOf, type Block, type Cell, type Edges, type FlowDocument, type Line, type Look, type Paragraph, type Row } from './model.ts';
 
 export type Style = Record<string, string>;
 /** The size and font most of the text has. */
@@ -154,4 +154,19 @@ export function isLayout(rows: { cells: Cell[] }[]): boolean {
     }
   }
   return full;
+}
+
+/**
+ * How many rows stand in the table's head: its first rows named as headers, as far as none of their cells reaches below them. A page
+ * cuts a cell off where the head ends, and the row below would slide under the wrong headings.
+ */
+export function headRows(rows: Row[]): number {
+  let head = 0;
+  let reach = 0;
+  for (const [index, { cells, header }] of rows.entries()) {
+    if (!header) return head;
+    for (const cell of cells) reach = Math.max(reach, index + cell.down);
+    if (reach <= index + 1) head = index + 1;
+  }
+  return 0; // rows that are all headers are a table without one
 }

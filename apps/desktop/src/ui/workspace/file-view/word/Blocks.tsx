@@ -4,7 +4,7 @@
 // Owns: drawing blocks. Never: makes the page itself wider than the screen.
 
 import { useMemo, useState } from 'preact/hooks';
-import { cellStyle, commonLook, edgeStyle, groundOf, groundStyle, isLayout, paragraphStyle, points, runStyle, sizeStyle, type Style } from './looks.ts';
+import { cellStyle, commonLook, edgeStyle, groundOf, groundStyle, headRows, isLayout, paragraphStyle, points, runStyle, sizeStyle, type Style } from './looks.ts';
 import { WORD_LIMITS, isEmpty, type Block, type Box, type Inline, type Paragraph, type Row, type Table } from './model.ts';
 import { spotKey } from './parts.ts';
 import { Jump, Words, usePage, type Around } from './Words.tsx';
@@ -104,8 +104,7 @@ function TableIn({ table, ground, inside }: { table: Table; ground: string; insi
   const { rows, widths } = table;
   const [shown, setShown] = useState(() => rowsAfter(rows, 0));
   const layout = useMemo(() => isLayout(rows), [rows]);
-  const headers = rows.findIndex((row) => !row.header);
-  const head = Math.min(headers < 0 ? 0 : headers, shown); // rows that are all headers are a table without one
+  const head = Math.min(useMemo(() => headRows(rows), [rows]), shown);
   const sum = widths.reduce((all, width) => all + width, 0);
   const share = inside || !sum ? 1 : sum / (doc.width ?? 453);
   const style: Style = { '--word-share': String(share > 0.9 ? 1 : Math.max(Math.round(share * 100) / 100, 0.05)) };

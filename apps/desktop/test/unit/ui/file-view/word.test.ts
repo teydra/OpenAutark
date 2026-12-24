@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
-import { commonLook, fontOf, groundStyle, isLayout, paragraphStyle, readable, runStyle, usualOf } from '../../../../src/ui/workspace/file-view/word/looks.ts';
+import { commonLook, fontOf, groundStyle, headRows, isLayout, paragraphStyle, readable, runStyle, usualOf } from '../../../../src/ui/workspace/file-view/word/looks.ts';
 import { WORD_LIMITS, addText, hexColour, newDocument, paragraph, paragraphsOf, safeLink, wordsOf, type Block, type FlowDocument, type Inline, type Paragraph, type Picture, type Table } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { formatNumber } from '../../../../src/ui/workspace/file-view/word/numbers.ts';
 import { parseWord } from '../../../../src/ui/workspace/file-view/word/parse.ts';
@@ -99,6 +99,19 @@ test('merged cells, tables in tables, and a table wider than the page', async ()
   assert.equal(table.rows[2].cells[1].stand, 'middle');
   const [, hours] = tables((await made('Order form.docx')).blocks);
   assert.equal(hours.widths.length, 14);
+});
+
+test('a heading cell that reaches into the rows below keeps its place: the head ends before it', async () => {
+  const line = (cells: string[], header = false): string => `<w:tr>${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cells.join('')}</w:tr>`;
+  const cell = (text: string, shape = ''): string => `<w:tc><w:tcPr>${shape}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const [from, on] = ['<w:vMerge w:val="restart"/>', '<w:vMerge/>'];
+  const rowsOf = async (...lines: string[]) => tables((await body(`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>${lines.join('')}</w:tbl>`)).blocks)[0].rows;
+  const reaching = await rowsOf(line([cell('Item', from), cell('Amount')], true), line([cell('', on), cell('100.00')]), line([cell('Rent'), cell('40.00')]));
+  assert.equal(reaching[0].cells[0].down, 2);
+  assert.equal(headRows(reaching), 0, 'the amount below would slide under "Item"');
+  assert.equal(headRows(await rowsOf(line([cell('Item', from), cell('Amount')], true), line([cell('', on), cell('net')], true), line([cell('Rent'), cell('40.00')]))), 2, 'joined within the head: both rows are the head');
+  assert.equal(headRows(await rowsOf(line([cell('Year'), cell('2026')], true), line([cell('Item', from), cell('Amount')], true), line([cell('', on), cell('100.00')]))), 1, 'only the row that reaches down leaves the head');
+  assert.equal(headRows(await rowsOf(line([cell('Item'), cell('Amount')], true))), 0, 'a table of headers only has no head');
 });
 
 test('a table of contents leads to its headings, notes to their marks, and an unsafe link nowhere', async () => {
