@@ -172,7 +172,7 @@ test('asked at every piece of a long output, with many values stored: it takes n
   const from = performance.now();
   for (let i = 0; i < 1_000; i++) redactor.unfinished(piece);
   const took = performance.now() - from;
-  assert.ok(took < 2_000, `${Math.round(took)} ms for 1,000 pieces`);
+  assert.ok(took < 10_000, `${Math.round(took)} ms for 1,000 pieces`); // 1,500 to 3,600 ms on a busy PC, 230,000 when every piece reads all values anew
   redactor.set('late', 'compiled one more file of many\nand then more');
   assert.equal(redactor.unfinished('compiled one more file of many\n'), 31, 'a value stored since counts');
   redactor.remove('late');
