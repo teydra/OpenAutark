@@ -10,7 +10,7 @@
 import type { SpokenMeant } from '../../shared/model/call-spoken.ts';
 import { isRealIso, wallOf, wallTime } from '../../shared/text/when.ts';
 import { NAME_SOUND } from './spoken-name.ts';
-import { calling, FILLER, pieces, plain, RINGS, soundOf, tellsAt } from './spoken-words.ts';
+import { calling, FILLER, pieces, plain, RINGS, saidFirst, saysSo, soundOf, tellsAt, timePieces } from './spoken-words.ts';
 
 /** What the words can want. */
 export const WANTS = ['call', 'join', 'tell', 'add', 'task', 'note', 'stop', 'end', 'talk', 'unfinished'] as const;
@@ -287,7 +287,7 @@ export function mayBeLater(reading: SpokenReading, ask: Pick<ReadingAsk, 'words'
 /** The pieces that name whom the call is for, and where their name stands, also with an ending ("do Thomasa"). */
 function callPieces(reading: SpokenReading, ask: Pick<ReadingAsk, 'words'>): { piece: string[]; from: number; to: number }[] {
   const name = plain(reading.place?.name ?? ''), like = soundOf(name[0] ?? '');
-  return like.length < 2 ? [] : pieces(ask.words).map(plain).flatMap((piece) => {
+  return like.length < 2 ? [] : timePieces(ask.words).map(plain).flatMap((piece) => {
     const from = piece.findIndex((word) => soundOf(word).startsWith(like));
     return from < 0 ? [] : [{ piece, from, to: from + 1 + (name[1] && soundOf(piece[from + 1] ?? '') === soundOf(name[1]) ? 1 : 0) }];
   });
@@ -327,6 +327,8 @@ export function withLater(reading: SpokenReading, answer: string | undefined, as
     ? taken.some((piece, n) => n >= order && clock.every((word) => piece.includes(word)) && (n === order || alone(piece)))
     : besideName(clock, reading, ask);
   if (!timed) return reading;
+  // A reported order is not a request to schedule it. Keep the name to ask back, never ring now on a timed call.
+  if (pieces(ask.words).some((part) => saysSo(part) || saidFirst(plain(part)))) return { ...reading, sure: 0 };
   const { back: _back, place: _place, second: _second, ...rest } = reading;
   return withTime({ ...rest, want: 'task' }, answer, ask);
 }

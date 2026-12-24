@@ -149,12 +149,16 @@ test('an hour right beside the name makes a call a thing to do then, in any lang
   const call = { want: 'call' as const, place: places[0], sure: 0.97 };
   const late = (words: string, clock: string, kind = 'own') => {
     const ask = { words, places: [call.place], now: Date.parse('2026-12-23T09:40:00Z'), zone: 'Europe/Vienna' };
-    return mayBeLater(call, ask) ? withLater(call, JSON.stringify({ clock, kind, at: '2026-12-24T09:00' }), ask).want : 'call';
+    const result = mayBeLater(call, ask) ? withLater(call, JSON.stringify({ clock, kind, at: '2026-12-24T09:00' }), ask) : call;
+    return result.sure === 0 ? 'ask' : result.want;
   };
   for (const [words, clock] of [
-    ['Appelle Thomas à neuf heures.', 'à neuf heures'], ['Appelle Thomas à 9.', 'à 9'], ['Bel Thomas even om tien uur.', 'om tien uur'], ['Ring Thomas up at eleven.', 'at eleven'], ['Zadzwoń do Thomasa o dziewiątej.', 'o dziewiątej'],
+    ['Appelle Thomas à neuf heures.', 'à neuf heures'], ['Appelle Thomas à 9.', 'à 9'], ['Appelle Thomas à 9:30.', 'à 9:30'], ['Call Thomas, at nine.', 'at nine'], ['Call Thomas, at 9:30.', 'at 9:30'], ['Appelle Thomas, à 9:30.', 'à 9:30'], ['Bel Thomas even om tien uur.', 'om tien uur'], ['Ring Thomas up at eleven.', 'at eleven'], ['Zadzwoń do Thomasa o dziewiątej.', 'o dziewiątej'],
     ['Позвони Томасу в девять часов.', 'в девять часов'], ['九点给托马斯打电话。', '九点'],
   ] as const) for (const kind of ['own', 'work']) assert.equal(late(words, clock, kind), 'task', words);
+  for (const [words, clock] of [
+    ['She said call Thomas at nine.', 'at nine'], ['She said: please call Thomas at nine.', 'at nine'], ['She said: hello. Appelle Thomas à neuf heures.', 'à neuf heures'],
+  ] as const) assert.equal(late(words, clock), 'ask', words);
   for (const [words, clock] of [
     ['Call Thomas about the meeting at nine.', 'at nine'], ['Call Thomas. We meet at nine.', 'at nine'], ['Appelle Thomas pour le rendez-vous de neuf heures.', 'neuf heures'],
     ['Позвони Томасу насчёт встречи в девять часов утра.', 'в девять часов'], ['给托马斯打电话，我们九点见面。', '九点'],
