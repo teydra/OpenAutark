@@ -38,3 +38,8 @@ export function waitPieces(line: string): [string, string, string] {
   const split = /^Waiting(:| for| until)?\s+(.+)$/.exec(flat(line));
   return split ? [`Waited${split[1] ?? ''}`, `Waiting${split[1] ?? ''}`, split[2]] : ['', '', flat(line)];
 }
+
+/** What the next start of Autark tells an agent of a background command it did not see end (`name`: "my background command …"); `waits`: it still waited for memory. */
+export const afterRestart = (name: string, waits?: boolean): string => (waits
+  ? `Autark restarted while ${name} still waited for memory: it never started. If it is still needed, I give it again.`
+  : `Autark restarted while ${name} ran; its outcome is unknown – I check its result before running it again.`);

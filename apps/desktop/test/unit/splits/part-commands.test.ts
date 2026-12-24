@@ -322,6 +322,25 @@ test('a restart loses no end: the waiting part goes on, an ended part leaves its
   assert.equal(known.split('"build a"').length - 1, 1, 'told once');
 });
 
+test('6.1.35: a restart tells a part whose command still waited for memory that it never started; the one that ran is unknown', async (t) => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  Object.assign(w.services, { heavyCommands: new HeavyQueue({ now: () => Date.now(), free: () => 1.5 * 1024 ** 3, commit: () => undefined, others: () => [], tell: () => undefined }) });
+  const { run, start, children } = shell(w);
+  const first = await start(b, 'npm run build');
+  await run({ command: 'npm test', background: true }, a);
+  t.after(async () => { await first.end(0); await children[1]?.end(0); });
+  w.lanes.end(a, 'done', { answer: 'I wait.' });
+  w.lanes.end(b, 'done', { answer: 'I wait.' });
+  const again = w.restart();
+  again.splits.reconcile();
+  again.splits.pump();
+  const inputs = again.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
+  assert.match(inputs, /Autark restarted while my background command "npm test" \(bg_\w+\) still waited for memory: it never started\. If it is still needed, I give it again\./);
+  assert.match(inputs, /Autark restarted while my background command "npm run build" \(bg_\w+\) ran; its outcome is unknown/);
+});
+
 test('a stopped part takes its commands with it, and nobody hears of them', async () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('A'), part('B')]);
