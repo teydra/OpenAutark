@@ -335,6 +335,7 @@ final class PersonServiceTests: XCTestCase {
         XCTAssertEqual(server.open, 1)
         b.service.front(false)
         time.run(minute)
+        XCTAssertEqual(time.waiting, 0, "behind other apps it looks at nothing")
         time.at = left + 30 * TestPhone.day - 2 * hour
         b.service.front(true)
         time.run(hour)

@@ -96,17 +96,22 @@ final class PersonSmallTests: XCTestCase {
 
     // MARK: the handshake says when
 
-    /// A pipe that writes down what was said on it and when it was told that the other side had proved its key.
+    /// A pipe that writes down what was said on it and when it was told that the other side had proved its key. `adds`: so much longer it makes
+    /// each message.
     private final class Watched: LinkPipe {
         private let pipe: LinkPipe
+        private let adds: Int
         private(set) var log = [String]()
-        init(_ pipe: LinkPipe) { self.pipe = pipe }
+        init(_ pipe: LinkPipe, adds: Int = 0) { self.pipe = pipe; self.adds = adds }
         func listen(_ listener: PipeListener) { pipe.listen(listener) }
         var isClosed: Bool { pipe.isClosed }
         var direct: Bool { pipe.direct }
         func sendText(_ text: String) {
-            log.append((try? Json.object(text))?["t"] as? String ?? "?")
-            pipe.sendText(text)
+            var said = (try? Json.object(text)) ?? [:]
+            log.append(said["t"] as? String ?? "?")
+            if adds == 0 { pipe.sendText(text); return }
+            said["more"] = String(repeating: "x", count: adds)
+            pipe.sendText(Json.write(said))
         }
         func sendBinary(_ data: Bytes) { pipe.sendBinary(data) }
         func close() { pipe.close() }
@@ -118,9 +123,9 @@ final class PersonSmallTests: XCTestCase {
         PeerSelf(deviceId: "my-id", pub: Crypto.ed25519Public(seed: seed)) { Crypto.sign(seed: signs ?? seed, message: $0) }
     }
 
-    private func shakes(_ dials: PeerSelf, to key: Bytes, _ answers: PeerSelf, knows: Bytes) -> (dial: [String], answer: [String]) {
+    private func shakes(_ dials: PeerSelf, to key: Bytes, _ answers: PeerSelf, knows: Bytes, adds: (dial: Int, answer: Int) = (0, 0)) -> (dial: [String], answer: [String]) {
         let time = TestTime(TestPhone.begin), (one, two) = TestPipe.pair(time)
-        let mine = Watched(one), other = Watched(two)
+        let mine = Watched(one, adds: adds.dial), other = Watched(two, adds: adds.answer)
         PeerChannel.answer(other, as: answers, knows: { $0 == knows }) { _ in }
         PeerChannel.dial(mine, as: dials, to: key) { _ in }
         time.run(0)
@@ -141,6 +146,24 @@ final class PersonSmallTests: XCTestCase {
         let unknown = shakes(side(one), to: key, side(two), knows: key)
         XCTAssertEqual(unknown.dial, ["hello"])
         XCTAssertEqual(unknown.answer, [])
+    }
+
+    /// The handshake has the bound by itself, whatever the pipe under it takes.
+    func testALongMessageEndsAHandshakeOnEitherSide() {
+        let one = Crypto.random(32), two = Crypto.random(32)
+        let pub = Crypto.ed25519Public(seed: one), key = Crypto.ed25519Public(seed: two)
+        func adds(_ dial: Int, _ answer: Int) -> (dial: [String], answer: [String]) {
+            shakes(side(one), to: key, side(two), knows: pub, adds: (dial: dial, answer: answer))
+        }
+        let short = adds(1_000, 1_000)
+        XCTAssertEqual(short.dial, ["hello", "proved", "auth"])
+        XCTAssertEqual(short.answer, ["welcome", "proved"])
+        let hello = adds(4_096, 0)
+        XCTAssertEqual(hello.dial, ["hello"])
+        XCTAssertEqual(hello.answer, [], "nobody answers it")
+        let welcome = adds(0, 4_096)
+        XCTAssertEqual(welcome.dial, ["hello"], "nobody goes on with it")
+        XCTAssertEqual(welcome.answer, ["welcome"])
     }
 
     // MARK: the socket in the own network
