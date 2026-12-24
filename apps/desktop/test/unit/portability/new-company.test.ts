@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { replacementEnabled, RESTORE_MARKER } from '../../../src/host/company-ownership.ts';
+import { replacementEnabled, RESTORE_FORMAT, RESTORE_MARKER, startupOwnership } from '../../../src/host/company-ownership.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -127,6 +127,28 @@ test('a folder that holds anything is never staged', async (t) => {
   const check = unchanged(c.f.paths.data);
   assert.throws(() => stageNewCompany(c.f.paths.data, backup.path, 1), { code: 'conflict' });
   check();
+  // Nothing runs in this one and it has no database: a single file of someone's is reason enough.
+  const taken = path.join(c.f.root, 'taken');
+  fs.mkdirSync(taken);
+  fs.writeFileSync(path.join(taken, 'notes.txt'), 'mine');
+  assert.throws(() => stageNewCompany(taken, backup.path, 1), { code: 'conflict', message: 'A backup opens only in a new, empty folder.' });
+  assert.deepEqual(fs.readdirSync(taken), ['notes.txt']);
+});
+
+test('only the note of a new company passes the start gate; a replacement over a company, and a note nobody can read, stay refused', async (t) => {
+  const c = company(t);
+  const backup = await c.backup();
+  await c.f.portability.restore(backup.path);
+  startupOwnership(c.target).close();
+  const note = path.join(c.target, RESTORE_MARKER);
+  const good = JSON.parse(fs.readFileSync(note, 'utf8'));
+  assert.equal(good.format, RESTORE_FORMAT);
+  for (const other of [JSON.stringify({ ...good, into: undefined }), JSON.stringify({ ...good, into: 'here' }), JSON.stringify({ ...good, version: 2 }), JSON.stringify({ ...good, format: 'x' }), 'null', '{']) {
+    fs.writeFileSync(note, other);
+    assert.throws(() => startupOwnership(c.target), { code: 'conflict', message: /^Replacement disabled/ }, other);
+    assert.equal(c.start(), false, 'and is not opened as a new company');
+  }
+  assert.deepEqual(fs.readdirSync(c.target), [RESTORE_MARKER]);
 });
 
 /** Lets one file operation fail once, as a start that died there leaves the folder. */
@@ -190,6 +212,14 @@ test('a damaged backup is refused before a folder is made; one damaged later nev
   inside.fill(0xff, 4096, 4096 * 6); // right length and header, broken pages
   fs.writeFileSync(file, inside);
   assert.throws(c.start, BackupNotOpened);
+  assert.equal(fs.existsSync(path.join(c.target, 'workforce.db')), false);
+  // One page of the messages, which nothing else reads while the copy is made.
+  const [{ rootpage }] = rows(file, "SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'messages'");
+  const page = whole.readUInt16BE(16) === 1 ? 65_536 : whole.readUInt16BE(16);
+  const hidden = Buffer.from(whole);
+  hidden.fill(0xff, page * (Number(rootpage) - 1), page * Number(rootpage));
+  fs.writeFileSync(file, hidden);
+  assert.throws(c.start, BackupNotOpened, 'a damaged page of the messages');
   assert.equal(fs.existsSync(path.join(c.target, 'workforce.db')), false);
   fs.writeFileSync(file, whole);
   assert.equal(c.start(), true);
