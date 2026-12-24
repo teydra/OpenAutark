@@ -5,6 +5,7 @@
 // firstPulled says when a PC that was off has what the person's other PCs changed meanwhile (accounts/monitor.ts waits for it).
 // Owns: this wiring and that wait. Never: decides who may have what (access.ts) or logs content.
 
+import { followPerson } from './plan-person.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
@@ -65,7 +66,9 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   const core = new DeviceSync(s, numbers, syncKinds(s, numbers, { files: { tap } }));
   const wakes = new WakeHandOver(s, core);
   // One company: the lists reach every device, a member's too – each device row takes the relation its user has to mine.
+  const plans = followPerson(core);
   const settle = () => {
+    plans.look();
     try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); }
     try { adoptMembers(s, numbers); } catch (error) { s.log.warn('listed members not adopted', { error: errorText(error) }); }
   };
@@ -76,7 +79,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => servePiece(s, params, from), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
+  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
   running.set(s, core);
   offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));

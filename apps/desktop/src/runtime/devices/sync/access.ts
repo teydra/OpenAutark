@@ -1,5 +1,5 @@
 // Who may have and who may change which row (identity-sync §3.2/§3.5, P6) – decided by users, never by the device or the
-// link: `mayHave(kind, row, to)` – a CEO user everything but another CEO's private tasks and own calendar; a member their chats (from their join, or the whole history when
+// link: `mayHave(kind, row, to)` – a CEO user everything but another CEO's private tasks, own calendar and plans kept to themselves (plan-owner.ts); a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
 // secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
@@ -36,6 +36,9 @@ import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
+import { rowKeptTo } from '../../accounts/only-me.ts';
+import { changingHands, stillAway } from './plan-person.ts';
+import { planBack } from './plan-owner.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
@@ -76,7 +79,7 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
   if (CEO_PCS.has(wire.k)) return companyPcs(a, b);
   if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'terms') return [a, b].every((side) => !windowed(side.device) && (ceo(side.user) || side.user.ref === wire.id));
-  if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
+  if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b, wire.id);
   return undefined;
 }
 
@@ -85,7 +88,12 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
  * relay. A deleted to-do that rested with the company as private work before it was shared goes there twice, once as each.
  */
 export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire[] {
-  if (wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user)) return [{ ...wire, s: null }];
+  if (wire.k === 'accounts' && wire.s?.this_pc_only && same(self, to) && (rowKeptTo(wire.s) ? rowKeptTo(wire.s) !== self.user.ref : changingHands(s.db, self.user))) return []; // a PC given away, before plan-person.ts
+  if (wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to)) {
+    if (!ceo(to.user)) return [{ ...wire, s: null }];
+    const owner = ceo(self.user) ? rowKeptTo(wire.s) : undefined;
+    if (owner !== undefined) return owner === self.user.ref ? [{ ...wire, s: null }] : []; // only its owner's PCs take it off another CEO's
+  }
   if (!ceo(self.user) && ceo(to.user) && tookBack(wire) && wentThere(s, wire, self, companyPeer(s, wire, to))) {
     const rested = wire.s ? wire : areaOut(s, wire, self, to);
     return [{ ...wire, s: null }, ...(rested.k === 'area' ? [rested] : [])];
@@ -145,7 +153,7 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> &
   if (!table) return false;
   if (!ceo(self.user) && !windowed(to.device) && fromBefore(s.db, wire, true)) return false; // it never was the company's
   if (same(self, to)) return true; // a person's own devices hold the same
-  if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && (wire.k === 'tasks' && !wire.s ? wentThere(s, wire, self, companyPeer(s, wire, to)) : goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now()))); // from a member's device: their own part
+  if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) && !(wire.k === 'accounts' && !wire.s && userOf(s, wire.by)?.n === to.user.n) : (Boolean(table.employee) && (wire.k === 'tasks' && !wire.s ? wentThere(s, wire, self, companyPeer(s, wire, to)) : goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now()))); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
   return wire.s === null || table.employee(wire.s, to.user.ref, s.db);
 }
@@ -188,9 +196,11 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * What arrives from `from`, as this device takes it: the unit in this device's terms, or undefined (not taken). `back` on a
  * CEO's device, for a to-do a member brought (apply.ts): 'gone' – they took it back, and that counts over a later change
  * made here; 'theirs' – their own change, which may be the one that shares it again; 'stays' – a change from another PC of
- * the company that did not know yet, so the removal goes back to it.
+ * the company that did not know yet, so the removal goes back to it. For a plan (plan-owner.ts): 'mine' – it stays as it is here,
+ * and that goes back; 'choice' – its owner's later choice counts over any change made here. On a member's device 'company': a
+ * plan of the company's, where only the company's own earlier word is weighed against it (employee.ts companyCounts).
  */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' }
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'choice' | 'company' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
@@ -211,31 +221,36 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   if (other !== undefined) return other ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);
   if (!table) return undefined;
+  if (wire.k === 'accounts' && stillAway(s.db, wire, self.user.ref)) return undefined;
+  const plan = wire.k === 'accounts' && (same(self, from) || (ceo(self.user) && ceo(from.user))) ? planBack(s, wire, self, from, userOf(s, wire.by)) : undefined;
+  if (plan === 'refused') return undefined;
+  const back = plan && { back: plan };
   if (same(self, from)) {
     if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
-    if (!ceo(self.user)) return { wire, moves, scoped: false };
+    if (!ceo(self.user)) return { wire, moves, scoped: false, ...back };
   }
   const maker = wire.k === 'tasks' ? userOf(s, wire.by) : undefined;
   if (ceo(self.user) && ceo(from.user)) { // two PCs of the company, of one CEO or of two
-    if (wire.k !== 'tasks') return { wire, moves, scoped: false };
-    const back = !wire.s ? ownerOf(s, wire.id, maker) && 'gone' : tookBackHere(s, wire, userOf(s, heldBy()), maker) && 'stays';
-    return { wire, moves, scoped: false, ...(back ? { back } : {}) };
+    if (wire.k !== 'tasks') return { wire, moves, scoped: false, ...back };
+    const todo = !wire.s ? ownerOf(s, wire.id, maker) && 'gone' : tookBackHere(s, wire, userOf(s, heldBy()), maker) && 'stays';
+    return { wire, moves, scoped: false, ...(todo ? { back: todo } : {}) };
   }
   if (ceo(from.user)) { // this is a member's device: the company's part, marked as the company's
     if (!table.employee || aboutOwnRoom(s.db, wire)) return undefined;
     // What they took back stays as they have it: no change made there meanwhile brings it back or opens it, and its removal,
     // back from there, takes a private one from none of their PCs (those tell each other).
     if (wire.k === 'tasks' && ((!wire.s && maker?.n === self.user.n) || (heldBack(s, wire.id) && wentThere(s, wire, self, companyPeer(s, wire, from))))) return undefined;
-    markOrigin(s.db, unit(wire), from.id, s.clock.now());
-    return { wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
+    const shared = wire.k === 'accounts';
+    if (!shared || wire.s) markOrigin(s.db, unit(wire), from.id, s.clock.now()); // a plan taken back stays the company's until it is gone here (employee.ts followed)
+    return { ...(shared ? { back: 'company' as const } : {}), wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
   }
   if (!ceo(self.user)) return undefined; // two members' devices share nothing directly
   const person = from.user.ref;
   if (wire.k === 'tasks' && !wire.s) return maker?.n === from.user.n && ownerOf(s, wire.id, maker) ? { wire, moves, scoped: false, person, back: 'gone' } : undefined;
-  const back = asPerson(unit(wire), person, false);
-  if (!takenFrom(back, person, s.db, from.id)) return undefined;
-  const held = heldStatus(s.db, theirMaker(s.db, back, person), moves, from.id);
+  const theirs = asPerson(unit(wire), person, false);
+  if (!takenFrom(theirs, person, s.db, from.id)) return undefined;
+  const held = heldStatus(s.db, theirMaker(s.db, theirs, person), moves, from.id);
   return { wire: { ...wire, s: held.row ?? null }, moves, scoped: false, person, ...(wire.k === 'tasks' && madeOnPcOf(s, wire.id, from.user) && userOf(s, heldBy())?.n === from.user.n ? { back: 'theirs' as const } : {}) };
 }
 

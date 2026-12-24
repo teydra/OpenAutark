@@ -5,10 +5,12 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
+import { removedBy } from '../../accounts/only-me.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
@@ -141,7 +143,10 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   if (!kind) return undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
-  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
+  // A withdrawal heard as a member can never speak for the company, not even before the gift settles.
+  if (line.kind === 'accounts' && line.gone && sync.self()?.user.role === 'ceo' && withdrawnAt(sync.s.db, line) !== undefined) return undefined;
+  const who = line.gone && line.kind === 'accounts' ? removedBy(line.h) : undefined;
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...(who ? { who } : {}) };
 }
 
 /** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */
