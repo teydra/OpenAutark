@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALL_ENDED, TAKEN_OVER } from '../../../src/shared/model/call.ts';
 import { VOICE_LEFT } from '../../../src/shared/model/call-voice-keys.ts';
-import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
+import { CALL_LOST, ON_OTHER_DEVICE } from '../../../src/shared/voice/conversation-parts.ts';
 import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
 
@@ -129,6 +129,16 @@ test('7.1.11: Call that finds another device in the call does as Join does: no w
   const mute = deps({ live, voice: async () => false });
   await startCall('ch_a', undefined, mute.all);
   assert.deepEqual(mute.done, ['output', 'calls.end']);
+});
+
+test('7.1.14: Call while the person\'s own other device has their sound opens no voice here: it says so, and this device stays in the call as it was', async () => {
+  const said: string[] = [];
+  const { done, all } = deps({
+    live: async () => { throw new LiveFailed(ON_OTHER_DEVICE, 'call_x', true, true); },
+    error: (error, title) => { said.push(`${title}: ${(error as Error).message}`); },
+  });
+  await startCall('ch_a', undefined, all);
+  assert.deepEqual([done, said], [['output'], [`Conversation could not start: ${ON_OTHER_DEVICE}`]]);
 });
 
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {

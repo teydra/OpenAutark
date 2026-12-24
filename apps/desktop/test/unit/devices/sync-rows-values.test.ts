@@ -17,7 +17,7 @@ import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import type { Page } from '../../../src/runtime/devices/sync/pull.ts';
-import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
+import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
 
 /** An answer row written straight into the chat (the chat service's own live writes: other tests). */
 function answer(pc: Pc, conversationId: string, id: string): Message {
@@ -137,6 +137,12 @@ test('a plan login a PC found travels as metadata: its own home on the other PC,
   b.h.bus.emit('account.removed', { id: 'acc_found', twinOf: 'acc_b' });
   await settle();
   assert.ok(new AccountRepo(a.h.db).get('acc_found'), 'a twin merged on B is no removal for A');
+  const lineOf = (pc: Pc) => pc.h.db.get<{ gone: number; l: number }>("SELECT gone, l FROM feed WHERE kind = 'accounts' AND id = 'acc_found'");
+  assert.deepEqual({ ...lineOf(b) }, { gone: 0, l: 0 }, 'and B tells nobody of one: its line is older than any change of A');
+  assert.equal(lineOf(a)?.gone, 0);
+  relink(net); // as after a restart: A asks B for everything again
+  await settle();
+  assert.ok(new AccountRepo(a.h.db).get('acc_found'), 'nor later');
 });
 
 test('rows that never travelled reach a PC whose link has a cursor (stored files, a plan login a PC found)', async () => {

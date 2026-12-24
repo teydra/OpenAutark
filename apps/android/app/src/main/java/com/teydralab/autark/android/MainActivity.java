@@ -1219,9 +1219,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The page's voice went live or ended: KeepAlive holds the microphone meanwhile; ended in the background, the page pauses now. */
-    @Override public void voiceLive(boolean on, String kind, boolean connected) {
+    @Override public void voiceLive(boolean on, String kind, boolean connected, boolean starting) {
         voiceLive = on;
-        optional(() -> KeepAlive.voice(this, on, kind, connected));
+        optional(() -> KeepAlive.voice(this, on, kind, connected, starting));
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         boolean call = on && "call".equals(kind);
         optional(() -> bubbleCall(call, call && connected));

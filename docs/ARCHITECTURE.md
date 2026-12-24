@@ -1603,12 +1603,12 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   **One plan login per PC** (16.11.2026, F28): with companies the CLI homes live in `<Autark Companies>/logins/<provider>/
   <folder>` (`Paths.accounts`, `root/companies.ts` `loginsFolder`; `<data>/accounts` headless and in tests;
   `system/paths.ts` `homeRoots` counts both as the app's own). Each home carries an app note `.autark-login.json`
-  {email, signedOut}. A login made in one company is adopted by the others at their next detect (`accounts/adoption.ts`:
+  {email, signedOut, who: the workspace of a Claude Code login that came from another PC}. A login made in one company is adopted by the others at their next detect (`accounts/adoption.ts`:
   switched on, checked, a row on the same home – never a copy) unless that company already uses the home or the same
   provider and e-mail, the login is signed out, or it was removed there (`dismissed.ts`, key `<provider>:<folder>`).
   Remove drops only the row; a sign-out marks the home for every company, a working check clears the mark. Two plans of
   one e-mail stay apart by the login's own identity (`cli-homes.ts` `whoseLogin`: Codex `account_id`, Claude Code's
-  `organizationUuid`). The move of older homes into the logins folder was the bridge release's (data from before 0.3.9
+  `organizationUuid`; `planWho` asks the home's note first, as Claude Code keeps it in a file that does not travel). The move of older homes into the logins folder was the bridge release's (data from before 0.3.9
   updates through 0.3.14, then 0.3.20, §3 Database; its bridge `logins-1611` is gone since the Quests-Runde); a home that did not move
   still works where it is (`system/paths.ts homeRoots`). The 0.3.8 handoff between companies is gone (§12).
   B-083 plan credits: an Anthropic or OpenAI API key whose organisation holds the monthly API credits a plan includes
@@ -2399,7 +2399,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   home or this PC's own account of the same login (provider and e-mail); a refresh token another plan's home here holds is
   no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
   `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
-  a change within a second. Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  a change within a second. The workspace of a Claude Code login is told along (`who`), no change of its own. A plan that
+  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
   readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
   this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
   each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,
@@ -2892,7 +2893,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,
   messageId}], ring?, agents?}. `calls.start {conversationId, callId?}` → `{callId, holder, say?}` opens it or returns
   that device's call open there (with `callId` it takes that call, below);
-  `calls.end {callId}` (its own device only), the device's connection closing or the runtime stopping end it – a call
+  `calls.end {callId}` (its own device only; with `dropped`, said for a start the link broke and for a Join that got no
+  microphone, only this device leaves and another person's call goes on; a phone whose start another PC of its person took is
+  dropped there: a quiet note with `dropped` tells that PC, `phone-legs.ts` `dropElsewhere`), the device's connection closing or the runtime stopping end it – a call
   left open at a stop ends at the next start at its last line (`calls/wiring.ts` `endCallsLeftOpen` →
   `CallLog.endLeftOpen`, §4.1), so the end travels; open
   calls are kept in kv `calls`/`open`. While a call is open every final line after its row is appended – the person's
@@ -2987,8 +2990,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Electron: the preload's `voiceLive` makes main lift background throttling (`window.ts`). X during live voice only
       hides the window; the close runs when voice ends (`main/window-voice.ts`). Quit, update quit and Windows session
       end let go first.
-    * Android app: native-port `{t:'voice.live', on, kind}`; `KeepAlive` turns into a microphone foreground service
-      with "Call running · End" (`{t:'voice.stop'}` back to the page). `MainActivity` leaves the WebView unpaused.
+    * Android app: native-port `{t:'voice.live', on, kind, starting?}`; `KeepAlive` turns into a microphone foreground service
+      with "Call running · End" (`{t:'voice.stop'}` back to the page). A call is held from its tap on; while it is `starting`
+      (no voice yet) the phone's sound – audio focus, call mode, route – is not taken. `MainActivity` leaves the WebView unpaused.
       Only a page without the native port (a browser) still ends its conversation on hide.
   * Android bubble (`phoneuse/TodoButton.java`):
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the
@@ -3637,6 +3641,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
+| A person's device list (My ID) | `shared/person/*`: what an entry must hold (`entries.ts`), who is in and what may still come (`list.ts`), taking and giving entries and joining two lists (`taking.ts`), keys and signatures (`keys.ts`), the meeting server's proof and the nine digits (`proof.ts`). The Android app has the same rule as plain Java in `apps/android` `person/` (`Entry`, `DeviceList`, `Taking`, `Keys`, `PersonProof`). The iPhone app has it in Swift in `apps/ios` `Autark/Core/` (`PersonEntries`, `PersonList`, `PersonTaking`, `PersonKeys`, `PersonPoint`, `PersonProof`). All must answer every list alike, so a rule changes on all three sides together with its case in `test/link-vectors/person.ts`, which writes `person-v1.json` (desktop `test/unit/person/vectors.test.ts`, Android `test/person/PersonVectorsTest.java`, iPhone `Tests/CoreTests/PersonVectorTests.swift`, which reads the copy that `apps/ios/Tools/embed-vectors.mjs` writes) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
