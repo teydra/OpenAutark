@@ -32,7 +32,7 @@ function company(t: TestContext) {
   f.db.run("INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at) VALUES ('msg_sage', 'ch_garden', 1, 'human', 'human', 'Plant the sage.', ?)", [now]);
   f.db.run("INSERT INTO schedules (id, owner_id, kind, title, spec, next_at, created_at) VALUES ('sch_mail', ?, 'agent', 'Send the invoices', '{}', 1, ?)", [f.manager.id, now]);
   f.db.run("INSERT INTO secrets (id, label, kind, cipher, created_at) VALUES ('sec_shop', 'Shop login', 'password', ?, ?)", [new Uint8Array(Buffer.from(CIPHER)), now]);
-  f.db.run("INSERT INTO kv (ns, key, value, updated_at) VALUES ('device', 'identity', '{}', 1), ('company', 'key', '{}', 1), ('sync.home', 'x', '{}', 1), ('keep', 'me', '1', 1)");
+  f.db.run("INSERT INTO kv (ns, key, value, updated_at) VALUES ('device', 'identity', '{}', 1), ('company', 'key', '{}', 1), ('sync.home', 'x', '{}', 1), ('cloud.jobs.owed', 'x', '{}', 1), ('plan-pc.told', 'x', '1', 1), ('keep', 'me', '1', 1)");
   f.db.run("INSERT INTO devices (id, name, kind, role, fingerprint, addresses, status, self) VALUES ('dev_self', 'PC', 'pc', 'home', 'a', '[]', 'online', 1), ('dev_phone', 'Phone', 'phone', 'client', 'b', '[\"192.0.2.7\"]', 'online', 0)");
   f.db.run("INSERT INTO tokens (id, device_id, kind, hash, scope, created_at) VALUES ('tok_1', 'dev_phone', 'device', 'h', 'client', ?)", [now]);
   remember(f, f.manager.id, 'Office', 'Berlin');
@@ -98,7 +98,7 @@ test('the copy waits for Start and has nothing to act as the original with: no k
   const file = path.join(c.target, 'workforce.db');
   const [stop] = rows(file, "SELECT value FROM kv WHERE ns = 'work' AND key = 'stop'");
   assert.deepEqual(JSON.parse(String(stop.value)), { stopped: true, at: c.f.time.now() + 5, stoppedRuns: 0, why: 'restored' });
-  assert.deepEqual(rows(file, "SELECT ns FROM kv WHERE ns IN ('device', 'company', 'sync.home', 'keep')"), [{ ns: 'keep' }]);
+  assert.deepEqual(rows(file, "SELECT ns FROM kv WHERE ns IN ('device', 'company', 'sync.home', 'cloud.jobs.owed', 'plan-pc.told', 'keep')"), [{ ns: 'keep' }]);
   assert.deepEqual(rows(file, 'SELECT id, status, addresses FROM devices'), [{ id: 'dev_phone', status: 'revoked', addresses: '[]' }], 'its number stays taken, the link is gone');
   assert.deepEqual(rows(file, 'SELECT id FROM tokens'), []);
   assert.deepEqual(rows(file, "SELECT label, cipher FROM secrets WHERE id = 'sec_shop'"), [{ label: 'Shop login', cipher: null }]);
@@ -107,6 +107,19 @@ test('the copy waits for Start and has nothing to act as the original with: no k
   assert.deepEqual(status.last?.reentry, { accounts: 0, secrets: 1, devices: 1, homes: 0 }, 'the person is told what to set up again');
   for (const text of [fs.readFileSync(path.join(c.target, 'restore-result.json'), 'utf8'), JSON.stringify(c.log.entries)]) assert.ok(!text.includes(CIPHER));
   assert.deepEqual(rows(path.join(c.f.paths.data, 'workforce.db'), "SELECT status FROM devices WHERE id = 'dev_phone'"), [{ status: 'online' }], 'the original keeps its links');
+});
+
+test('a folder reached through a link or a short name is the same folder: the backup opens there, and a workspace outside is refused', async (t) => {
+  const c = company(t);
+  const backup = await c.backup();
+  await c.f.portability.restore(backup.path);
+  const link = path.join(c.f.root, 'linked');
+  fs.symlinkSync(c.target, link, 'junction');
+  const start = (workspace: string) => openAsNewCompany(link, c.log, { workspace });
+  assert.throws(() => start(path.join(c.f.root, 'elsewhere')), BackupNotOpened);
+  assert.equal(start(path.join(link, 'workspace')), true);
+  assert.equal(same(c.target).length, 1);
+  assert.ok(fs.existsSync(path.join(c.target, 'workspace', 'skills', 'voice', 'SKILL.md')));
 });
 
 test('settings nobody can read do not keep a backup closed: they come along as they are', async (t) => {

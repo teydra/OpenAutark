@@ -132,7 +132,7 @@ export function openAsNewCompany(dataDir: string, log: Logger, options: OpenOpti
       if (lease.files.length) throw new WorkforceError('conflict', 'This folder already holds a company. Nothing in it was changed.');
       marker = { ...marker, phase: 'staged' };
       writeMarker(dir, marker);
-      const reentry = copyIn(marker.path, dir, part, options.workspace, now);
+      const reentry = copyIn(marker.path, dir, part, workspaceIn(options.workspace, dataDir, dir), now);
       marker = { ...marker, phase: 'ready', reentry };
       writeMarker(dir, marker);
       if ([live, ...SIDECARS.map((suffix) => live + suffix)].some(exists)) throw new WorkforceError('conflict', 'This folder already holds a company. Nothing in it was changed.');
@@ -152,9 +152,14 @@ export function openAsNewCompany(dataDir: string, log: Logger, options: OpenOpti
   }
 }
 
+/** The workspace inside `dir`, the folder's true path: `dataDir` may name the same folder through a link or a short Windows name (RUNNER~1). */
+function workspaceIn(workspace: string, dataDir: string, dir: string): string {
+  if (!isInside(workspace, dataDir)) throw new WorkforceError('conflict', 'The new company needs a workspace of its own.');
+  return path.join(dir, path.relative(path.resolve(dataDir), path.resolve(workspace)));
+}
+
 /** The backup's files, then its database as `part`. What an interrupted start left of them goes first. */
 function copyIn(folder: string, dir: string, part: string, workspace: string, now: number): Reentry {
-  if (!isInside(workspace, dir)) throw new WorkforceError('conflict', 'The new company needs a workspace of its own.');
   checkSnapshot(folder);
   const contents = readdirSync(folder);
   const database = new Set([DB_FILE, ...SIDECARS.map((suffix) => DB_FILE + suffix)]);

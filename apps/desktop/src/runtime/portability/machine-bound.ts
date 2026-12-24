@@ -25,7 +25,7 @@ export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
  * kv namespaces of this PC alone: the person's word for each of their PCs and what those offered (remote/plan-offers.ts), and
  * their Accepts here for devices of their own (remote/profile-pc.ts).
  */
-export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard', 'profile-pc', 'profile-phone'];
+export const BOUND_NAMESPACES: readonly string[] = ['plan-pc', 'plan-pc.asked', 'plan-pc.heard', 'plan-pc.told', 'profile-pc', 'profile-phone'];
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
 
@@ -126,7 +126,7 @@ export function forgetBound(restored: DatabaseSync): void {
 const LINK_NAMESPACES: readonly string[] = [
   'company', 'company.employer', 'member-welcome', 'remote.invites', 'device', 'device-marks', 'pane.shares', 'calls', 'http',
   'folders.link', 'folders.member', 'folders.note', 'folders.state', 'folders.again', 'move.note', 'move.handover',
-  'cloud.jobs', 'cloud.machines', 'shell.background', 'split.command', 'split_worktrees',
+  'cloud.jobs', 'cloud.jobs.owed', 'cloud.machines', 'shell.background', 'split.command', 'split_worktrees',
   'sync.browser', 'sync.feed', 'sync.files', 'sync.has', 'sync.home', 'sync.home.folder', 'sync.home.word', 'sync.home.told',
   'sync.homes', 'sync.pos', 'sync.push', 'sync.vapid', 'sync.roster', 'sync.sent', 'sync.tabs',
 ];
