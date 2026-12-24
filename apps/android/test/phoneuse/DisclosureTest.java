@@ -55,6 +55,10 @@ public final class DisclosureTest {
             check(disclosure.contains("        clearOfBars(screen);") && disclosure.contains("view.setPadding(edge.left, edge.top, edge.right, edge.bottom);"));
             check(disclosure.contains("UseService.appFront(true);") && disclosure.contains("UseService.appFront(false);"));
             check(disclosure.contains("UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish();"));
+            // 24.12.2026: a switch whose thumb is pulled changes without a click, so what is saved follows the change
+            String files = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(base + "FilesDisclosure.java")), java.nio.charset.StandardCharsets.UTF_8);
+            check(files.contains("toggle.setOnCheckedChangeListener(") && !files.contains("toggle.setOnClickListener("));
+            check(files.indexOf("toggle.setChecked(on);") > 0 && files.indexOf("toggle.setChecked(on);") < files.indexOf("toggle.setOnCheckedChangeListener("));
         } catch (java.io.IOException error) { throw new AssertionError(error); }
         System.out.println(assertions + " Play install-rule and disclosure assertions passed.");
     }

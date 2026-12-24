@@ -24,13 +24,15 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
 - Autark onto the person's phone, a phone that does not connect, a phone to remove: knowledge.open devices/phone-app.
 - A step on their Android phone through the app – look, tap, type, open an app, a link, a dialer code, a route, reply
   to a notification, a sign-in code: knowledge.open devices/phone-use.
-- Working on their phone while they use it or while it is locked, on a second screen of my own (Android 14+, Full access
-  in the app or an ADB link): knowledge.open devices/second-screen.
+- Working on their phone while they use it or while it is locked, on a second screen of my own (Trust AI, Android 14+,
+  Full access in the app or an ADB link): knowledge.open devices/second-screen.
 - A phone without the app, my own adb commands, or maintenance (install an APK, a setting, an app, the full logcat, an
   emulator): knowledge.open devices/adb.
 - Their unlock, an approval on the phone or an authenticator code: knowledge.open devices/waiting-for-the-person. A lock
   pattern, PIN or tap-only keypad they record once for me: knowledge.open devices/input-recordings.
 - Photos or files between phone and PC: knowledge.open devices/shared-files.
+- What no tool of mine does on their Android phone (where it is, a sensor, Bluetooth, sorting or deleting photos), with my
+  own code in the Autark app, and where a PC gets its location: knowledge.open devices/phone-script.
 - Another PC into the company, devices in different networks, our own meeting server: knowledge.open
   devices/linking-pcs. A phone needs none of it – the app finds the PC by itself.
 - A long build, test run or download on a Linux machine in Claude's cloud, or a cloud job that failed: knowledge.open

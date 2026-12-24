@@ -61,12 +61,12 @@ test('Check again on a start the plan refused leaves its limit in place until it
 test('a plan that is switched off, signed out or used up gets no further session, and the agent reads why and until when', async () => {
   const used = { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100, resetsAt: T0 + 2 * HOUR }], readAt: T0 };
   for (const [plan, why] of [
-    [planRow({ enabled: false }), /switched off in Settings › Models; that holds for all cloud machines/],
-    [planRow({ enabled: false, hold: { reason: 'billing', since: T0 } }), /switched off in Settings › Models \(.+\); that holds/],
-    [planRow({ state: 'needs_login' }), /signed out on this PC; that holds/],
-    [undefined, /signed out on this PC; that holds/],
-    [planRow({ limits: used }), new RegExp(`Plan limit reached – goes on at ${T0 + 2 * HOUR}; that holds`)],
-    [planRow({ coolingUntil: T0 + 5 * MIN }), new RegExp(`pauses after an error – goes on at ${T0 + 5 * MIN}; that holds`)],
+    [planRow({ enabled: false }), /switched off in Settings › Models; further cloud machines start only on the plan of Cloud machine\./],
+    [planRow({ enabled: false, hold: { reason: 'billing', since: T0 } }), /switched off in Settings › Models \(.+\); further cloud machines start only/],
+    [planRow({ state: 'needs_login' }), /signed out on this PC; further cloud machines start only/],
+    [undefined, /signed out on this PC; further cloud machines start only/],
+    [planRow({ limits: used }), new RegExp(`Plan limit reached – goes on at ${T0 + 2 * HOUR}; further cloud machines start only`)],
+    [planRow({ coolingUntil: T0 + 5 * MIN }), new RegExp(`pauses after an error – goes on at ${T0 + 5 * MIN}; further cloud machines start only`)],
   ] as const) {
     const w = world();
     w.add('cj_a'); w.on.plan = plan;

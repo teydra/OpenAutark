@@ -12,7 +12,7 @@ import { type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
-import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
+import { Meeting, type MeetingDeps } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 
@@ -47,7 +47,7 @@ export interface Pc {
 const noTimers: Timers = { set: () => 0, clear: () => {} }; // the mesh never retries on a timer here
 const pcs = new Map<string, Pc>();
 
-export async function makePc(name: string, relayUrl?: string): Promise<Pc> {
+export async function makePc(name: string, relayUrl?: string, more: Partial<MeetingDeps> = {}): Promise<Pc> {
   const db = memoryDb();
   const { bus } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name });
@@ -72,6 +72,7 @@ export async function makePc(name: string, relayUrl?: string): Promise<Pc> {
     relayUrl: () => pc.relayUrl,
     findable: () => pc.findable,
     port: () => pc.port,
+    ...more,
   });
   pcs.set(pc.address, pc);
   return pc;

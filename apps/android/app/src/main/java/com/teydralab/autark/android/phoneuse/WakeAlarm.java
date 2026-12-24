@@ -1,6 +1,6 @@
-// Owns: the one alarm of "Hey Autark" (task 2.1.171): on the locked phone whose PC stays away no microphone is open, so the
-// processor sleeps, and with it every timer of the app. Only Android's alarm clock still wakes it, a few times an hour, for one try to
-// reach the PC (TodoButton.wakeTry). WakePace says when; at() is asked at every look and speaks to Android only when that changed.
+// Owns: the one alarm of "Hey Autark" (task 2.1.171): on the locked phone whose PC stays away and whose microphone is not open – it
+// went, or another app has it – the processor sleeps, and with it every timer of the app. Only Android's alarm clock still wakes it, a
+// few times an hour, for one try to reach the PC and to get the microphone back (TodoButton.wakeTry). WakePace says when; at() is asked at every look and speaks to Android only when that changed.
 // Never: decides when, holds the processor (Android does until rang returned, then followWake), or rings for anybody to hear.
 package com.teydralab.autark.android.phoneuse;
 

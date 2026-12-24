@@ -5,7 +5,8 @@
 // 'bluetooth'. Also when a running call takes its mode and route back (free, lost: CallAudioRoute.mend) and the words the log
 // gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
 // end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
-// the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels).
+// the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels). 24.12.2026 (10.1.6): the
+// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper).
 // Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
 // CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
@@ -329,6 +330,84 @@ public final class CallAudioRouteRule {
 
     /** True when a call here may take the phone's sound mode: nobody has it, or an internet call; never from a phone call or its ring. */
     public static boolean free(int mode) { return mode == 0 || mode == 3; }
+
+    /**
+     * The call mode for as long as the call lasts. Android keeps it only for an app that plays or records as a call. Where the web view
+     * plays the voice as media and records like a camera (a phone without an echo canceller, the emulator), each sound that starts or stops
+     * and each change of a recording is looked at: the mode reads "normal" at once, and TAKEN_MS later the phone leaves it, the voice with
+     * it from the ear to the loudspeaker. Set again before that, it stays, and for the sound that is no change (AudioService of Android 12
+     * to 16: updateAudioModeHandlers, setMode, onUpdateAudioMode). So what nobody has is put back as often as it takes: SOON_MS after each
+     * such change, because Android tells of it before it decides, and at a look every LOOK_MS, well within that time. The look alone is not
+     * enough: setMode is checked TAKEN_MS later (MSG_CHECK_MODE_FOR_UID), an open microphone of any kind then counts again, the look finds
+     * the mode in order, and the leave from before still stands and comes true at the next change.
+     */
+    static final class ModeKeeper {
+        static final long TAKEN_MS = 6_000, LOOK_MS = 4_000, SOON_MS = 300;
+        /** So many of each kind get a line of their own in the log; a long call may have hundreds. */
+        private static final int TOLD = 3;
+        private int modes, routes;
+
+        /** What a look found: true when nobody has the phone's sound mode, and the call sets its own again. */
+        boolean gone(int mode) {
+            if (mode != 0) return false;
+            modes++;
+            return true;
+        }
+
+        /** The same for the route (RouteKeeper). */
+        boolean strayed(boolean route) {
+            if (route) routes++;
+            return route;
+        }
+
+        boolean tells(boolean route) { return (route ? routes : modes) <= TOLD; }
+
+        /** How often either was put back, or tried. */
+        int mends() { return modes + routes; }
+    }
+
+    /**
+     * The route for as long as the call lasts. The web view asks for a route of its own each time it opens the page's microphone – a
+     * headset, else the loudspeaker – and takes back every request of this app when it closes the last one (Chromium's
+     * CommunicationDeviceSelector; recorded on Android 16 and 17, 24.12.2026: the voice went from the ear to the loudspeaker and stayed
+     * there, with the call mode in order), and again when a device comes or goes meanwhile. It never asks because the route changed, so
+     * putting it back is no quarrel; should something ask each time, it is put back ASKS times between two looks and no more. Bluetooth takes a while to connect, and until
+     * then the phone names another device: it is asked for again only SCO_MS later, and one that refuses ASKS times in a row is left.
+     */
+    static final class RouteKeeper {
+        static final long SCO_MS = 5_000;
+        static final int ASKS = 3;
+        private int asks, refused;
+        private long asked;
+
+        /** The regular look begins. */
+        void look() { asks = 0; }
+
+        /** The call was sent to a route, `anew`: by the person or for a headset, not by this keeper. */
+        void sent(boolean anew, long now) {
+            asked = now;
+            if (anew) refused = 0;
+        }
+
+        /** True when the call is to go back to `wanted`. */
+        boolean strayed(String wanted, String current, Collection<String> available, long now) {
+            if (!lost(wanted, current, available)) { refused = 0; return false; }
+            boolean air = BLUETOOTH.equals(wanted);
+            if (asks >= ASKS || air && (now - asked < SCO_MS || refused >= ASKS)) return false;
+            asks++;
+            if (air) refused++;
+            return true;
+        }
+    }
+
+    /**
+     * Whether the call may send its route back by itself, by what Android last said about the focus (AudioManager.AUDIOFOCUS_*). An app
+     * that takes the sound for a while (-2) is a call of its own or the like: its route is its own. Below Android 12 the speaker switch is
+     * one for the whole phone, and somebody's private call would go to the loudspeaker with it, so there the focus has to be this call's.
+     * From 12 on each app has a request of its own, and a focus that is gone (-1) may as well be the web view's: it takes it from this app
+     * when the page plays the voice again (recorded 24.12.2026).
+     */
+    static boolean ours(int focus, int api) { return focus > 0 || api >= 31 && focus != -2; }
 
     /** True when the call left the route it was sent to although the phone still has it (null: nobody sent it anywhere). */
     public static boolean lost(String wanted, String current, Collection<String> available) {

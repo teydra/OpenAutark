@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession() and replaced(). Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession(), standsSince(), overAt() and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -29,11 +29,13 @@ export interface CloudMachine {
   freeAt?: number;
   /** The last sign of life in the session's transcript. */
   activeAt?: number;
+  /** Since when its plan is switched off in Settings: it gets no new job until the plan is on again. The state stays, for a job that runs there is still looked after. */
+  off?: number;
 }
 
-/** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
+/** queued: waits here for a machine that is free. sent: on its way there (`unsent`: only its files), no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
-export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused' | 'not_stopped';
+export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'unknown' | 'gone' | 'refused' | 'not_stopped';
 
 /** A file of a job on this PC: what goes in (path) or came out (path once it is written). */
 export interface CloudFile { name: string; path?: string; bytes?: number; problem?: string }
@@ -59,7 +61,10 @@ export interface CloudJob {
   /** Kept only until the machine has it. */
   script?: string;
   state: JobState;
+  /** When the hand-over began, then the last send of its script that may have arrived, then when it was seen to run. */
   sentAt?: number;
+  /** With `sent`: its script has not gone out yet, so nothing of it can run there. Absent there, nobody here knows. */
+  unsent?: true;
   exit?: number;
   why?: JobWhy;
   detail?: string;
@@ -73,7 +78,7 @@ export interface CloudJob {
   stopping?: boolean;
   /** Why somebody else stopped it, until whoever started it was told. */
   notice?: string;
-  /** Its agent or part was told that it waits for the plan's sign-in: the time of that sign-out (CloudMachine.since). */
+  /** Its agent or part was told that only a person lets it go on: since when the plan is signed out or switched off (standsSince). */
   held?: number;
   /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
@@ -84,7 +89,14 @@ export interface CloudJob {
 /** Whether there is a session a job could go to: one was made, and Claude has not said that it is gone. */
 export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): boolean => machine.session !== undefined && machine.why !== 'gone';
 
+/** Since when only a person brings the machine back for a new job: its plan is signed out or switched off. */
+export const standsSince = (machine: Pick<CloudMachine, 'state' | 'since' | 'off'>): number | undefined => (machine.state === 'signed_out' ? machine.since : machine.off);
+
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+
+const LATE_MS = 2 * 60_000;
+/** From when on a job without a word counts as late. */
+export const overAt = (job: Pick<CloudJob, 'sentAt' | 'at' | 'minutes'>): number => (job.sentAt ?? job.at) + job.minutes * 60_000 + LATE_MS;
 
 /** Whether the session a job's work is tied to is no longer its machine's: started anew, a machine keeps its id and has an empty
  *  disk. A row without a session is judged by its times. `earlier`: the job it builds on. */
@@ -125,6 +137,8 @@ export interface CloudMachineView {
   why?: MachineWhy;
   detail?: string;
   freeAt?: number;
+  /** Since when its plan is switched off. */
+  off?: number;
   /** The session on claude.ai. */
   url?: string;
   account: string;

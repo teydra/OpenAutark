@@ -85,13 +85,13 @@ public final class BubbleCaretTest {
         capture.bind(value -> alpha[0] = value);
         check(alpha[0] == 1, "recreated head is visible");
 
-        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.ON, BubbleLock.NOTE}) {
-            boolean allowed = BubbleLock.ON.equals(choice) || BubbleLock.NOTE.equals(choice);
+        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.SEND, BubbleLock.KEEP}) {
+            boolean allowed = !BubbleLock.OFF.equals(choice);
             check(BubbleLock.access(choice, false) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.UNLOCKED_ONLY), "open unlocked");
             check(BubbleLock.access(choice, true) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.CLOSE), "screen off during pending or active reply");
             String reply = BubbleLock.reply(choice, true, "local");
-            check(allowed == (reply != null), "lock change between opening and dispatch");
-            if (allowed) check(reply.contains(BubbleLock.NOTE_TEXT) == BubbleLock.NOTE.equals(choice), "only Note annotates the reply");
+            check((allowed && !BubbleLock.KEEP.equals(choice)) == (reply != null), "lock change between opening and dispatch; Keep for me sends nothing from there");
+            if (reply != null) check(reply.startsWith(BubbleLock.NOTE_TEXT), "and a reply from there says so");
             check(BubbleLock.reply(BubbleLock.OFF, true, "local") == null, "revocation blocks dispatch");
             check("local".equals(BubbleLock.reply(choice, false, "local")), "unlocked retry has no note");
         }

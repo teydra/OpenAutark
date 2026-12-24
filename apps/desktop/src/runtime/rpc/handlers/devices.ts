@@ -5,7 +5,7 @@
 // B-084 (D6): devices.list/rename/revoke/commOnly also to the owner's phone on a secure transport (as remote.*) –
 // 23.12.2026: devices.list and devices.revoke to every person of the company there too, for this company's devices (devices/remove.ts);
 // the PC that answers has itself removed by another one (company/remove-self.ts), for a person alone, never for an agent;
-// Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
+// Sicher-Runde 19.11.2026 devices.wake too (Start on a PC whose app is closed, wake.ts), devices.waiting asks before it; devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
 // devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window, and a local agent in Trust AI mode; no phone of theirs (atThisDevice).
@@ -68,7 +68,7 @@ export const pushHandlers = {
 };
 
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
-const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake'>>;
+const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake' | 'waiting'>>;
 
 /**
  * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC).
@@ -194,7 +194,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.given', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'What devices.giveBack would do for this device; empty when there is nothing to give back.',
+    description: 'What devices.giveBack would do for this device, and the people it cannot be given to from here, with the reason; empty when there is neither.',
     properties: { id: { type: 'string', maxLength: 128 } },
     required: ['id'],
     additionalProperties: false,
@@ -215,9 +215,21 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const wake = meshOf(ctx).wake;
-    if (!wake) throw new WorkforceError('unavailable', 'Waking PCs is not available on this PC.');
-    const answer: { packet?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
-    return { ok: true, ...(answer?.packet ? { packet: true } : {}) }; // packet: a Wake-on-LAN packet went too (wol.ts)
+    if (!wake) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
+    const answer: { packet?: boolean; helper?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
+    // packet: a Wake-on-LAN packet went too; helper: its wake helper took the start (wol.ts)
+    return { ok: true, ...(answer?.packet ? { packet: true } : {}), ...(answer?.helper ? { helper: true } : {}) };
+  });
+  table.add('devices.waiting', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Is my own linked PC on, with only its Autark closed? True while its wake helper waits at the meeting server (runtime/devices/wake.ts); it starts nothing. An error means nobody can tell.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const waiting = meshOf(ctx).waiting;
+    if (!waiting) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
+    return { waiting: await waiting.call(ctx.extras.mesh, id(o)) };
   });
 
   // ---------------------------------------------------------------- synced folders

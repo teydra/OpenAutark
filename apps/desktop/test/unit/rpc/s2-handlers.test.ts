@@ -144,7 +144,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and their import, Trust AI mode only (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', // 06.12.2026: an input recording's log (phone/input-tools.test.ts)
-    'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and Wake
+    'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'computer.agentInput', // 5.1.2: whose input a window got (ui/lib/at-device.ts)

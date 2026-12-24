@@ -74,11 +74,11 @@ test('agents.update {homes}: the numbers of my own PCs become their ids, with th
   assert.equal(org.get(manager.id)?.homes, undefined);
 });
 
-test('agents.update {homes}: a PC that is not one of the person\'s own, or no PC at all, changes nothing and says so', async () => {
+test('agents.update {homes}: a PC of no CEO of the company, or no PC at all, changes nothing and says so', async () => {
   const { org, manager, update, ctx } = rig();
   const guest = await update.run({ homes: [2, 3] } as never, ctx());
   assert.equal(guest.isError, true);
-  assert.equal((guest.content[0] as { text: string }).text, 'I am at home on the person\'s own PCs; Guest is not one of them.');
+  assert.equal((guest.content[0] as { text: string }).text, 'I am at home on the PCs of the company\'s CEOs; Guest is not one of them.');
   const unknown = await update.run({ homes: [9] } as never, ctx());
   assert.equal(unknown.isError, true);
   assert.match((unknown.content[0] as { text: string }).text, /^No device has the number 9\./);

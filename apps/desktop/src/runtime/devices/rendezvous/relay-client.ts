@@ -13,10 +13,9 @@
 // device, 32 in all); a send buffer the server does not drain ends the tunnel.
 // Owns: the server connection, its requests and tunnels. Never: trusts a box key that its pinned or registered device
 // key did not sign, accepts a tunnel from a device neither pinned nor of my company, or logs keys.
-import WebSocket from 'ws';
-import type { Logger } from '../../contracts.ts';
+import type WebSocket from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayStatus } from './relay-shapes.ts';
+import type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayPerson, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
@@ -24,13 +23,11 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
-import { proxied } from '../../http/env-proxy.ts';
-import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
+import { RelayDial } from './relay-dial.ts';
+import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, personIn, socketError, today } from './relay-wire.ts';
 
-export type { RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
+export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
-/** 2.1.87: through the environment's HTTP CONNECT proxy (HTTPS_PROXY, NO_PROXY – a cloud VM's only way out); none: direct as before. */
-const openSocket = (url: string, log?: Logger) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false, ...proxied(url, (line, fields) => log?.warn(line, fields)) });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
@@ -38,6 +35,7 @@ interface Pending { expect: string; resolve(frame: Record<string, unknown>): voi
 export class RelayClient {
   private readonly deps: RelayClientDeps;
   private readonly timers: Timers;
+  private readonly dial: RelayDial;
   /** This session's box key (made once, before the first hello). */
   private readonly box: Promise<Box> = newBox();
   /** Frames of the server, handled one after another in arrival order. */
@@ -62,6 +60,8 @@ export class RelayClient {
   private company?: RelayCompany;
   /** The server speaks protocol 2 (its challenge said `max: 2`). */
   private v2 = false;
+  /** The server on this connection gives out numbers of people (My ID). */
+  numbers = false;
   /** Devices online at the server (pinned, or – P5 – of my company: `mate`): key, box key and the addresses the server saw them on. */
   private present = new Map<string, { pub: string; box: string; addrs: string[]; mate?: true }>();
   private pending = new Map<number, Pending>();
@@ -77,6 +77,7 @@ export class RelayClient {
   constructor(deps: RelayClientDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    this.dial = new RelayDial(deps.log, deps.addresses);
   }
 
   state(): { status: RelayStatus; url?: string; error?: string; held?: 'quota' | 'off'; online: string[]; tunnels: string[] } {
@@ -151,15 +152,13 @@ export class RelayClient {
 
   /** Devices accepting requests under this code (box key signed by its key; P5: the caller checks the certificate proves the code). */
   async find(code: string, signal?: AbortSignal): Promise<RelayEntry[]> {
-    const reply = await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal);
-    const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
-    const out: RelayEntry[] = [];
-    for (const entry of entries) {
-      if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
-      const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
-      out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
-    }
-    return out;
+    return entriesIn(await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal));
+  }
+  async findPerson(digits: string, signal?: AbortSignal): Promise<RelayPerson | undefined> { return personIn(await this.ask({ t: 'find', id: digits }, 'found', OPEN_TIMEOUT_MS, signal), digits); } // My ID: every device named, checked
+  /** My ID (23.12.2026): `take` = "I take this number", `have` = "I have it, I am set up"; `person` shows that this device was let
+   * in (shared/person/proof.ts). */
+  async number(command: 'take' | 'have', person: object): Promise<NumberReply> {
+    return numberIn(await this.ask({ t: command, person }, 'number', NUMBER_TIMEOUT_MS));
   }
   turn(): Promise<Record<string, unknown>> { return this.ask({ t: 'turn' }, 'turn', OPEN_TIMEOUT_MS); } // a login at its media relay, unchecked (shared/model/media-relay.ts)
 
@@ -190,7 +189,7 @@ export class RelayClient {
     const url = this.url;
     if (!url || this.ws || this.stopped) return;
     let ws: WebSocket;
-    try { ws = this.deps.socket ? this.deps.socket(url) : openSocket(url, this.deps.log); } catch (error) { this.failed(socketError(error)); return; }
+    try { ws = this.deps.socket ? this.deps.socket(url) : this.dial.open(url); } catch (error) { this.failed(socketError(error)); return; }
     this.ws = ws;
     this.armWatchdog();
     ws.on('message', (data: Buffer, isBinary: boolean) => {
@@ -217,6 +216,8 @@ export class RelayClient {
     switch (frame.t) {
       case 'challenge': {
         if (typeof frame.n !== 'string' || frame.n.length > 64) { ws.close(); return; }
+        this.numbers = frame.numbers === 1;
+        if (this.deps.numbersOnly && !this.numbers) { this.error = 'This meeting server gives out no numbers'; ws.close(); return; } // it hears neither the key nor whom it knows
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
         if (this.ws !== ws) return;
@@ -231,6 +232,7 @@ export class RelayClient {
       }
       case 'ready':
         this.ready = true; this.attempt = 0; this.error = undefined; this.logged = undefined;
+        this.dial.worked(ws);
         this.announce(); // pinned or revoked while 'hello' was on its way
         this.setStatus('connected');
         for (const entry of Array.isArray(frame.online) ? frame.online as Array<Record<string, unknown>> : []) await this.seen(entry);
@@ -256,7 +258,8 @@ export class RelayClient {
         if (frame.t === 'error' && frame.ref === undefined) this.deps.log.warn('the meeting server dropped a message of this PC', { code: String(frame.code).slice(0, 20) });
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
         if (frame.t === 'error' && pending.expect !== 'turn' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
-        if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
+        if (frame.t === 'error' && pending.expect === 'number') pending.resolve(frame); // neither yes nor no: why, and how long to wait
+        else if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
         else pending.resolve(frame);
       }
     }
