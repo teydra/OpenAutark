@@ -21,12 +21,17 @@
 // --own (23.12.2026, with --attended): a company that lives only here, made at the first start (remote/own-company.ts); refused
 // in a folder that holds another company. --key-in (with --attended): the key of the stored secrets is the first line of stdin
 // and in no file; without it within 30 s, or with a first line that holds none, this ends with 3 before any data is opened.
+// --inside <shell file> (2.1.120): for a device that lets an app start no program (the iPhone). Shell lines run in threads of this
+// process, in the shell the app ships (host/inside-process.ts), and see the workspace and a /tmp; its default is <data>/workspace.
 // Owns: argument parsing, the node host and signal handling. Never: runs the runtime without a data dir.
 
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { runInside } from '../host/inside-process.ts';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
 import { createNodeHost, dropKeyFile } from './host-node.ts';
@@ -44,7 +49,7 @@ declare const __APP_VERSION__: string | undefined;
 
 type PeerMode = 'lan' | 'tailscale' | 'self' | 'off';
 const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'self', 'off'];
-const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <wss://…>|off] [--fake] [--log] [--join <code> | --attended [--own] [--key-in] [--name <name>] [--phone <device id>]]\n'
+const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <wss://…>|off] [--inside <shell file>] [--fake] [--log] [--join <code> | --attended [--own] [--key-in] [--name <name>] [--phone <device id>]]\n'
   + '       runtime-cli --cloud-bundle <dir> [--relay <wss://…>|off] [--join <code>]';
 
 function arg(name: string): string | undefined {
@@ -58,6 +63,13 @@ function joinCode(): string | undefined {
   delete process.env.AUTARK_JOIN;
   const code = (arg('join') ?? fromEnv ?? '').trim();
   return code || undefined;
+}
+
+/** What a shell line sees on a device without programs: the agents' files at their own path, and a /tmp that is a folder of its own. */
+function openInside(worker: string, workspace: string): void {
+  const temp = path.resolve(tmpdir(), 'autark-shell');
+  for (const dir of [workspace, temp]) mkdirSync(dir, { recursive: true });
+  runInside({ worker, mounts: [{ at: workspace, dir: workspace }, ...(workspace.startsWith('/tmp/') ? [] : [{ at: '/tmp', dir: temp }])] });
 }
 
 async function main(): Promise<void> {
@@ -92,7 +104,9 @@ async function main(): Promise<void> {
   const token = process.env.WORKFORCE_TOKEN || randomBytes(32).toString('hex');
   const personToken = randomBytes(32).toString('hex');
   const fake = process.argv.includes('--fake');
-  const workspace = arg('workspace') ?? process.env.WORKFORCE_WORKSPACE ?? (fake ? path.join(dataDir, 'workspace') : undefined);
+  const inside = arg('inside');
+  const workspace = arg('workspace') ?? process.env.WORKFORCE_WORKSPACE ?? (fake || inside ? path.join(dataDir, 'workspace') : undefined);
+  if (inside && workspace) openInside(path.resolve(inside), path.resolve(workspace));
   const power = createPowerWatch();
   // Before anything that takes time: SIGUSR2's default action ends the process (the hook only sends it after runtime.json).
   if (process.platform !== 'win32') {

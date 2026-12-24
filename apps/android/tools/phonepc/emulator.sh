@@ -46,10 +46,13 @@ adb exec-out "cat $logs/packages.log" >"$out/packages.log" 2>/dev/null; tail -4 
 say "on disk: $(adb shell "du -sm /data/data/$app/no_backup/phonepc/root" | tr -d '\r' | cut -f1) MB for the phone's Linux"
 [ $failed = 0 ] || { adb logcat -d >"$out/logcat.txt"; exit 1; }
 
-# Another program in the app's folder, started directly, is what Android forbids: the app tries it once itself (LinuxHome), which
-# shows that the way through proot is needed and used.
-grep -q "started directly: refused.*error=13" "$out/prepare.log" || { say "a program from the app's folder started without proot, which Android should forbid"; failed=1; }
+# Another program in the app's folder, started directly (the app tries it once itself, LinuxHome): Android forbids it since version 10
+# (error 13), and in older ones it finds no loader (error 2). Both show that the way through proot is needed and used.
+refused=13; [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 29 ] || refused=2
+grep -q "started directly: refused.*error=$refused," "$out/prepare.log" || { say "a program from the app's folder, started without proot, did not end with error $refused"; failed=1; }
 
+# Two old calls Android stops on x86_64 (native/proot/old-android.patch): readlink before version 10, mknod in every one.
+run links 60 'cd /tmp && rm -f link pipe && ln -s /root link && [ "$(readlink link)" = /root ] && [ "$(node -p "fs.realpathSync(process.argv[1])" /tmp/link)" = /root ] && mkfifo pipe && [ -p pipe ] && echo "a link is read, a named pipe is made; $(grep Seccomp: /proc/self/status)"' || failed=1
 run speed 300 'node /opt/phonepc/speed.mjs' || failed=1
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1

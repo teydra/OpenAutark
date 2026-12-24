@@ -12,7 +12,7 @@ import { foldersOf, type FolderOptions } from '../../folders/service.ts';
 import { travels } from '../../folders/source.ts';
 import { FILES, MEMBERS, type Member, type MemberState } from '../../folders/store.ts';
 import type { Row, Vv } from '../../folders/core.ts';
-import { isCeoPc } from '../home.ts';
+import { isOwnPc } from '../home.ts';
 import type { DeviceSync } from '../pull.ts';
 import { Refused, type Kind, type State } from './kind.ts';
 
@@ -121,7 +121,7 @@ export async function serveFolders(core: DeviceSync, params: unknown, from: stri
   return { ok: true };
 }
 
-const ownPc = (core: DeviceSync, id: string): boolean => isCeoPc(core.s.db, id) && core.peer(id) !== undefined && core.peer(id)!.user.n === core.self()?.user.n;
+const ownPc = (core: DeviceSync, id: string): boolean => isOwnPc(core.s.db, id) && core.peer(id) !== undefined && core.peer(id)!.user.n === core.self()?.user.n;
 
 /**
  * After a pull from `peer`: a transfer that broke off goes on. And an app version without these kinds passes their lines

@@ -1,0 +1,145 @@
+// My ID in the running app (23.12.2026): which local profile this company belongs to, whether this PC is alone, and when the
+// service begins, wakes and stops. While My ID is off nothing here happens: no key, no file, no connection, no timer, and
+// `services.myId` stays undefined, so myId.* answers 'unavailable'.
+// - Not on a phone's own runtime (it has its own), not without a folder for all companies, not in the offline demo.
+// - Without a window (headless) it speaks for a key that is there, but takes no number by itself: nobody sees the question.
+// - In a test profile it reaches this PC only, never our server, unless the test names one.
+// - Another process of this PC may speak for the key: what it changes shows here within a moment (the notes file).
+// Owns: that wiring. Never: what the service does (service.ts), the rule who is alone (alone.ts).
+
+import { unwatchFile, watchFile } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { MY_ID_ON } from '../../shared/model/my-id.ts';
+import { firewallAsksNobody } from '../calls/relay/firewall.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { DevicesRepo } from '../devices/repo.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { companyFolder, listCompanies } from '../root/companies.ts';
+import { bindingFile, bound } from '../root/person.ts';
+import { loopbackOnly } from '../root/test-network.ts';
+import { alone, othersOf } from './alone.ts';
+import { besideIn, personIn, sayBeside } from './beside.ts';
+import { Near, type NearDeps } from './near.ts';
+import type { Card } from './notes.ts';
+import { MyIdService, type MyIdDeps } from './service.ts';
+import { removeMine } from './remove-tool.ts';
+import { personStore } from './index.ts';
+
+declare module '../contracts.ts' {
+  interface RuntimeServices {
+    /** The person's own My ID on this device (runtime/person); missing = off, or not on this device. */
+    myId?: MyIdService;
+  }
+}
+
+/** Tests turn it on here, never by changing the constant. */
+export interface MyIdStart { on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number }
+
+/** An address on this PC where nobody answers: a test profile must not knock at our server. */
+const NOWHERE = 'ws://127.0.0.1:9';
+const SETTLE_MS = 300;
+
+/** The devices beside this one in this company; undefined: it cannot say, so the person is asked. */
+export function besideHere(s: Pick<RuntimeServices, 'db' | 'numbers'>): number | undefined {
+  if (!s.numbers) return undefined;
+  const others = othersOf(s.numbers);
+  if (others !== 0) return others;
+  // A linked device without a number yet may be one of the person's own.
+  const known = new Set(s.numbers.devices({ withRemoved: true }).map(({ key }) => key));
+  const repo = new DevicesRepo(s.db);
+  const self = repo.self()?.id;
+  return repo.list().some(({ id, publicKey }) => id !== self && (!publicKey || !known.has(publicKey))) ? undefined : 0;
+}
+
+export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): void; stop(): void } {
+  const { app, noScreen, kind } = s.host;
+  if (!(start.on ?? (MY_ID_ON && !start.demo)) || noScreen || !app.companies) return { wake() {}, stop() {} };
+  const { timers = realTimers, lookMs = 1_500 } = start;
+  const inTest = loopbackOnly();
+  const here = path.resolve(app.dataDir);
+  const company = here === path.resolve(app.companies.first) ? null : path.basename(here);
+  const changed = () => s.bus.emit('myId.updated', { at: s.clock.now() });
+  let person: string | undefined;
+  let settling: ReturnType<Timers['set']> | undefined;
+  let watched: string | undefined;
+
+  /** This person's companies on this PC. One that does not say whose it is counts, and does not say who is beside it. */
+  const mine = () => listCompanies(app).flatMap(({ id }) => {
+    const folder = companyFolder(app, id);
+    const whose = folder && (path.resolve(folder) === here ? person : personIn(folder));
+    return folder && (whose === undefined || whose === person) ? [{ folder, whose }] : [];
+  });
+  const card = (): Card => ({ name: ownName(s), kind: 'pc' });
+  let shown = card().name;
+
+  const say = () => {
+    let others: number | undefined;
+    try { others = besideHere(s); } catch { /* it does not say */ }
+    sayBeside(app.dataDir, others);
+  };
+  const onNotes = () => { void s.myId?.start(); changed(); };
+  const onDevices = () => {
+    settling ??= timers.set(() => {
+      settling = undefined;
+      say();
+      const { name } = card();
+      if (name !== shown) { shown = name; s.myId?.renamed(); }
+      void s.myId?.start();
+    }, SETTLE_MS);
+  };
+
+  const end = () => {
+    if (watched) unwatchFile(watched, onNotes);
+    watched = undefined;
+    s.myId?.stop();
+    s.myId = undefined;
+  };
+  /** The company belongs to a local profile, and to another one once its person joined that. */
+  const follow = () => {
+    let next: string | undefined;
+    try { next = bound(app)?.id; } catch { return; } // read again at the next change
+    if (next === person && (s.myId || !next)) return;
+    end();
+    person = next;
+    const store = person ? personStore(app, s.host, s.clock, person) : undefined;
+    if (!store) return;
+    const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
+    s.myId = new MyIdService({
+      store, clock: s.clock, timers, log: s.log, company, card, changed,
+      alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
+      companies: () => mine().length,
+      near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
+      relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
+    });
+    watched = store.notes;
+    watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
+    void s.myId.start();
+  };
+
+  s.tools.register(removeMine());
+  say();
+  follow();
+  const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];
+  const binding = bindingFile(app.dataDir);
+  watchFile(binding, { persistent: false, interval: lookMs }, follow);
+  return {
+    wake: () => s.myId?.wake(),
+    stop: () => {
+      for (const off of offs) off();
+      unwatchFile(binding, follow);
+      if (settling !== undefined) timers.clear(settling);
+      end();
+    },
+  };
+}
+
+/** What the person calls this PC, as its company knows it. */
+function ownName(s: RuntimeServices): string {
+  try {
+    const self = s.numbers?.self();
+    const name = (self && s.numbers?.device(self.device)?.name) || s.devices.self().name;
+    if (name) return name;
+  } catch { /* the computer's own */ }
+  return os.hostname();
+}

@@ -3,10 +3,10 @@
 // 6 × 0xFF and its MAC 16 times, as UDP broadcast to port 9 (and 7). MAC learning: each PC names its own wired and Wi-Fi
 // MACs in its caps (`caps.macs`, mesh.ts start), which its links keep after it went (repo patch merges caps), so this
 // PC still knows them when that PC sleeps.
-// Sent: by the Wake button (mesh.ts wake) and once when an agent's call could not reach my own linked PC (call-ends.ts),
+// Sent: by the Start button (mesh.ts wake) and once when an agent's call could not reach my own linked PC (call-ends.ts),
 // at most once per PC in RESEND_MS. Whether the PC starts is its BIOS/adapter setting ("Wake on Magic Packet"); a woken
 // PC's app connects by itself.
-// Owns: the packet, the MAC list, its sending and the Wake button's order (packet, then helper). Never: sends to another person's PC, to a MAC no PC named, or beyond
+// Owns: the packet, the MAC list, its sending and the Start button's order (packet, then helper). Never: sends to another person's PC, to a MAC no PC named, or beyond
 // this network's broadcast addresses and the PC's last LAN addresses.
 
 import dgram from 'node:dgram';
@@ -123,7 +123,7 @@ const lastSent = new WeakMap<object, Map<string, number>>();
 
 /**
  * Wakes a sleeping PC by its learned MACs: broadcast here and to its last LAN addresses. false without MACs, while a packet
- * for it went out within RESEND_MS (unless `force`, the person's Wake button) or when nothing could be sent.
+ * for it went out within RESEND_MS (unless `force`, the person's Start button) or when nothing could be sent.
  */
 export async function wakeOnLan(owner: object, record: DeviceRecord, options: { now: number; force?: boolean; open?: () => Promise<WolSocket>; interfaces?: Interfaces } ): Promise<boolean> {
   const macs = macsOf(record);
@@ -138,13 +138,14 @@ export async function wakeOnLan(owner: object, record: DeviceRecord, options: { 
 }
 
 /**
- * Wakes a linked own PC (the Wake button): a packet by its learned MACs first (asleep or off), then the signed wake to its
- * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
+ * Wakes a linked own PC (the Start button): a packet by its learned MACs first (asleep or off), then the signed wake to its
+ * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself. `helper`:
+ * the helper took the wake, so that PC is on and its app is starting.
  */
-export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean }> {
+export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean; helper: boolean }> {
   const packet = record && ownPc(record) ? await wakeOnLan(owner, record, { now, force: true }) : false;
-  try { await signedWake(); } catch (error) { if (!packet) throw error; }
-  return { packet };
+  try { await signedWake(); } catch (error) { if (!packet) throw error; return { packet, helper: false }; }
+  return { packet, helper: true };
 }
 
 /** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { personStep, phoneStep } from '../../../src/runtime/phone/step.ts';
 import { darkOf } from '../../../src/runtime/phone/dark.ts';
+import { SHORTCUTS_SINCE } from '../../../src/runtime/phone/old-app.ts';
 import type { PhoneOpenTarget, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -50,10 +51,11 @@ test('phone.open names the agent\'s place, and its answer says where the app ope
   assert.match(JSON.stringify(await old.tool('phone.open').run({ package: 'com.maps' }, old.ctx)), /needs Android 14/);
 });
 
-test('only screen "main" asks a linked PC for a newer version; every other open reaches older ones as before', (t) => {
+test('only screen "main" and a shortcut ask a linked PC for a newer version; every other open reaches older ones as before', (t) => {
   const open = rig(t, true).tool('phone.open');
   assert.deepEqual(open.wire!({ package: 'com.maps' }), { name: 'phone.open', args: { package: 'com.maps' } });
   assert.equal(open.wire!({ package: 'com.maps', screen: 'main' })!.since, '0.3.76-beta.1');
+  assert.equal(open.wire!({ shortcut: 'place:home', screen: 'main' })!.since, SHORTCUTS_SINCE);
 });
 
 test('a phone that is kept dark still shows the second screen, and no picture of its own', async (t) => {
@@ -79,4 +81,13 @@ test('a chat, and a part of an agent, has a screen of its own; a step for the pe
   assert.equal(new Set(names).size, 3);
   assert.equal(personStep(ctx).screen, undefined);
   assert.equal(personStep(ctx).job, 'run_1');
+});
+
+test('an agent of another company on this PC has no second screen here, and the answer says so', async (t) => {
+  const h = rig(t, true);
+  const guest = { ...h.ctx, fromCompany: 'Company 2' } as ToolContext;
+  assert.equal(phoneStep(guest).screen, undefined);
+  const said = JSON.stringify(await h.tool('phone.open').run({ package: 'com.maps' }, guest));
+  assert.match(said, /\\?"screen\\?":\s?\\?"main\\?"/);
+  assert.match(said, /Only this company's own agents have a second screen here/);
 });

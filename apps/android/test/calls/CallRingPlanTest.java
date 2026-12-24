@@ -240,8 +240,9 @@ public final class CallRingPlanTest {
         String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
         check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
                 && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");
-        check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
+        check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected, starting)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
                 && keep.indexOf("if (pageConnected) CallSound.connected();\n        }") > keep.indexOf("CallAudioRoute.begin(this)") && !source(base + "CallSound.java").contains("\"connected\".equals"), "every kind of call voice says that it is up, by one way: KeepAlive (2.1.193)");
+        check(port.contains("in.optBoolean(\"starting\")") && port.contains("listener.voiceLive(on, kind, connected, starting);"), "the app hears that a call only starts: its sound waits for the voice (7.1.13; ShareEndsTest plays it through)");
         check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
                 && new java.io.File(System.getProperty("autark.android"), "app/src/debug/java/com/teydralab/autark/android/DebugRing.java").exists(), "the test hook lives in the debug source set only");
     }

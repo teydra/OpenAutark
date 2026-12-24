@@ -123,20 +123,25 @@ test('a fresh session the engine announces is bound at once with the start curso
   assert.equal(bound?.model, 'claude:claude-opus-5-5');
 });
 
-test('a turn whose context grows past the compact size notes it once while it runs, never in the person\'s channel (CEO 19.12.2026)', async () => {
+test('a turn whose context grows past the compact size notes it once while it runs, with the size it has when the note goes out, never in the person\'s channel (CEO 19.12.2026)', async () => {
   const h = setup();
   journal(h);
   const steered: string[] = [];
   const routed = h.routed();
   Object.assign(routed.engine, { steer: async (_runId: string, text: string) => { steered.push(text); return true; } });
-  let noted: string[] = [];
+  const noted: string[][] = [];
   h.state.script = async (input) => {
-    for (const contextTokens of [30_000, 55_000, 70_000]) input.onEvent({ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens });
-    noted = takeAppNotes(input.runId); // what the next Autark tool result would carry
+    const grows = (...sizes: number[]) => { for (const contextTokens of sizes) input.onEvent({ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens }); };
+    grows(30_000, 55_000, 470_000); // on the engine's own tools: no Autark tool result carried the note in between
+    noted.push(takeAppNotes(input.runId)); // what the next Autark tool result would carry
+    grows(480_000);
+    noted.push(takeAppNotes(input.runId));
+    grows(20_000, 60_000, 25_000);
+    noted.push(takeAppNotes(input.runId));
     return { text: 'ok', stop: 'done' };
   };
   await runAttempt(h.services, planOf(h), routed, h.request(), undefined);
-  assert.deepEqual(noted, [contextText(55_000, true)], 'once, at the crossing, in my own words');
+  assert.deepEqual(noted, [[contextText(470_000, true)], [], []], 'once, in my own words, and none when the context is small again by then');
   assert.deepEqual(steered, [], 'no user message');
 });
 
