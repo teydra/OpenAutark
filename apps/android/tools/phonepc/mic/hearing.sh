@@ -39,7 +39,7 @@ start)
   grep -iE 'audio|microphone' "$RUNNER_TEMP/emulator.log" | sort | uniq -c | head -8 || true
   adb="$ANDROID_HOME/platform-tools/adb"; probe=com.autark.probe.mic/.Mic; here="$(dirname "$0")"; files=/sdcard/Android/data/com.autark.probe.mic/files
   sleep 15
-  "$adb" shell 'su 0 setprop ro.hardware.audio.tinyalsa.period_size_multiplier 4; su 0 setprop ro.hardware.audio.tinyalsa.period_count 16; su 0 getprop | grep tinyalsa || echo NOT SET'
+  "$RUNNER_TEMP/v/bin/python" -I "$here/bigger-buffer.py" "$adb" emulator-5554; "$adb" shell 'getprop | grep tinyalsa'
   "$adb" shell "su 0 pkill -f 'hardware.[a]udio'; su 0 pkill audioserver" || true
   sleep 8
   PATH="$JAVA_HOME_17_X64/bin:$PATH" bash "$here/build.sh" "$RUNNER_TEMP/mic.apk"
@@ -48,6 +48,7 @@ start)
   timeout 120 bash -c 'until grep -q ready "$0"; do sleep 1; done' "$RUNNER_TEMP/bridge.log" || { cat "$RUNNER_TEMP/bridge.log"; exit 1; }
   "$adb" logcat -c; "$adb" shell "am start -n $probe --ez hold true" >/dev/null
   timeout 240 bash -c 'until "$0" logcat -d -s MICPROBE:I | grep HOLDS; do sleep 2; done' "$adb" || { echo 'THE CARD NEVER CAME ALIVE'; "$adb" logcat -d | grep -E 'MICPROBE|AndroidRuntime|pcm_' | tail -60; exit 1; }
+  "$adb" shell 'su 0 cat /proc/asound/card0/pcm*c/sub0/hw_params' || true # what the card's buffer really is
   sleep 4
   trial() { # name: what a plain recorder and a page hear in 10 s
     "$adb" shell "am start -n $probe --es name $1 --es how 6,web --ei seconds 10" >/dev/null; sleep 16

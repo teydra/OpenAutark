@@ -17,7 +17,7 @@ import { soundCard, withoutCard } from './card.mjs';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
-import { measure, said as inNumbers, soundsSince, wavSamples } from './sound.mjs';
+import { measure, said as inNumbers, takesSince, wavSamples } from './sound.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const [appRoot, relayDir, out, apk, speech] = ['runtime', 'relay', 'out', 'apk', 'speech'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -144,7 +144,7 @@ async function main() {
     await phone.touch(() => phone.page.spot('.record-bar .record-primary'), 'Stop');
     await feed.stop();
     await until(() => phone.page.eval(`!document.querySelector('.record-bar')`), (gone) => gone === true, 'the recording to be attached', 60_000);
-    const [take] = await until(() => soundsSince(path.join(out, 'pc'), since, 'wav'), (found) => found?.length > 0, 'the recording at the PC', 30_000);
+    const [take] = await until(() => takesSince(path.join(out, 'pc'), since, pc.call, log), (found) => found?.length > 0, 'the recording at the PC', 30_000);
     const kept = path.join(out, `${name}.wav`); copyFileSync(take.file, kept);
     const holds = measure(wavSamples(readFileSync(kept)));
     fact(`${name}: asked ${JSON.stringify(microphone?.asked)}, got ${JSON.stringify(microphone?.got)}; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; the file: ${inNumbers(holds)}, ${holds.sounding.toFixed(1)} s with sound`);

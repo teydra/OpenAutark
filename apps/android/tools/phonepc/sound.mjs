@@ -37,6 +37,14 @@ export function measure(samples, from = 0, to = samples.length / RATE) {
 }
 export const said = (one) => `${one.seconds.toFixed(1)} s, ${(one.zeros * 100).toFixed(1)} % exact zeros (longest run ${one.hole.toFixed(1)} s), loud part ${one.loud.toFixed(4)}`;
 
+/** The takes among them, by the name the app gave each: during a call the person's sentences come to the PC as WAV files too ("Utterance.wav"). A file lies there under its id. */
+export async function takesSince(folder, since, call, log) {
+  const all = [];
+  for (const one of soundsSince(folder, since, 'wav')) all.push({ ...one, name: await call('files.get', { id: path.basename(one.file) }).then((file) => file?.name, (error) => `no name (${error.message})`) });
+  if (all.length) log(`WAV files at the PC since then: ${all.map((one) => `${one.name}, ${one.size} bytes`).join(' | ')}`);
+  return all.filter((one) => one.name?.startsWith('Recording '));
+}
+
 /** Every sound file under a folder written since then, the largest first: `wav` as the page makes it, `m4a` as the bubble does. */
 export function soundsSince(folder, since, kind) {
   const found = [];

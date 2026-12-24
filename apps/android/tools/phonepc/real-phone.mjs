@@ -18,7 +18,7 @@ import { soundCard, withoutCard } from './card.mjs';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { adb, APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
-import { measure, RATE, said, soundsSince, wavSamples } from './sound.mjs';
+import { measure, RATE, said, soundsSince, takesSince, wavSamples } from './sound.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const serial = arg('serial'), sink = arg('sink'), restoring = process.argv.includes('--restore'), pcOnly = process.argv.includes('--pc-only');
@@ -207,8 +207,8 @@ async function main() {
     const turns = model.seen.turns.length, got = ears.length, resting = new Set(await players()), person = await say();
     await until(() => model.seen.turns.length, (count) => count > turns, `the agent to get what was said (${name})`, 45_000, 200);
     const speaks = async () => (await players()).filter((one) => !resting.has(one));
-    const spoken = await until(speaks, (list) => list?.length > 0, `the phone to speak the answer (${name})`, 30_000, 200), from = Date.now();
-    await until(speaks, (list) => Array.isArray(list) && !list.some((one) => spoken.includes(one)), 'the answer to end', 45_000, 300);
+    const spoken = await until(speaks, (list) => list?.length > 0, `the phone to speak the answer (${name})`, 30_000, 400), from = Date.now();
+    await until(speaks, (list) => Array.isArray(list) && !list.some((one) => spoken.includes(one)), 'the answer to end', 45_000, 600);
     const heard = ears.slice(got).filter((one) => one.sounding > 1).at(-1);
     fact(`${name}: the agent got the person's words (${heard ? `${heard.sounding.toFixed(1)} s with sound` : 'no sound noted'}) and answered aloud for ${((Date.now() - from) / 1000).toFixed(1)} s`);
     return { person, agent: { from, to: Date.now() } };
@@ -226,7 +226,7 @@ async function main() {
     let ended = Date.now();
     if (stop) { await stop(); ended = Date.now(); } else if (!ends) { await phone.touch(() => phone.page.spot('.record-bar .record-primary'), 'Stop'); ended = Date.now() - 200; }
     else ended = seen.ended;
-    const [found] = await until(() => soundsSince(path.join(out, 'pc'), since, 'wav').filter((one) => one.size > 32_000 * 3), (list) => list?.length > 0, `the file of ${name} at the PC`, 60_000);
+    const [found] = await until(() => takesSince(path.join(out, 'pc'), since, call, log), (list) => list?.length > 0, `the file of ${name} at the PC`, 60_000);
     const kept = path.join(out, `${name}.wav`); copyFileSync(found.file, kept);
     const samples = wavSamples(readFileSync(kept)), at = (time) => samples.length / RATE - (ended - time) / 1000;
     fact(`${name}.wav: ${said(measure(samples))}; it ran ${((ended - started) / 1000).toFixed(1)} s; the app's microphones meanwhile: ${open.join(' + ') || 'none seen'}`);
@@ -242,7 +242,7 @@ async function main() {
 
   const startCall = async () => {
     await phone.touch(() => phone.page.spot('button.call-start'), 'the chat’s Call'); await phone.touch(() => phone.page.spot('button.call-main'), 'the main button of the call sheet');
-    await until(inCall, (on) => on === true, 'the call', 60_000); await sleep(3000);
+    await until(inCall, (on) => on === true, 'the call', 60_000); await phone.picture('call'); await shrink(); await sleep(3000);
   };
   /** Only an emulator comes here: what its dead sound card spoiled is ended, whatever it was. */
   const tidy = async () => {
@@ -256,7 +256,7 @@ async function main() {
   const onCard = (what, work) => card.onLiving(what, work, { end: tidy, begin: startCall });
 
   await step('a call runs, the agent hears and answers', async () => {
-    await card.onLiving('the call', async () => { await startCall(); await phone.picture('call'); await talk('before any take'); }, { end: tidy });
+    await card.onLiving('the call', async () => { await startCall(); await talk('before any take'); }, { end: tidy });
   }, true);
 
   await step('(a, b) a take in the chat: the agent hears and answers beside it, and both voices are in it', () => onCard('chat', async () => {

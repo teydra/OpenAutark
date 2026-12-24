@@ -33,8 +33,9 @@ export function soundCard({ log, fact }) {
   const dead = () => lateSince(mark) > DEAD;
   /** `work` on a card that lived from its beginning to its end; what a dead card spoiled is ended (`end`), set up anew (`begin`) and done again. */
   const onLiving = async (what, work, { end = async () => undefined, begin = async () => undefined } = {}, tries = 8) => {
+    const finish = () => end().catch((error) => log(`ending what the dead card spoiled: ${clip(error.message, 200)}`));
     for (let go = 1; ; go += 1) {
-      await alive(); mark = Date.now();
+      await alive().catch(async (error) => { await finish(); throw error; }); mark = Date.now();
       let result, failed;
       try {
         if (go > 1) await begin();
@@ -43,8 +44,8 @@ export function soundCard({ log, fact }) {
       await sleep(300);
       if (!dead()) { if (failed) throw failed; fact(`${what}: the emulator's sound card lived throughout (${lateSince(mark)} late lines), try ${go}`); return result; }
       log(`${what}: the emulator's sound card died (${lateSince(mark)} late lines), try ${go} says nothing${failed ? ` (${clip(failed.message, 200)})` : ''}`);
+      await finish(); // after the last try too: what stays open keeps the card dead for the next step
       if (go === tries) throw new Error(`THE SETUP, NOT THE APP: the emulator’s sound card died in each of ${tries} tries of "${what}"`);
-      await end().catch((error) => log(`ending what the dead card spoiled: ${clip(error.message, 200)}`));
     }
   };
   return { onLiving, dead, stop: () => { over = true; child?.kill(); } };
