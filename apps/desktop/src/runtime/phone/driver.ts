@@ -75,6 +75,8 @@ export type PhoneOpened = string | { opened: string; already?: boolean; biometri
 export interface PhoneDriver {
   available(): Promise<boolean>;
   devices(): Promise<PhoneDevice[]>;
+  /** Why adb does not work on this PC although Autark repaired it (adb-repair.ts); undefined: nothing is wrong. */
+  adbTrouble?(): string | undefined;
   state(serial?: string, step?: PhoneStepOptions, aside?: boolean): Promise<PhoneState>;
   /** The app a step would act in: the one in front, or the one `open` names. undefined: not known (locked, screen off, an older app). */
   appFor?(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined>;
