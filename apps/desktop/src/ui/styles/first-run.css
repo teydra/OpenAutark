@@ -15,7 +15,7 @@
 .first-run-title { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--text); font-size: calc(17px * var(--ui-text, 1)); font-weight: 600; line-height: max(24px, calc(24px * var(--ui-text, 1))); }
 .first-run-body { display: flex; flex-direction: column; flex: 1 0 auto; gap: 10px; min-width: 0; }
 .first-run-actions { position: sticky; z-index: 1; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 -22px -20px; padding: 12px 22px 20px; border-top: 1px solid var(--line); border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px); background: var(--surface); } /* the radius keeps the card's own corners */
-.first-run-status { min-height: 18px; margin: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
+.first-run-status { min-height: 18px; margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; } /* 10.12.2026 (Sara, 3.4.3): the whole reason wraps – no nowrap, ellipsis or fixed height, so 'Continue without AI' never cuts it off */
 .first-run-actions > .first-run-status { flex: 1 1 260px; min-width: 0; } /* beside the buttons, so why one is grey is never hidden behind them; its own line where narrow */
 .first-run-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; } /* Back and Continue stay together */
 .first-run-status.error { color: var(--danger); }
