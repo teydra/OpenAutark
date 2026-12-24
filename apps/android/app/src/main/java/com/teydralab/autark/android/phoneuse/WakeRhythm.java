@@ -18,6 +18,8 @@ final class WakeRhythm {
         long ran();
         /** Dark, locked, on its battery, nothing of Autark under way, and Android wakes it exactly (WakeAlarm.exact). */
         boolean alone();
+        /** Autark itself keeps the processor up for some minutes (Awake, for the PC): how this phone sleeps cannot be told then. */
+        boolean kept();
         /** No light falls on it; false also where it cannot tell. */
         boolean dim();
         /** WakeHabit.need for this hour. */
@@ -41,7 +43,9 @@ final class WakeRhythm {
     static final long EVERY_MS = 5_000;
     /** A look that heard something goes on over the next alarm (WakeEar.MORE); one longer than this never ends by itself. */
     static final long LONGEST_MS = 9_000;
-    /** After so long it is clear whether the processor sleeps, and what share of the time it has to. */
+    /** After so long it is clear whether the processor sleeps, and what share of the time it has to. Minutes in which Autark kept it up
+     *  (Phone.kept) do not count: a nap begins 5 minutes after the screen went off, that hold ends after 10, and a phone that sleeps
+     *  well would have failed for it. */
     static final long TRIAL_MS = 10 * 60_000;
     static final float SLEPT = 0.3f;
     /** Alarms that each come more than EVERY_MS late, one after the other: so much of it together, and the phone cannot be trusted with a nap. */
@@ -55,6 +59,8 @@ final class WakeRhythm {
     private WakeWord ear;
     private boolean looking, poor;
     private long heard, began, ran, due, late, behind, looked;
+    /** Since when the processor may sleep by itself, and how long it had run by then. */
+    private long free, freeRan;
     private int looks;
 
     /** `poor`: this phone gave it up lately (Phone.poor). */
@@ -124,7 +130,8 @@ final class WakeRhythm {
             leave("a look took too long");
             return;
         }
-        if (now - began >= TRIAL_MS && slept(now) < SLEPT) {
+        if (phone.kept()) trial(now);
+        if (now - free >= TRIAL_MS && slept(now, free, freeRan) < SLEPT) {
             poor();
             leave("this phone does not sleep between the looks, so it naps no more");
             return;
@@ -163,7 +170,14 @@ final class WakeRhythm {
         late = behind = 0;
         began = now;
         ran = phone.ran();
+        trial(now);
         next(now);
+    }
+
+    /** The trial (TRIAL_MS) begins now. */
+    private void trial(long now) {
+        free = now;
+        freeRan = phone.ran();
     }
 
     private void next(long now) { phone.ring(due = now + EVERY_MS); }
@@ -208,11 +222,11 @@ final class WakeRhythm {
         long now = phone.now();
         phone.ring(WakePace.NONE);
         phone.log(String.format(Locale.ROOT, "nap over (%s): %d looks in %d s, asleep %d %%, the alarm %d ms late", why, looks, (now - began) / 1_000,
-                Math.round(100 * slept(now)), looks == 0 ? 0 : late / looks));
+                Math.round(100 * slept(now, began, ran)), looks == 0 ? 0 : late / looks));
         ear = null;
         looking = false;
     }
 
-    /** The share of this nap the processor slept. */
-    private float slept(long now) { return now <= began ? 0 : 1 - (phone.ran() - ran) / (float) (now - began); }
+    /** The share of the time from `since` on that the processor slept; it had run for `ranThen` by then. */
+    private float slept(long now, long since, long ranThen) { return now <= since ? 0 : 1 - (phone.ran() - ranThen) / (float) (now - since); }
 }

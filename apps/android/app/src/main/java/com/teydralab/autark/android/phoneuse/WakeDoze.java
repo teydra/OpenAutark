@@ -21,6 +21,8 @@ final class WakeDoze implements WakeRhythm.Phone {
     interface Bubble {
         /** The phone is dark and locked, the listener listens there, and nothing of Autark is under way. */
         boolean idle();
+        /** Autark itself keeps the processor up, so that the PC reaches the dark phone (Awake). */
+        boolean kept();
         /** A nap ended by itself: look at everything now (TodoButton.followWake), before this returns. */
         void look();
         /** The listener's microphone cannot be had after a nap: as if it had lost it. */
@@ -101,6 +103,8 @@ final class WakeDoze implements WakeRhythm.Phone {
     @Override public long ran() { return SystemClock.uptimeMillis(); }
 
     @Override public boolean alone() { return bubble.idle() && !charging() && WakeAlarm.exact(context); }
+
+    @Override public boolean kept() { return bubble.kept(); }
 
     private boolean charging() {
         Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); // Android keeps the last one: nothing is registered

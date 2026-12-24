@@ -563,6 +563,7 @@ final class TodoButton {
         this.wakeAlarm = new WakeAlarm(service, WakeAlarm.TRY, false, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
         this.doze = new WakeDoze(service, main, place, new WakeDoze.Bubble() {
             @Override public boolean idle() { return wakeIdle(); }
+            @Override public boolean kept() { return service.reaches(); }
             @Override public void look() { followWake(); }
             @Override public void lost() { if (wake != null) wakeLost(wake); voiceChanged(); }
         });
