@@ -1603,12 +1603,12 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   **One plan login per PC** (16.11.2026, F28): with companies the CLI homes live in `<Autark Companies>/logins/<provider>/
   <folder>` (`Paths.accounts`, `root/companies.ts` `loginsFolder`; `<data>/accounts` headless and in tests;
   `system/paths.ts` `homeRoots` counts both as the app's own). Each home carries an app note `.autark-login.json`
-  {email, signedOut}. A login made in one company is adopted by the others at their next detect (`accounts/adoption.ts`:
+  {email, signedOut, who: the workspace of a Claude Code login that came from another PC}. A login made in one company is adopted by the others at their next detect (`accounts/adoption.ts`:
   switched on, checked, a row on the same home – never a copy) unless that company already uses the home or the same
   provider and e-mail, the login is signed out, or it was removed there (`dismissed.ts`, key `<provider>:<folder>`).
   Remove drops only the row; a sign-out marks the home for every company, a working check clears the mark. Two plans of
   one e-mail stay apart by the login's own identity (`cli-homes.ts` `whoseLogin`: Codex `account_id`, Claude Code's
-  `organizationUuid`). The move of older homes into the logins folder was the bridge release's (data from before 0.3.9
+  `organizationUuid`; `planWho` asks the home's note first, as Claude Code keeps it in a file that does not travel). The move of older homes into the logins folder was the bridge release's (data from before 0.3.9
   updates through 0.3.14, then 0.3.20, §3 Database; its bridge `logins-1611` is gone since the Quests-Runde); a home that did not move
   still works where it is (`system/paths.ts homeRoots`). The 0.3.8 handoff between companies is gone (§12).
   B-083 plan credits: an Anthropic or OpenAI API key whose organisation holds the monthly API credits a plan includes
@@ -2399,7 +2399,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   home or this PC's own account of the same login (provider and e-mail); a refresh token another plan's home here holds is
   no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
   `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
-  a change within a second. Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  a change within a second. The workspace of a Claude Code login is told along (`who`), no change of its own. A plan that
+  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
   readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
   this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
   each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,

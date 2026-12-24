@@ -2,7 +2,7 @@
 // and whether the plan logins on offer are that person's: another CEO's phone may work this PC as its person does
 // (devices/phones/scope.ts: scope 'device') or as that CEO ('person'), but the plans somebody signed in to are offered to
 // them alone (22.12.2026, 2.1.164).
-// Owns: callingAgent, asCaller, offersFor, offersOnly, and accounts.planPc, the person's word which PCs are theirs. Never: decides what else the caller may do (the handlers and the vault do).
+// Owns: callingAgent, asCaller, plansOwner, offersFor, offersOnly, and accounts.planPc, the person's word which PCs are theirs. Never: decides what else the caller may do (the handlers and the vault do).
 
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import type { DetectionReport } from '../../../shared/model/providers.ts';
@@ -31,7 +31,7 @@ export function asCaller(scope: ClientScope): { as?: string } {
 
 type Caller = Pick<HandlerContext, 'scope' | 'services'>;
 
-/** False only for another user's phone, whichever scope it gets: the offers (DetectionReport.found, planPcs) are this PC's user's. */
+/** False only for another user's phone, whichever scope it gets: the offers (DetectionReport.found, notMine) are this PC's user's. */
 function ownOffers({ scope, services }: Caller): boolean {
   if (scope.kind === 'person') return false;
   if (scope.kind !== 'device') return true;
@@ -40,10 +40,13 @@ function ownOffers({ scope, services }: Caller): boolean {
   return me === undefined || theirs === undefined || me === theirs; // no number yet: this PC's own phone (devices/phones/scope.ts)
 }
 
+/** This PC's user themselves, in the window or on a phone of theirs: whose plans these are. No agent or script in any mode, no other user's phone. */
+export const plansOwner = (ctx: Caller): boolean => isPersonScope(ctx.scope) && ownOffers(ctx);
+
 /** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. */
 export function offersFor(ctx: Caller, report: DetectionReport): DetectionReport {
-  if (ownOffers(ctx) && isPersonScope(ctx.scope)) return report;
-  const { planPcs: _, ...rest } = report;
+  if (plansOwner(ctx)) return report;
+  const { notMine: _, ...rest } = report;
   return { ...rest, found: [] };
 }
 
@@ -55,7 +58,7 @@ export function offersOnly(ctx: Caller): void {
 export function registerPlanPcs(table: HandlerTable): void {
   table.add('accounts.planPc', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The person\'s word whether that PC is theirs (DetectionReport.planPcs.asks); only the person, in every mode.',
+    description: 'The person\'s word whether that PC in their devices is theirs (DetectionReport.notMine); only the person, in every mode.',
     properties: { device: { type: ['string', 'null'], maxLength: 128 }, mine: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
