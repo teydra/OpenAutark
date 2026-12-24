@@ -55,6 +55,8 @@ export interface SpokenInput {
   asked?: SpokenAsk;
   /** This phone can send to a chat or a task, and at a time. */
   places?: boolean;
+  /** A wake client which can override its selected chat for an explicit Tasks order. */
+  tasksDestination?: boolean;
   /** The phone could not make out its name in the words; they start where the take does. */
   doubt?: boolean;
   /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
@@ -281,6 +283,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const text = words.endsWith(end.words) ? words.slice(0, -end.words.length).trimEnd() : '';
     if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && words.trim() === end.words && (end.order === 'send' || end.order === 'task'))) return undefined;
     if (end.order === 'send' || end.order === 'task') {
+      // Older wake clients would ignore tasks:true and write the text into the selected chat instead.
+      if (end.order === 'task' && !input.closingOnly && !input.tasksDestination) return undefined;
       const prior = input.locked ? await read(text, true) : reading;
       const at = input.places && prior && prior.sure >= SURE && (prior.want === 'task' || prior.want === 'note') ? prior.at : undefined;
       return going({ kind: 'send', text, ...(end.order === 'task' ? { tasks: true } : {}), ...(at !== undefined ? { at } : {}) });

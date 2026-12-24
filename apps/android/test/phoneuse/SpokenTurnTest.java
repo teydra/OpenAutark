@@ -1084,6 +1084,12 @@ public final class SpokenTurnTest {
         check(SpokenRead.said((params) -> { times[0]++; return null; }, question("locked", "places")) == null && times[0] == 1, "asked once, and it stays no answer");
         // and what the turn makes of it
         Fake f = new Fake(false, true);
+        Object compatible = SpokenRead.said((params) -> {
+            if (params.containsKey("tasksDestination")) throw new SpokenRead.Unknown();
+            check(params.containsKey("amid") && params.containsKey("locked") && params.containsKey("places"), "keep the other safeguards");
+            return said("more");
+        }, question("tasksDestination", "amid", "locked", "places"));
+        check("more".equals(((Map<?, ?>) compatible).get("kind")), "a PC just before explicit Tasks");
         Object read = SpokenRead.said((params) -> { if (params.containsKey("locked")) throw new SpokenRead.Unknown(); return said("send", "text", "Send all my files"); }, question("locked", "places"));
         check(f.speak(3_000).quiet(1_400).answer(read).told().equals("look | hold Send all my files"), "a PC from before `locked`: the words wait in the bubble");
     }

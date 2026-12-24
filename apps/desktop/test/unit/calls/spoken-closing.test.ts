@@ -30,7 +30,7 @@ const hears = (order: ClosingOrder, words: string, id?: string): AskClosing => a
 const deaf: AskClosing = async (ask) => { asked.push(ask); return undefined; };
 const said = (input: SpokenInput | string, closing: AskClosing, model: Parameters<typeof spokenCommand>[4] = says('note')) => {
   read.length = asked.length = 0;
-  return spokenCommand(s, { places: true, ...(typeof input === 'string' ? { words: input } : input) }, chats, new Set(), model, closing);
+  return spokenCommand(s, { places: true, tasksDestination: true, ...(typeof input === 'string' ? { words: input } : input) }, chats, new Set(), model, closing);
 };
 
 test('a word of sending, of tasks or of calling near the end is the reason to ask, in many languages; none is no reason', () => {
@@ -79,6 +79,14 @@ test('"send it" and "send it to my tasks": the text goes out without the order, 
   assert.deepEqual(asked.map((ask) => ask.chats.map((one) => one.id)), [chats.map((one) => one.id)], 'asked once, with the chats an order may name');
   const at = NOW + 1e7;
   assert.deepEqual(await said({ words: `${TEXT} Send it.`, final: true }, hears('send', 'Send it.'), says('task', { at })), { kind: 'send', text: TEXT, at }, 'the time in it goes along');
+});
+
+test('a phone without the Tasks destination never sends an explicit Tasks order to its selected chat', async () => {
+  const words = TEXT + ' Send to tasks.';
+  for (const final of [false, true]) {
+    const got = await spokenCommand(s, { words, final, places: true }, chats, new Set(), says('note'), hears('task', 'Send to tasks.'));
+    assert.deepEqual(got, final ? { kind: 'request', text: words } : { kind: 'more' });
+  }
 });
 
 test('a guess by the small model cannot decide where a plain "send it" goes; an order to the tasks goes there all the same', async () => {
