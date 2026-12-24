@@ -59,7 +59,7 @@ Autark app (its own process, foreground service PhonePcService)
 ## The switch: this phone as one of your PCs
 
 **One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
-work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files and "Run agents on this
+work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files, "Code from agents" and "Run agents on this
 phone", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
 still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
 step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)

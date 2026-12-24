@@ -216,6 +216,7 @@ jobs:
               throw "Shared-file access leaked into $variant."
             }
             if ($manifest -match 'phonepc|SPECIAL_USE') { throw "The phone as a PC leaked into $variant." }
+            if ($manifest -match 'android\.code\.|_LOCATION|BLUETOOTH_|NEARBY_WIFI|_CALENDAR|_CONTACTS|ACTIVITY_RECOGNITION') { throw "Code from agents leaked into $variant." }
           }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

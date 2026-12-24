@@ -3,6 +3,7 @@
 package com.teydralab.autark.android.code;
 
 import com.teydralab.autark.android.relay.Json;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -17,6 +18,7 @@ public final class CodeRulesTest {
         answers();
         cutting();
         clock();
+        names();
         System.out.println("CodeRulesTest: " + checks + " checks passed");
     }
 
@@ -107,6 +109,20 @@ public final class CodeRulesTest {
         equal(9_000L, two.left(76_000));
         two.answered(80_000);
         equal(5_000L, two.left(80_000));
+    }
+
+    private static void names() {
+        equal("android.permission.READ_CALENDAR", CodeRules.permission(" READ_CALENDAR "));
+        equal("android.permission.CAMERA", CodeRules.permission("android.permission.CAMERA"));
+        for (String wrong : new String[] { null, "", " ", "READ CALENDAR", "android.permission.", ".CAMERA", "a;b" }) equal(null, CodeRules.permission(wrong));
+        // Text between the two processes: cut at a whole character, whatever its length.
+        equal(0, CodeRules.utf8(null, 10).length);
+        equal("abc", new String(CodeRules.utf8("abc", 3), StandardCharsets.UTF_8));
+        String mixed = "a\u00E4\u20AC\uD83D\uDE00b";
+        for (int most = 0; most <= CodeRules.bytes(mixed); most++) {
+            byte[] part = CodeRules.utf8(mixed, most);
+            check(part.length <= most && mixed.startsWith(new String(part, StandardCharsets.UTF_8)), "whole characters at " + most);
+        }
     }
 
     /** What the contract counts: the result and the log together, at most 256 KB. */
