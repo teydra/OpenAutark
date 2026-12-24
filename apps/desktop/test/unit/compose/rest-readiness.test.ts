@@ -173,10 +173,10 @@ test('a request to allow something keeps it awake until it is answered, a day at
   await askToRun(c);
   c.f.clock.set(c.now() + GRANT_MS);
   assert.deepEqual(c.busy(), ['approval'], 'still to be answered from another PC');
-  assert.equal(c.s.security.reconcile(), 0, 'a start now would keep it');
+  assert.equal(c.s.security.reconcile?.(), 0, 'a start now would keep it');
   c.f.clock.set(c.now() + 1);
   assert.deepEqual(c.busy(), []);
-  assert.equal(c.s.security.reconcile(), 1, 'the next start ends it');
+  assert.equal(c.s.security.reconcile?.(), 1, 'the next start ends it');
   await askToRun(c);
   assert.deepEqual(c.busy(), ['approval']);
   c.s.security.answer(c.s.security.requests()[0]!.id, 'decline');
