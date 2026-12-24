@@ -253,7 +253,7 @@ export class Rings {
     return out;
   }
 
-  /** This PC was removed from its company (wiring.ts endCallsHere): nothing rings here any more and no queued ring begins. Its own ring ends as missed; another PC's goes on there. */
+  /** This PC was removed from its company (end-here.ts): nothing rings here any more and no queued ring begins. Its own ring ends as missed; another PC's goes on there. */
   endHere(): void {
     const now = this.s.clock.now(), pc = thisPc(this.s);
     this.waiting = [];

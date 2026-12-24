@@ -2,7 +2,7 @@
 // sessions over `ws`, an agent's rings (ring.ts), the lookups the RPC handlers and chat.call use (callLogOf, realtimeOf,
 // ringsOf) and the mesh method between people's PCs (call-peer.ts). createCalls hands its objects (CallParts) to the live,
 // gate, voice and audio-port wirings; stopCalls stops them first.
-// Shutdown: stopCalls; start-up: endCallsLeftOpen and finishRecordings (after the sync listens); this device was removed: endCallsHere.
+// Shutdown: stopCalls; start-up: endCallsLeftOpen and finishRecordings (after the sync listens); this device was removed: endHere (reached through end-here.ts).
 // Owns: that wiring. Never: provider protocol.
 
 import WebSocket from 'ws';
@@ -12,6 +12,7 @@ import { createChatOpener, type ChatOpener } from '../decision/engine-runner.ts'
 import type { PushFetch } from '../pwa/push.ts';
 import { diskFree } from '../voice/local/download.ts';
 import { CallLog } from './call-log.ts';
+import { bindCallsEnd } from './end-here.ts';
 import { registerCallPeer } from './call-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -49,6 +50,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   realtimes.set(services, realtime);
   rings.set(services, ring);
   let opener: ChatOpener | undefined;
+  bindCallsEnd(services, (why) => endHere(services, why));
   recordings.set(services, new Recordings({ services: () => services, log, timers: options.timers ?? realTimers, free: diskFree, open: (request) => (opener ??= createChatOpener(services))(request) }));
   const parts: CallParts = { log, realtime, rings: ring };
   wireLive(services, parts);
@@ -86,7 +88,7 @@ export function endCallsLeftOpen(services: object): number {
  * the log, but its voice still waits for its last words: it ends too. Each end is a step of its own: one that fails keeps no
  * other call open.
  */
-export function endCallsHere(services: RuntimeServices, why: string): void {
+function endHere(services: RuntimeServices, why: string): void {
   const end = (what: string, run: () => void) => { try { run(); } catch (error) { services.log.warn('call did not end', { what, error: String(error) }); } };
   end('phone', () => endPhoneCall(services, why));
   const log = logs.get(services);

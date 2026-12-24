@@ -1,4 +1,4 @@
-// 5.1.22 (24.12.2026): a PC that was removed from the company ends every call it is in and starts none (calls/wiring.ts
+// 5.1.22 (24.12.2026): a PC that was removed from the company ends every call it is in and starts none (calls/end-here.ts
 // endCallsHere, call-door.ts admit). Before, its voice went on talking – and spending – for a company it is no longer in.
 // The phone calls it answers end and stop with it (phone-wiring.ts endPhoneCall, admitNow).
 // Through the real RPC table, the real call parts and the real phone port; the voice is one the test holds.
@@ -18,7 +18,8 @@ import { admitNow, phonePortState } from '../../../src/runtime/calls/phone-wirin
 import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts';
 import { expectedSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
 import { UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
-import { callLogOf, createCalls, endCallsHere, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { endCallsHere } from '../../../src/runtime/calls/end-here.ts';
+import { callLogOf, createCalls, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { outsideSeatsOf } from '../../../src/runtime/calls/outside/wiring.ts';
 import { engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';

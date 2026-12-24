@@ -139,7 +139,7 @@ export class OutsideSeats {
     for (const seat of this.seats.values()) if (seat.within === callId && seat.meeting.url === url) void this.drop(seat, 'the whole call I joined it from is in this meeting now and speaks for me there');
   }
 
-  /** This PC was removed from its company (calls/wiring.ts endCallsHere): also a seat still at the door goes, which no call's end reaches. */
+  /** This PC was removed from its company (calls/end-here.ts): also a seat still at the door goes, which no call's end reaches. */
   leaveAll(why: string): void { for (const seat of this.seats.values()) void this.drop(seat, why); }
 
   /** The runtime stops: main closes the windows with the app; these words are for one that goes on. */

@@ -11,7 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import '../contracts/people.ts'; // RuntimeServices.people
 import { endWork } from '../agents/work-stop.ts';
-import { endCallsHere } from '../calls/wiring.ts';
+import { endCallsHere } from '../calls/end-here.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';

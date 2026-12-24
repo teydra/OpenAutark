@@ -29,7 +29,7 @@ export interface RemovedDeps {
   s: Pick<RuntimeServices, 'db' | 'numbers' | 'log' | 'clock' | 'bus'>;
   company: Company;
   mesh: Pick<DeviceMesh, 'unlink'>;
-  /** Everything that works for this company here ends (agents/work-stop.ts endWork), and every call (calls/wiring.ts endCallsHere). */
+  /** Everything that works for this company here ends (agents/work-stop.ts endWork), and every call (calls/end-here.ts). */
   endWork(reason: string): void;
   /** Whether that row went because another entry of the same device took its place (devices/marks.ts). */
   mergedAway?(key: string): boolean;
