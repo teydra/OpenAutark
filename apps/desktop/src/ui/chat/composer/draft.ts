@@ -11,9 +11,11 @@
 // Owns: the draft map and persistence. Never: sends messages, or repeats a save the runtime refused.
 
 import { computed, signal } from '@preact/signals';
-import type { Signal } from '@preact/signals';
+import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { SessionInfo } from '../../../shared/api/methods.ts';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
+import { authorConnected, localAuthor } from '../../lib/draft-author.ts';
 import { platform } from '../../lib/platform.ts';
 import { can, negotiated, session } from '../../lib/session.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
@@ -64,13 +66,12 @@ const active = computed(() => {
 /** Each company has its own IndexedDB (desktop userData or the pairing's origin).
  * Inside it an unknown PWA identity has no persistent keys, even before the first session answer. */
 export function draftScope(): string {
-  const { person } = active.value;
-  return person === undefined ? 'owner' : person ? 'person:' + encodeURIComponent(person) : '';
+  return localAuthor();
 }
 
-/** The last session may still show its fields offline. Don't queue their bytes onto an unknown next connection. */
+/** The last session may still show its fields offline. Don't queue their bytes onto an unknown next connection, on the desktop either. */
 export function draftConnected(): boolean {
-  return platform === 'desktop' || (rpc.status.peek() === 'open' && !!negotiated.peek() && negotiated.peek() === session.peek());
+  return authorConnected();
 }
 
 /** Bumped when a chat's draft appears, so a reader of a chat that had none (draftText, heldDrafts) hears of it. */
@@ -107,13 +108,21 @@ export function draftText(conversationId: string): string {
 const sameFile = (a: Attachment, b: Attachment) => a.fileId === b.fileId && a.name === b.name && a.mime === b.mime && a.size === b.size
   && a.width === b.width && a.height === b.height && a.durationMs === b.durationMs;
 
+/** The connection whose saved drafts the fields hold (seedDrafts). A lost one takes its word along. */
+const seededBy = signal<SessionInfo | null>(null);
+negotiated.subscribe((info) => { if (!info) seededBy.value = null; });
+
+/** The fields hold what this person's PC had saved, asked over this very connection. Until then a chat's saved words may still be on their way. */
+export const draftsSeeded: ReadonlySignal<boolean> = computed(() => !!negotiated.value && negotiated.value === session.value && seededBy.value === negotiated.value);
+
 /**
- * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts) – become
- * the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat the save leaves out is empty
- * again. A draft changed here, or the save a reload left in the outbox (startDraftSaves), is never overwritten.
+ * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts; it names
+ * whose drafts it holds) – become the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat
+ * the save leaves out is empty again. A draft changed here, or the save a reload left in the outbox (startDraftSaves), is never overwritten.
  */
-export function seedDrafts(saved: SavedDrafts): void {
+export function seedDrafts(saved: SavedDrafts & { draftScope?: string }): void {
   const { map, untouched } = active.peek();
+  if (saved.draftScope === undefined && negotiated.peek() === session.peek()) seededBy.value = negotiated.peek();
   const texts = saved.drafts ?? {}, secrets = saved.secretDrafts ?? {}, files = saved.draftFiles ?? {};
   for (const id of new Set([...Object.keys(texts), ...Object.keys(secrets), ...Object.keys(files), ...untouched])) {
     const entry = map.get(id);
@@ -229,6 +238,24 @@ export function saveDraftNow(conversationId: string): Promise<boolean> {
   const { timers } = active.peek();
   clearTimeout(timers.get(conversationId));
   return persist(conversationId);
+}
+
+/**
+ * Writes the field as it is now to this device alone, without waiting for a PC: true once its storage holds it (or there is none).
+ * The owner's save goes to the PC from there. Whoever deletes another copy of the words waits for this.
+ */
+export async function saveDraftLocally(conversationId: string): Promise<boolean> {
+  const { person, map, timers } = active.peek();
+  clearTimeout(timers.get(conversationId));
+  timers.delete(conversationId);
+  const draft = map.get(conversationId)?.peek();
+  if (!draft || person === '' || conversationId.startsWith(LOCAL_PREFIX)) return false;
+  const save: DraftSave = { conversationId, at: Date.now(), ...savedPart(draft) };
+  if (person !== undefined) return browserDrafts(person).put(save);
+  latest.set(conversationId, save);
+  const kept = await saves.put(save);
+  void sender.run().catch(() => undefined);
+  return kept;
 }
 
 let savesStarted = false;
