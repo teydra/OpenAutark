@@ -195,13 +195,16 @@ export const idbCopyStore: CopyStore = {
 /**
  * At start (main.tsx, before a PC answers): the snapshot and the chats written last come back into the store, never over what is
  * live or a chat's list that has lines. A record of another version is removed. Never throws. Returns what came back.
+ * In a phone app `shown` is called as soon as the first screen stands (24.12.2026: the page draws then; the rest follows).
  */
-export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
+export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage(), shown?: () => void): Promise<{ app: boolean; chats: number }> {
   if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
     readLocal();
-    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
+    let app = false;
+    const along = store.readApp().then(readAppCopy, () => null).then((copy) => () => { app = copy !== null && applyCopy(copy); });
+    const chats = await phone.start({ along, shown }).catch(() => 0);
     void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
-    return { app: app ? applyCopy(app) : false, chats };
+    return { app, chats };
   }
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
@@ -276,10 +279,10 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
     changed = false;
     dirty.clear();
     void store.forget().catch(() => undefined);
-    void phone?.units.forget().catch(() => undefined); // the units of the window too: one store
+    void phone?.forget().catch(() => undefined); // the units of the window too, and their first screen: one store
   });
   const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
-  const leave = () => { saveApp(); flushChats(); };
+  const leave = () => { saveApp(); flushChats(); void phone?.leave(); };
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
   if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', leave); }
   return () => {

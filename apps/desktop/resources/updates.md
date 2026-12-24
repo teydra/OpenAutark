@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.9
+- Chats stand there at once when the phone app starts (16.1.20): the app read its whole store before it showed anything, so a chat opened in flight mode was an empty screen that loaded, longer with every week of history. Now the chat list and the newest lines of a chat come first, also from a notification, and the rest follows without moving what the person reads. A chat the phone does not hold says so in words, and a start that fails offers "Try again" instead of a blank screen. The first start after this update still reads the whole store once; from the second one on it is fast. Nothing to repair.
+
 ## 0.3.76-beta.8
 - The switches "Shared files" and "Synced folders" on an Android phone (18.1.5): each now saves every way it can be moved. Check, once the phone runs this version: the person opens Settings › Devices › Shared files on the phone and looks whether both switches stand as they want them. Fix: they set the switch there once more; no agent does it for them.
 - The newest Claude models on the plan: Opus 5.6 and Sonnet 5.6 can now be chosen also where this PC's or phone's Claude Code is older and does not name them yet. Autark asks each Claude account once, with a very short question, whether it answers on them, and lists them a moment later. It asks only while the plan has included quota left, never where the question would cost extra money. And where Claude Code stays on its slower "stable" channel, Autark keeps a newer copy of its own (a few hundred MB) and leaves yours and its settings as they are. Nothing to repair.

@@ -7,12 +7,14 @@
 // Owns: the phone's rows and positions. Never: decides what it may have (the PC does) or writes a row.
 
 import type { FeedPage, FeedRow } from '../../shared/api/methods-receipts.ts';
-import { idbDelete, idbEntries, idbGet, idbSet } from './idb.ts';
+import { idbDelete, idbEntries, idbGet, idbPick, idbPut, idbSet } from './idb.ts';
 
 const POS = 'units.pos';
 const UNIT = 'unit:';
 
 export interface Held { l: number; at: number; by: string; s: Record<string, unknown> | null }
+/** A row the phone holds, with its id; never a removal. */
+export interface HeldRow { id: string; l: number; at: number; by: string; s: Record<string, unknown> }
 /** A row that changed here: its state now, null when it was removed. */
 export interface UnitChange { k: string; id: string; s: Record<string, unknown> | null }
 export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
@@ -26,11 +28,20 @@ export interface UnitBackend {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
-  entries(prefix: string): Promise<Array<[string, unknown]>>;
+  /** `count`: at most that many, in the order of their keys, from the one that follows `after`. */
+  entries(prefix: string, after?: string, count?: number): Promise<Array<[string, unknown]>>;
+  /** Several values in their order, in one step (without it: one by one). */
+  pick?(keys: readonly string[]): Promise<unknown[]>;
+  /** Several rows in one step, undefined removes (without it: one by one). */
+  put?(rows: ReadonlyArray<readonly [string, unknown]>): Promise<void>;
 }
 
 /** The page's IndexedDB (pwa/idb.ts, the one 'kv' store). */
-export const idbUnitBackend: UnitBackend = { get: (key) => idbGet(key), set: idbSet, delete: idbDelete, entries: idbEntries };
+export const idbUnitBackend: UnitBackend = { get: (key) => idbGet(key), set: idbSet, delete: idbDelete, entries: idbEntries, pick: idbPick, put: idbPut };
+
+/** Several values of a backend, in the order of the keys. */
+export const pickOf = (backend: UnitBackend, keys: readonly string[]): Promise<unknown[]> =>
+  (backend.pick ? backend.pick(keys) : Promise.all(keys.map((key) => backend.get(key))));
 
 const valid = (raw: unknown): raw is FeedRow => {
   const row = raw as FeedRow;
@@ -38,10 +49,15 @@ const valid = (raw: unknown): raw is FeedRow => {
     && Number.isFinite(row.l) && Number.isFinite(row.at) && typeof row.by === 'string' && (row.s === null || (typeof row.s === 'object' && !Array.isArray(row.s)));
 };
 
+const heldRow = (id: string, value: unknown): HeldRow[] => {
+  const held = value as Held | undefined;
+  return held?.s ? [{ id, l: held.l, at: held.at, by: held.by, s: held.s }] : [];
+};
+
 const newer = (row: FeedRow, held: Held): boolean => (row.l !== held.l ? row.l > held.l : row.at !== held.at ? row.at > held.at : row.by > held.by);
 
 export class PhoneUnits {
-  private readonly backend: UnitBackend;
+  readonly backend: UnitBackend;
   private readonly ask: (params: Ask) => Promise<FeedPage>;
   private readonly listeners = new Set<(changes: readonly UnitChange[]) => void>();
   private running?: Promise<void>;
@@ -55,13 +71,29 @@ export class PhoneUnits {
   }
 
   /** The rows of one kind as this phone holds them (removals left out). */
-  async read(kind: string): Promise<Array<{ id: string } & Held>> {
-    const out: Array<{ id: string } & Held> = [];
-    for (const [key, value] of await this.backend.entries(`${UNIT}${kind}/`)) {
-      const held = value as Held;
-      if (held?.s) out.push({ id: key.slice(UNIT.length + kind.length + 1), ...held });
+  async read(kind: string): Promise<HeldRow[]> {
+    const prefix = `${UNIT}${kind}/`;
+    return (await this.backend.entries(prefix)).flatMap(([key, value]) => heldRow(key.slice(prefix.length), value));
+  }
+
+  /** The same rows in parts of `count`, in the order of their ids: the page stays free between two parts (24.12.2026). */
+  async *parts(kind: string, count: number): AsyncGenerator<HeldRow[]> {
+    const prefix = `${UNIT}${kind}/`;
+    for (let after: string | undefined; ;) {
+      const from = after;
+      const read = (): Promise<Array<[string, unknown]>> => this.backend.entries(prefix, from, count);
+      const part = await read().catch(read); // once more: a phone's database gives way for a moment
+      yield part.flatMap(([key, value]) => heldRow(key.slice(prefix.length), value));
+      const last = part.at(-1)?.[0];
+      if (part.length !== count || last === undefined || last === from) return;
+      after = last;
     }
-    return out;
+  }
+
+  /** The rows with these ids, as far as the phone holds them, in the order asked. */
+  async pick(kind: string, ids: readonly string[]): Promise<HeldRow[]> {
+    const values = await pickOf(this.backend, ids.map((id) => `${UNIT}${kind}/${id}`));
+    return ids.flatMap((id, index) => heldRow(id, values[index]));
   }
 
   /** Called with the rows that changed after each page. */

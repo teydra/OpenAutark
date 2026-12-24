@@ -10,6 +10,8 @@
 // in by pwa/local-page.ts with putMessage/dropMessage/restoreList – so no page is asked for (loadMessages, the catch-up),
 // every line takes its place by its time (chat-order.ts placedLocally: a PC's seq is that PC's own), an older page is asked
 // before the oldest line by its id, and a read mark names the newest line by its id (markRead – the one door for it).
+// 24.12.2026: while that store is still being read at start (lib/local-store.ts storeRead) an opened chat gets its newest lines at
+// once (onOpen), and older ones come from the store before a PC is asked (loadOlder).
 // Owns: the lists, their pages and the read door. Never: the chats' summaries (store.ts) or renders.
 
 import { signal } from '@preact/signals';
@@ -18,7 +20,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { previewable } from '../../shared/model/call.ts';
 import { rpc } from './rpc.ts';
 import { byPlace, isSending, newestStoredSeq, placedLocally, withSending } from './chat-order.ts';
-import { readsLocal } from './local-store.ts';
+import { readsLocal, storeRead, whenStoreRead } from './local-store.ts';
 
 /** Per-conversation message lists (loaded on demand, newest last). */
 export const messages = new Map<string, Signal<Message[]>>();
@@ -88,6 +90,16 @@ const readHooks = new Set<ReadHook>();
 export function onRead(fn: ReadHook): () => void {
   readHooks.add(fn);
   return () => { readHooks.delete(fn); };
+}
+
+/** In a phone app whose store is still being read at start: brings an opened chat's newest lines now. */
+type OpenHook = (conversationId: string) => Promise<void>;
+const openHooks = new Set<OpenHook>();
+
+/** Called when a chat is opened before the phone's store is read (pwa/local-page.ts reads its first screen at once). */
+export function onOpen(fn: OpenHook): () => void {
+  openHooks.add(fn);
+  return () => { openHooks.delete(fn); };
 }
 
 function listChanged(conversationId: string): void {
@@ -173,6 +185,18 @@ export function restoreList(conversationId: string, list: readonly Message[]): v
   listEpoch.delete(conversationId); // from no connection: its first new line or its opening brings the PC's page
 }
 
+/**
+ * A chat's lines as the phone's own store holds them, in place order and with their local places (placedLocally): the whole list
+ * in one step, where putMessage would sort it once per line. Lines on their way that are here stay after them.
+ */
+export function setLocalLines(conversationId: string, sorted: Message[]): void {
+  const list = messagesFor(conversationId);
+  list.value = withSending(sorted, list.peek());
+  if (sorted.length) pageFloor.set(conversationId, sorted[0].seq); else pageFloor.delete(conversationId);
+  historyComplete.delete(conversationId);
+  listChanged(conversationId);
+}
+
 const refreshQueue: string[] = [];
 let refreshing = 0;
 /** Newest pages in the background, two at a time. */
@@ -198,9 +222,9 @@ export function behind(list: readonly Message[], last: Message): boolean {
   return list.some((message) => !isSending(message)) && !list.some((message) => !isSending(message) && message.createdAt >= last.createdAt);
 }
 
-/** The chat's newest page – one request per chat at a time (a second caller shares it); in a phone app the lines are here already. */
+/** The chat's newest page – one request per chat at a time (a second caller shares it); in a phone app the lines are here already, or come from its store at once. */
 export function loadMessages(conversationId: string): Promise<void> {
-  if (readsLocal()) return Promise.resolve();
+  if (readsLocal()) return storeRead.peek() ? Promise.resolve() : Promise.all([...openHooks].map((fn) => fn(conversationId))).then(() => undefined);
   let load = pageLoads.get(conversationId);
   if (!load) {
     load = loadPage(conversationId).finally(() => { pageLoads.delete(conversationId); inFlight.delete(conversationId); });
@@ -238,6 +262,12 @@ export function listIsLive(conversationId: string): boolean {
 
 /** Loads one older page (in a phone app: the lines before its oldest one, by id); returns how many messages were added. */
 export async function loadOlder(conversationId: string): Promise<number> {
+  if (!storeRead.peek()) { // the phone still reads its own older lines: those first, a PC only for what comes before them
+    const before = messages.get(conversationId)?.peek().length ?? 0;
+    await whenStoreRead();
+    const added = (messages.get(conversationId)?.peek().length ?? 0) - before;
+    if (added > 0) return Math.min(added, PAGE); // the list's window grows by one page, not by the whole history
+  }
   if (historyComplete.has(conversationId)) return 0;
   const list = messagesFor(conversationId);
   const oldest = list.value.find((message) => !isSending(message));

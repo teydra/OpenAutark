@@ -504,6 +504,11 @@ watcher's ring and morning-pass timers §4.3).
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
+  In a phone app the page reads its own units instead (`ui/pwa/units.ts`, `local-page.ts`), and a start has two steps
+  (24.12.2026): the first screen – the chat list and the newest 40 lines of the open or tapped chat, found by the small
+  rows `first:list` and `first:chat/<id>` (`first-screen.ts`), whatever the phone holds – and then the whole store, read in
+  parts beside the page and put in place in one step. `storeRead` (`ui/lib/local-store.ts`) says when that is done: until
+  then no view shows a loading sign, calls something missing or asks a PC for it. The rows are only a hint: the store wins.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read (also with `query`), the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:

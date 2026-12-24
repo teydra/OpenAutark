@@ -17,9 +17,6 @@ import { isSending, placedLocally } from '../lib/chat-order.ts';
 
 type Row = Record<string, unknown>;
 
-/** The kinds the page reads from its store, in the order it reads them (what a row names first). */
-export const PAGE_KINDS = ['people', 'conversations', 'agents', 'tasks', 'messages', 'reads'] as const;
-
 /** A line as the page shows it, at its place on this phone. */
 export const lineOf = (row: Row): Message => placedLocally(toMessage(row));
 

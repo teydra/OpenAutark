@@ -20,6 +20,7 @@ import { logTime, time } from '../lib/format.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
 import { platform } from '../lib/platform.ts';
+import { storeRead } from '../lib/local-store.ts';
 import { shownConversationId, cachedAt, loadError, loaded, systemInfo, updateState } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
 import { isPhoneApp, pairAgain } from '../pwa/native.ts';
@@ -198,8 +199,8 @@ export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists (tasks/TasksPage.tsx, team/TeamNav.tsx), or null once data is shown. */
-export const notLoaded = computed(() => (loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
+/** unloadedText for the lists (tasks/TasksPage.tsx, team/TeamNav.tsx), or null once data is shown; no words while a phone still reads its own store. */
+export const notLoaded = computed(() => (!storeRead.value ? '' : loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
 export function unsentToast(titles: readonly string[]): { title: string; body: string; tone: 'info' } | null {
