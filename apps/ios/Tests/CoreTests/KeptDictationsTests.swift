@@ -13,10 +13,29 @@ final class KeptDictationsTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: root) }
 
+    // The recorder may not have written the final lengths yet.
+    private var header: Data {
+        var bytes = Data("RIFF".utf8)
+        bytes.append(Data(repeating: 0, count: 4))
+        bytes.append(Data("WAVEfmt ".utf8))
+        bytes.append(Data([16, 0, 0, 0]))
+        bytes.append(Data(repeating: 0, count: 16))
+        bytes.append(Data("data".utf8))
+        bytes.append(Data(repeating: 0, count: 4))
+        return bytes
+    }
+
+    func testEvenAShortTakeWithAnUnfinishedHeaderStays() throws {
+        let file = try kept.file(for: "ios-short")
+        try (header + Data([1, 2])).write(to: file)
+        kept.dropIfEmpty("ios-short")
+        XCTAssertEqual(kept.unsent().map { $0.clientId }, ["ios-short"])
+    }
+
     /// A take of `seconds` as iOS leaves it: the header, then the sound.
     private func record(_ clientId: String, seconds: Int, at: TimeInterval, fill: UInt8 = 0) throws {
         let file = try kept.file(for: clientId)
-        try Data(repeating: fill, count: KeptDictations.headerBytes + seconds * KeptDictations.bytesPerSecond).write(to: file)
+        try (header + Data(repeating: fill, count: seconds * KeptDictations.bytesPerSecond)).write(to: file)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: at)], ofItemAtPath: file.path)
     }
 
@@ -42,7 +61,7 @@ final class KeptDictationsTests: XCTestCase {
     }
 
     func testAFileWithoutSoundIsNoTake() throws {
-        try Data(repeating: 0, count: KeptDictations.headerBytes).write(to: try kept.file(for: "ios-empty"))
+        try header.write(to: try kept.file(for: "ios-empty"))
         XCTAssertEqual(kept.unsent(), [])
         try record("ios-first", seconds: 1, at: 1_000)
         for clientId in ["ios-empty", "ios-first", "ios-missing"] { kept.dropIfEmpty(clientId) }
@@ -53,7 +72,7 @@ final class KeptDictationsTests: XCTestCase {
         let old = root.appendingPathComponent("autark-dictation.wav")
         kept.adopt(old) // there is none
         XCTAssertEqual(kept.unsent(), [])
-        try Data(repeating: 7, count: KeptDictations.headerBytes + 5 * KeptDictations.bytesPerSecond).write(to: old)
+        try Data(repeating: 7, count: 5 * KeptDictations.bytesPerSecond).write(to: old)
         kept.adopt(old)
         XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
         XCTAssertEqual(kept.unsent().map { $0.seconds }, [5])
