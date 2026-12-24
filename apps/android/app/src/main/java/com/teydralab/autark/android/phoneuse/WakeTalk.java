@@ -260,6 +260,8 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public boolean keeps() { return SpokenTurn.keeps(began, take.sure()); }
 
+    @Override public boolean later() { return take.later(); }
+
     /** Whether what was said may wait as a draft, also when the take ends otherwise. */
     boolean waits() { return turn.waits(take.spokeAt()); }
 

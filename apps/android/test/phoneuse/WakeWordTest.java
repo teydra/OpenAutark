@@ -59,6 +59,7 @@ public final class WakeWordTest {
         String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {", "\n    }");
         check(tapped.contains("dictation.later(null);") && tapped.indexOf("dictation.later(null);") < tapped.indexOf("finishDictation();"), "sent by hand it goes now, as a recording if nobody hears it");
         String dictation = source(at + "phoneuse/Dictation.java");
+        check(source(at + "phoneuse/WakeTalk.java").contains("public boolean later() { return take.later(); }") && dictation.contains("later = company != null;"), "the turn knows that a take waits: one said before the words were known is kept (SpokenTurn.waits)");
         check(dictation.contains("if ((!held.isEmpty() || link != null && !link.reachable()) && held.waits()) {") && dictation.contains("held.later(null);"), "heard to its end with the PC there it is a take like any other");
     }
 
