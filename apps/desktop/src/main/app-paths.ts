@@ -95,6 +95,16 @@ export function launchFlags(argv: readonly string[]): { background: boolean; lau
   return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted') };
 }
 
+/**
+ * A start that found this company's app already here. One that comes while it is ending starts it anew afterwards (shutdown.ts
+ * startAgain) – not the launcher's: there the wake helper does. Any other shows the window, unless it is a background start.
+ */
+export function secondStart(argv: readonly string[], running: { startAgain(window: boolean): boolean } | null, show: () => void): void {
+  const { background, launcher } = launchFlags(argv);
+  if (!launcher && running?.startAgain(!background)) return;
+  if (!background) show();
+}
+
 /** Only the resolved test profile can opt into a startup failure. */
 export function shouldFailStart(testData: string | null, flag: string | undefined): boolean {
   return testData !== null && flag === '1';

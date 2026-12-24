@@ -74,7 +74,8 @@ tells the AI.
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
   Service also on a desktop Chromium does not know), `app-relaunch.ts` (opening Autark again after a quit; Linux through
-  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `launcher*.ts` ("Start with Windows" = keep agents running:
+  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `linux-service.ts` (what
+  outlives an app that runs as a systemd service gets a service of its own), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -324,6 +325,7 @@ watcher's ring and morning-pass timers §4.3).
   a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
   notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
   is planned: `run-state.json` says `by: "rest"`, linked PCs keep `away.rests` and start it when it has to act (`devices/rest-wake.ts`).
+  A Linux PC without a screen never rests: its virtual screen ends with the app, and the helper would start it on none.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no

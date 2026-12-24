@@ -270,6 +270,29 @@ test('Windows signing out or an update install: no start comes in between', asyn
   assert.deepEqual(again, [], 'the install needs the program\'s files');
 });
 
+test('an end that hangs is forced, and the start that came meanwhile is not lost', async (t) => {
+  for (const source of ['rest', 'person'] as const) {
+    const entered = Promise.withResolvers<void>();
+    const h = stopHarness(tmp(t), { armDueStart: () => { entered.resolve(); return new Promise(() => {}); } });
+    h.stop.requestStop(source);
+    await entered.promise;
+    assert.equal(h.stop.startAgain(false), true);
+    assert.equal(h.calls.some((call) => call.startsWith('again:')), false, `${source}: it still runs`);
+    h.timers.at(-1)!.fn();
+    assert.deepEqual(h.calls.slice(-2), ['again:background', 'exit'], source);
+  }
+});
+
+test('a start after the last step stays out of an install\'s way', async (t) => {
+  let lock: number | undefined;
+  const h = stopHarness(tmp(t), { installLockTime: () => lock });
+  h.stop.rest(false);
+  await h.done;
+  lock = 0;
+  assert.equal(h.stop.startAgain(true), true);
+  assert.equal(h.calls.at(-1), 'finished', 'the installer starts the app itself');
+});
+
 test('a start that cannot be prepared does not keep the company from ending', async (t) => {
   const { h } = await during(t, 'rest', 'bye', ({ stop }) => { stop.startAgain(false); }, { again: () => { throw new Error('no helper'); } });
   assert.equal(h.calls.at(-1), 'finished');

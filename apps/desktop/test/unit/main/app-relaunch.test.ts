@@ -24,7 +24,7 @@ function recorder(pid: number | undefined = 99) {
 
 test('Linux starts the successor through its own detached sh, never through Electron\'s relauncher', () => {
   const r = recorder();
-  startAfterQuit({ ...next, platform: 'linux' }, r.relaunch, r.fake);
+  startAfterQuit({ ...next, platform: 'linux' }, r.relaunch, r.fake, () => false);
   assert.deepEqual(r.relaunched, []);
   const [{ file, args, options }] = r.spawned as [typeof r.spawned[number]];
   assert.equal(file, '/bin/sh');
@@ -36,13 +36,23 @@ test('Linux starts the successor through its own detached sh, never through Elec
 test('Windows and Mac keep Electron\'s relaunch; a helper that does not start is an error, not a quit into nothing', () => {
   for (const platform of ['win32', 'darwin'] as const) {
     const r = recorder();
-    startAfterQuit({ ...next, platform }, r.relaunch, r.fake);
+    startAfterQuit({ ...next, platform }, r.relaunch, r.fake, () => assert.fail('Linux only'));
     assert.deepEqual(r.relaunched, [{ execPath: next.execPath, args: next.args }]);
     assert.deepEqual(r.spawned, []);
   }
   const broken = recorder(0);
   const noPid = (() => ({ pid: undefined, on: () => undefined, unref: () => undefined })) as unknown as Spawn;
-  assert.throws(() => startAfterQuit({ ...next, platform: 'linux' }, broken.relaunch, noPid), /did not start/);
+  assert.throws(() => startAfterQuit({ ...next, platform: 'linux' }, broken.relaunch, noPid, () => false), /did not start/);
+});
+
+test('in an app that is a systemd service the successor is one of its own, never as Node; when that fails, the plain start', () => {
+  for (const works of [true, false]) {
+    const r = recorder();
+    const served: unknown[][] = [];
+    startAfterQuit({ ...next, platform: 'linux' }, r.relaunch, r.fake, (exe, args, set) => { served.push([exe, args.slice(2), set]); return works; });
+    assert.deepEqual(served, [['/bin/sh', ['autark-relaunch', '4242', next.execPath, ...next.args], undefined]]);
+    assert.equal(r.spawned.length, works ? 0 : 1);
+  }
 });
 
 test('the successor starts only once the old process ended, with its arguments as they are', { skip: process.platform === 'win32' ? 'needs /bin/sh' : false, timeout: 30_000 }, async () => {
@@ -52,7 +62,7 @@ test('the successor starts only once the old process ended, with its arguments a
     const program = path.join(dir, 'Autark.AppImage');
     const out = path.join(dir, 'started');
     await writeFile(program, `#!/bin/sh\nprintf '%s\\n' "$@" > '${out}.part' && mv '${out}.part' '${out}'\n`, { mode: 0o755 });
-    startAfterQuit({ platform: 'linux', pid: old.pid!, execPath: program, args: ['--company=b', 'two words'], appImage: program }, () => assert.fail('not on Linux'));
+    startAfterQuit({ platform: 'linux', pid: old.pid!, execPath: program, args: ['--company=b', 'two words'], appImage: program }, () => assert.fail('not on Linux'), undefined, () => false);
     const exists = () => stat(out).then(() => true, () => false);
     const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     await wait(700);

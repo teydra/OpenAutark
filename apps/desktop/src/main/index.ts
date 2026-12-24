@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
-import { launchFlags, shouldFailStart } from './app-paths.ts';
+import { launchFlags, secondStart, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, isRemoved, newCompanyFolder, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
 import { returnedCompanies } from './company-remove.ts';
@@ -42,7 +42,7 @@ import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindo
 import { sessionStart } from '../host/session-start.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
-import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
+import { WAKE_FILE, closedGetHelpers, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));
@@ -239,10 +239,7 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
     settleMenu();
     const appImage = process.env.APPIMAGE;
     if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
-    const { background, launcher } = launchFlags(argv);
-    // One that comes while this company is ending starts it anew afterwards (shutdown.ts); for a launcher's the wake helper does.
-    if (!launcher && desktop?.startAgain(!background)) return;
-    if (!background) show();
+    secondStart(argv, desktop, show);
   });
   app.on('activate', show);
 
@@ -256,8 +253,8 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const installing = () => installHoldOff(installLockTime(), Date.now());
       const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installing()) listener(); }); };
       if (updated && companies) wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
-      // a minute later, or when it quits before, the closed ones get their wake helpers – at a sign-out nothing starts any more
-      const help = () => { if (companies && !installing() && readRunState(app.getPath('userData'))?.by !== 'system') helpClosedCompanies(companies, company, bootAt, startHelper); };
+      // a minute later, or when it quits before, the closed ones get their wake helpers – at a sign-out or an update nothing starts any more
+      const help = () => { if (companies && !installing() && closedGetHelpers(readRunState(app.getPath('userData'))?.by)) helpClosedCompanies(companies, company, bootAt, startHelper); };
       if (companies && app.isPackaged) wakeWhenUp(new Promise(() => {}), help, { limitMs: 60_000, onQuit });
       if (showWhenStarted) desktop.show();
       setTimeout(() => clearFails(app.getPath('userData'), process.pid), CRASH_WINDOW_MS).unref(); // it runs: earlier crashes are over

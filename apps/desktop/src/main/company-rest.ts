@@ -3,7 +3,8 @@
 // runtime answers (system.restReadiness, runtime/compose/rest-readiness.ts); the rule is shared/model/company-rest.ts.
 // It rests only when the wake helper can bring it back: "Wake while closed" on, the helper's program and file there. "Keep
 // this PC awake" goes on through the rest only with the native Windows helper, and only where Windows lets that program run:
-// the Node helper that goes instead holds no PC awake, so there that setting keeps the company up.
+// the Node helper that goes instead holds no PC awake, so there that setting keeps the company up. On a Linux PC without a
+// screen the app's virtual one ends with it, and the helper would start it on none: there the company stays up too.
 // The end itself is shutdown.ts `rest`: a planned one, which the launcher and the helper read in run-state.json.
 // Owns: the look's rhythm, main's own reasons and the log line that says what keeps a closed company awake. Never: imports
 // electron, asks the runtime while the window is open, or ends anything by another way than `rest`.
@@ -31,6 +32,8 @@ export interface CompanyRestDeps extends TimerHooks {
   window(): boolean;
   /** The floating bubble and its shortcut would be gone from this PC with this company (bubble-wiring.ts keeps). */
   bubble(): boolean;
+  /** The screen this app runs on ends with it (linux-service.ts screenEndsWithApp). */
+  ownScreen: boolean;
   /** An update is being looked for, loaded or installed on this PC. */
   updating(): boolean;
   /** system.restReadiness; it may fail. */
@@ -49,6 +52,7 @@ export function mainReasons(deps: CompanyRestDeps): string[] {
   if (deps.window()) why.push('window');
   if (deps.bubble()) why.push('bubble');
   if (deps.updating()) why.push('update');
+  if (deps.ownScreen) why.push('virtual-screen');
   if (deps.wakeHelper() !== true || !(waker.helper || waker.script) || !exists(path.join(waker.dataDir, WAKE_FILE))) why.push('no-helper');
   return why;
 }
