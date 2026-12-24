@@ -83,11 +83,12 @@ public final class ShellDoor extends ContentProvider {
         ask(ShellHelper.TRUST, in -> { in.writeString(bssid); in.writeString(ssid); }, out -> "");
     }
 
-    /** Opens Android's pairing without its window, announced under this name, for the one who knows the code; null closes it. */
-    static void pairing(String name, String code) throws IOException {
-        if (name == null) ask(ShellHelper.PAIRED, in -> { }, out -> "");
-        else ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); }, out -> "");
+    /** Opens Android's pairing without its window, for the one who knows the code: its port, 0 when it did not open. */
+    static int pairing(String name, String code) throws IOException {
+        return ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); }, Parcel::readInt);
     }
+
+    static void pairingEnds() throws IOException { ask(ShellHelper.PAIRED, in -> { }, out -> ""); }
 
     static void unpair(String fingerprint) throws IOException { ask(ShellHelper.UNPAIR, in -> in.writeString(fingerprint), out -> ""); }
 

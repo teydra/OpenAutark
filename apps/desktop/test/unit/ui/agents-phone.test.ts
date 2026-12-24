@@ -37,6 +37,19 @@ test('the names match the app\'s: message, fields and what its screen can be', (
   }
 });
 
+test('"Code from agents" is a row beneath the switch, opens the app\'s own page, and an agent told that it is off can name it', () => {
+  const rows = readFileSync(new URL('../../../src/ui/settings/PhoneAgentsGroup.tsx', import.meta.url), 'utf8');
+  assert.match(rows, /AutarkAgentCode\\\/1\\b[\s\S]{0,80}<Row label="Code from agents">[\s\S]{0,120}'autark-app:agent-code'/);
+  assert.match(rows, /\{state\.on && <AgentCodeRow \/>\}/, 'only while agents may work here at all');
+  assert.match(app('PhoneWeb.java'), / AutarkAgentCode\/1/);
+  assert.match(app('PhoneNavigation.java'), /autark-app:agent-code/);
+  const site = (file: string) => readFileSync(new URL(`../../../../android/app/src/site/java/com/teydralab/autark/android/code/${file}`, import.meta.url), 'utf8');
+  const off = /String OFF = "([^"]+)"/.exec(site('CodeSwitch.java'))?.[1] ?? '';
+  assert.match(off, /Settings, Devices, Code from agents\./);
+  assert.ok(off.length <= 300 && !off.startsWith('Phone use is off'), 'the PC passes it on whole (runtime/phone)');
+  assert.match(site('CodeSetup.java'), /"Code from agents/);
+});
+
 test('one sentence each: off says that it holds, or that an agent has to ask; on says for what', () => {
   const asks = false;
   assert.match(agentsHint({ on: false, asks: true, screen: 'off' }, false), /^Off\. An agent that wants to use this phone has to ask you here first/);
@@ -88,5 +101,5 @@ test('the devices list: a phone with its own switch, and the PC inside one, is c
 
 test('Settings search finds it under Devices', () => {
   const words = SECTIONS.find((section) => section.id === 'devices')!.keywords;
-  for (const word of ['agents may work on this phone', 'phone use', 'run agents on this phone']) assert.ok(words.includes(word), word);
+  for (const word of ['agents may work on this phone', 'phone use', 'code from agents', 'run agents on this phone']) assert.ok(words.includes(word), word);
 });

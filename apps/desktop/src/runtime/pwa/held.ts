@@ -103,11 +103,13 @@ export async function ownerSubs(s: Pick<Services, 'db' | 'host' | 'clock'> & Par
 /**
  * Sends `payload` to each target under its own key (a target whose key this PC does not hold is skipped); a held
  * subscription the push service no longer knows (404/410) is dropped here. Returns how many were delivered.
+ * `signal`: once it fired, nothing goes out any more (a ring's: this device was removed while its keys were read).
  */
-export async function pushTo(s: Services, targets: HeldSub[], payload: unknown, options: { urgent?: boolean; fetch?: PushFetch; ttl?: number } = {}): Promise<number> {
+export async function pushTo(s: Services, targets: HeldSub[], payload: unknown, options: { urgent?: boolean; fetch?: PushFetch; ttl?: number; signal?: AbortSignal } = {}): Promise<number> {
   if (!targets.length) return 0;
   const keys = await heldKeys(s);
   const own = await ownKey(s);
+  if (options.signal?.aborted) return 0; // the last wait before the sends
   if (own) keys.set(own.pub, own.priv);
   const send = options.fetch ?? (globalThis.fetch as unknown as PushFetch);
   const body = Buffer.from(JSON.stringify(payload));

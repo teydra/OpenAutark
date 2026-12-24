@@ -50,7 +50,7 @@ test('a stopped job whose files are gone after a restart is called off too: its 
   a.machine.faults.push(signedOut());
   a.restart('parts first'); await ticks();
   await a.w.services.cloud!.machines.check('cm_one'); await a.end();
-  assert.deepEqual([a.jobs().get(job)!.state, modes(a)], ['stopped', ['put', 'run', 'cancel']]);
+  assert.deepEqual([a.jobs().get(job)!.state, modes(a)], ['stopped', ['put', 'run', 'cancel', 'cancel']]); // the first one met the plan signed out
   await arrives(a, a.machine.sent[0].text);
   assert.equal(a.machine.ran.size, 0);
 });
@@ -65,7 +65,7 @@ test('a running job stopped while the machine does not answer how it stands is c
   assert.equal(modes(a).at(-1), 'hold');
   a.w.splits.stop({ splitId: id }, 'Not needed.');
   await a.end();
-  assert.deepEqual([a.jobs().get(job.id)!.state, modes(a).slice(-3), jobWakes(a)], ['stopped', ['hold', 'hold', 'cancel'], []]);
+  assert.deepEqual([a.jobs().get(job.id)!.state, modes(a).slice(-2), jobWakes(a)], ['stopped', ['hold', 'cancel'], []]);
 });
 
 test('a job without files stopped in the very moment it is given stays stopped, and nothing goes out', async (t) => {

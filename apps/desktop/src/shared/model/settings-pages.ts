@@ -42,7 +42,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes, phone audio and "Hey Autark" of one screen: a PC\'s window, a phone or a browser',
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone',
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
@@ -72,7 +72,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders
       'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: Companies (CompaniesField.tsx)
-      'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machine, no device
+      'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machines, no devices
     ],
   },
   profile: {

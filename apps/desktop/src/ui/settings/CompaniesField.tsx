@@ -21,10 +21,10 @@ function Field() {
   const left = rows?.filter((row) => offerSteps.value.get(row.key)?.at !== 'in').length ?? 0;
   return (
     <section class="set-group" id="settings-companies">
-      <h3 class="companies-head">
+      <h3 class="fold-head">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'caret-down' : 'caret-right'} size={14} /><span>Companies</span>
-          {left > 0 && <span class="companies-left">{left} to add</span>}
+          {left > 0 && <span class="fold-count">{left} to add</span>}
         </button>
       </h3>
       {open && <>

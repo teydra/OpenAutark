@@ -41,6 +41,7 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app'
     tellPhones: async (ids) => { run.told.push(...ids); return ids; },
     removeHere: async () => { run.removed++; if (how === 'fails') throw new Error('the folder is in use'); if (how === 'headless' || how === 'phone') return 'kept'; dev.off = true; return 'removed'; },
     inPhone: () => how === 'phone',
+    givenAt: () => undefined, // leave-given.test.ts has the phones that were
     revoke: (ref) => { run.revoked.push(ref); },
     notify: (note) => { run.notes.push(note.title); },
   });

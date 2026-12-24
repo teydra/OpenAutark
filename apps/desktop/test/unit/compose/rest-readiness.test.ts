@@ -18,8 +18,12 @@ import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/r
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { selfNumbers } from '../../../src/runtime/numbers/store.ts';
+import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -178,6 +182,26 @@ test('an own PC that is linked, current and has everything does not keep it awak
   assert.deepEqual(c.busy(), [], 'nor does it while it is off: it asks the helper here by itself when it has something (devices/rest-wake.ts)');
   c.line('messages', 1_002);
   assert.deepEqual(c.busy(), ['sync']);
+});
+
+test("another CEO's PC or phone cannot start it again, nor can one that does not say whose it is: the company stays up for them", (t) => {
+  const c = stillCompany(t);
+  c.tower();
+  const LENA = 50;
+  createNumbers({ db: c.f.db, clock: c.f.clock, bus: c.s.bus, stampIds: true })
+    .put({ list: 'users', entry: { n: LENA, kind: 'human', name: 'Lena', role: 'ceo', ref: 'per_lena', status: 'active', addedAt: 1 } });
+  new PeopleRepo(c.f.db).save({ id: 'per_lena', name: 'Lena', title: '', avatar: { kind: 'initials', value: 'L' }, status: 'active', owner: false, role: 'ceo', scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  const me = selfNumbers(c.f.db)!.user;
+  const give = (id: string, user: number | null) => c.f.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [user, id]);
+  for (const id of ['dev_tower', 'dev_phone']) {
+    give('dev_tower', me);
+    give('dev_phone', me);
+    assert.deepEqual(c.busy(), [], 'two CEOs, and every device here is mine');
+    for (const user of [LENA, null]) {
+      give(id, user);
+      assert.deepEqual(c.busy(), ['people'], `${id} of ${user}`);
+    }
+  }
 });
 
 test("not busy: a page nobody opened for long, another PC's folder, another PC's watch, an ended watch, an old line typed", (t) => {

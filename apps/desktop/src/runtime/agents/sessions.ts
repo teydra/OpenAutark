@@ -11,7 +11,8 @@
 // only setCostTotal writes it, a save leaves it, and it counts only for the ref it names.
 // newest(): the agent's newest session of a thread on any engine.
 // Never: treats a session as the agent's identity – it is disposable; when missing or
-// mismatched the turn sends the full projection and a new session starts. Never deletes a provider session.
+// mismatched the turn sends the full projection and a new session starts. Never deletes a provider session:
+// one no row names any more goes later (agents/session-sweep.ts, by the engine's own mark of it).
 
 import type { Db } from '../db/database.ts';
 import type { EngineId } from '../../shared/model/providers.ts';

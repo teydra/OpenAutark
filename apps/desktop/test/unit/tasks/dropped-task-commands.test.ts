@@ -93,12 +93,13 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const kept = new Set<string>();
   const files = { keep: async (job: string) => { kept.add(job); await reading(); }, drop: async (job: string) => { kept.delete(job); } };
   const machines = { list: () => [machineRow()], get: () => undefined };
-  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files, machines, channel: {} } as never);
+  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, whole: (act: () => void) => { act(); }, log: { warn: () => {} }, files, machines, channel: {} } as never);
   Object.assign(jobs, { go: () => {} });
-  Object.assign(h.services, { cloud: { jobs, files, machines } });
+  const further = { refusal: () => 'none here' };
+  Object.assign(h.services, { cloud: { jobs, files, machines, further } });
   const call = async () => {
     const ctx = w.ctx();
-    Object.assign(ctx.services, { cloud: { jobs, files, machines } });
+    Object.assign(ctx.services, { cloud: { jobs, files, machines, further } });
     const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a handle of a secret
     return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [file] } as never, ctx);
   };

@@ -3,7 +3,9 @@
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
 # On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
 # "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
-# in an app on a screen of its own, while the person writes in theirs and while the phone is locked (screen.mjs).
+# in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
+# And what starts a call on the phone: the app's own ways, not an address (calls.mjs). Beside it, on both processors a phone can have,
+# the gate that keeps the app's files from an agent's own code is attacked (native/code/test.sh).
 # The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
@@ -81,6 +83,19 @@ defaults:
     shell: bash
 
 jobs:
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: CC=clang bash apps/android/native/code/test.sh
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -151,8 +166,8 @@ jobs:
 
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
-  # company's agents (Android 14 and newer). These three on Android 16 alone: they are tapped on the page, own and screen from the first
-  # questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # company's agents (Android 14 and newer). calls: what starts a call. These four on Android 16 alone: they need the page, own and screen
+  # from the first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -162,7 +177,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -192,7 +207,7 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
-      - name: The phone becomes a PC of a company, its own switch refuses an agent, it holds a company alone, or its agent works on a second screen
+      - name: The phone becomes a PC of a company, its own switch refuses an agent, it holds a company alone, its agent works on a second screen, or it starts calls
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit

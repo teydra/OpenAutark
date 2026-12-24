@@ -32,7 +32,7 @@ import { pictureAgent } from './picture-leg.ts';
  * `signs`: the page on this connection said that it shows when the meeting is recorded (calls.showsRecording).
  * `says`: what the call's line about its next join or leave reads instead of "joined the call" (an agent's picture, pictures.ts).
  */
-export interface CallDevice { key: string; name: string; personId?: string; signs?: true; says?: string }
+export interface CallDevice { key: string; name: string; personId?: string; signs?: true; says?: string; /** Its stay in the call, from Join to hang-up on whichever PC (runtime/calls/stay.ts); absent: an older app. */ stay?: string }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {
@@ -112,11 +112,9 @@ export interface CallRecord extends CallLineMeta {
   summary?: CallSummary;
   /** The recording that runs in this call (runtime/calls/recording.ts): every screen of the call shows it. One at a time; it goes with its device. */
   recording?: CallRecording;
-  /**
-   * The holder whose app draws the recording sign (callHolder form), as `signs` of a joined device. It names the holder and
-   * counts only for that one: an older app that takes the call over copies every field of the row it does not know.
-   */
+  /** The holder whose app draws the recording sign (callHolder form), as `signs` of a joined device. It names the holder and counts only for that one: an older app that takes the call over copies every field of the row it does not know. */
   signs?: string;
+  /** 7.1.9: which stay each leg belongs to (by callHolder form), and the stays that are over: runtime/calls/stay.ts. */ stays?: Record<string, string>; out?: string[];
   /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
   voiceFailures?: CallVoiceFailure[];
 }
@@ -130,8 +128,9 @@ export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: stri
 /**
  * Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name.
  * `signs`: its app said as it joined that it shows when the meeting is recorded; an older app says nothing, and then nothing is recorded.
+ * `quiet`: it held the call until another device of its person took it (runtime/calls/call-attach.ts) – its own voice is over.
  */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true }
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true; quiet?: true; /** Only in a note: its stay (runtime/calls/stay.ts) – in a leave: that stay is over. */ stay?: string; /** Only in a leave: the stay its device is in by now – it moved, nobody hung up. */ next?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -376,7 +375,7 @@ declare module './chat.ts' {
     /** The person talked over the reading with this line (shared/voice/conversation.ts bargeIn): an answer still being written stops. */
     cut?: true;
     /** On the way in only (messages.send): the call the live line belongs to (calls.start); stored as meta.call. */
-    call?: string;
+    call?: string; /** With it: the device's stay there (calls.start). */ stay?: string;
   }
 }
 
@@ -386,16 +385,16 @@ declare module '../api/methods.ts' {
      * Opens this device's call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or
      * the connection. B-081: a callId takes that call – answers a ring (say: the agent's opening line, also posted in the
      * chat), takes the person's own call from their other device (3.1.182: one audio leg per person) or joins it beside
-     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
+     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder; own (7.1.14): the person's sound is on another device of theirs, so this one stays quiet.
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean };
+      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
-      result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
+      result: { callId: string; holder: string; say?: string; joined?: true; own?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
-    'calls.end': { params: { callId: string }; result: { ok: true } };
+    'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };
     /**
      * C38: this page shows when a meeting is recorded. It says so first on every connection; a page that does not (an app
      * from before recording) counts as one whose person cannot see it, and then nothing is recorded.

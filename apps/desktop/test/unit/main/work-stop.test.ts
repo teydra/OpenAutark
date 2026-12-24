@@ -142,6 +142,10 @@ test('tray: Stop all agent work (keys only while registered), Resume after the s
   assert.deepEqual(trayMenu(deps, { kind: 'stopped' }).map((item) => item.label ?? item.type), ['Open', 'Resume agent work', 'separator', 'Quit']);
   assert.equal(trayTooltip('Workforce', 2, { kind: 'stopped' }), 'Workforce (2) – Agent work stopped');
   assert.equal(trayTooltip('Workforce', 0, { kind: 'ready', shortcut: true }), 'Workforce');
+  // A company opened from a backup: nobody pressed Stop, so it says what it waits for.
+  const restored = { kind: 'stopped', why: 'restored' } as const;
+  assert.deepEqual(trayMenu(deps, restored).map((item) => item.label ?? item.type), ['Open', 'Start agent work', 'separator', 'Quit']);
+  assert.equal(trayTooltip('Workforce', 0, restored), 'Workforce – Opened from a backup, agents wait');
   assert.equal(stopNotice({ stopped: true, at: 1, stoppedRuns: 1 }).body, '1 running turn was ended. Nothing runs until you press Resume (tray or window).');
   assert.equal(stopNotice({ stopped: true, at: 1 }).body, 'Nothing runs until you press Resume (tray or window).');
 });

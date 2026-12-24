@@ -25,12 +25,10 @@
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
-import { topicOf } from '../../shared/api/events.ts';
-import type { EventName, OpenWork } from '../../shared/api/events.ts';
+import { topicOf, type EventName, type OpenWork } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
-import { WorkforceError, toErrorData } from '../../shared/errors.ts';
-import type { WorkforceErrorData } from '../../shared/errors.ts';
+import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
@@ -67,6 +65,11 @@ const MAX_INFLIGHT = 64;
 /** runId → agentId entries kept for routing `run.item` events. */
 const RUN_CACHE = 512;
 const NEVER = new AbortController().signal;
+
+/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
+function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
+  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
+}
 /** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
 const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
 
@@ -119,9 +122,7 @@ export class RpcServer {
   }
 
   /** Someone uses this company over a connection: anyone but main's own link and the window's (main itself says whether a window shows; compose/rest-readiness.ts). */
-  get used(): boolean {
-    return [...this.clients].some(({ scope }) => !(scope.kind === 'owner' && (scope.main || scope.desktop)));
-  }
+  get used(): boolean { return [...this.clients].some(({ scope }) => !(scope.kind === 'owner' && (scope.main || scope.desktop))); }
 
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
@@ -204,7 +205,7 @@ export class RpcServer {
     let reply: RpcResponse;
     let replied = false;
     try {
-      const ctx = this.context(client.scope, client.topics, client.abort.signal);
+      const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;

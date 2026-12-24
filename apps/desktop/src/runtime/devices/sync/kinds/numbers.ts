@@ -9,6 +9,7 @@
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
+import { heldPairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
 import type { Changed, Kind, State } from './kind.ts';
@@ -73,7 +74,7 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     compared: ({ user: _user, securityAt: _at, ...rest }) => rest,
     write: (key, state, ctx) => {
       const { securityAt: came, ...entry } = deviceOf(key, state);
-      const here = entry.key ? numbers.deviceByKey(entry.key) : undefined;
+      const here = heldPairing(numbers, entry); // 5.1.8: an earlier pairing of a phone lends the new one nothing, not even its person
       // 2.1.83: a security held here changes by a CEO user's device only. A member's PC's row that access.ts took with
       // another one (its rename or agents switch made before the CEO's word reached it) keeps it, and 'kept' sends it back
       // as this device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.

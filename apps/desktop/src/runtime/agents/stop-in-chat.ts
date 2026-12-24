@@ -5,6 +5,7 @@
 // Owns: who counts as running in a chat, and the order of the stop. Never: wakes or call state.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { keepWhole } from './turn-wakes.ts';
 
 /** Agents to stop in a chat: running there now (dispatcher), or still streaming a message. */
 function runningIn(services: RuntimeServices, conversationId: string, agentId?: string): string[] {
@@ -29,10 +30,14 @@ export async function stopInChat(services: RuntimeServices, conversationId: stri
   // interrupt() aborts each turn in this tick; the splits stop in the same tick, not after the turns settled.
   // B-057 S13: the person's Stop also ends the splits of this chat – of an agent whose only work here is splits, too.
   // Only here: dispatcher.interrupt never stops splits (a task's end or take-back must not end unrelated groups).
-  const turns = agents.map((id) => services.dispatcher.interrupt(id, conversationId));
-  try { services.splits?.stop({ conversationId, ...(agentId ? { agentId } : {}) }, by, undefined, true); } catch (error) {
-    services.log.warn('stopping the splits of a chat failed', { conversationId, error: String(error) });
-  }
+  // Kept in one piece (turn-wakes.ts): after a crash between the two the parts of a stopped turn would go on.
+  const turns = keepWhole(services, () => {
+    const stopping = agents.map((id) => services.dispatcher.interrupt(id, conversationId));
+    try { services.splits?.stop({ conversationId, ...(agentId ? { agentId } : {}) }, by, undefined, true); } catch (error) {
+      services.log.warn('stopping the splits of a chat failed', { conversationId, error: String(error) });
+    }
+    return stopping;
+  });
   await Promise.all(turns);
   return agents;
 }

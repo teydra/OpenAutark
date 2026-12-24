@@ -20,6 +20,10 @@
 // A file the shared line already has on the PC goes with its id and no upload (Part.fileId); when the PC no longer has it, what
 // stands here goes up again once. An entry Autark refuses gives its recordings back to the folder they came from (19.12.2026:
 // they were deleted with it).
+// From the locked phone (23.12.2026, BubbleLock) an entry is marked in its fields: NOTE puts the note in front of its words as it goes
+// out, ASK has the PC read them first (calls.said `locked`), and one it holds – or any in BubbleLock.KEEP – gets WAIT: no round takes
+// it, it is no entry on its way (has), and only the owner's tap on the unlocked phone sends it (release: by him then, so without the
+// note) or deletes it. An entry never goes unread because the PC did not answer: it stays for the next round.
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
 // Never: Android classes, logs the words, keeps an entry Autark took, or names an entry whose files are not all there.
 package com.teydralab.autark.android.phoneuse;
@@ -66,7 +70,7 @@ final class Outbox {
      *  line (a PC from before it) and for a line into a chat or a to-do that is gone – only there. */
     static boolean forGood(String method, String code) {
         boolean known = BubbleChat.HOLD_LINE.equals(method) || "tasks.draft".equals(method) || "tasks.saveDraft".equals(method)
-                || "messages.send".equals(method) || "chats.thread".equals(method);
+                || "messages.send".equals(method) || "chats.thread".equals(method) || SAID.equals(method);
         return forGood(code) || (known && "not_found".equals(code));
     }
 
@@ -116,16 +120,52 @@ final class Outbox {
             this.kind = kind; this.event = event; this.fields = fields;
         }
 
+        /** The small line above a waiting entry: whom it is for, when he said so, and how much goes along. */
+        String title() {
+            String to = fields == null ? null : Json.str(fields, "name");
+            return (to == null ? "Not sent" : "Not sent · to " + to) + (files.isEmpty() ? "" : files.size() == 1 ? " · 1 file" : " · " + files.size() + " files");
+        }
+
+        /** It waits for the owner's own tap. */
+        boolean waits() { return is(WAIT); }
+
+        private boolean is(String mark) { return fields != null && Boolean.TRUE.equals(fields.get(mark)); }
+
         /** The person wrote it in the panel: refused, its words come back there. */
         boolean written() { return "task".equals(kind) || "chat".equals(kind); }
     }
 
-    /** What a round did: the entries Autark took (with tasks.addLine's answer), those it refused (with why), whether one waits. */
+    /** The marks of an entry from the locked phone (see the header). */
+    static final String NOTE = "note", ASK = "ask", WAIT = "wait";
+    /** The marks of what is written, recorded or photographed in the bubble now (`choice`: BubbleLock); null: nothing may go. */
+    static List<String> marks(String choice, boolean locked) {
+        if (!BubbleLock.shows(choice, locked)) return null;
+        List<String> out = new ArrayList<>();
+        if (BubbleLock.keeps(choice, locked)) out.add(WAIT);
+        if (BubbleLock.noted(choice, locked)) { out.add(NOTE); out.add(ASK); }
+        return out;
+    }
+
+    /** The marks of words whose take still ran at the tap on Send: what held at the tap holds, and what came since (the phone locked) too. */
+    static List<String> stricter(List<String> then, List<String> now) {
+        if (then == null || now == null) return null;
+        List<String> out = new ArrayList<>(then);
+        for (String mark : now) if (!out.contains(mark)) out.add(mark);
+        return out;
+    }
+
+    private static final String SAID = "calls.said";
+    /** calls.said takes 20,000 characters; longer words from a locked phone wait unread. */
+    private static final int SAID_MAX = 19_900;
+
+    /** What a round did: the entries Autark took (with tasks.addLine's answer), those it refused (with why), those it would not
+     *  take from a locked phone, whether one waits for the next round. */
     static final class Round {
         final List<Entry> sent = new ArrayList<>();
         final List<Object> results = new ArrayList<>();
         final List<Entry> refused = new ArrayList<>();
         final List<String> why = new ArrayList<>();
+        final List<Entry> held = new ArrayList<>();
         boolean waiting;
     }
 
@@ -158,7 +198,7 @@ final class Outbox {
                 files.add(new Item(stored, part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
             }
             Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files,
-                    forChat(chat) ? "chat" : "task", null, chat);
+                    forChat(chat) ? "chat" : "task", null, chat == null ? null : new java.util.LinkedHashMap<>(chat)); // its marks are its own
             save(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
@@ -246,10 +286,23 @@ final class Outbox {
 
     synchronized int size() { return entries().size(); }
 
-    /** Whether an entry for the company at `place` waits (the dot's clock, the next round). */
+    /** The entries for the company at `place` that wait for the owner's tap, oldest first. */
+    synchronized List<Entry> waiting(String place) {
+        List<Entry> out = new ArrayList<>();
+        if (!isEmpty()) for (Entry entry : entries()) if (entry.waits() && entry.place.equals(place)) out.add(entry);
+        return out;
+    }
+
+    /** The owner sends it himself: it goes with the next round, as any entry. */
+    synchronized void release(Entry entry) throws IOException {
+        for (String mark : new String[] { WAIT, NOTE, ASK }) if (entry.fields != null) entry.fields.remove(mark);
+        save(entry);
+    }
+
+    /** Whether an entry for the company at `place` is on its way (the dot's clock, the next round). */
     synchronized boolean has(String place) {
         if (isEmpty()) return false;
-        for (Entry entry : entries()) if (entry.place.equals(place)) return true;
+        for (Entry entry : entries()) if (entry.place.equals(place) && !entry.waits()) return true;
         return false;
     }
 
@@ -269,8 +322,9 @@ final class Outbox {
     Round round(Wire wire, String place) throws InterruptedException {
         Round round = new Round();
         for (Entry entry : entries()) {
-            if (!entry.place.equals(place)) continue;
+            if (!entry.place.equals(place) || entry.waits()) continue;
             try {
+                if (holds(entry, wire)) { round.held.add(entry); continue; }
                 Object result = deliver(entry, wire);
                 remove(entry);
                 round.sent.add(entry);
@@ -286,6 +340,69 @@ final class Outbox {
             }
         }
         return round;
+    }
+
+    /** Whether an entry from the locked phone waits from now on: the PC did not read its words as something to send (checked), or could not
+     *  be asked about all of it – sound without words, a text in a file, a PC that does not know the question. A photo alone goes. Sending is the same as saying the end word, so that is said to it. */
+    private boolean holds(Entry entry, Wire wire) throws Waiting, IOException, InterruptedException {
+        if (!entry.is(ASK)) return false;
+        String words = entry.text.trim();
+        boolean hold = words.length() > SAID_MAX || unread(entry);
+        if (!hold && !words.isEmpty()) {
+            try { hold = !checked(wire.call(SAID, Json.map("words", words + "\n" + SpokenTurn.END_WORD, "final", true, "places", true, "locked", true)), words); }
+            catch (Refused older) { hold = true; } // it cannot say what is risky
+        }
+        synchronized (this) {
+            entry.fields.remove(ASK);
+            if (hold) entry.fields.put(WAIT, true);
+            save(entry);
+        }
+        return hold;
+    }
+
+    /** Whether the PC read these very words as something to send and found nothing in them. All else is no yes: "Call Thomas", which it
+     *  reads as a call and never looks at for a risk, a question back, a part of the words, an answer nobody knows. */
+    private static boolean checked(Object said, String words) {
+        if (!(said instanceof Map)) return false;
+        Map<?, ?> read = (Map<?, ?>) said;
+        return "send".equals(read.get("kind")) && !SpokenRead.holds(read) && read.get("text") instanceof String && letters((String) read.get("text")).equals(letters(words));
+    }
+
+    private static String letters(String text) {
+        StringBuilder out = new StringBuilder();
+        text.toLowerCase(java.util.Locale.ROOT).codePoints().filter(Character::isLetterOrDigit).forEach(out::appendCodePoint);
+        return out.toString();
+    }
+
+    /** Whether it brings something its words do not have: a recording or a video nobody heard, a text too long for a line. */
+    private static boolean unread(Entry entry) {
+        List<Object> heard = new ArrayList<>();
+        Object spoken = entry.fields.get("spoken");
+        if (spoken instanceof List) for (Object one : (List<?>) spoken) if (one instanceof Map) heard.add(((Map<?, ?>) one).get("name"));
+        for (Item item : entry.files) {
+            boolean sound = item.mime != null && (item.mime.startsWith("audio/") || item.mime.startsWith("video/"));
+            if (sound && !heard.contains(item.name) || BubbleChat.WHOLE.equals(item.name)) return true;
+        }
+        return false;
+    }
+
+    /** The words as they go out: with the note in front when they come from the locked phone. */
+    private static String words(Entry entry) { return BubbleLock.body(entry.text, entry.is(NOTE), !"chat".equals(entry.kind)); }
+
+    /** The places of the spoken words (BubbleChat.spokenAt) in `now` instead of in `before`; one that is not there whole goes. */
+    static Object moved(Object spoken, String before, String now) {
+        if (before.equals(now) || !(spoken instanceof List)) return spoken;
+        List<Object> out = new ArrayList<>();
+        for (Object one : (List<?>) spoken) {
+            if (!(one instanceof Map)) continue;
+            Map<?, ?> place = (Map<?, ?>) one;
+            if (!(place.get("start") instanceof Number) || !(place.get("end") instanceof Number)) continue;
+            int from = ((Number) place.get("start")).intValue(), to = ((Number) place.get("end")).intValue();
+            if (from < 0 || to < from || to > before.length()) continue;
+            Map<String, Object> there = BubbleChat.spokenAt(now, before.substring(from, to), String.valueOf(place.get("name")));
+            if (there != null) out.add(there);
+        }
+        return out.isEmpty() ? null : out;
     }
 
     /** A refused entry's recordings back where the draft keeps its own (BubbleSound), so they come back with its words. */
@@ -310,11 +427,12 @@ final class Outbox {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
         if ("chat".equals(entry.kind)) return toChat(entry, wire);
-        Object result, spoken = entry.fields == null ? null : entry.fields.get("spoken"), at = entry.fields == null ? null : entry.fields.get("slotAt");
-        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire), spoken, at)); }
+        String text = words(entry);
+        Object result, spoken = entry.fields == null ? null : moved(entry.fields.get("spoken"), entry.text, text), at = entry.fields == null ? null : entry.fields.get("slotAt");
+        try { result = wire.call("tasks.addLine", BubbleChat.addLine(text, entry.clientId, attachments(entry, wire), spoken, at)); }
         catch (Refused refused) { // files of before, or an older Autark that takes no spoken words (before 2.1.114) or no time with a task: its words arrive either way
             if (!staleFiles(refused, entry) && !((spoken != null || at != null) && "bad_request".equals(refused.code))) throw refused;
-            result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire)));
+            result = wire.call("tasks.addLine", BubbleChat.addLine(text, entry.clientId, attachments(entry, wire)));
         }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
         return result;
@@ -322,12 +440,13 @@ final class Outbox {
 
     /** The person's line into the chat of an opened row, or into a to-do's room (made here when the to-do has none yet). */
     private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
-        String chat = Json.str(entry.fields, "chat");
+        String chat = Json.str(entry.fields, "chat"), text = words(entry);
+        Object spoken = moved(entry.fields.get("spoken"), entry.text, text);
         if (Boolean.TRUE.equals(entry.fields.get("task"))) wire.call("chats.thread", Json.map("taskId", chat));
-        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken"))); }
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken)); }
         catch (Refused refused) {
             if (!staleFiles(refused, entry)) throw refused;
-            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken")));
+            return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken));
         }
     }
 

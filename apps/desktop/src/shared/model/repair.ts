@@ -10,6 +10,7 @@ export type StartProblemCode =
   | 'schema_newer' // the data was written by a newer app version
   | 'backup_failed' // the safety copy before the update could not be made (nothing was migrated)
   | 'data_unreadable' // the database file is damaged or not a database
+  | 'backup_not_opened' // the backup this new company was to open could not be put in (portability/new-company.ts)
   | 'device_key_unavailable' // the PC's essential identity key could not be read or created safely
   | 'keyring_unavailable' // Linux has no usable OS keyring
   | 'keyring_locked' // Linux: the keyring waits for the person (unlock it, or set a new one's password); the start then goes on

@@ -24,7 +24,7 @@ import { isSetUp } from '../devices/connect.ts';
 import { foldersOf } from '../devices/folders/service.ts';
 import { receivingFiles } from '../devices/receive-file.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
+import { firesHere, homeElsewhere, links, ownRow } from '../devices/sync/home.ts';
 import { HAS_NS, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
 import { SERVICE_ACCOUNT_IDS } from '../feedback/receive.ts';
@@ -104,7 +104,9 @@ export const CHECKS: readonly Check[] = [
   ['file', ({ s }) => receivingFiles(s)],
   ['sync', ({ s }) => behind(s)],
   // Who could not start it again
-  ['people', ({ s }) => links(s.db).some(({ link }) => link.kind !== 'ceo') || new DevicesRepo(s.db).list({ kinds: ['phone'] }).some((phone) => phone.personId && !phone.revokedAt && phone.status !== 'revoked')],
+  // Another CEO's PC or phone is none of the wake file's either (wake-keeper.ts ownRow)
+  ['people', ({ s }) => links(s.db).some(({ record, link }) => link.kind !== 'ceo' || !ownRow(s.db, record.id))
+    || new DevicesRepo(s.db).list({ kinds: ['phone'] }).some((phone) => (phone.personId || !ownRow(s.db, phone.id)) && !phone.revokedAt && phone.status !== 'revoked')],
   ['old-pc', ({ s }) => links(s.db).some(({ record, link }) => link.kind === 'ceo' && record.caps?.restWakes !== true)],
   ['no-helper', ({ s }) => currentWakeFile(s) === undefined],
   // Under way

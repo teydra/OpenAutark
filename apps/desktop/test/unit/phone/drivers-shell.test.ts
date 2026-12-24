@@ -82,6 +82,25 @@ test('a phone with ADB through its app is one phone still: in no list a second t
   assert.equal(h.steps.at(-1), `app tap ${PIXEL}`, 'its name still means that phone, whose app answers for its switch');
 });
 
+test('a phone whose adb link runs through its app says that the link is up, and while adb is repaired it says that (23.12.2026)', async (t) => {
+  const h = rig(t);
+  const reach = async () => (await h.merged.devices()).map((device) => [device.serial, device.adb]);
+  assert.deepEqual(await reach(), [[PIXEL, 'off']], 'nothing is open yet, and asking opens nothing');
+  assert.deepEqual(h.phone.asked, []);
+  await h.merged.adbLink!(PIXEL, true);
+  assert.deepEqual(await reach(), [[PIXEL, 'up']]);
+  h.dial.others.push({ ...CABLE, model: 'Galaxy_S9' });
+  assert.deepEqual(await reach(), [[PIXEL, 'up'], [CABLE.serial, 'up']]);
+
+  const known = await h.dial.devices();
+  let asked = 0;
+  const devices = h.dial.devices;
+  Object.assign(h.dial, { known: () => known, repairing: () => true, devices: async () => { asked++; return devices(); } });
+  assert.deepEqual(await reach(), [[PIXEL, 'repairing'], [CABLE.serial, 'repairing']]);
+  assert.deepEqual(await h.merged.maintenance!(CABLE.serial, { kind: 'status' }, signal()), { serial: CABLE.serial, online: false, state: 'the adb link is being repaired, ask again in a few seconds', adb: 'repairing' });
+  assert.equal(asked, 0, 'the status does not wait for adb meanwhile');
+});
+
 test('the app\'s way comes first; this PC\'s own ADB is taken where the app has none, and the reason goes along', async (t) => {
   const h = rig(t);
   h.dial.others.push(CABLE);
