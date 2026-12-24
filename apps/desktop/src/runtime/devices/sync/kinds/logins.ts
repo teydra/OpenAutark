@@ -270,7 +270,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     has: (id) => Boolean(s.accounts.get(id)),
     keys: () => plans().map((account) => account.id),
     write: (id, state, ctx) => {
-      const run = applying.then(() => aloneOnPc(arriving(), () => write(id, state, ctx))); // one login checked and written at a time
+      const missed = () => s.log.info('login checked without the lock of this PC', { account: id });
+      const run = applying.then(() => aloneOnPc(arriving(), () => write(id, state, ctx), { missed })); // one login checked and written at a time
       applying = run.catch(() => undefined);
       return run;
     },
