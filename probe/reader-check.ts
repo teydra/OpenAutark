@@ -92,7 +92,7 @@ same('both reached the plan', asked, 2);
 same('a piece may be asked again for long', soon, false);
 for (const [name, where, sent, status] of [
   ['another place', '/v1/responses', body, 404], ['a system text of its own is no question', '/read', JSON.stringify({ system: 'x', input: 'y' }), 400], ['not JSON', '/read', 'hello', 400],
-  ['too many places', '/read', JSON.stringify({ ...question, places: Array(61).fill(question.places[0]) }), 400], ['words too long', '/read', JSON.stringify({ ...question, words: 'a'.repeat(1_601) }), 400],
+  ['too many places', '/read', JSON.stringify({ ...question, places: Array(61).fill(question.places[0]) }), 400], ['words too long', '/read', JSON.stringify({ ...question, words: 'a'.repeat(7_001) }), 400],
   ['a question too large', '/read', 'x'.repeat(MAX_ASK + 1), 413], ['no language', '/hear', wav(1), 400], ['no recording', '/hear?lang=de', 'hello', 400], ['a recording too long', '/hear?lang=de', wav(40.02), 400],
   ['a name question that is none', '/name', body.slice(1), 400], ['no words for the name', '/name', '{"words":""}', 400], ['more words than the app asks about', '/name', JSON.stringify({ words: 'a'.repeat(201) }), 400],
   ['a line without words', '/after', '{"line":"Das habe ich nicht verstanden."}', 400], ['words without a line', '/after', '{"words":"Ruf Thomas an."}', 400],
