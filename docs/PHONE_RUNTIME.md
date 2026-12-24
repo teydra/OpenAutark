@@ -491,13 +491,40 @@ there, several at once. The shell is one written in JavaScript that comes with t
 gets a fresh shell in a thread beside the runtime, and a line that is stopped takes its thread with it. git and the shell reach only the
 agents' work folder and a temporary one; a link in a cloned repository that points elsewhere is refused. The model was a stand-in that asks for real steps, as in the Android proof.
 
-Not shown on the simulator yet: run 51385226647 still waits for a Mac from GitHub. Until it is green, "works" on this page means the same
-proof on Linux, with the runtime and the shell in one process as in the app.
+**What was measured** on 23 and 24 Dec 2026, with the stand-in model: an iPhone 17 Pro with iOS 26 as a simulator on GitHub's Macs, and the
+same proof on Linux beside it. Run A (51441030204) began on a fresh simulator. Run B (51479768574) is the prototype as it is now; the app had
+been opened there 160 times before, so its first start is not a cold one. A simulator uses the Mac's processor, so a real iPhone will differ.
+
+| | iPhone simulator, run A | Run B | Linux |
+| --- | --- | --- | --- |
+| First start until the runtime answers, a later start | 9.3 s, 2.6 s | 5.5 s, 3.3 s | 0.7 s, 0.7 s |
+| Memory with nothing to do, and at most with two agents at work | 228 MB, 341 MB | 225 MB, 317 MB | 127 MB, 330 MB |
+| The first turn after the start: write a file, clone 301 files, commit, push, search, read (6 model calls) | 7.6 s | 3.7 s | 1.8 s |
+| The two turns after it, two agents at once, the same work each | 3.6 s | 4.2 s | 1.9 s |
+| The longest the runtime let a question wait meanwhile | 1.6 s | 0.2 s | 0.05 s |
+| A command without end, stopped after 4 s | stopped, the next one runs | the same | the same |
+| A page over HTTPS | works | works | not shown, no name server there |
+| After the app was ended, and after it was installed again | chat and files are there | the same | the same |
+| Left for another app | answers for 41 s, then iOS stops it; back in front it goes on in the same process | the same after 39 s | is not stopped |
+
+**The app ended by itself in two ways, both over a file number.** Both are mended. The runtime, the shell and iOS's own code share one process here, and with it one
+row of file numbers. Whoever closes a wrong one takes it from somebody else.
+
+- *When a thread of the shell ended.* Node remembers which numbers a thread opened and closes what is left when the thread ends. The traces
+  point at numbers that stay on that list after they were closed, so the thread closed one that had a new owner by then, and the app ended with
+  an abort in `uv_async_send`. With the list the app ended in 8 of 9 launches, without it (`trackUnmanagedFds: false` in
+  `host/inside-process.ts`) in none of 9 (run 51461134282). Why a number stays on the list is not known. The price: a line that is stopped while
+  it reads a file may leave that file open.
+- *At the start.* On the simulator the app sends its output into two files. It did so with `freopen`, which closes number 1 first and then takes
+  the lowest free one; a thread of iOS's own start can take number 1 in between. In 1 of 60 launches it did: number 1 was closed and the output
+  lay on number 4. With `open` and `dup2`, which never leave the number free, in none of 60 (run 51479768574). That is the likely reason why
+  the runtime once ended at its start with `open ENOTTY` (run 51461134282); 40 whole starts afterwards, 20 with each way, all came up.
 
 **The decision (23 Dec 2026): not built into Autark now.** It works, and it is not what was asked for:
 
-- An agent there cannot wake by itself. iOS stops an app a few seconds after the person leaves it. Since iOS 26 one job the person starts by a
-  tap may go on in the background, shown to them with its progress, for minutes or more, until it ends or iOS takes the room back ([Apple][continued]).
+- An agent there cannot wake by itself. iOS stops an app less than a minute after the person leaves it (39 and 41 s in the table).
+  Since iOS 26 one job the person starts by a tap may go on in the background, shown to them with its progress, for minutes or more, until it
+  ends or iOS takes the room back ([Apple][continued]).
   A task at nine in the evening, a line from a colleague or a watch on a page stays undone until somebody opens Autark. That is a tool, not a company.
 - Claude Code does not run there, so an agent needs an API key, or Codex compiled into the app the way a-Shell carries it: from iOS 26.2 on, one
   at a time ([its notes][ashell-codex]). That is a build of its own to keep up with each Codex release.
