@@ -387,6 +387,10 @@ final class TodoButton {
     /** The panel is open only because the words opened it, and the call they asked for left it so: until a finger touches it, it is
      *  no panel he writes in, and the next words start from how the bubble looked before (wakeFrom). */
     private boolean wakePanel;
+    /** The call that runs was asked for from such a panel: one that opens again because of this call is no panel he writes in either. */
+    private boolean callWake;
+    /** What was said ahead of that call stands in the line, so the panel comes back with it. */
+    private boolean callAhead;
     /** The bubble was not on the screen and "Hey Autark" called it out: it goes again when nothing of that is left (putAway). */
     private boolean summoned;
     /** The unfinished line that stayed when what was said went alone (sendAlone): it was there before, so it keeps no called-out bubble. */
@@ -965,6 +969,7 @@ final class TodoButton {
         bin.end();
         if (root == null) return;
         look = Look.DOT;
+        wakePanel = false;
         dropRow();
         dropSentPage();
         BubbleTyping.end(host);
@@ -1440,6 +1445,9 @@ final class TodoButton {
         else if (++keyboardLooks >= KEYBOARD_LOOKS) return;
         main.postDelayed(keyboardWatch, KEYBOARD_LOOK_MS);
     }
+
+    /** He writes in the panel: the keyboard is up for its own field, not for the app's under it (appKeyboard). */
+    private boolean writes() { return typing && (over == null || activity != null); }
 
     private void typingEnded() {
         main.removeCallbacks(keyboardWatch);
@@ -1921,11 +1929,19 @@ final class TodoButton {
         words.setBackground(null); // the composer around it is the one surface
     }
 
+    /** The finger is on the red hang-up: it ends the call and takes nothing else of the panel. */
+    private boolean hangsUp(LinearLayout view, MotionEvent event) {
+        if (callIcon == null || !DotCall.PHONE.active()) return false;
+        android.graphics.Rect at = new android.graphics.Rect(0, 0, callIcon.getWidth(), callIcon.getHeight());
+        view.offsetDescendantRectToMyCoords(callIcon, at);
+        return at.contains((int) event.getX(), (int) event.getY());
+    }
+
     private LinearLayout makePanel() {
         LinearLayout view = new LinearLayout(service) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 touched();
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { answered(); wakePanel = false; } // the person goes on in the panel
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { answered(); if (!hangsUp(this, event)) wakePanel = false; } // the person goes on in the panel
                 if (foldingOver) return true;
                 if (folding != null) return true; // on its way out: no button of it takes a second tap
                 return super.dispatchTouchEvent(event);
@@ -3941,7 +3957,7 @@ final class TodoButton {
         wakeTake = true;
         wakePace.heard();
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
-        if (look != Look.PANEL || !wakePanel || typing) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
+        if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
         else if (words() != null) wakeDictate();
@@ -3988,7 +4004,7 @@ final class TodoButton {
         wakeEnded();
         dropSend();
         say(null);
-        if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
+        if (look == Look.PANEL && wakeFrom != Look.PANEL && !writes()) show(wakeFrom);
     }
 
     private void wakeEnded() {
@@ -4062,6 +4078,7 @@ final class TodoButton {
             wakeEnded();
             if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
             else if (before != null) putWords(before);
+            callAhead = before != null && !dark;
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
             callByVoice(link, chat, name, dark);
         }
@@ -4141,7 +4158,7 @@ final class TodoButton {
                     return;
                 }
                 leftDraft = currentText();
-                if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
+                if (look == Look.PANEL && wakeFrom != Look.PANEL && !writes()) show(wakeFrom);
                 if (look != Look.PANEL) holdSent(); // noted: the tick at once, the task's name once the PC took it (roundEnded)
                 UseLink pc = UseLink.linked();
                 if (pc == null || !pc.reachable()) Toast.makeText(service, clockLine(), Toast.LENGTH_LONG).show();
@@ -5106,6 +5123,7 @@ final class TodoButton {
 
     /** The call in this chat. `behind`: the page behind the bubble may take it, when one is alive there. */
     private void startCall(UseLink link, String chat, String title, String route, boolean behind) {
+        callWake = wakePanel;
         dropDictation();
         stopAudio(true);
         stopWake(); // the call needs the microphone now, not at the next followWake
@@ -5129,7 +5147,7 @@ final class TodoButton {
     private void callByVoice(UseLink link, String chat, String name, boolean dark) {
         String route = PhoneRoutes.call(chat);
         spokenCall = dark;
-        wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !typing;
+        wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();
         callOff = false;
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!guarded()) { spokenCall = false; startCall(link, chat, name, route, true); return; }
@@ -5174,14 +5192,15 @@ final class TodoButton {
 
     /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
     private void callInApp() {
-        callPanel = look == Look.PANEL && !wakePanel; // one the words opened does not come back: nobody had it open
+        callPanel = look == Look.PANEL && (!wakePanel || callAhead); // one the words opened does not come back: nobody had it open
+        if (look == Look.PANEL) callWake = wakePanel;
         collapse();
         Intent intent = OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute));
         DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();
             MainActivity.callLeft();
-            show(Look.PANEL);
+            callOpens();
             say("The app did not open.");
             callFailure(callCompany, callChat, "route-refused");
         }
@@ -5193,8 +5212,15 @@ final class TodoButton {
 
     /** The app stepped back behind the bubble's connected call: the panel the person called from is open again. */
     void callBack() {
-        if (callPanel && root != null && look != Look.PANEL && !locked()) show(Look.PANEL);
+        if (callPanel && root != null && look != Look.PANEL && !locked()) callOpens();
         callPanel = false;
+    }
+
+    /** The panel opens again because of the call, not by a finger: it is whose it was when the call began. */
+    private void callOpens() {
+        boolean opening = look != Look.PANEL;
+        show(Look.PANEL);
+        if (opening) wakePanel = callWake;
     }
 
     private boolean seeking;
@@ -5390,7 +5416,7 @@ final class TodoButton {
             return;
         }
         callFailure(callCompany, callChat, "call-not-started");
-        if (root != null) { show(Look.PANEL); say("The call could not start."); }
+        if (root != null) { callOpens(); say("The call could not start."); }
     }
 
     /** The panel stays open during its own call (22.12.2026), so the same icon ends it meanwhile: a red hang-up. */
