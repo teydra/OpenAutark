@@ -81,6 +81,11 @@ type Reads = (said: string, final: boolean, question?: ReadingAsk['question']) =
 
 /** `before`: what was dictated ahead of it, for the phone to keep. */
 const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, name: target.name, ...(before ? { text: before } : {}) });
+/** Who a question back names: the one the model picked is always among them, however many names are like the other. */
+const beside = (others: readonly CallTarget[], picked: CallTarget): CallTarget[] => {
+  const among = [...new Set([...others, picked])];
+  return among.indexOf(picked) < ASK_NAMES ? among : [...among.slice(0, ASK_NAMES - 1), picked];
+};
 const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name'>[], about = ''): SpokenCommand =>
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
@@ -205,7 +210,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!others) return undefined;
     const kept = keptBy(text, reading, target, others);
     if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
-    return ask(kindOf(target, reading.want), [...new Set([...others, target, ...alike(target, all, plain(text)), ...(others.length || !reading.second ? [] : [reading.second])])], kept);
+    return ask(kindOf(target, reading.want), [...new Set([...beside(others, target), ...alike(target, all, plain(text)), ...(others.length || !reading.second ? [] : [reading.second])])], kept);
   };
   /** Words on their way, with the place and the time the model is sure of. */
   const placed = <K extends 'send' | 'note'>(kind: K, text: string, reading?: SpokenReading) => {
@@ -225,7 +230,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const { target, held } = found.find((one) => one.held && one.held.among.length > 1) ?? found[0] ?? {};
     if (!target || !held || found.some((one) => !one.held)) return undefined;
     if (!held.whom || input.amid || !(short || input.final || held.among.length > 1)) return {};
-    if (held.whom === 'tell') return input.places ? { asks: ask('tell', held.among, text) } : {};
+    if (held.whom === 'tell') return input.places ? { asks: ask('tell', beside(held.among, target), text) } : {};
     const own = pieces(text), end = own.findIndex((piece, n) => n >= held.from && ENDS.test(piece));
     // of an order that was corrected only its own sentence counts: the reason behind it goes with it
     const order = own.slice(held.from, held.among.length > 1 && end >= 0 ? end + 1 : undefined).join('');
@@ -355,7 +360,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
     // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
-    if (target && whom) return ask(instead ? kindOf(target) : action, [...whom, target], about);
+    if (target && whom) return ask(instead ? kindOf(target) : action, beside(whom, target), about);
     if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
     if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };

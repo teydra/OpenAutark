@@ -31,6 +31,8 @@ const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)
 const WHY = /^(why|warum|wieso|pourquoi)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
 const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
+/** How "Hey Autark" begins, also in other spellings. */
+const HEY = /^(h[ea][iyj]|he|ey|ei)$/;
 /** What may stand behind the name that ends a correction: "Lieber Clara, bitte." */
 const POLITE = /^(bitte|please|warte|wait)$/;
 /** … and beside it, of a message: "No, tell Clara." */
@@ -47,22 +49,34 @@ const TELL_WORDS = 6;
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
 
+/** A target's name, in words and by its sound. */
+const NAMES = new WeakMap<CallTarget, { name: string[]; whole: string; words: string[] }>();
+const nameOf = (target: CallTarget) => {
+  const known = NAMES.get(target);
+  if (known) return known;
+  const name = plain(target.name), made = { name, whole: soundOf(name.join('')), words: name.map(soundOf) };
+  NAMES.set(target, made);
+  return made;
+};
+
 /** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
 export function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
   const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
+  /** The sounds of count words from each place on, worked out once for all names: with 200 chats a message of 300 words took 1.8 s. */
+  const heard: (readonly string[])[] = [];
+  const sounds = (count: number): readonly string[] => (heard[count] ??= said.slice(0, Math.max(0, said.length - count + 1)).map((_, at) => soundOf(said.slice(at, at + count).join(''))));
   for (const target of targets) {
-    const name = plain(target.name);
-    const whole = soundOf(name.join(''));
+    const { name, whole, words } = nameOf(target);
     if (whole.length < 2) continue;
     // the whole name, also written together or apart ("Annammeier")
     for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
-      const from = said.findIndex((_, at) => at + count <= said.length && soundOf(said.slice(at, at + count).join('')) === whole);
+      const from = sounds(count).indexOf(whole);
       if (from >= 0) hits.push({ target, from, count, full: name.length });
     }
     if (hits.at(-1)?.target === target || name.length === 1) continue;
     // … also called by its first word: "Thomas" for "Thomas Berger". Only "Berger" is asked back, and counts when nothing else fits
     for (const [n, word] of (name.length === 2 && !target.room ? name : name.slice(0, 1)).entries()) {
-      const from = word.length < 3 || FILLER.has(word) ? -1 : said.findIndex((one) => soundOf(one) === soundOf(word));
+      const from = word.length < 3 || FILLER.has(word) ? -1 : sounds(1).indexOf(words[n]);
       if (from >= 0) { hits.push({ target, from, count: 1, full: n ? 0 : 1 }); break; }
     }
   }
@@ -267,6 +281,9 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   // "Hey, haut er grov Thomas an." – without the bent name "Thomas an." was left, and that was sent to him as a message (24.12.2026)
   const words = parts.flat(), named = places(words, target);
   if (named.length && words.every((word, n) => (FILLER.has(word) && !MEETING.has(word) && !SAID.test(word)) || named.some((one) => n >= one.from && n < one.from + one.count))) return { whom: 'call', among: [target], from: 0 };
+  // … and "Hey, haut er grov Thomas." lost the "an" too: behind a "hey" stands what was made of our name, and he only ends it
+  const close = words.findLastIndex((word) => !POLITE.test(word)) + 1, last = named.at(-1);
+  if (HEY.test(words[0] ?? '') && last && last.from + last.count === close && last.from > 1 && last.from <= FEW_WORDS + 1) return { whom: 'call', among: [target], from: 0 };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
   const first = parts.findIndex((part) => places(part, target).length > 0);
   // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung

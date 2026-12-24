@@ -596,6 +596,25 @@ test('a call rings, and what they are to be told stays on the phone', async () =
   assert.deepEqual(await read({ words: 'Call Thomas, I want to tell you about the tiles.', places: false }, says('call', 'Thomas')), called, 'an older phone gets what it knows');
 });
 
+test('our name and the order both misheard, and only the person at the end: asked back, and nothing is sent', async () => {
+  const asks = { kind: 'ask', action: 'call', among: [{ conversationId: 'c-thomas', name: 'Thomas' }] };
+  for (const words of ['Hey, haut er grov Thomas.', 'Hey, auterg ruft Thomas.', 'Hei allt artel Thomas, bitte.']) {
+    const found = await read({ words, places: true }, says('tell', 'Thomas'));
+    assert.deepEqual([found.kind, 'action' in found && found.action, 'among' in found && found.among], ['ask', 'call', asks.among], words);
+  }
+  for (const words of ['Hey Thomas, die Fliesen kommen am Montag.', 'Hey, sag Thomas, die Fliesen kommen.', 'Hey, tell Thomas good morning.', 'Good night, Thomas.', 'Danke dir, Thomas.', 'Hey, the tiles for the new kitchen come on Monday, Thomas.']) {
+    const found = await read({ words, places: true, final: true }, says('tell', 'Thomas'));
+    assert.deepEqual([found.kind, 'to' in found && found.to?.name], ['note', 'Thomas'], words);
+  }
+});
+
+test('however many names are like the one behind the "no", the question still names who was read first', async () => {
+  const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, like = ['Manager', 'Manfred', 'Manuela', 'Manolo'].map((name) => chat(`c-${name.toLowerCase()}`, name, [name.toLowerCase()]));
+  const [first, second] = [{ conversationId: 'c-manager', name: 'Manager' }, { conversationId: 'c-manfred', name: 'Manfred' }];
+  assert.deepEqual(await read({ words: 'Ruf Thomas an. Nie manwarte.', places: true }, says('call', 'Thomas'), [], [...like, ...chats]).then((found) => 'among' in found && found.among), [first, second, thomas]);
+  assert.deepEqual(await read({ words: 'Nein, manwarte.', places: true, asked: { action: 'call', among: ['c-thomas'] } }, says('call', 'Thomas'), [], [...like, ...chats]).then((found) => 'among' in found && found.among), [first, second, thomas]);
+});
+
 test('of a corrected call nothing stays behind: not the order, not the name that was said instead', async () => {
   for (const words of ['Ruf Thomas an. Mein lieber Hanna.', 'Call Thomas. Rather Hanna.', 'Call Thomas. Know, Hanna.']) assert.deepEqual(await read({ words, places: true }, says('call', 'Thomas')), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-hanna', name: 'Hanna' }, { conversationId: 'c-thomas', name: 'Thomas' }] }, words);
   for (const words of ['Ruf Thomas an und sag ihm, die Fliesen kommen. Mein lieber Hanna.', 'Call Thomas. Rather Hanna, about the tiles.']) {
