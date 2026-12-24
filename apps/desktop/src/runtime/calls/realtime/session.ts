@@ -109,8 +109,8 @@ export class RealtimeCalls {
     if (running && !replaces) {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
-    for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
+    for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
     const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
     this.sessions.set(session.id, session);

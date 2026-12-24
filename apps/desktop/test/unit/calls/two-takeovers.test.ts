@@ -147,6 +147,7 @@ test('7.1.18: one device starts twice while another talks: only its second start
 test('7.1.18: a start that is refused does no harm to the same device\'s take-over that still connects', async () => {
   const h = await talking();
   const phone = await h.start(PHONE);
+  await assert.rejects(h.realtime.open(h.chat.id, PHONE, AbortSignal.abort(), 'call_ring'), /The device left/);
   await assert.rejects(h.realtime.open(h.chat.id, PHONE), /already runs in this chat/); // a call of its own, beside the one that runs
   const id = await phone.ready();
   phone.line.events.heard('Still my call');
