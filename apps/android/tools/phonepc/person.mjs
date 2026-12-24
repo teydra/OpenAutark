@@ -17,7 +17,7 @@ const READER = '/data/local/tmp/read.jar';
 const SETUP = 'ShellSetup'; // the app's page "Full access"
 
 /** A line in adb's user shell; finding nothing is an answer. */
-const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
+export const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
 const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
 /** From one height of the screen to another, as shares of it. */
@@ -43,23 +43,27 @@ export class Person {
     }
   }
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
-  /** A row of a long list: there at once, or scrolled to, towards the top first. Android scrolls to the row an app names, but beside it when
-   *  the list still grows meanwhile (a slow emulator, 24.12.2026); a person then looks for it. */
+  /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
-    let there = await this.sees(what, 8000).catch(() => undefined);
-    for (const [from, to] of [[0.35, 0.75], [0.75, 0.35]]) {
-      for (let go = 0, before; !there && go < 30; go += 1) {
-        const words = await this.words();
-        if (words === before) break; // the end of the list
-        before = words;
-        await swipes(from, to, 800); await sleep(1000); // slow enough that no row is flung past unseen
-        there = (await this.nodes()).find((node) => says(node, what));
-      }
+    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const row = async () => (await this.nodes()).find((node) => says(node, what));
+    let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
+    for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it
+      const [from, to] = swipes < 8 ? [0.35, 0.75] : [0.75, 0.35];
+      await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} 900`); await sleep(700);
+      there = await row();
     }
-    await this.taps(what);
+    if (swipes && there) this.fact(`Android's settings did not open at the row; ${what} came after ${swipes} swipes`);
+    await this.taps(what, 3000);
   }
   /** The app in front of the person, by Android's own word. */
   async front() { return /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(await mine('dumpsys activity activities'))?.[1] ?? 'none'; }
+  /** The display that app is on, by Android's own list; undefined: on none. */
+  async on(app) {
+    const parts = (await mine('dumpsys activity activities')).split(/^\s*Display #(\d+) /m);
+    const there = parts.findIndex((text, at) => at % 2 === 0 && at > 0 && new RegExp(`Hist +#\\d+: ActivityRecord\\{[^\\n]* ${app.replaceAll('.', '\\.')}/`).test(text));
+    return there < 0 ? undefined : Number(parts[there - 1]);
+  }
   comes(name, ms) { return until(() => this.front(), (front) => front.includes?.(name), `${name} in front`, ms, 700); }
   /** Home pressed, and the home screen there. The key's line returns before Android has gone home: an app opened meanwhile was in front for
    *  20 ms, then the home screen lay over it (24.12.2026). */
@@ -153,6 +157,12 @@ export class Person {
   }
   /** At home, and the agent's app not running. */
   async goesHome() { await this.home(); await mine(`am force-stop ${AGENTS}`); await sleep(1500); }
+  closes(app) { return mine(`am force-stop ${app}`); }
+  /** Autark's app opened from the home screen. */
+  async opens(app) {
+    await mine(`am start -W --display 0 -f 0x10200000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${app}/com.teydralab.autark.android.MainActivity`);
+    await this.comes(`${app}/`, 30_000); await sleep(1500);
+  }
   /** Their own app in front, a word begun in its field, the keyboard open. */
   async beginsToWrite(word) {
     await mine(`am force-stop ${THEIRS}`); await this.listens();

@@ -134,8 +134,8 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
-**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) an agent on the
-phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
+**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
+Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
 How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
 phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
 
@@ -148,8 +148,45 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
   An agent's own `adb forward` listens on a file there too; one that names a port is refused (`files/shell-phone.ts`).
 - **One phone.** The server looks for no others, on USB, in the network or as emulators.
 
+**The link repairs itself** (`runtime/phone/adb-repair.ts`, on a PC as on a phone). On 23.12.2026 adb's server hung: its port still took
+connections, no command got an answer, and only ending the process helped. So a step still running after three seconds now asks the
+server itself for its version (`host:version`), which needs no phone:
+
+- **It answers:** it is well and stays, however slow the phone or the file is, because Android Studio and others share it. When the step's
+  whole time is over and the phone does not react to an empty command either, that one phone's connection is renewed.
+- **It is silent twice in a row, three seconds each time:** it hangs. If the program that holds the port is adb, that process is ended and a fresh
+  server started; any other program is left alone, and the message names it. The phones it had are connected again, those that come through
+  the Autark app over a new port. `adb forward` rules other programs had set there are gone, as they were with the hung server.
+- **The step** runs again if it only reads. A tap or typed text may have arrived, so the agent is told to look at the phone first.
+- **Once per hang:** steps that fail together share one repair, and within a minute there is no second. If it did not help, the message and
+  `phone.status` say why. `phone.status` also says for every phone whether its adb link is up or being repaired.
+
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
-keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
+keeps going"), and they end with the runtime. Without Full access, in Secure mode, or on Android 13 and older, it stays the person's screen.
+
+**What the phone can open.** `phone.shortcuts` finds what one step opens on this very phone – its apps, its settings pages (also those
+about one app), its apps' own long-press shortcuts, the home screen, notifications and quick settings – and `phone.open` takes the id it
+gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shortcuts.ts`):
+
+- **Two readers, one list.** The Autark app answers what it can start itself, with the names people see (step `shortcuts`,
+  `shared/api/methods-phone.ts`); over ADB the runtime reads the same with Android's own commands (`adb-shortcuts.ts`). What only ADB lists
+  opens only over ADB. The settings pages asked for are those in `settings-pages.ts`; a phone lists the ones it has. The list is
+  kept for two minutes and read again when something is missing in it.
+- **Only what is listed opens.** An id is looked up in the phone's list; an intent, a component or an extra from the model never reaches
+  Android. Over ADB too an entry is only what any app could start: exported, and without a permission of its own. That holds for the place
+  a shortcut leads to as well, because Android refuses ADB the rest. A shortcut is checked again as it starts, and one into another app is
+  listed only when it hands that app nothing: no address, type or extras. The few pages that ask for a permission and only show something
+  carry `shell` in the catalogue; they open only over ADB. Two of them pair a device and switch Bluetooth on, so they say `acts`.
+- **It says what came of it.** Some settings pages come up and close again (developer options that are off), so one has to stay for a
+  second. The answer else names the app that is in front instead, or says that the screen is not known – also when that app was in front
+  before, so the page from before may be the one that shows. A start Android refused comes with Android's reason.
+- **Nobody is called.** A shortcut that calls somebody at once is left out, by its action and its words, as a `tel:` link only fills the
+  dialer. One that does something else at once, such as a recording, says `acts`.
+- **The person's yes is the app's.** An entry asks for the app it opens, as `phone.open` with a package does; a settings page asks for the
+  settings, and a shortcut that leads into another app (only the Autark app opens such a one) for that other app.
+- **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
+  phone's own launcher has for second screens (SECONDARY_HOME), from Android 15 on: Android 14 brings it up in front of the person, so there
+  it is refused. Anything else that cannot be there opens in front of the person, and `why` says why.
 
 ## A company that lives only on the phone
 
@@ -691,7 +728,10 @@ anywhere else in the Linux.
   agent opens brings adb. Then it reads, taps twice and types in a small test app (`probe/`) while the person writes in another, and once
   more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
   no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
-  sockets, and the app listens on no port it did not have before;
+  sockets, and the app listens on no port it did not have before. Then the agent opens Autark's own app there, reads it, taps from page
+  to page and takes a picture (`own-app.mjs`; the picture is in the run's artifact). A yes to paid use given on that screen does not
+  count, and the same yes on the person's screen does; for a company that is not on this phone the app shows nothing; and the switch to
+  Secure mode, made by touch while the agent works, closes the second screen at once, so its next app opens in front of the person;
 - on Android 16, what starts a call (`calls.mjs`): an address opens its chat and no more, with the app open, with the app ended and in the
   page itself; the bubble's Call starts one with the page behind it and without a page, and the app opened again from Recents starts none;
   a ring accepted in its notice runs, and one whose chat alone is opened rings on to its end. Whether a call runs is read on the PC. The emulator has no sound, so nobody hears one here;

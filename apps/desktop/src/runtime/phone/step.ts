@@ -36,7 +36,8 @@ export function phoneStep(ctx: ToolContext): PhoneStepOptions {
   // goes with the first phone-use minApp ≥ 0.3.49: the chat (an older app sends the line there) and findOrCreateDirect above
   const room = ctx.conversationId ?? ctx.split?.parentConversationId ?? chat;
   // Two parts of one agent, or one agent in two chats, work side by side: each has a second screen of its own (second-screen.ts).
-  const screen = `${ctx.split?.splitId ?? ctx.agent?.id ?? ''}:${room ?? ''}`;
+  // An agent of another company on this PC has none: how its own company is set (Secure mode, Trust AI) is not known here.
+  const screen = ctx.fromCompany === undefined ? `${ctx.split?.splitId ?? ctx.agent?.id ?? ''}:${room ?? ''}` : undefined;
   return { signal: ctx.signal, screen, job: ctx.runId, agent: ctx.agent?.id, by: bubbleName(ctx.agent?.name, ctx.split?.title), ...(chat ? { chat } : {}), ...(room ? { room } : {}) };
 }
 
