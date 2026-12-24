@@ -187,6 +187,7 @@ export class ClaudeEngine implements Engine {
 
   private async runTurn(input: EngineTurnInput, kept: boolean, plain = false): Promise<EngineTurnResult> {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
+    const cli = this.cli; // this turn's own to its end, taken before the program: after a change in between the old one's answers never reach the new flags
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
     if (kept) return this.keptTurn(exe, input);
@@ -199,8 +200,7 @@ export class ClaudeEngine implements Engine {
     const target = resume ? this.forks.target(resume) : undefined;
     const agentTurn = Boolean(input.mcp || input.tools.length);
     await this.files.mkdir(this.deps.tempDir);
-    const cli = this.cli; // this turn's own to its end
-    if (agentTurn && !(await cli.first(() => this.help(exe, FIRST_HELP_MS), input.signal))) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // nothing written, no session marked
+    if (agentTurn && (plain ? input.signal.aborted : !(await cli.first(() => this.help(exe, FIRST_HELP_MS), input.signal)))) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // nothing written, no session marked
     const flags = agentTurn && !plain ? cli.args() : []; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
