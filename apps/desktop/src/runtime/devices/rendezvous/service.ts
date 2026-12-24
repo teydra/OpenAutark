@@ -147,7 +147,7 @@ export class Meeting {
     const { bus, mesh } = this.deps;
     mesh.setMeeting({
       addresses: (record) => this.relay.addresses(record.fingerprint),
-      rtc: (record) => this.pcRtc?.dial(record.fingerprint),
+      rtc: (record) => this.pcRtc?.dial(record.fingerprint), fresh: (record) => this.pcRtc?.fresh(record?.fingerprint),
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
     this.offs.push(

@@ -43,8 +43,10 @@ export class RpcPeer {
     timers: realTimers,
     deadline: 120_000,
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
+    settled: () => this.settle(),
   });
   private running = new Map<number, AbortController>();
+  private readonly waiters: Array<() => void> = []; // whenIdle
   private stopped = false;
   private handlers: (method: string) => PeerHandler | undefined;
 
@@ -53,7 +55,7 @@ export class RpcPeer {
     this.handlers = handlers;
     channel.onMessage((message) => this.receive(message as Frame));
     // B-080: the handlers running here go on (serve drops their answers); a link's end is no one's stop
-    channel.onClose(() => this.calls.close(new WorkforceError('unavailable', LINK_DROPPED)));
+    channel.onClose(() => { this.calls.close(new WorkforceError('unavailable', LINK_DROPPED)); this.settle(); });
   }
 
   /**
@@ -70,8 +72,15 @@ export class RpcPeer {
     void this.send(last.method, last.params, { timeoutMs: LAST_WORD_MS }).catch(() => undefined).finally(() => this.channel.close());
   }
 
-  /** No call in flight either way (tests read it). */
+  /** No call in flight either way. */
   idle(): boolean { return this.calls.size === 0 && this.running.size === 0; }
+
+  /** The next moment without a call in flight either way – now, or the channel's end (mesh-direct.ts: when a link that was replaced may go). */
+  whenIdle(): Promise<void> {
+    return this.idle() || this.channel.closed ? Promise.resolve() : new Promise((resolve) => { this.waiters.push(resolve); });
+  }
+
+  private settle(): void { if (this.idle() || this.channel.closed) for (const resolve of this.waiters.splice(0)) resolve(); }
 
   call(method: string, params: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<unknown> {
     return this.stopped || this.channel.closed ? Promise.reject(unsent()) : this.send(method, params, options);
@@ -127,5 +136,6 @@ export class RpcPeer {
         try { this.channel.send({ id, error: toErrorData(new WorkforceError('bad_request', `The call ran on that PC, but its answer did not come back. ${why}`)) }); } catch { /* closed */ }
       }
     }
+    this.settle(); // after the answer left
   }
 }

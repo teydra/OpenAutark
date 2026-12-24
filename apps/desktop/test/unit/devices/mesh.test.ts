@@ -141,7 +141,8 @@ test('5.1.19: what refusing devices say is heard one by one until one is believe
   assert.deepEqual(await dial(), [true, [1, 2], 0], 'the first one does not hide the true one');
   believed = undefined;
   low.mesh.setMeeting({ addresses: () => [], rtc: saying(1), tunnel: async () => { const [mine, theirs] = socketPair(); void high.mesh.accept(theirs); return mine; } });
-  assert.deepEqual(await dial(), [false, [], 0]);
+  assert.deepEqual(await dial(), [false, [], 1]);
+  assert.equal(low.timers.delays.at(-1), 4_000, 'no retry: the next look for a direct way beside the tunnel (16.1.4)');
   await until(() => linkedBoth(low, high), 'the other end of that way');
 });
 
