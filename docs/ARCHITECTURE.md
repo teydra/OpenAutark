@@ -2351,7 +2351,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   fit, when somebody begins or stops to look, and whenever a link to that PC begins to carry (`notices.ts linkUp`), so
   nothing depends on hearing that a link died; 15 s after a PC's last message its runs leave. A PC that never asked is an
   older one: it gets `{runs}`, always whole, at once for a start, an end or a move and every 5 s for the steps. Another
-  CEO's PC hears only of the chats its person reads (`live.ts shown`), also in all of this. The receiver keeps it per PC
+  CEO's PC hears only of the chats its person reads (`live.ts shown`), also in all of this; a PC whose person is not known
+  hears nothing and is not asked. The receiver keeps it per PC
   (`ChatLive.setRemote`) as running runs with that PC's `deviceId` in the one list its windows and phones hear
   (`agent.activity`), so every place that says who works shows the other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`

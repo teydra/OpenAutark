@@ -124,12 +124,12 @@ test('a lost end leaves B with the next sign of life; the very last one when A s
   await wait(400);
   assert.deepEqual(first.held().map((run) => run.runId), ['run_2']);
 
-  const last = await pair({ ttlMs: 300 });
+  const last = await pair({ ttlMs: 1_500 });
   await last.work(tom('run_1'));
   last.lose(1);
   await last.work();
   assert.equal(last.held().length, 1, 'B did not hear of the end');
-  await wait(700);
+  await wait(2_000);
   assert.deepEqual(last.held(), []);
   await last.work(tom('run_3'));
   assert.deepEqual(last.held().map((run) => run.runId), ['run_3'], 'and the next start arrives');
@@ -218,24 +218,30 @@ test('a link that takes over from one that died without a word: B starts from th
   assert.deepEqual(asks(), [false, false, true, true]);
 });
 
-test('an older PC gets whole lists only:starts and ends at once, the steps with the round', async () => {
-  const { b, work, step, told } = await pair({ old: 'b', pulseMs: 300 });
+test('an older PC gets whole lists only: starts and ends at once, the steps with the round', async () => {
   let list: AgentActivity[] = [];
   let pulls = 0;
-  b.handlers.set(CHANGED_METHOD, async (params) => { // as the version before took it
-    if (params && typeof params === 'object' && 'runs' in params) list = params.runs as AgentActivity[]; else pulls++;
-    return { ok: true };
-  });
-  await work(tom('run_1'), tom('run_2'));
+  const older = async (pulseMs?: number) => {
+    const pcs = await pair({ old: 'b', pulseMs });
+    pcs.b.handlers.set(CHANGED_METHOD, async (params) => { // as the version before took it
+      if (params && typeof params === 'object' && 'runs' in params) list = params.runs as AgentActivity[]; else pulls++;
+      return { ok: true };
+    });
+    return pcs;
+  };
+  const first = await older(); // no round within this part
+  await first.work(tom('run_1'), tom('run_2'));
   assert.deepEqual(list.map((run) => [run.runId, run.note]), [['run_1', 'bash'], ['run_2', 'bash']]);
-  const before = told().length;
-  await step('one.pdf');
-  await step('two.pdf');
-  assert.ok(told().length <= before + 1, 'not each step');
-  await wait(700);
-  assert.match(list[0]!.step ?? '', /two\.pdf/);
-  await work(tom('run_2'));
+  await first.step('one.pdf');
+  assert.equal(first.told().length, 1, 'no step by itself');
+  await first.work(tom('run_2'));
   assert.deepEqual(list.map((run) => run.runId), ['run_2'], 'the end at once, the other run stays');
+
+  const second = await older(100);
+  await second.work(tom('run_1'));
+  await second.step('two.pdf');
+  await wait(400);
+  assert.match(list[0]!.step ?? '', /two\.pdf/);
   assert.equal(pulls, 0, 'nothing it takes for "pull now"');
 });
 
@@ -301,6 +307,33 @@ test('whatever is lost, late or looked at in between: B holds A\'s list again on
   }
 });
 
+/** What `pc` sends to B with the times of the app, `now` saying what runs on it: for the tests that turn the clock themselves. */
+function bare(pc: Pc) {
+  let runs: AgentActivity[] = [];
+  let changed = () => {};
+  const sent: LiveNotice[] = [];
+  const live = new LiveSync(pc.h.services, { snapshot: () => runs, all: () => runs, of: () => [], setRemote: () => {}, onChange: (listener: () => void) => { changed = listener; return () => {}; } } as never, async () => undefined);
+  const off = live.attach({ peers: () => ['pc_b'], send: (_peer, notice) => { sent.push(notice); } });
+  return { live, sent, off, now: (active: AgentActivity[]) => { runs = active; changed(); } };
+}
+
+test('rapid steps are gathered into one message, an end never waits for it', async (t) => {
+  const { a } = await pair();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const { live, sent, off, now } = bare(a);
+  now([tom('run_1'), tom('run_2')]);
+  live.follow({ look: true }, 'pc_b');
+  t.mock.timers.tick(1);
+  for (const note of ['one', 'two', 'three']) { now([tom('run_1', { note }), tom('run_2')]); t.mock.timers.tick(100); }
+  assert.deepEqual(sent, []);
+  t.mock.timers.tick(300);
+  assert.deepEqual(sent.map((notice) => (notice as { live: { runs?: AgentActivity[] } }).live.runs?.map((run) => run.note)), [['three']]);
+  now([tom('run_1', { note: 'three' })]);
+  t.mock.timers.tick(1);
+  assert.deepEqual((sent.at(-1) as { live: { ended?: string[] } }).live.ended, ['run_2']);
+  off();
+});
+
 // The same work as in rpc/follow-runs.test.ts: 47 runs, about four steps a second, 615 seconds. The version before sent the whole list at most twice a second.
 test('the bytes between two PCs: a small part while somebody looks, next to nothing otherwise', async (t) => {
   const { a } = await pair();
@@ -309,19 +342,18 @@ test('the bytes between two PCs: a small part while somebody looks, next to noth
   const bytes: Record<string, number> = { before: 0 };
   for (const [name, look] of [['looked at', true], ['idle', false], ['an older PC', undefined]] as const) {
     let runs = Array.from({ length: 47 }, (_, i) => row(i, 'Reading a file', 0));
-    let changed = () => {};
-    const live = new LiveSync(a.h.services, { snapshot: () => runs, all: () => runs, of: () => [], setRemote: () => {}, onChange: (listener: () => void) => { changed = listener; return () => {}; } } as never, async () => undefined);
-    bytes[name] = 0;
-    const off = live.attach({ peers: () => ['pc_b'], send: (_peer, notice) => { bytes[name]! += JSON.stringify(notice).length; } });
-    if (look !== undefined) bytes[name]! += JSON.stringify(live.follow({ look }, 'pc_b')).length;
+    const { live, sent, off, now } = bare(a);
+    now(runs);
+    const answer = look === undefined ? '' : JSON.stringify(live.follow({ look }, 'pc_b'));
     for (let i = 1; i <= 615 * 4; i++) {
       const at = i % 47;
       runs = runs.with(at, i % 40 ? row(at, `Step ${i} of its work, with the file it reads`, i) : row(47 + i, 'Starting', i)); // every ten seconds one ends and another begins
-      changed();
+      now(runs);
       t.mock.timers.tick(250);
       if (look && i % 2 === 0) bytes.before! += JSON.stringify({ runs }).length;
     }
     off();
+    bytes[name] = answer.length + sent.reduce((sum, notice) => sum + JSON.stringify(notice).length, 0);
   }
   t.diagnostic(`bytes in 615 s between two PCs: ${JSON.stringify(bytes)}`);
   assert.ok(bytes['looked at']! < bytes.before! / 15, 'looked at');

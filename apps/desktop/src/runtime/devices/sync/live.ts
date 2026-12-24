@@ -209,9 +209,10 @@ export class LiveSync {
     if (held.look !== this.looks()) void this.ask(peer, held);
   }
 
-  /** Asks `peer` for its runs, one question at a time; one that fails is asked again with that PC's next message. */
+  /** Asks `peer` for its runs, one question at a time; one that fails is asked again with that PC's next message. The question
+   *  says whether somebody looks here, so a PC whose person is not known (home.ts) is not asked: it sends as to an older one. */
   private async ask(peer: string, held: Held): Promise<void> {
-    if (held.asking) return;
+    if (held.asking || !(isOwnPc(this.s.db, peer) || pcPerson(this.s.db, peer))) return;
     held.asking = true;
     held.missed = 0;
     const look = this.looks();
@@ -245,8 +246,9 @@ export class LiveSync {
 
   /** Whether somebody looks at this PC, or did a moment ago. */
   private looks(): boolean {
-    if (anybodyLooks(this.s.bus)) this.lookedAt = Date.now();
-    return this.lookedAt !== undefined && Date.now() - this.lookedAt < this.keepMs;
+    if (!anybodyLooks(this.s.bus)) return this.lookedAt !== undefined && Date.now() - this.lookedAt < this.keepMs;
+    this.lookedAt = Date.now();
+    return true;
   }
 
   /**
