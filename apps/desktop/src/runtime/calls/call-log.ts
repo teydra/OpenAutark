@@ -256,11 +256,10 @@ export class CallLog {
   }
 
   /**
-   * A device leaves its call (no device: the whole call ends). A joined device leaves alone; the holder gives the call to
-   * the next device in it (handOn), and the last one ends it. A device not in the call: forbidden. `dropped`: its
-   * connection closed – unlike a leave with calls.end, its next line names the call and is in again. `moved`: it goes on through another PC, so its person's quiet devices stay in.
+   * A device leaves its call (no device: the whole call ends). A joined device leaves by its note (noted); the holder gives the call to the next device in it (handOn), and the last one ends it. A device not in the call: forbidden.
+   * `dropped`: its connection closed – unlike a leave with calls.end, its next line names the call and is in again. `alone`: no other device of its person leaves with it – it only goes on through another PC, or they are out already.
    */
-  end(callId: string, deviceKey?: string, dropped = false, moved = false): void {
+  end(callId: string, deviceKey?: string, dropped = false, alone = false): void {
     const guest = this.guests.get(callId);
     if (guest) { leaveGuest(this.leave, this.guests, guest, deviceKey, dropped); return; }
     const call = this.calls.get(callId);
@@ -268,7 +267,7 @@ export class CallLog {
     if (deviceKey !== undefined && deviceKey !== call.holder.device.key) { leaveBeside(this.leave, call, deviceKey, dropped); return; }
     if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey, call.holder.device.stay);
     const chat = deviceKey !== undefined ? leaveChat(this.s, call.conversationId) : undefined;
-    if (chat && !dropped && !moved && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
+    if (chat && !dropped && !alone && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
     if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);
@@ -350,10 +349,11 @@ export class CallLog {
     const held = this.calls.get(noted.callId), call = held?.conversationId === message.conversationId ? held : undefined;
     if (call ? !call.notes?.hear(this.s, this.record(call.conversationId, call.id), noted, message, again) : again) return void (call && this.write(call.rowId, (record) => overtook(this.s, call.conversationId, record, noted))); // a call held elsewhere remembers no notes: only a new line moves it
     const phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp;
-    if (call) writeNoted(this.leave, call, noted, message);
+    const along = call !== undefined && writeNoted(this.leave, call, noted, message);
     if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay, noted.device.next);
     else if (phone !== undefined && !noted.left && !noted.recording) this.gone.drop(noted.callId, phone); // a recording's word is no join
     if (!call || this.calls.get(noted.callId) !== call) return;
+    if (along) return this.end(call.id, call.holder.device.key, false, true);
     const now = noted.left ? this.record(call.conversationId, call.id) : undefined, { next } = noted.device, moved = now !== undefined && movedOn(now, noted.device);
     if (now && !(moved && call.notes!.awaits(noted.device, next)) && leaveEnds(notedLeave(now, { ...noted, hungUp: !moved && (hungUp || next !== undefined) }), leaveChat(this.s, call.conversationId))) this.end(call.id);
   }

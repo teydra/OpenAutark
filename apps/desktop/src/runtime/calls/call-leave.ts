@@ -16,9 +16,9 @@ import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import type { Noted } from './heard-notes.ts';
 import { leaveChat } from './leave-rule.ts';
 import { keepOpenRow } from './open-rows.ts';
-import { dropElsewhere } from './phone-legs.ts';
-import { quietWith, withoutQuiet } from './quiet-out.ts';
-import { left, leftovers, legStay, sameStay, stayed, unstayed } from './stay.ts';
+import { dropElsewhere, phoneLegs } from './phone-legs.ts';
+import { quietHolds, quietWith, withoutQuiet } from './quiet-out.ts';
+import { left, leftovers, legStay, movedOn, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
 export interface LeaveWays {
@@ -43,7 +43,7 @@ export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, 
   out.off();
   call.joined = call.joined.filter((member) => member !== out);
   if (!dropped) ways.out(call.id, out.device);
-  ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), false, out.device.says);
+  ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), !dropped, out.device.says); // the row's one judge is the note (noted): it ends a call of two and takes a quiet holder along
 }
 
 /** Devices of this PC leave a call another PC holds (no device: all of them), each with its note for the holder PC. */
@@ -91,12 +91,15 @@ export function hushOut(ways: LeaveWays, call: OpenCall, who = ways.who(call.hol
   ways.write(call.rowId, (record) => withoutQuiet(record, record, who));
 }
 
-/** A note that counted goes into the row; the quiet legs of this PC that leave with it (heard-notes.ts row) let go here. */
-export function writeNoted(ways: LeaveWays, call: OpenCall, noted: Noted, message: Message): void {
+/** A note that counted goes into the row; the quiet legs of this PC that leave with it (heard-notes.ts row) let go here. True: the device holding the call is one of them, and the caller lets it leave. A phone that holds the call itself is not meant: its stay decides (call-log.ts phoneOut). */
+export function writeNoted(ways: LeaveWays, call: OpenCall, noted: Noted, message: Message): boolean {
   const before = noted.left && noted.hungUp ? ways.record(call.conversationId, call.id) : undefined;
   ways.write(call.rowId, (record) => call.notes!.row(ways.s, call.conversationId, record, noted, message));
   const now = before && ways.record(call.conversationId, call.id);
-  if (now) letGo(ways, call, (before.joined ?? []).filter((leg) => callHolder(leg) !== callHolder(noted.device) && !samePhone(leg, noted.device)).map(callHolder).filter((who) => !callMember(now, who)));
+  if (!now) return false;
+  letGo(ways, call, (before.joined ?? []).filter((leg) => callHolder(leg) !== callHolder(noted.device) && !samePhone(leg, noted.device)).map(callHolder).filter((who) => !callMember(now, who)));
+  if (samePhone(before, noted.device) || movedOn(now, noted.device) || leaveChat(ways.s, call.conversationId).room) return false;
+  return [noted.device, ...phoneLegs(ways.s, before, noted.device)].map(callHolder).some((who) => !callMember(now, who) && quietHolds(before, who));
 }
 
 /** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. The next holder's own stay goes along: its PC reads there whether it is still in (handedLate). */
