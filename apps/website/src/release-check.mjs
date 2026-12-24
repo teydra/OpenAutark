@@ -2,7 +2,7 @@ import map, { MAC_DMG } from '../worker/release-map.mjs';
 import { release } from './config.mjs';
 import { createHash } from 'node:crypto';
 
-// Fail before writing anything if the R2 map and the facts that the site advertises diverge.
+// Fail before writing anything if the release map and the facts that the site advertises diverge.
 export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
   const { files, macDownload } = release;
   for (const [id, file, facts] of [
