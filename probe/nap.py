@@ -1,6 +1,6 @@
 # THROWAWAY: lets a locked emulator lie still until "Hey Autark" naps, and writes down what the phone itself says about it.
-# nap.py <A|B1|B2|C1|C2> <voice folder> <out>. Sound goes through the host's null sink, never through gRPC: gRPC keeps what nobody
-# records and would hand a word spoken between two looks to the next look.
+# nap.py <A|B1|B2|C1|C2> <voice folder> <out>. Sound goes into the host's null sink 'room';
+# bridge.py carries the room to the phone's microphone.
 import calendar, json, os, re, subprocess, sys, threading, time
 import numpy as np
 from scipy.signal import resample_poly
@@ -334,17 +334,70 @@ def sampled(name, rows):
     note(f'{name}: samples ' + json.dumps(count)); keep(**{name + '_samples': count})
 
 
+# ---------------------------------------------------------------- the way from the room to the phone's microphone (bridge.py)
+MODES = ['real', 'gate', 'always']
+
+
+def feed(mode):
+    open('/tmp/bridge-mode', 'w').write(mode); note('FEED ' + mode); keep(feed=mode)
+
+
+def D():
+    """Seconds from the room to the phone's microphone: the real-time ring is always full, 32767 bytes of it."""
+    return 1.02 if RESULT.get('feed') == 'real' else 0.0
+
+
+def rig():
+    """Records the phone's microphone with a tool of its own, without the app: does the room come in, and clean?"""
+    from scipy.io import wavfile
+    path, long = words(0)
+    for mode in list(MODES):
+        feed(mode); time.sleep(3)
+        if os.path.exists('/tmp/rig.wav'):
+            os.remove('/tmp/rig.wav')
+        log = open(OUT + '/rig-scrcpy.txt', 'a')
+        tool = subprocess.Popen(['/tmp/scrcpy/scrcpy', '--no-video', '--no-window', '--no-control', '--no-playback', '--audio-source=mic', '--audio-codec=raw', '--time-limit=9', '--record=/tmp/rig.wav'], stdout=log, stderr=log)
+        time.sleep(5); began, ended = play(path)
+        try:
+            tool.wait(20)
+        except subprocess.TimeoutExpired:
+            tool.kill()
+        starts = [calendar.timegm(time.strptime(f'{YEAR}-{h[1]}-{h[2]} {h[3]}', '%Y-%m-%d %H:%M:%S')) - SHIFT + int(h[4]) / 1000
+                  for h in re.finditer(r'(\d\d)-(\d\d) (\d\d:\d\d:\d\d)[:.](\d{3}) rec start .*com\.android\.shell', sh('dumpsys audio'))]
+        try:
+            rate, sound = wavfile.read('/tmp/rig.wav')
+        except Exception as wrong:
+            note(f'rig {mode}: no recording, {wrong!r}'); continue
+        sound = sound.astype(float).reshape(len(sound), -1)[:, 0]; step = rate // 20
+        levels = np.sqrt(np.mean(sound[:len(sound) // step * step].reshape(-1, step) ** 2, axis=1))
+        if not len(levels):
+            note(f'rig {mode}: an empty recording'); continue
+        loud = np.flatnonzero(levels > 600)
+        lag = round(starts[-1] + loud[0] / 20 - began, 2) if starts and len(loud) else None
+        good = 4 < len(loud) < 40 and np.median(levels) < 200
+        note(f'rig {mode}: {len(sound) / rate:.1f} s at {rate}, median level {np.median(levels):.1f}, silent {np.mean(levels < 0.5):.2f}, loudest {levels.max():.0f}, '
+             f'{len(loud) / 20:.2f} s loud of {ended - began:.2f} s said, {lag} s later: {"GOOD" if good else "bad"}')
+        keep(**{'rig_' + mode: dict(median=round(float(np.median(levels)), 1), loudest=round(float(levels.max())), lag=lag, good=bool(good))})
+        if good:
+            break
+    else:
+        feed('real')
+    while MODES and MODES[0] != RESULT['feed']:
+        MODES.pop(0)
+
+
 def said(name, path, seconds=4.0, at=None):
     """Says the words and waits for the app's own line; returns (began, ended, line or None)."""
     began, ended = play(path, at)
-    line = wait('the words were heard', began, ended - began + seconds)
-    note(f'{name}: said {began:.3f}-{ended:.3f}, ' + (f'HEARD {line[0] - ended:+.2f} s after the end: {line[1]}' if line else 'not heard'))
+    line = wait('the words were heard', began + D(), D() + seconds)
+    note(f'{name}: said {began:.3f}-{ended:.3f}, ' + (f'HEARD {line[0] - ended - D():+.2f} s after the end: {line[1]}' if line else 'not heard'))
     return began, ended, line
 
 
 def deaf():
     """No voice was heard even by a phone that listens all the time: the rig is deaf, not the nap."""
     note('RIG DEAF ' + os.environ.get('RIG', ''))
+    note(subprocess.run(['tail', '-n', '40', OUT + '/bridge.txt'], capture_output=True, text=True).stdout)
     for kind in ('source-outputs', 'clients'):
         note(kind + ': ' + subprocess.run(['pactl', 'list', 'short', kind], capture_output=True, text=True).stdout.strip())
     note('\n'.join(ours(0)[-20:])); note('\n'.join(monitor()))
@@ -353,19 +406,27 @@ def deaf():
 
 def control(takes):
     """The same voices to a phone that listens all the time: what is missed here is the net's, not the nap's."""
-    out = {}
-    for take in takes:
-        path, long = words(take)
-        began, _, line = said(f'control, voice {take} ({long:.2f} s), full listening', path)
-        out[take] = bool(line)
-        time.sleep(14)
-        for text in ours(began - 0.3):
-            note('      ' + text[:230])
-        if len(out) == 3 and not any(out.values()):
+    takes = list(takes)
+    while True:
+        out = {}
+        for take in takes:
+            path, long = words(take)
+            began, _, line = said(f'control, voice {take} ({long:.2f} s), full listening', path)
+            out[take] = bool(line)
+            time.sleep(14)
+            for text in ours(began - 0.3):
+                note('      ' + text[:230])
+            if len(out) == 3 and not any(out.values()):
+                break
+        keep(control=out)
+        if any(out.values()):
+            break
+        MODES.pop(0)
+        if not MODES:
             deaf()
-    keep(control=out)
-    if not any(out.values()):
-        deaf()
+        note('no voice was heard, another way in'); feed(MODES[0]); time.sleep(3)
+    if RESULT['feed'] == 'always':
+        note('only a stream that queues is heard, and that says nothing about a nap'); deaf()
 
 
 # ---------------------------------------------------------------- the jobs
@@ -412,7 +473,7 @@ def noise_and_clicks(still):
             note('the nap is over: ' + str(logged('nap over', begin))); break
         at, period = next_look()
         t = [0.35, 0.5, 0.65, 0.8, 0.5, 0.65][i]
-        a, b = play(click, at + t)
+        a, b = play(click, at + t - D()); a += D()
         time.sleep(12); poll()
         look = next((r for r in recordings(a - 8) if r[0] <= a and (r[1] is None or r[1] >= a)), None)
         clicks.append(dict(into_look=look and round(a - look[0], 2), look_open=look and look[1] and round(look[1] - look[0], 2), ended=logged('nap over', a)))
@@ -534,16 +595,15 @@ def offsets(still, wanted, first):
         while now() < begin + 17:
             time.sleep(0.2)
         look, period = next_look()
-        began, ended, line = said(f'offset {shift}, voice {take} ({long:.2f} s), look expected at {look:.3f}', path, 2.4, look + shift)
-        over = logged('nap over', began)
-        row = dict(wanted=shift, take=take, heard_first=bool(line), over=over and [round(over[0][0] - began, 2), over[0][1]])
+        began, ended, line = said(f'offset {shift}, voice {take} ({long:.2f} s), look expected at {look:.3f}', path, 2.4, look + shift - D())
+        over = logged('nap over', began); reached = began + D()
+        row = dict(wanted=shift, take=take, heard_first=bool(line), over=over and [round(over[0][0] - reached, 2), over[0][1]])
         if not line:
             again = said('  said again 3 s later', path, 4, ended + 3)
             row['heard_second'] = bool(again[2])
         poll()
-        before = [r for r in recordings(began - 12) if r[0] <= ended]
-        close = min((r[0] for r in recordings(began - 12)), key=lambda s: abs(s + shift - began), default=None)
-        row.update(real_offset=close and round(began - close, 2), looks=[[round(r[0] - began, 2), r[1] and round(r[1] - began, 2)] for r in recordings(began - 7)])
+        close = min((r[0] for r in recordings(began - 12)), key=lambda s: abs(s + shift - reached), default=None)
+        row.update(length=round(long, 2), real_offset=close and round(reached - close, 2), looks=[[round(r[0] - reached, 2), r[1] and round(r[1] - reached, 2)] for r in recordings(began - 7)])
         out.append(row); keep(offsets=out)
         note('  ' + json.dumps(row))
         for text in ours(began - 0.5):
@@ -562,6 +622,7 @@ try:
     sh('dumpsys battery unplug'); sh('dumpsys battery set status 3')
     note('light ' + emu('sensor', 'set', 'light', '0') + ' ' + emu('sensor', 'get', 'light'))
     note('battery ' + ' '.join(sh('dumpsys battery | grep -E "powered|status|level"').split()))
+    time.sleep(2); rig()
     still = fresh()
     time.sleep(6)
     text = poll()
