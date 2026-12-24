@@ -487,6 +487,7 @@ test('a "no" the recognizer made another word of: the other name behind the call
     'er aut aruf Thomas an. Mein lieber Hanna.', 'Ruf Thomas an. Kein lieber Hanna.', 'Ruf Thomas an mein lieber Hanna', 'Ruf Thomas an. Ein Hanna.', 'Ruf Thomas an. Lieber Hanna.', 'Ruf Thomas an. Hanna.',
     'Call Thomas. Now, Hanna.', 'Call Thomas. Know, rather Hanna.', 'Call Thomas. Or rather Hanna.', 'Appelle Thomas. Non, Hanna.',
     'Ruf Thomas an. Ach was, Hanna.', 'Call Thomas. Not Thomas, Hanna.', 'Ruf Thomas an. Ne, nicht Thomas, Hanna.',
+    'Ruf Thomas an. Ne, Hanna warte.', 'Ruf Thomas an. Ne Hanna warte.', 'Ruf Thomas an. Ne, Hanna mal warte.',
   ]) for (const sure of [0.6, 0.95]) {
     const found = await read({ words, places: true }, says('call', 'Thomas', { sure }));
     assert.deepEqual(whom(found), asks, `${sure}: ${words}`);
@@ -512,6 +513,19 @@ test('a message the words write to somebody goes without a question', async () =
   ]) for (const words of said) {
     const found = await read({ words, places: true, final: true }, says('tell', name));
     assert.equal('to' in found && found.to?.name, name, `${words} -> ${JSON.stringify(found)}`);
+  }
+});
+
+test('a name with only small words around it is no message: it is asked back, and nothing is sent', async () => {
+  const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, asks = { kind: 'ask', action: 'call', among: [thomas] };
+  // heard for "Hey Autark, ruf Thomas an.", and "Thomas an." was sent to him
+  const bent: Model = async (ask) => ({ ...(await says('tell', 'Thomas', { sure: 0.86 })(ask))!, called: 'Hey, haut er grov', done: false });
+  for (const final of [false, true]) assert.deepEqual(await read({ words: 'Hey, haut er grov Thomas an.', called: true, places: true, final }, bent), asks);
+  for (const words of ['Thomas an.', 'Den Thomas bitte an.', 'Thomas, bitte. Mission complete']) assert.deepEqual(await read({ words, places: true, final: true }, says('tell', 'Thomas')), asks, words);
+  assert.deepEqual(await read({ words: 'Thomas an', places: true, amid: true }, says('tell', 'Thomas')), { kind: 'more' }, 'while somebody still speaks it is no question');
+  for (const words of ['Thomas, okay.', 'Thomas, kannst du?', 'Thomas, ja.', 'Tell Thomas yes.', 'Sag Thomas bitte.', 'Thomas, morgen.']) {
+    const found = await read({ words, places: true, final: true }, says('tell', 'Thomas'));
+    assert.deepEqual([found.kind, 'to' in found && found.to?.name], ['note', 'Thomas'], words);
   }
 });
 
