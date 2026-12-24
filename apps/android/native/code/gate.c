@@ -151,10 +151,12 @@ static int file_allowed(long file, int writes, char *text) {
     struct stat seen;
     struct statfs system;
     char *name;
-    if (CALL(__NR_fstat, file, &seen, 0, 0) < 0 || CALL(__NR_fstatfs, file, &system, 0, 0) < 0 || !path_of(file, text, &name)) return 0;
+    long looked = CALL(__NR_fstat, file, &seen, 0, 0);
+    // To a few places Android lets an app write without a look at them (the sockets that find names on the internet): their folder decides.
+    if ((looked < 0 && looked != -EACCES) || CALL(__NR_fstatfs, file, &system, 0, 0) < 0 || !path_of(file, text, &name)) return 0;
     if (system.f_type == PROC_FS) return strcmp(name, "mem") != 0 && (!writes || strcmp(name, "comm") == 0);
-    if (S_ISDIR(seen.st_mode)) return folder_allowed(file, 1);
-    if (!near(&seen)) return 1;
+    if (looked == 0 && S_ISDIR(seen.st_mode)) return folder_allowed(file, 1);
+    if (looked == 0 && !near(&seen)) return 1;
     long folder = folder_of(text, name);
     if (folder < 0) return 0;
     int allowed = name_allowed(folder, name);
