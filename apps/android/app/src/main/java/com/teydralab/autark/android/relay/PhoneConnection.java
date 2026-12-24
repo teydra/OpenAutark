@@ -802,7 +802,7 @@ public final class PhoneConnection {
 
     /** `channel` to `fp` ended (its listener, on whatever thread ended it): logged, counted, its calls answered, the loop woken. */
     void channelEnded(String fp, PeerChannel channel, long openedAt) {
-        if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel"));
+        if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel") + ": " + channel.why());
         if (channel != null) leaving.ended(channel);
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);

@@ -791,7 +791,8 @@ anywhere else in the Linux.
 - on Android 16, an agent's own code (`code.mjs`): "Code from agents" is off at first and only the person turns it on, with the PIN or a
   finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
-  screens, services, providers or notifications is refused (`code-attacks.mjs`);
+  screens, services, providers or notifications is refused (`code-attacks.mjs`). Its Wi-Fi is off and mobile data carries it: the emulator's own
+  Wi-Fi ends by itself now and then, and a phone that changes its network in the middle proves something else;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

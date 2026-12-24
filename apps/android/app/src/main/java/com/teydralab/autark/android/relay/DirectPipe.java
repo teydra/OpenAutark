@@ -27,6 +27,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     private volatile WebSocketClient ws;
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
+    private volatile String why = Ended.HERE;
 
     private DirectPipe() {}
 
@@ -148,6 +149,8 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
 
     @Override public boolean direct() { return true; }
 
+    @Override public String why() { return why; }
+
     @Override public void sendText(String text) {
         WebSocketClient socket = ws;
         try { if (socket != null) socket.sendText(text); } catch (IOException error) { socket.kill(); }
@@ -191,6 +194,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
 
     @Override public void closed(String reason) {
         if (closed) return;
+        why = Ended.kind(reason);
         closed = true;
         Pipe.Listener target = listener;
         if (target != null) target.closed();

@@ -3,7 +3,7 @@
 // serves and one it made, on both ways to a direct channel (an address, a port asked for): each is answered after the move, and the
 // page hears nothing; the tunnel closes after the last answer, at the limit, or right after the grace when nothing runs; what comes
 // on the tunnel within the grace still counts; the direct channel ends meanwhile, a second move, the device ends the old tunnel
-// itself, the device is let go, the connection stops. The two numbers are the runtime's.
+// itself, the device is let go, the connection stops. The two numbers are the runtime's. The log says why a channel ended (Ended).
 // Never: a real phone or the runtime's end of the move (two emulators do that).
 package com.teydralab.autark.android.relay;
 
@@ -148,6 +148,7 @@ public final class LeavingTest {
             check(until(() -> t.meeting.closed.get() == 1), "the tunnel closes");
             long took = (System.nanoTime() - before) / 1_000_000;
             check(took < 5_000, "after the grace, long before the limit (" + took + " ms)");
+            check(until(() -> t.ended("tunnel: closed here")), "the log says that the phone closed it: " + t.said);
             check(t.direct() && t.quiet(), "the page heard nothing: " + t.states);
         }
     }
@@ -180,6 +181,7 @@ public final class LeavingTest {
             check(until(() -> t.meeting.tunnels.get() == 2 && t.tunnelled()), "a new tunnel stands: " + t.said);
             check(until(() -> t.states.equals(Arrays.asList("false", "true", "false", "true"))), "the page's link went down and up once: " + t.states);
             check(first.connected() && t.meeting.closed.get() == 0, "the held tunnel goes on for its call");
+            check(until(() -> t.ended("direct: (connection (ended|reset|aborted)|send failed)")), "the log says how the direct channel ended: " + t.said);
             check(until(() -> t.pc.channels.get() == 2), "the device has the second channel");
             PageLink.Reply second = t.serves(2);
             t.move();
@@ -203,6 +205,7 @@ public final class LeavingTest {
             t.move();
             t.meeting.cut(t.pc);
             check(until(() -> !reply.connected() && heard.equals(Collections.singletonList("error unavailable"))), "the calls on it end: " + heard);
+            check(until(() -> t.ended("tunnel: meeting server: closed")), "the log says who ended it: " + t.said);
             Thread.sleep(500);
             check(t.direct() && t.quiet() && t.meeting.tunnels.get() == 1, "the page stays on the direct channel: " + t.states);
         }
@@ -312,6 +315,11 @@ public final class LeavingTest {
 
         /** What the device got back on its tunnels, in order. */
         List<Map<String, Object>> answers() { return LeavingTest.answers(pc.frames); }
+
+        /** The log holds the end of a channel, with its way and why. */
+        boolean ended(String how) {
+            synchronized (said) { return said.stream().anyMatch(line -> line.matches("channel to .+ ended \\d+ ms after its handshake, " + how)); }
+        }
 
         boolean direct() { PeerChannel used = connection.used(); return used != null && used.direct(); }
 
