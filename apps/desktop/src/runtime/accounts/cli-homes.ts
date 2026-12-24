@@ -25,6 +25,7 @@ import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
 import { loginStores } from '../system/paths.ts';
+import { byAddress } from './address-home.ts';
 import { homeKey } from './company-homes.ts';
 import { claimDefault, claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
@@ -249,6 +250,7 @@ export const withPage = (account: Account, { started: _started, url, ...how }: S
 
 export interface CliHomeDeps {
   accounts: string; // the accounts folder (Paths.accounts)
+  db: Db;
   app?: AccountServiceDeps['app'];
   /** The env and the user's home folder the CLIs' default homes are found by (CODEX_HOME, else <homeDir>/.codex). */
   env?: NodeJS.ProcessEnv;
@@ -308,15 +310,18 @@ export class CliHomes {
     });
   }
 
-  /** The account to sign in: from a home another person may run too it moves to one of its own first. `synced`: for a sign-in a linked PC sent. */
+  /** The account to sign in: from a home that is another's (isAnothers) it moves to one of its own first. `synced`: for a sign-in a linked PC sent, which finds out itself whose login lies there (devices/sync/kinds/logins.ts). */
   async forSignIn(account: Account, synced = false): Promise<Account> {
-    return account.auth === 'cli' && ownHomes(account.provider) && sharedWithOthers(this.deps.app, account) ? this.leave(account, synced) : account;
+    return account.auth === 'cli' && ownHomes(account.provider) && (synced ? sharedWithOthers(this.deps.app, account) : this.isAnothers(account)) ? this.leave(account, synced) : account;
   }
 
-  /** The account moves to a home of its own, with no sign-in in it yet; the one it ran in stays as it is. */
-  async leave(account: Account, synced = false): Promise<Account> {
-    const home = this.homeFor(account.provider, account.id, synced);
+  /** Whether another person may run the account's home too, or it may hold the login of another plan at its address (address-home.ts). */
+  isAnothers(account: Account): boolean { return sharedWithOthers(this.deps.app, account) || byAddress.has(this.deps.db, account.id); }
+
+  /** The account moves to `home`, else to a new one of its own with no sign-in in it yet; the one it ran in stays as it is. */
+  async leave(account: Account, synced = false, home = this.homeFor(account.provider, account.id, synced)): Promise<Account> {
     await this.mkdir(home);
+    byAddress.clear(this.deps.db, account.id);
     return this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
   }
 

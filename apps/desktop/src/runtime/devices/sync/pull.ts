@@ -175,9 +175,9 @@ export class DeviceSync {
       const table = TABLE.has(kind.name); // its rows are noted by their triggers, so the event only says "tell the others"
       for (const [event, gone, field = 'id'] of kind.events ?? []) {
         offs.push(this.s.bus.on(event, (data: unknown) => {
-          if (table) { this.poke(); return; }
-          if ((data as { twinOf?: string } | undefined)?.twinOf) return; // a plan's twin row stays here (accounts/twins.ts)
-          const value = (data as Record<string, unknown> | undefined)?.[field];
+          const row = data as Record<string, unknown> | undefined; // with `twinOf` a plan's twin row, which went here only (accounts/twins.ts)
+          if (table) { if (row?.twinOf) this.feed.hereOnly(kind.name, String(row.id)); else this.poke(); return; }
+          const value = row?.twinOf ? [] : row?.[field];
           for (const key of Array.isArray(value) ? value : [value]) changed(kind.name, String(key ?? ''), gone);
         }));
       }

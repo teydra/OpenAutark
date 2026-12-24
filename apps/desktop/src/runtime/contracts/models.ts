@@ -159,8 +159,8 @@ export interface AccountService {
   checkNow?(id: string): Promise<void>;
   /** Its state and limits are being read now, or next in the monitor's queue: routing waits a moment for it (optional so simple fakes stay valid). */
   reading?(id: string): boolean;
-  /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written (optional so simple fakes stay valid). */
-  forSignIn?(id: string): Promise<Account>;
+  /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written. `other`: the one it has holds another plan's login – it moves to `home`, else to a new one (optional so simple fakes stay valid). */
+  forSignIn?(id: string, other?: { home?: string }): Promise<Account>;
 }
 
 export interface EngineRegistry {

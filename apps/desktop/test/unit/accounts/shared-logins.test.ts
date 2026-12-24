@@ -92,7 +92,7 @@ test('a Codex login found in the default home runs in another company\'s home of
   writeFileSync(path.join(personal, 'auth.json'), auth('ws-personal', 'p1', '2026-11-15T10:00:00Z'));
   writeFileSync(path.join(personal, '.autark-login.json'), JSON.stringify({ email: 'lena@example.com' }));
   const homes = new CliHomes({
-    accounts: logins, env: {}, homeDir: user, repo: { list: () => [] } as never, save: (account) => account, blank: () => { throw new Error('unused'); },
+    accounts: logins, db: {} as never, env: {}, homeDir: user, repo: { list: () => [] } as never, save: (account) => account, blank: () => { throw new Error('unused'); },
     login: async () => ({ started: false }), require: () => { throw new Error('unused'); }, mkdir: async () => {},
   });
   const business = homes.found(row('acc_new', { provider: 'codex', auth: 'cli' }));

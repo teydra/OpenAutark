@@ -429,6 +429,7 @@ test('the workspace of a Claude Code login is noted on the other PC, goes on fro
 
   await renew(b, 'r2', 1_793_810_000_000);
   await until(async () => await read(file(a)) === claudeLogin('r2', 1_793_810_000_000));
+  await until(async () => readNote(a.own('acc_cl', 'claude')).who !== undefined); // told after the file: else it lands on the note cleared below
   assert.equal(who(a), who(b), 'a renewal there leaves it known on both');
 
   await rm(path.join(a.own('acc_cl', 'claude'), '.claude.json'));

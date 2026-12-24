@@ -202,7 +202,7 @@ export async function takeArrived(here: Here, plan: Plan, { signer, from }: Arri
   if (!place) return put();
   if (signsIn(here, plan)) throw new Error('a sign-in to this plan runs here');
   const was = readNote(place).signer;
-  if (!keep(here, plan, { signer: 'unclear' })) throw new Error('the note of this plan\'s home cannot be written');
+  if (!keep(here, plan, { signer: 'unclear', ...(same ? {} : { who: undefined }) })) throw new Error('the note of this plan\'s home cannot be written'); // first: a crash leaves no workspace of the login before
   await put();
   const there = await stands();
   if (readNote(place).signer === 'open') { writeNote(place, { was: 'unclear', stamp: stampOf(here, plan) }); return; } // a sign-in began: it says whose it is, by what it writes from here on

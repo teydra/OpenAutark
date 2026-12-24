@@ -64,7 +64,7 @@ import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
 import { offersDefault, SignerMarks } from './signer.ts';
-import { claimDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
+import { claimDefault, recordHome, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -120,7 +120,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
@@ -303,8 +303,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
   }
 
-  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
-  forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
+  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts), nor, with `other`, the one it has now. */
+  forSignIn(id: string, other?: { home?: string }): Promise<Account> { return other ? this.homes.leave(this.require(id), true, other.home) : this.homes.forSignIn(this.require(id), true); }
 
   /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
   async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }
@@ -314,14 +314,14 @@ export class AccountServiceImpl implements AccountServiceContract {
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
-   * One another person may run too stays signed in: only this company's account leaves it, for a home of its own.
+   * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
    */
   async logout(id: string): Promise<void> {
     let account = this.require(id);
     if (AcpPlans.handles(account.provider)) this.acp.logout(account);
     this.signingOut.add(id); // a check meanwhile sees the CLI signed out: the person's own, no sign-in work (check)
     try {
-      if (sharedWithOthers(this.deps.app, account)) account = await this.homes.leave(account);
+      if (this.homes.isAnothers(account)) account = await this.homes.leave(account);
       else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
       this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
