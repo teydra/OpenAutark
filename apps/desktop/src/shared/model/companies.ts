@@ -14,7 +14,7 @@
 // start then opens the next one (main/company-remove.ts). companies.export writes a backup plus its secrets file into a
 // chosen folder, companies.import makes such an export a new company here (runtime/portability/company.ts).
 // Owns: the id and folder rules (the logins and person-memory folders beside the companies are none), the label and name rules, whose profile
-// a new company takes, the runtime.json rule, the removal mark's name and the methods' contract. Never: behaviour
+// a new company takes, the runtime.json rule, the removal mark's name, the list of what went to the bin and the methods' contract. Never: behaviour
 // (runtime/root/companies.ts lists and calls, main/companies.ts opens and stops, main/company-remove.ts removes).
 
 import type { Offer } from './remote.ts';
@@ -61,6 +61,21 @@ export function nextCompanyId(taken: readonly string[]): string {
 
 /** 16.11.2026: the mark in a company's folder that it is being removed from this PC ({at, name}); main/company-remove.ts. */
 export const REMOVED_FILE = 'company-removed.json';
+
+/** 22.12.2026: beside the companies: which folder went to the recycle bin with which mark. One put back leaves this list (main/company-remove.ts). */
+export const BINNED_FILE = '.binned-companies.json';
+/** `at`: its mark's; `gone`: when the folder went (24.12.2026), so nothing of that company was written later. */
+export interface BinnedCompany { folder: string; at: number; gone?: number }
+
+/** BINNED_FILE's text; what is no entry is left out. */
+export function parseBinned(text: string): BinnedCompany[] {
+  try {
+    const list: unknown = JSON.parse(text);
+    if (!Array.isArray(list)) return [];
+    return list.filter((entry): entry is BinnedCompany => typeof entry?.folder === 'string' && entry.folder !== '' && !/^\.\.?$|[\\/]/.test(entry.folder)
+      && typeof entry.at === 'number' && (entry.gone === undefined || typeof entry.gone === 'number'));
+  } catch { return []; }
+}
 
 /** The person's place in a company: its owner (the CEO), or an employee of another firm whose data it holds (it joined that firm's PC as an employee). */
 export type CompanyRole = 'owner' | 'employee';

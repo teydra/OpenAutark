@@ -7,14 +7,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { backupDir, isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
+import { backupDir, dropOlderCopies, isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 import { listQuarantine } from '../../../src/runtime/db/quarantine.ts';
 
 function tempData(t: { after(fn: () => void): void }): string {
@@ -221,6 +221,49 @@ test('copies are pruned to the newest two (the current one always stays)', (t) =
     openDatabase({ file, dataDir: dir, version, now: () => 100 + index }).close();
   }
   assert.deepEqual(listUpgradeBackups(dir).map((info) => info.id), ['0.5.0-s113', '0.4.0-s113']);
+});
+
+test('24.12.2026: once an update has run for a week the copies older than its own go; the newest clean one always stays', (t) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = Date.UTC(2026, 11, 24);
+  const dir = tempData(t);
+  const folder = path.join(dir, 'backups', 'pre-upgrade');
+  mkdirSync(folder, { recursive: true });
+  const copy = (id: string, days: number, more: Record<string, unknown> = {}) => {
+    writeFileSync(path.join(folder, `${id}.db`), id);
+    writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ id, appVersion: id.split('-s')[0], schema: Number(id.split('-s')[1]), bytes: 1, createdAt: NOW - days * DAY, migratedAt: NOW - days * DAY, ...more }));
+  };
+  const ids = () => listUpgradeBackups(dir).map((info) => info.id);
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'no copy at all');
+  copy('0.5.0-s153', 40);
+  copy('0.6.0-s154', 20);
+  copy('0.7.0-s155', 6.9);
+  writeFileSync(path.join(folder, 'by-hand.db'), 'a copy somebody made');
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'the newest update has not run a week');
+  assert.equal(dropOlderCopies(dir, NOW - 30 * DAY), 0, 'the clock was set back');
+  copy('0.7.0-s155', 9, { migratedAt: undefined });
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'its update never finished');
+  copy('0.7.0-s155', 9);
+  copy('0.8.0-s156', 1, { partial: true, migratedAt: undefined });
+  mkdirSync(path.join(dir, 'quarantine', 'q1'), { recursive: true });
+  const report = (days: number) => writeFileSync(path.join(dir, 'quarantine', 'q1', 'report.json'), JSON.stringify({ id: 'q1', at: NOW - days * DAY, quarantined: [], carried: [] }));
+  report(2);
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'data was set aside since: its way back may be an older one');
+  report(12);
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'set aside before the newest copy: the older ones may be the last that can be read');
+  report(30);
+  assert.equal(dropOlderCopies(dir, NOW), 1);
+  assert.deepEqual(ids(), ['0.8.0-s156', '0.7.0-s155', '0.5.0-s153'], 'only the one from before that stays');
+  report(50);
+  assert.equal(dropOlderCopies(dir, NOW), 1);
+  assert.deepEqual(ids(), ['0.8.0-s156', '0.7.0-s155'], 'the newest clean one, and a newer incomplete one, stay');
+  assert.deepEqual(readdirSync(folder).sort(), ['0.7.0-s155.db', '0.7.0-s155.json', '0.8.0-s156.db', '0.8.0-s156.json', 'by-hand.db']);
+  assert.equal(dropOlderCopies(dir, NOW), 0, 'a second round finds nothing');
+  // a copy made while the clock ran ahead is no newer one
+  copy('0.9.0-s157', 8);
+  copy('0.8.0-s156', 7.5);
+  assert.equal(dropOlderCopies(dir, NOW), 1);
+  assert.deepEqual(ids(), ['0.8.0-s156', '0.9.0-s157']);
 });
 
 test('upgradePending: only older, readable data (the start then asks main for the long boot wait)', (t) => {

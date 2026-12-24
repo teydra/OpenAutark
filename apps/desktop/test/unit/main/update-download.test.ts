@@ -177,6 +177,44 @@ test('what an older version left in `pending` goes after a day, not before', asy
   }
 });
 
+// 24.12.2026: the setup keeps its own copy (installer.exe) of the file this app downloaded, so every PC held the installer twice.
+test('the installer of the version that runs goes a day after its download; what the next download starts from stays', async () => {
+  for (const [hours, version, stays] of [[30, '0.2.0', false], [2, '0.2.0', true], [30, '0.3.0', true]] as const) {
+    const cache = cacheFolder();
+    const server = await feed({ version });
+    try {
+      const mine = path.join(cache.base, 'autark-updater');
+      mkdirSync(path.join(mine, 'ready'), { recursive: true });
+      for (const name of ['installer.exe', 'current.blockmap', path.join('ready', 'update-info.json'), path.join('ready', server.name)]) writeFileSync(path.join(mine, name), '{}');
+      const then = new Date(Date.now() - hours * 3_600_000);
+      utimesSync(path.join(mine, 'ready', 'update-info.json'), then, then);
+      const updater = resumable(server.url, cache.base);
+      await updater.checkForUpdates();
+      if (stays) await new Promise((resolve) => setTimeout(resolve, 200)); else await until(() => !existsSync(path.join(mine, 'ready')), 'the second copy to go');
+      assert.equal(existsSync(finished(cache.base, server.name)), stays, `${hours} h old, ${version} is the newest`);
+      assert.ok(existsSync(path.join(mine, 'installer.exe')) && existsSync(path.join(mine, 'current.blockmap')));
+      await updater.checkForUpdates(); // the next round finds no folder: nothing to do
+    } finally { server.close(); cache.remove(); }
+  }
+});
+
+test('a version downloaded here and still to be installed stays, also when the feed takes it back', async () => {
+  const cache = cacheFolder();
+  const server = await feed();
+  const older = await feed({ version: '0.2.0' });
+  try {
+    const updater = resumable(server.url, cache.base);
+    await updater.checkForUpdates();
+    await updater.downloadUpdate();
+    const then = new Date(Date.now() - 30 * 3_600_000);
+    utimesSync(finished(cache.base, 'update-info.json'), then, then);
+    updater.setFeedURL({ provider: 'generic', url: older.url });
+    await updater.checkForUpdates();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(existsSync(updater.downloadedUpdateHelper?.file ?? ''), 'a click still installs it');
+  } finally { server.close(); older.close(); cache.remove(); }
+});
+
 // ── what a server may answer ──
 
 const bytes = Buffer.from('0123456789');

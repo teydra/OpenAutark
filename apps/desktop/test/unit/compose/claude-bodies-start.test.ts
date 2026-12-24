@@ -1,4 +1,4 @@
-// The runtime's start deletes the request bodies of Claude Code and Codex a crash left in its temp folder (engines/claude/bodies.ts
+// The runtime's start deletes the request bodies and the turns' files of Claude Code and Codex a crash left in its temp folder (engines/claude/bodies.ts
 // clearBodies; what it spares: test/unit/engines/claude-bodies.test.ts).
 
 import assert from 'node:assert/strict';
@@ -16,6 +16,8 @@ test('request bodies a crash left do not survive the next start', async (t) => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, 'a.request.json'), '{"system":"hunter2"}');
   }
+  left.push(path.join(dir, 'tmp', 'claude-run_1-0a1b2c3d.prompt.md'));
+  writeFileSync(left.at(-1)!, 'hunter2');
   const options = { dataDir: dir, resourcesDir: dir, workspaceDir: path.join(dir, 'workspace'), staticDir: dir, version: 'test', launchToken: 'test', fakeEngine: true, peer: 'off' as const };
   const runtime = await createRuntime({ ...options, host: createNodeHost(options) });
   t.after(async () => {

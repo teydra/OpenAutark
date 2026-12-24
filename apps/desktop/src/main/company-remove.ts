@@ -26,7 +26,7 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
-import { FIRST_FOLDER, folderOf, isCompanyId, REMOVED_FILE } from '../shared/model/companies.ts';
+import { BINNED_FILE, FIRST_FOLDER, folderOf, isCompanyId, parseBinned, REMOVED_FILE, type BinnedCompany } from '../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf } from './companies.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
@@ -115,19 +115,13 @@ function stamp(now: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`;
 }
 
-/** Beside the companies: which folder went to the bin with which mark, so one the person put back is told from one still to go. */
-const BINNED_FILE = '.binned-companies.json';
 const BINNED_MAX = 100;
-interface Binned { folder: string; at: number }
 
-function readBinned(dir: string): Binned[] {
-  try {
-    const list: unknown = JSON.parse(readFileSync(path.join(dir, BINNED_FILE), 'utf8'));
-    return Array.isArray(list) ? list.filter((entry): entry is Binned => typeof entry?.folder === 'string' && path.basename(entry.folder) === entry.folder && typeof entry.at === 'number') : [];
-  } catch { return []; }
-}
+const readBinned = (dir: string): BinnedCompany[] => {
+  try { return parseBinned(readFileSync(path.join(dir, BINNED_FILE), 'utf8')); } catch { return []; }
+};
 
-function writeBinned(dir: string, list: Binned[]): void {
+function writeBinned(dir: string, list: BinnedCompany[]): void {
   try { writeFileSync(path.join(dir, BINNED_FILE), `${JSON.stringify(list.slice(-BINNED_MAX))}\n`); } catch { /* one put back is swept again, as before this list */ }
 }
 
@@ -200,7 +194,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
     try {
       if (id === null) holder ??= moveFirstData(deps.companies, deps.now());
       await deps.trash(holder ?? dir);
-      if (at !== undefined) writeBinned(deps.companies.dir, [...readBinned(deps.companies.dir), { folder: path.basename(holder ?? dir), at }]);
+      if (at !== undefined) writeBinned(deps.companies.dir, [...readBinned(deps.companies.dir), { folder: path.basename(holder ?? dir), at, gone: deps.now() }]);
       deps.log(`company ${folderOf({ id })} moved to the recycle bin`);
       deps.notify('Company removed', `${name} is in the recycle bin.`);
       return true;
