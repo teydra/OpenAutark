@@ -23,6 +23,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
   const { services: s, clock, powerListeners, bus } = harness();
   const data = mkdtempSync(path.join(tmpdir(), 'lane-'));
   const starts: string[] = [];
+  const pulls: string[] = [];
   const pending = new Set<string>();
   const relay = { ready: true };
   const devices = {
@@ -30,7 +31,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
     online: (id: string) => peers.some((p) => p.id === id && p.status === 'online'),
     restWakeReady: () => relay.ready,
     startResting: async (id: string) => { starts.push(id); throw new Error('answer lost'); },
-    call: async () => { throw new Error('file gone'); },
+    call: async (id: string) => { pulls.push(id); throw new Error('file gone'); },
   };
   Object.assign(s, { devices, paths: { data } });
   const kinds = new Map([['home', { waits: (id: string) => pending.has(id) ? id : undefined }]]);
@@ -43,7 +44,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
     assert.equal(lane.transferring, false);
   };
   return {
-    s, clock, starts, pending, relay, idle,
+    s, clock, starts, pulls, pending, relay, idle,
     at: () => lane.filesAt(),
     wait: (id: string, fields: Partial<Want> = {}) => {
       pending.add(id);
@@ -85,6 +86,50 @@ test('the first connection spends one visit per PC, even with many files, a lost
   assert.equal(r.at(), undefined);
   await r.restart();
   assert.equal(r.at(), undefined);
+});
+
+test('repeated misses on the only online PC never erase the visit to the other possible holder', async (t) => {
+  const b = pc('B', { status: 'online', via: 'direct' });
+  const r = rig(t, [pc('A'), b]);
+  r.wait('film', { peers: ['A', 'B'], size: 6 * MB });
+  await r.idle();
+  assert.ok(r.pulls.length && r.pulls.every((id) => id === 'B'));
+  assert.equal(r.at(), r.clock.now() + DAY);
+  b.status = 'offline';
+  r.clock.advance(DAY);
+  await r.restart();
+  assert.deepEqual(r.starts, ['A'], 'a saved miss belongs to B only');
+  assert.equal(r.at(), r.clock.now() + DAY);
+});
+
+test('a direct PC without the file yields to the real source as soon as the tunnel is eligible', async (t) => {
+  const a = pc('A', { status: 'online', via: 'tunnel' });
+  const b = pc('B', { status: 'online', via: 'direct' });
+  const r = rig(t, [a, b]);
+  r.wait('film', { peers: ['A', 'B'], size: 6 * MB });
+  await r.idle();
+  assert.ok(r.pulls.length && r.pulls.every((id) => id === 'B'));
+  r.pulls.length = 0;
+  r.clock.advance(DAY);
+  await r.resume();
+  assert.deepEqual(r.pulls, ['A'], 'the backoff on B does not delay A');
+  assert.equal(r.at(), undefined, 'both copies were actually missing');
+  a.status = b.status = 'offline';
+  await r.restart();
+  assert.deepEqual(r.starts, []);
+  r.wait('film', { peers: ['A', 'B'], sha: 'film' }); // no new version or peer
+  await r.idle();
+  assert.equal(r.at(), undefined);
+});
+
+test('a new holder of the same version revives a failed file', async (t) => {
+  const r = rig(t, [pc('A', { status: 'online' }), pc('B')]);
+  r.wait('note');
+  await r.idle();
+  assert.equal(r.at(), undefined);
+  r.wait('note', { peers: ['B'] });
+  await r.idle();
+  assert.deepEqual(r.starts, ['B']);
 });
 
 test('only unsealed bytes still to come above 5 MiB wait a day; the timer catches the boundary', async (t) => {
