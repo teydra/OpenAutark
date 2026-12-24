@@ -26,12 +26,16 @@ const OWN_NAME_LEAST = 4;
 /** The part before a country's ending that is no name: co.uk, com.au, or.at. */
 const SECOND_LEVEL = /^(?:co|com|org|net|edu|ac|gov|gv|or|ne)$/;
 
+/** A letter a host name is written with: next to one, a name is only part of a word. Japanese or Chinese puts none between words. */
+const LATIN = /\p{Script=Latin}/u;
+
 /** How often the letters of `name` stand in a text as a name of their own (see ownName). */
 function said(text: string, name: string): number {
   return [...text.matchAll(new RegExp([...name].join('[\\s-]?'), 'giu'))].filter((match) => {
     const [word] = match, before = text[match.index - 1] ?? '', after = text[match.index + word.length] ?? '';
-    const starts = !/\p{L}/u.test(before) || (/\p{Ll}/u.test(before) && /^\p{Lu}/u.test(word));
-    return starts && (!/\p{L}/u.test(after) || (/\p{Lu}/u.test(after) && /\p{Ll}$/u.test(word)));
+    // a capital starts a word inside a run of letters too: "NICECrescendo" is two menu entries that lost their break
+    const starts = !LATIN.test(before) || (/^\p{Lu}/u.test(word) && (/\p{Ll}/u.test(before) || /^.\p{Ll}/u.test(word)));
+    return starts && (!LATIN.test(after) || (/\p{Lu}/u.test(after) && /\p{Ll}$/u.test(word)));
   }).length;
 }
 

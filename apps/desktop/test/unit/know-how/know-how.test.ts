@@ -220,8 +220,9 @@ test('the order: open source before a page that speaks mostly of itself; for who
   assert.deepEqual([named('https://news.example.at/a', 'News'), named('https://news.orf.at/a', 'News'), named('https://blog.dhl.de/a', 'Blog'), named('https://shop.seller.co.uk/a', 'Seller'), named('https://github.com/a/b/issues/27896', 'GitHub')],
     ['', '', '', 'says its own name 40 times', ''], 'nor before a short name with a country\'s ending; an issue on GitHub is no advert for GitHub');
   const speaks = (url: string, text: string) => whoSpeaks(found(url, { page: page(text.repeat(20)) }));
-  assert.deepEqual([speaks('https://note.com/a', 'Your notes, release notes and notebooks. '), speaks('https://moto.pl/a', 'Motorsport, motocykle. '), speaks('https://www.opus.pro/a', 'OpusClip cuts it. '), speaks('https://note.com/b', 'On note you write. ')],
-    ['', '', 'says its own name 20 times', 'says its own name 20 times'], 'the name is a word, not a run of letters inside another');
+  assert.deepEqual([speaks('https://note.com/a', 'Your notes, release notes and notebooks. '), speaks('https://moto.pl/a', 'Motorsport, motocykle. ')], ['', ''], 'the name is a word, not a run of letters inside another');
+  const own = [speaks('https://www.opus.pro/a', 'OpusClip cuts it. '), speaks('https://note.com/b', 'On note you write. '), speaks('https://note.com/c', 'Plans, NICENote, Legal. '), speaks('https://note.com/d', 'noteは便利です。')];
+  assert.deepEqual(own, own.map(() => 'says its own name 20 times'), 'alone, with a capital inside a run, and between letters of another script');
   const closed = { shut: true, page: undefined };
   assert.deepEqual(at(toldList([
     [found('https://seller.example.org/1'), found('https://www.reddit.com/r/a/2', closed), found('https://forum.example.org/3'), found('https://closedforum.example.org/forum/4', closed)],
