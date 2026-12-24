@@ -23,7 +23,7 @@ import { COST_TESTS, SCORE_SOURCES, isAcpPlan, type Account, type Effort, type M
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
-import { CATEGORIES } from '../models/priors.ts';
+import { CATEGORIES, orderScore } from '../models/priors.ts';
 import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
@@ -118,7 +118,7 @@ const perTest = (items: Dollars, tests: readonly ScoreSource[], efforts: readonl
  */
 export const CREDITS = 'Sources, rescaled and averaged by us: Epoch AI (https://epoch.ai/eci), CC BY; Arena (lmarena-ai, https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), '
   + 'SWE-rebench (https://swe-rebench.com), LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0; DeepSWE (https://deepswe.datacurve.ai, via https://epoch.ai/benchmarks); '
-  + 'Artificial Analysis (https://artificialanalysis.ai, via https://openrouter.ai/rankings), only inside the averages.';
+  + 'Artificial Analysis (https://artificialanalysis.ai, via https://openrouter.ai/rankings), only inside the averages. Notes: also Design Arena (https://www.designarena.ai, via OpenRouter).';
 
 /** A model in the table that Arena ranks first on no board: one sign apart from "–", not measured. */
 const FIRST_ON_NONE = 'none';
@@ -142,7 +142,7 @@ function byEffort(scores: ModelScores, value: number | undefined, at: (entry: No
 /** The effort note's steps between efforts the model takes ("low → max: …", steps apart by " · "). */
 function effortNote(note: string | undefined, efforts: readonly Effort[]): string | undefined {
   const steps = (note ?? '').split(' · ').filter((step) => {
-    const [, from, to] = /^(\w+) → (\w+):/.exec(step) ?? [];
+    const [, from, to] = /(?:^|: )(\w+) → (\w+):/.exec(step) ?? [];
     return step && (!efforts.length || !from || ([from, to] as Effort[]).every((level) => efforts.includes(level)));
   });
   return steps.join(' · ') || undefined;
@@ -212,7 +212,7 @@ function noteCell(first: ModelInfo, variants: readonly ModelInfo[], notes: Recor
 }
 
 /** The head line; the columns follow it (costColumns), the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
-const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, never zero; compare costs only within one column; plan: included up to quota. A note holds for the day it was written; a newer model may do the same better or cheaper. Columns explained: models.list.';
+const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, never zero; compare costs only within one column; plan: included up to quota. A score holds for the effort in brackets: one tested only at high would score higher at max, and the order allows for that. A note holds for the day it was written; a newer model may do the same better or cheaper. Columns explained: models.list.';
 
 /** Boards named in the prompt's "rank 1" cell; models.list has them all, with their categories. */
 const FIRSTS_SHOWN = 3;
@@ -235,7 +235,7 @@ const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; of: (scores
 /**
  * The live table under "# Models", most able first: the models that can run now, each once. It holds the most used ones
  * (`recent`), and while it has to leave models out, its last place goes to the best-rated one with no use there, so a new
- * release shows up. The ratings are the feed's (the model table's overall), never our separate internal capability estimate.
+ * release shows up. The ratings are the feed's (the model table's overall, orderScore), never our separate internal capability estimate.
  * A cost column stands only when at least max(2, a quarter of the rows) have a figure in it; one left out that some row
  * measured is named in the head line, so the reader knows the test exists and why its column is missing.
  */
@@ -255,7 +255,7 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
   }));
   type Ranked = (typeof ranked)[number];
-  const rating = ({ scores }: Ranked) => scores?.overall;
+  const rating = ({ scores, model }: Ranked) => orderScore(scores, model.efforts);
   const ablest = (a: Ranked, b: Ranked): number => (rating(b) ?? -1) - (rating(a) ?? -1) || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name);
   ranked.sort((a, b) => b.uses - a.uses || ablest(a, b));
   const shown = ranked.slice(0, FACTS_MODELS);

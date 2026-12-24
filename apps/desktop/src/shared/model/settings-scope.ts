@@ -9,12 +9,15 @@
 
 import type { Settings } from './system.ts';
 
+/** Maximum length of the person's Trust AI device preferences, shared by the editor and settings validation. */
+export const DEVICE_USE_MAX = 4000;
+
 export type Scope = 'company' | 'user' | 'device' | 'here';
 
 type Keys<S extends keyof Settings> = Record<keyof NonNullable<Settings[S]> & string, Scope>;
 
 export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope | Keys<S> } = {
-  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user' },
+  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user', deviceUse: 'user' },
   preferences: {
     theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',

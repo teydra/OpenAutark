@@ -13,7 +13,7 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 
 const UI = new URL('../../../src/ui/settings/', import.meta.url);
 /** What the pages call that is no command of a page: settings.change's `set` itself, opening the page's file, a chat line. */
-const NOT_A_COMMAND = ['settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'messages.send'];
+const NOT_A_COMMAND = ['settings.get', 'settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'messages.send'];
 
 test('every key of settings.json has a page', () => {
   const keys = SECTIONS.flatMap((section) => (section.free ? [section.key as string] : section.keys.map((def) => `${section.key}.${def.key}`)));
@@ -39,5 +39,6 @@ test('what the pages name exists, each command and key on one page', () => {
   assert.deepEqual(keys.filter((key) => !(key.includes('.') ? keyDef(key) : sectionDef(key))), []);
   assert.deepEqual([new Set(commands).size, new Set(keys).size], [commands.length, keys.length]);
   assert.equal(pageOfKey('preferences.keepPcAwake'), 'pc', 'the longer name wins');
-  assert.equal(pageOfMethod('security.saveTrustAgreement'), 'security', 'the one thing an agent changes on Security (review of PR 838)');
+  assert.equal(pageOfMethod('security.saveTrustAgreement'), 'security');
+  assert.equal(pageOfKey('profile.deviceUse'), 'security');
 });

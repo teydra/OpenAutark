@@ -8,6 +8,7 @@
 // restart read it, and removes a key that has none.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { localSpeechIds, localSpeechModel } from '../../shared/model/local-speech-models.ts';
@@ -132,6 +133,8 @@ export function validateSettings(s: Settings): void {
   // B-078: the AI's note (line breaks and tabs are fine, other control characters are not; a Windows pair counts as one break)
   if (typeof p.notes === 'string') p.notes = p.notes.replaceAll('\r\n', '\n');
   if (p.notes !== undefined && (typeof p.notes !== 'string' || p.notes.length > NOTES_MAX || /[\u0000-\u0008\u000b-\u001f]/.test(p.notes))) bad('profile.notes', `text up to ${NOTES_MAX} characters`);
+  if (typeof p.deviceUse === 'string') p.deviceUse = p.deviceUse.replaceAll('\r\n', '\n');
+  if (p.deviceUse !== undefined && (typeof p.deviceUse !== 'string' || p.deviceUse.length > DEVICE_USE_MAX || /[\u0000-\u0008\u000b-\u001f]/.test(p.deviceUse))) bad('profile.deviceUse', `text up to ${DEVICE_USE_MAX} characters`);
 
   const ui = s.preferences;
   oneOf(ui.theme, 'preferences.theme');
@@ -179,6 +182,7 @@ export function validateSettings(s: Settings): void {
   if (s.providers !== undefined) validateProviders(s.providers);
 
   boolean(s.onboarding.completed, 'onboarding.completed');
+  if (s.onboarding.deviceSetup !== undefined) boolean(s.onboarding.deviceSetup, 'onboarding.deviceSetup');
   const step = s.onboarding.step as string;
   if (step === 'team' || step === 'voice' || step === 'browsers') s.onboarding.step = 'about'; // cards that became "About you", and the saved-passwords card after it (removed 15.12.2026): a first run that stopped there ends with Start
   oneOf(s.onboarding.step, 'onboarding.step'); // B-044 first run
