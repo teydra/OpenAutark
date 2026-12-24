@@ -218,7 +218,7 @@ Areas still without a one-line purpose: 10.
 | `main/title-bar.ts` | 45 | 1 | main/title-bar.ts (45) | native caption geometry and colours of the window controls overlay |  |
 | `main/workspace-marks.ts` | 43 | 1 | main/workspace-marks.ts (43) | in-memory marks on tabs: background-opened, opened-by agent, transient preview tabs | worth a look: overlaps workspace-tabs.ts state |
 | `main/clipboard-file.ts` | 42 | 1 | main/clipboard-file.ts (42) | **-** |  |
-| `main/linux-service.ts` | 42 | 1 | main/linux-service.ts (42) | Linux: runs what must outlive the app (wake helper, successor) as a systemd service of its own; says whether the virtual screen ends with the app |  |
+| `main/linux-service.ts` | 42 | 1 | main/linux-service.ts (42) | Linux: runs what must outlive the app (wake helper, successor) as a systemd service of its own; says whether the app's screen is a virtual one |  |
 | `main/linux-keyring.ts` | 41 | 1 | main/linux-keyring.ts (41) | on Linux adds the right --password-store switch before ready so the keyring page doesn't show |  |
 | `main/workspace-downloads.ts` | 41 | 1 | main/workspace-downloads.ts (41) | safe download file names and target folder for personal tabs |  |
 | `main/power-source.ts` | 37 | 1 | main/power-source.ts (37) | reports mains/battery to the runtime's one keep-awake rule |  |

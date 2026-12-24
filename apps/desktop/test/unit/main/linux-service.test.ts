@@ -1,4 +1,4 @@
-// Linux: what has to outlive an app that runs as a systemd service (main/linux-service.ts). The rule on given cgroup texts, and
+// Linux: what has to outlive an app that runs as a systemd service (main/linux-service.ts). The rules on given texts of /proc, and
 // the start after a quit (main/app-relaunch.ts) in a real service of this user's systemd, where there is one – not in a
 // container or a plain CI login: there that test says so and is left out.
 // Owns: these assertions only. Never: touches a service it did not start.
@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { isServiceCgroup, screenEndsWithApp, serviceArgs } from '../../../src/main/linux-service.ts';
+import { isServiceCgroup, onVirtualScreen, serviceArgs } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -32,24 +32,21 @@ test('the service leaves alone what it started, and its command line names only 
   assert.ok(!serviceArgs('/bin/sh', [], env).join(' ').includes('ELECTRON_RUN_AS_NODE'), 'the app itself never starts as Node');
 });
 
-test('a virtual screen of a launcher service ends with the app, wherever the app itself is; any other screen stays', () => {
+test('a virtual screen is told by its server, whoever started it and wherever it is; any other screen is a real one', () => {
   const pc = (files: Record<string, string>) => (file: string) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; };
-  const own = { '/tmp/.X99-lock': '       812\n', '/proc/812/cgroup': LAUNCHER };
-  assert.equal(screenEndsWithApp('linux', ':99', pc(own)), true);
-  assert.equal(screenEndsWithApp('linux', ':99.0', pc(own)), true);
-  assert.equal(screenEndsWithApp('linux', ':99', pc({ ...own, '/proc/self/cgroup': DESKTOP })), true, 'Electron moved the app into a scope of its own');
-  assert.equal(screenEndsWithApp('linux', ':99', pc({ ...own, '/proc/812/cgroup': LAUNCHER.replace('autark-', 'autark-c2-') })), true, 'another company\'s launcher brought it');
+  const own = { '/tmp/.X99-lock': '       812\n', '/proc/812/comm': 'Xvfb\n' };
+  assert.equal(onVirtualScreen('linux', ':99', pc(own)), true);
+  assert.equal(onVirtualScreen('linux', ':99.0', pc(own)), true);
   const others: Array<[string, string | undefined, Record<string, string>]> = [
-    ['the desktop\'s own X server', ':99', { ...own, '/proc/812/cgroup': '0::/system.slice/display-manager.service\n' }],
-    ['the desktop\'s own server for X apps', ':99', { ...own, '/proc/812/cgroup': '0::/user.slice/user-1000.slice/user@1000.service/session.slice/org.gnome.Shell@wayland.service\n' }],
-    ['a desktop scope with both in it', ':99', { ...own, '/proc/self/cgroup': DESKTOP, '/proc/812/cgroup': DESKTOP }],
+    ['the desktop\'s own X server', ':99', { ...own, '/proc/812/comm': 'Xorg\n' }],
+    ['the desktop\'s own server for X apps', ':99', { ...own, '/proc/812/comm': 'Xwayland\n' }],
     ['a server that is gone', ':99', { '/tmp/.X99-lock': '       812\n' }],
     ['no lock file', ':0', own],
     ['no X screen', undefined, own],
     ['a screen on another PC', 'desk:99', own],
   ];
-  for (const [name, display, files] of others) assert.equal(screenEndsWithApp('linux', display, pc(files)), false, name);
-  assert.equal(screenEndsWithApp('win32', ':99', pc(own)), false);
+  for (const [name, display, files] of others) assert.equal(onVirtualScreen('linux', display, pc(files)), false, name);
+  assert.equal(onVirtualScreen('win32', ':99', pc(own)), false);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;
