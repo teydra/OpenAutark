@@ -1,7 +1,7 @@
 // A cold start of a phone page whose PC does not answer (Juri's iPhone run 27.11.2026: the app's own interface came up
 // with "Tasks · Nothing for you here" and nothing said the PC was missing – it looked like an empty company): within
 // about 2 s the status line says "<PC> not reachable · reconnecting by itself", and the lists whose data never came say
-// they wait for the PC instead of their empty words ("Nothing needs you right now." since the tasks rebuild P5). Once
+// they wait for the PC instead of their empty words ("Nothing to do." on the Tasks page). Once
 // the PC answers the line goes and the data shows. identity-sync P5/P8: the page opens with the profile's own token on
 // loopback (lib/runtime-client.mjs ownPageUrl) – it connects once, keeps the token, and is then started cold.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one); skipped without.
@@ -50,7 +50,7 @@ test('a cold start without the PC says so within 2 s and claims no empty lists',
   const after = Date.now() - started;
   assert.match(await line.innerText(), /not reachable · reconnecting by itself/);
   const lists = page.locator('.mobile-shell .tasks-page');
-  assert.doesNotMatch(await lists.innerText(), /Nothing needs you right now/, 'no empty list is claimed while nothing was ever loaded');
+  const listedAway = await lists.innerText(); // asserted at the end, so a claim here leaves the rest checked
   // 28.11.2026 (Juri's iPhone run): the line has its own place – it overlaps nothing below it and its text is whole
   const box = await line.boundingBox();
   const below = await page.evaluate(() => {
@@ -74,6 +74,7 @@ test('a cold start without the PC says so within 2 s and claims no empty lists',
   // the PC answers again: the line goes, the real (empty) list shows
   pcAway = false;
   await line.waitFor({ state: 'detached', timeout: 15_000 });
-  await page.getByText('Nothing needs you right now.').waitFor({ timeout: 10_000 });
+  await page.getByText('Nothing to do.').waitFor({ timeout: 10_000 });
   if (shots) await page.screenshot({ path: path.join(shots, 'cold-start-back-360.png') });
+  assert.doesNotMatch(listedAway, /Nothing to do/, 'no empty list is claimed while nothing was ever loaded');
 });

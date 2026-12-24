@@ -144,7 +144,7 @@ export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists (tasks/TaskLists.tsx, team/TeamNav.tsx), or null once data is shown. */
+/** unloadedText for the lists (tasks/TasksPage.tsx, team/TeamNav.tsx), or null once data is shown. */
 export const notLoaded = computed(() => (loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
