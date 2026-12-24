@@ -1,0 +1,148 @@
+name: Stable rights proof (throwaway)
+on:
+  push:
+    branches: ['ci/stable-rights-6']
+permissions:
+  contents: read
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      max-parallel: 5 # the team's merge train needs runners too
+      matrix:
+        include:
+          - { api: '31', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '34', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '34', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: '31', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: '36', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '33', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '36', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: '33', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: 'newest', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '37.0', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: 'newest', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: '37.0', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          { echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"; } >> "$GITHUB_ENV"; echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[0-9]|4[0-9])[^ ]*;google_apis[a-z0-9_]*;x86_64' | sort -uV > images.txt
+          # The Play Store images are "user" builds with a real phone's locks. The others are "userdebug": their adbd takes every key, so it can never forget one (run 51236373370).
+          # Only Android 12 stays there: its image writes adb_keys as root, and a "user" build lets nobody put that right (below).
+          if [ "$API" = newest ]; then image=$(grep ';google_apis_playstore' images.txt | grep -vE 'android-[A-Za-z]' | sort -t'-' -k3 -V | tail -1); elif [ "$API" = 31 ]; then image="system-images;android-31;google_apis;x86_64"; else image="system-images;android-$API;google_apis_playstore;x86_64"; fi
+          echo "IMAGE $image"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/proof.avd/config.ini"
+          nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 3 > emulator.log 2>&1 &
+      - name: The app of beta.8, without the way over Wi-Fi
+        if: matrix.build == 'before'
+        run: |
+          set -e
+          git fetch --no-tags --depth=1 origin 404c6d4456d6b706e4472fdb43056329279acdd1
+          rm -rf apps/android/app/src; git checkout FETCH_HEAD -- apps/android/app/src
+          test ! -e apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellRule.java
+      - name: The key's day in seconds, and what a proof can hold back
+        run: |
+          set -e
+          D=apps/android/app/src/site/java/com/teydralab/autark/android/shell; R=$D/ShellReturn.java; H=$D/ShellHelper.java; P=$D/AdbPort.java
+          # Autark looks once an hour whether a day has passed since the last pairing. A proof looks every 20 s, and while its file is there half a minute is a day.
+          sed -i 's#KEEP_MS = 3_600_000L;#KEEP_MS = 20_000L;#; s#> RENEW_MS) renew(\(told\)\?);#> (new java.io.File(context.getFilesDir(), "renew-soon").exists() ? 30_000L : RENEW_MS)) renew(\1);#' $R
+          test "$(grep -c 'KEEP_MS = 20_000L;\|"renew-soon"' $R)" = 2
+          sed -i 's#^\( *\)AdbPairing.pair(port, code, AdbKey.of());#\1if (new java.io.File(context.getFilesDir(), "pair-slowly").exists()) SystemClock.sleep(8_000);\n&#' $R; test "$(grep -c '"pair-slowly"' $R)" = 1
+          # A phone whose maker keeps the open ports from the helper, and one on which the helper does not come up.
+          sed -i 's#listening() throws IOException { return#listening() throws IOException { if (new java.io.File("/data/local/tmp/no-ports").exists()) throw new IOException("blocked for the proof"); return#; s#^\( *\)Looper.prepareMainLooper();#\1if (new java.io.File("/data/local/tmp/no-helper").exists()) System.exit(1);\n&#' $H
+          test "$(grep -c 'local/tmp/no-ports"' $H)" = 1; test "$(grep -c 'local/tmp/no-helper"' $H)" = 1
+          # What Android announces, under which name, and how long a search takes.
+          sed -i 's#^\( *\)long end = SystemClock.elapsedRealtime() + ms;#&\n\1android.util.Log.i("AutarkProof", "search " + type);#; s#onServiceFound(NsdServiceInfo one) { found.add(one); }#onServiceFound(NsdServiceInfo one) { android.util.Log.i("AutarkProof", "announced " + one.getServiceType() + " " + one.getServiceName()); found.add(one); }#' $P
+          test "$(grep -c '"AutarkProof"' $P)" = 2
+      - name: This run's meeting server, and what only a proof may see
+        run: |
+          set -e
+          # The emulator reaches this machine as 10.0.2.2 over Wi-Fi and over mobile data alike; no adb reverse carries anything.
+          sudo ip addr add 10.0.2.2/32 dev lo
+          A=apps/android/app/src/main/java/com/teydralab/autark/android; E=apps/ios/Tools/e2e-pc.mjs
+          sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://10.0.2.2:18080#' $A/ConnectionAddress.java
+          sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#120 * 60_000#' $E
+          sed -i "s#new WebSocketServer({ host: '127.0.0.1', port: 0 })#new WebSocketServer({ host: '0.0.0.0', port: 18080 })#; s#const relayUrl = .*#const relayUrl = 'ws://10.0.2.2:18080';#" $E
+          test "$(grep -c "runtimeToken\|120 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
+          grep -q '10.0.2.2:18080' $A/ConnectionAddress.java; grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java
+          # A test profile takes a meeting server on 127.* only; here it stands on this machine's 10.0.2.2.
+          M=apps/desktop/src/runtime/devices/meeting-address.ts; sed -i "s#hostname.startsWith('127.')#(hostname.startsWith('127.') || hostname === '10.0.2.2')#" $M; grep -q "10.0.2.2" $M
+          F=apps/desktop/src/runtime/engines/fake.ts
+          sed -i 's#for (const match of source.matchAll(TOOL)) {#for (const match of source.matchAll(TOOL)) { if (input.signal.aborted) return;#; s#^    await tools(fresh);#    await tools(fresh); if (input.signal.aborted) return stopped();#' $F
+          test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
+          S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java
+          sed -i '/FLAG_SECURE);/d' $S; test "$(grep -c 'FLAG_SECURE);' $S)" = 0
+          # In which process Android lets go of phone use's service at an update.
+          U=$A/phoneuse/UseService.java
+          sed -i 's#public boolean onUnbind(Intent intent) {#&\n        Log.i("AutarkProof", "onUnbind");#; s#void onServiceConnected() {#&\n        Log.i("AutarkProof", "onServiceConnected");#' $U; test "$(grep -c '"AutarkProof"' $U)" = 2
+          # What the agent saw: a run keeps only the words of a picture.
+          T=apps/desktop/src/runtime/phone/tools.ts; mkdir -p /tmp/shellgates
+          sed -i 's#^      return imageOutput(shot, `Phone#      process.getBuiltinModule("node:fs").writeFileSync(`/tmp/shellgates/picture-${Date.now()}.${shot.mime.split("/")[1]}`, shot.data);\n&#' $T; test "$(grep -c 'shellgates/picture-' $T)" = 1
+      - name: The PC
+        env:
+          # The PC's adb is a server of its own that looks for no emulator: what it knows of the phone comes through the app.
+          ANDROID_ADB_SERVER_PORT: '5099'
+          ADB_LOCAL_TRANSPORT_MAX_PORT: '5553'
+        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" || { cut -c1-300 "$RUNNER_TEMP/pc-out/pc.stderr" | tail -20; exit 1; }
+      - name: The app's build
+        run: |
+          set -e
+          mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          # Android 12's image has WebView 91; the page is built for the one phones have today and stops there at Array.at.
+          if [ '${{ matrix.api }}' = 31 ]; then U=apps/android/app/build/generated/ui/ui; cp probe/old-webview.js $U/; sed -i 's#<script type="module" src="main.js">#<script src="old-webview.js"></script>&#' $U/index.html; test "$(grep -c 'old-webview.js' $U/index.html)" = 1; echo "the page got old-webview.js"; fi
+          node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          # Maven Central answered 429 three times each on two machines (run 51468482984); Google's copy of it is asked first.
+          sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }; mavenCentral()#' apps/android/settings.gradle; test "$(grep -c 'storage-download' apps/android/settings.gradle)" = 2
+          bash probe/build.sh
+          cd apps/android; for try in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $try = 3 ] && exit 1; echo "try $try failed (Maven answers 429 now and then)"; sleep 90; done
+      - name: Proof
+        timeout-minutes: 90 # shell-proof.mjs begins no new step that may not fit into 84
+        env:
+          API: ${{ matrix.api }}
+          ONLY: ${{ matrix.only }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          timeout 400 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 15; adb logcat -G 8M
+          # A real phone's system owns this file; here the image wrote it as root, so Android 12 could add no key to it.
+          if [ '${{ matrix.api }}' = 31 ]; then adb root; sleep 4; adb wait-for-device; adb shell 'chown system:shell /data/misc/adb/adb_keys; chmod 640 /data/misc/adb/adb_keys; restorecon /data/misc/adb/adb_keys; ls -lZ /data/misc/adb'; adb unroot; sleep 4; adb wait-for-device; adb shell id -u; fi
+          adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          for app in person agent; do adb install -r probe/out/$app.apk | tail -1; done
+          node probe/shell-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+      - if: always()
+        run: |
+          mkdir -p out-proof
+          timeout 60 adb start-server || true
+          echo "--- crashes"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|ANR in' | tail -30 || true
+          echo "--- full access' own lines"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AutarkFullAccess|AutarkHelper' | tail -60 | cut -c1-260 || true
+          { echo '### Full phone access, Android ${{ matrix.api }}, ${{ matrix.build }}, ${{ matrix.part }}'; echo; cat out-proof/table.md 2>/dev/null || echo 'The proof did not begin.'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rights-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.part }}
+          path: out-proof
+          retention-days: 7
