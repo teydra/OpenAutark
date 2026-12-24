@@ -24,12 +24,13 @@ const DAY = 24 * 60 * 60 * 1000;
 const SIZE = 1000;
 const picture = (fileId: string, size = SIZE): Attachment => ({ fileId, name: `${fileId}.png`, mime: 'image/png', size, width: 40, height: 30 });
 const voice = (fileId: string): Attachment => ({ fileId, name: `${fileId}.webm`, mime: 'audio/webm', size: SIZE, durationMs: 9_000 });
-/** A chat line as its unit carries it. */
+/** A chat line as its unit carries it: the row of its PC, lists as JSON text. */
 const row = (id: string, chat: string, attachments: Attachment[], more: Record<string, unknown> = {}) => ({
-  id, conversation_id: chat, seq: 1, author_id: 'agt_1', author_kind: 'agent', kind: 'message', body: '', attachments, mentions: [], priority: 'normal', state: 'sent', silent: 0, meta: {}, created_at: NOW, ...more,
+  id, conversation_id: chat, seq: 1, author_id: 'agt_1', author_kind: 'agent', kind: 'message', body: '', attachments: JSON.stringify(attachments), mentions: '[]', priority: 'normal', state: 'sent', silent: 0, meta: '{}', created_at: NOW, ...more,
 });
 const wait = (ms = 0) => new Promise<void>((done) => { setTimeout(done, ms); });
-const settle = () => wait(60);
+/** Until everything under way has settled: counted in turns, so a slow machine only takes longer. */
+const settle = async () => { for (let i = 0; i < 4; i++) { await wait(5); for (let n = 0; n < 60; n++) await new Promise((done) => { setImmediate(done); }); } };
 
 /** A phone app's page: its lines, a link that answers for every file, and the watcher. Lines reach the lists after the watcher heard them, as in local-page.ts. */
 function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
@@ -66,7 +67,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
       if (s) put(s);
     }
   };
-  const put = (s: Record<string, unknown>) => { const list = messagesFor(String(s.conversation_id)); list.value = [...list.peek(), { id: s.id, conversationId: s.conversation_id, body: s.body, attachments: s.attachments, createdAt: s.created_at } as unknown as Message]; };
+  const put = (s: Record<string, unknown>) => { const list = messagesFor(String(s.conversation_id)); list.value = [...list.peek(), { id: s.id, conversationId: s.conversation_id, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message]; };
   t.after(() => { stop(); Object.assign(rpc, real); rpc.status.value = 'connecting'; });
   return {
     pc, put,
@@ -81,13 +82,14 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
 }
 
 test('a line names its attachments and the files in an agent’s blocks; only a picture is worth having ahead', () => {
+  const [b1, b2] = ['b1', 'b2'].map((id) => id.padEnd(64, '0')); // a block keeps a stored file's id only in its real form
   const block = (value: object) => `\`\`\`ui\n${JSON.stringify(value)}\n\`\`\``;
   const line = (body: string, attachments: Attachment[] = []) => ({ body, attachments, createdAt: 5 }) as unknown as Message;
   assert.deepEqual(filesOf(line('no fileId here')), []);
   assert.deepEqual(filesOf(line('', [picture('p1'), voice('v1'), picture('huge', PREVIEW_MAX + 1)])).map(({ id, picture: ahead }) => [id, ahead]), [['p1', true], ['v1', false], ['huge', false]]);
   assert.deepEqual(filesOf(line('', [picture('p1')]))[0]!.ref, { id: 'p1', name: 'p1.png', mime: 'image/png', size: SIZE, width: 40, height: 30, createdAt: 5 });
-  assert.deepEqual(filesOf(line(block({ type: 'media', src: 'out/chart.png', fileId: 'b1' }))).map(({ id, picture: ahead }) => [id, ahead]), [['b1', true]]);
-  assert.deepEqual(filesOf(line(block({ type: 'media', src: 'out/cut.mp4', fileId: 'b2' }))).map(({ id, picture: ahead }) => [id, ahead]), [['b2', false]]);
+  assert.deepEqual(filesOf(line(block({ type: 'media', src: 'out/chart.png', fileId: b1 }))).map(({ id, picture: ahead }) => [id, ahead]), [[b1, true]]);
+  assert.deepEqual(filesOf(line(block({ type: 'media', src: 'out/cut.mp4', fileId: b2 }))).map(({ id, picture: ahead }) => [id, ahead]), [[b2, false]]);
 });
 
 test('a picture is fetched when its line arrives; a voice message, an old line’s picture and a second look are not', async (t) => {
@@ -130,6 +132,7 @@ test('a link that breaks halfway keeps nothing half: the picture comes with the 
   assert.deepEqual(on.pc.asked, ['p3', 'p1'], 'what came meanwhile and what broke; the refused one is not asked for again');
   assert.deepEqual([holdsFile('p1'), holdsFile('p2'), holdsFile('p3')], [true, false, true]);
 });
+
 test('a new connection fetches what came without one, the newest lines first and never more than there is room for', async (t) => {
   const on = phone(t, { grant: 100_000 }); // 10,000 bytes for pictures
   on.cut();
@@ -145,7 +148,8 @@ test('a new connection fetches what came without one, the newest lines first and
 test('at most so many per connection', async (t) => {
   const on = phone(t);
   on.lines(...Array.from({ length: AHEAD_FILES + 20 }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`)])));
-  await wait(400);
+  for (let i = 0; i < 500 && on.pc.asked.length < AHEAD_FILES; i++) await wait(10);
+  await settle();
   assert.equal(on.pc.asked.length, AHEAD_FILES);
 });
 

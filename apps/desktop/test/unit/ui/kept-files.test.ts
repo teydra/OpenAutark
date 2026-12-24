@@ -230,6 +230,7 @@ test('a removed device keeps none of them, also not one on its way to the disk',
 
 test('a file dropped while it is written does not come back', async () => {
   phone();
+  await filesReady();
   const under = keepFile('a', voice(10));
   await turn();
   assert.equal(holdsFile('a'), true, 'on its way');
