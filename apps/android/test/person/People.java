@@ -17,6 +17,12 @@ final class People {
 
     private People() {}
 
+    /** The app's own library, which counts how often it is asked. */
+    static final class Asked implements Verify {
+        int looks;
+        @Override public boolean fits(byte[] key, String text, byte[] sig) { looks++; return Signatures.fits(key, text, sig); }
+    }
+
     static byte[] seed(String name) { return Crypto.sha256(Crypto.utf8("autark person test key " + name)); }
     /** The public key of a name: the same one every time, and nobody's real key. */
     static String pub(String name) { return PUBS.computeIfAbsent(name, one -> Crypto.b64url(Crypto.ed25519Public(seed(one)))); }

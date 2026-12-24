@@ -14,6 +14,16 @@ public final class Signatures {
     /** Whether the library takes `sig` as the signature of `key` over the UTF-8 bytes of `text`. */
     public static boolean fits(byte[] key, String text, byte[] sig) { return Crypto.verify(key, Crypto.utf8(text), sig); }
 
-    /** Whether the first 32 bytes are a point of the main group, the one all ordinary keys and signatures lie in. */
-    static boolean inMainGroup(byte[] point) { return Ed25519.validatePublicKeyFull(point, 0); }
+    /**
+     * Whether these bytes are a point of the main group, the one all ordinary keys and signatures lie in, 32 of them. The library would read
+     * the beginning of a longer value, and it asks for a key, so it leaves out the neutral point; that this one is no key, Keys says.
+     */
+    static boolean inMainGroup(byte[] point) { return point.length == 32 && (isNeutral(point) || Ed25519.validatePublicKeyFull(point, 0)); }
+
+    /** y = 1, with either sign. */
+    private static boolean isNeutral(byte[] point) {
+        if (point[0] != 1 || (point[31] & 0x7f) != 0) return false;
+        for (int i = 1; i < 31; i++) if (point[i] != 0) return false;
+        return true;
+    }
 }

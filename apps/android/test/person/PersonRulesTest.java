@@ -19,7 +19,7 @@ import java.util.Random;
 
 /**
  * The rules of a person's device list ("My ID") that the shared vectors hold no case for, above all the limits, whose lists would be too
- * long for that file. The desktop has the same cases in test/unit/person (list, taking, proof).
+ * long for that file. The desktop has the same cases in test/unit/person (list, taking, proof); what reading a list costs is in PersonLooksTest.
  */
 public final class PersonRulesTest {
     private static final Verify LIBRARY = Signatures::fits;
@@ -73,6 +73,13 @@ public final class PersonRulesTest {
         check(Keys.signedBy(all, a, "a text", secondHalf(sig, order.subtract(BigInteger.ONE))), "the largest second half there is");
         for (int more = 0; more < 3; more++) check(!Keys.signedBy(all, a, "a text", secondHalf(sig, order.add(BigInteger.valueOf(more)))), "the group order is too much");
         check(!Keys.signedBy(all, a, "a text", secondHalf(sig, BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE))), "the largest number of 32 bytes");
+        // For what is no key or no signature no library is asked. The neutral point lies in the main group, so only this keeps it out.
+        Verify never = (key, text, one) -> { throw new AssertionError("the library was asked"); };
+        for (String no : new String[] { "AQ" + "A".repeat(41), otherwise(a), a + "A", "" }) check(!Keys.signedBy(never, no, "a text", sig), "no key");
+        byte[] neutral = Crypto.fromB64url(sig);
+        Arrays.fill(neutral, 0, 32, (byte) 0);
+        neutral[0] = 1;
+        for (String no : new String[] { Crypto.b64url(neutral), otherwise(sig), sig + "A", "" }) check(!Keys.signedBy(never, a, "a text", no), "no signature");
         for (int again = 0; again < 2; again++) check(Keys.isKey(noPoint) && !Keys.signedBy(all, noPoint, "a text", sig), "a key that is no point, asked again too");
         for (int i = 0; i < 2_100; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 2_000, "the keys it remembers do not pile up");
         check(Keys.signedBy(LIBRARY, a, "a text", sig), "a key it had forgotten");
