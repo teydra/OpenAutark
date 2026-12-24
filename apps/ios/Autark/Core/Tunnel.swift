@@ -15,6 +15,8 @@ public final class Tunnel: LinkPipe {
     private static let textFlag: UInt8 = 1
     private static let moreFlag: UInt8 = 2
     private static let maxMessage = 8 * 1024 * 1024 + 1024
+    /// What sealing adds to a text.
+    private static let tag = 16
 
     public let tid: Int
     let peer: String
@@ -26,11 +28,13 @@ public final class Tunnel: LinkPipe {
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
     private var parts = Bytes()
+    /// My ID: the longest message until the other side has proved its key. nil: `maxMessage` holds, for a company from the start.
+    private var small: Int?
     private weak var listener: PipeListener?
     private var closedFlag = false
 
-    public init(tid: Int, peer: String, link: TunnelLink, sendKey: Bytes, receiveKey: Bytes) {
-        self.tid = tid; self.peer = peer; self.link = link; self.sendKey = sendKey; self.receiveKey = receiveKey
+    public init(tid: Int, peer: String, link: TunnelLink, sendKey: Bytes, receiveKey: Bytes, small: Int? = nil) {
+        self.tid = tid; self.peer = peer; self.link = link; self.sendKey = sendKey; self.receiveKey = receiveKey; self.small = small
     }
 
     public func listen(_ listener: PipeListener) { state.lock(); self.listener = listener; state.unlock() }
@@ -38,6 +42,11 @@ public final class Tunnel: LinkPipe {
     public var isClosed: Bool { state.lock(); defer { state.unlock() }; return closedFlag }
 
     public var direct: Bool { false }
+
+    public func proved() { state.lock(); small = nil; state.unlock() }
+
+    /// Bytes of the message that is being joined.
+    var joined: Int { parts.count }
 
     public func sendText(_ text: String) {
         sendLock.lock(); defer { sendLock.unlock() }
@@ -71,6 +80,13 @@ public final class Tunnel: LinkPipe {
     func receive(_ frame: Bytes) {
         if isClosed || frame.count < Tunnel.header { return }
         let flags = frame[4]
+        state.lock()
+        let small = self.small
+        state.unlock()
+        if let small = small { // known before it is kept: a longer message takes no memory here
+            let most = flags & Tunnel.textFlag != 0 ? small + Tunnel.tag : small
+            if parts.count + frame.count - Tunnel.header > most { parts = Bytes(); close(); return }
+        }
         parts.append(contentsOf: frame[Tunnel.header...])
         if parts.count > Tunnel.maxMessage { close(); return }
         if flags & Tunnel.moreFlag != 0 { return }

@@ -24,6 +24,8 @@ public final class PeerChannel: PipeListener {
     enum Handshake { case text(String), closed }
 
     private static let maxFrame = 8 * 1024 * 1024
+    /// The longest message of the handshake.
+    static let small = 4096
 
     /// The device (or its way) ended the handshake instead of answering it – what one that has removed this phone does.
     static let turnedAway = AutarkError("The device closed the handshake.")
@@ -129,7 +131,7 @@ public final class PeerChannel: PipeListener {
         let step = self.step
         lock.unlock()
         if !isReady {
-            if !text || data.count > 4096 { tunnel.close(); return }
+            if !text || data.count > PeerChannel.small { tunnel.close(); return }
             if let step = step { step(.text(Crypto.string(data))) } else { handshake.offer(.text(Crypto.string(data))) }
             return
         }

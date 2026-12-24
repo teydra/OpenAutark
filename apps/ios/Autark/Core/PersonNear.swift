@@ -65,7 +65,8 @@ final class PersonNear {
     static let again: Int64 = 1_000
     /// Messages looked at per second: more than a home has, too few to keep a phone busy.
     static let most = 50
-    static let options = WebSocketOptions(connectTimeoutMs: 5_000, maxMessage: 8 * 1024 * 1024)
+    /// Until the other device has proved its key a message is as small as a handshake needs it, afterwards it may be a whole list.
+    static let options = WebSocketOptions(connectTimeoutMs: 5_000, maxMessage: PeerChannel.small, proved: 8 * 1024 * 1024)
 
     /// One time a device was heard. Heard again in the same place, it is another one: what ended before has nothing to do with it.
     private final class Place {

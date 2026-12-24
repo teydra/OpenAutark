@@ -265,7 +265,8 @@ public final class RelayLink: WebSocketListener {
     }
 
     func tunnel(_ tid: Int, _ fp: String, sendKey: Bytes, receiveKey: Bytes) -> Tunnel {
-        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: sendKey, receiveKey: receiveKey)
+        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: sendKey, receiveKey: receiveKey,
+                            small: own == nil ? nil : PeerChannel.small) // a company's tunnels are as they were
         lock.lock(); tunnels[tid] = tunnel; lock.unlock()
         return tunnel
     }

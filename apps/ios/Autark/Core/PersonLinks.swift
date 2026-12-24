@@ -423,6 +423,7 @@ private final class Counted: LinkPipe, PipeListener {
     func close(code: Int) { pipe.close(code: code) }
     func probe() { pipe.probe() }
     func checkAlive() { pipe.checkAlive() }
+    func proved() { pipe.proved() }
 
     func message(_ data: Bytes, text: Bool) {
         listener?.message(data, text: text)

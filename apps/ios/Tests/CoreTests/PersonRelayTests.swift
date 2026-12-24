@@ -1,5 +1,6 @@
 // Owns: the tests of the person's own connection to the meeting server (My ID): when it is dialled again, what a server hears that gives out no
-// numbers, whose tunnels it takes (PersonRelay, RelayPerson), and the handshake from either side (PeerSides). Never: the rounds for the number
+// numbers, whose tunnels it takes and how long a message on them may be (PersonRelay, RelayPerson), and the handshake from either side
+// (PeerSides). What a single tunnel or a socket in the own network takes is in PersonSmallTests. Never: the rounds for the number
 // (PersonMeetingCaseTests), what is said on a line.
 import Foundation
 import XCTest
@@ -197,6 +198,67 @@ final class PersonRelayTests: XCTestCase {
         XCTAssertEqual(try found(opened).isClosed, true)
         XCTAssertTrue(company.openTunnels.isEmpty)
         XCTAssertEqual(server.said[Crypto.b64url(company.publicKey)]?.compactMap { $0["t"] as? String }, ["hello", "close"])
+    }
+
+    // MARK: small until proved
+
+    func testThirtyTwoTunnelsWithLongFirstMessagesEndAndKeepNothing() throws {
+        let two = Knocker(server), others = (0..<16).map { _ in Knocker(server) }
+        try two.begins(others.map(\.pub))
+        for one in others { try one.begins([two.pub]) }
+        time.run(0)
+        var opened = [Tunnel]()
+        for one in others { for _ in 0..<2 { opened.append(try found(opens(one, two))) } }
+        XCTAssertEqual(two.came.count, RelayOwn.most)
+        for tunnel in opened { tunnel.sendBinary(Bytes(repeating: 7, count: 3 * Tunnel.chunk)) }
+        time.run(0)
+        XCTAssertTrue(two.came.allSatisfy { $0.isClosed && $0.joined == 0 })
+        XCTAssertTrue(opened.allSatisfy { $0.isClosed })
+        XCTAssertEqual(server.tunnelsOpen, 0)
+        XCTAssertTrue(two.link.openTunnels.isEmpty)
+        XCTAssertTrue(two.link.isUp, "the connection itself stands")
+    }
+
+    func testALongMessageBeforeTheProofEndsATunnelOnEitherSide() throws {
+        let one = Knocker(server), two = Knocker(server)
+        try meets(one, two)
+        for dialled in [true, false] {
+            let mine = try found(opens(one, two)), other = try found(two.came.last)
+            let from = dialled ? other : mine, to = dialled ? mine : other
+            from.sendText(String(repeating: "x", count: 4_096))
+            time.run(0)
+            XCTAssertFalse(to.isClosed)
+            from.sendText(String(repeating: "x", count: 4_097))
+            time.run(0)
+            XCTAssertTrue(to.isClosed && from.isClosed, dialled ? "one it dialled" : "one that came in")
+        }
+    }
+
+    /// Each side says the longest there can be with the proof just given.
+    func testTheLongestListRightAfterTheProofArrivesOverATunnel() throws {
+        let one = Knocker(server), two = Knocker(server), long = String(repeating: "x", count: 8 * 1024 * 1024 - 1_024)
+        try meets(one, two)
+        let tunnel = try found(opens(one, two)), knows = one.pub
+        var lines = [StolenPhone.Line]()
+        let says: (PeerChannel.Open) -> Void = { result in
+            guard let channel = try? result.get() else { return }
+            lines.append(StolenPhone.Line(channel))
+            channel.send(["x": long])
+        }
+        PeerChannel.answer(try found(two.came.last), as: side(two.seed), knows: { $0 == knows }, says)
+        PeerChannel.dial(tunnel, as: side(one.seed), to: two.pub, says)
+        time.run(0)
+        XCTAssertEqual(lines.count, 2)
+        for line in lines { XCTAssertEqual((line.heard.first?["x"] as? String)?.utf8.count, long.utf8.count) }
+    }
+
+    /// The same class carries a company's connection, and its tunnels have one bound all along.
+    func testACompanysTunnelsDoNotBeginSmall() {
+        let company = RelayLink(seed: Crypto.random(32), pins: [], connector: server, events: nil)
+        let tunnel = company.tunnel(1, "pc", sendKey: Crypto.random(32), receiveKey: Crypto.random(32))
+        tunnel.receive([0, 0, 0, 1, 2] + Bytes(repeating: 1, count: Tunnel.chunk))
+        XCTAssertFalse(tunnel.isClosed)
+        XCTAssertEqual(tunnel.joined, Tunnel.chunk)
     }
 
     // MARK: the handshake from either side

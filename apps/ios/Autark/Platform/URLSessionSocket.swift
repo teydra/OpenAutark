@@ -39,6 +39,12 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
     private var started = false
     private var last = Date().timeIntervalSince1970
     private var count = 0
+    /// The other side has proved its key: the task has the second bound.
+    private var raised = false
+    /// The system kept the first bound although the second was set. Later sockets then have the second from the start; PeerChannel ends
+    /// a line at a long message before the proof by itself. Under `keepsLock`.
+    private static var keeps = false
+    private static let keepsLock = NSLock()
 
     private let options: WebSocketOptions
 
@@ -59,7 +65,7 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
         config.timeoutIntervalForRequest = seconds
         let session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
         let task = session.webSocketTask(with: URLRequest(url: url))
-        task.maximumMessageSize = options.maxMessage
+        task.maximumMessageSize = URLSessionSocket.first(options)
         lock.lock(); self.session = session; self.task = task; lock.unlock()
         task.resume()
         do { _ = try opened.get(timeout: seconds) } catch {
@@ -99,6 +105,27 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
     func ping() throws {
         guard let task = currentTask() else { throw AutarkError("closed") }
         task.sendPing { [weak self] error in if error == nil { self?.touch() } }
+    }
+
+    /// Said while a message is being handled, so no receive is waiting: `receiveNext` posts the next one afterwards, with this bound.
+    func proved() {
+        guard let most = options.proved, let task = currentTask() else { return }
+        lock.lock(); raised = true; lock.unlock()
+        task.maximumMessageSize = most
+    }
+
+    /// The bound a socket starts with.
+    static func first(_ options: WebSocketOptions) -> Int {
+        keepsLock.lock(); defer { keepsLock.unlock() }
+        return keeps ? options.proved ?? options.maxMessage : options.maxMessage
+    }
+
+    /// A receive ended because its message was too long, after the bound was raised.
+    private func tooLong(_ error: Error) {
+        let why = error as NSError
+        lock.lock(); let raised = self.raised; lock.unlock()
+        guard raised, why.domain == NSPOSIXErrorDomain, why.code == Int(EMSGSIZE) else { return }
+        URLSessionSocket.keepsLock.lock(); URLSessionSocket.keeps = true; URLSessionSocket.keepsLock.unlock()
     }
 
     func close() { finish(reason: "closed", code: .normalClosure) }
@@ -145,6 +172,7 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
                 }
                 self.receiveNext()
             case .failure(let error):
+                self.tooLong(error)
                 self.finish(reason: error.localizedDescription, code: .goingAway)
             }
         }

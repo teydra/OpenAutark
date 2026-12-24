@@ -24,12 +24,15 @@ public protocol LinkPipe: AnyObject {
     func probe()
     /// Ends (by a probe) a pipe silent for a while (a tunnel's server link has its own check).
     func checkAlive()
+    /// My ID: the other side has proved its key. A pipe that was small until then takes the messages a channel may have from here on.
+    func proved()
 }
 
 public extension LinkPipe {
     func close(code: Int) { close() }
     func probe() {}
     func checkAlive() {}
+    func proved() {}
 }
 
 /// What a meeting-server socket tells its owner (called on the platform's reader thread).
@@ -56,18 +59,23 @@ public protocol WebSocketLink: AnyObject {
     var lastFrameAt: TimeInterval { get }
     /// Frames read so far.
     var frames: Int { get }
+    /// The other side has proved its key: from the next message on the socket takes `WebSocketOptions.proved`, if it has one.
+    func proved()
 }
 
 public extension WebSocketLink {
     func close(code: Int) { close() }
+    func proved() {}
 }
 
 /// What a connect may take: how long the TCP connect and the upgrade get, and the biggest message the socket accepts.
 public struct WebSocketOptions: Equatable {
     public var connectTimeoutMs: Int
     public var maxMessage: Int
-    public init(connectTimeoutMs: Int, maxMessage: Int) {
-        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage
+    /// The biggest message once the other side has proved its key (WebSocketLink.proved). nil: `maxMessage` all along, as for a company.
+    public var proved: Int?
+    public init(connectTimeoutMs: Int, maxMessage: Int, proved: Int? = nil) {
+        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage; self.proved = proved
     }
     /// The meeting server: 15 s, 2 MiB.
     public static let relay = WebSocketOptions(connectTimeoutMs: 15_000, maxMessage: 2 * 1024 * 1024)

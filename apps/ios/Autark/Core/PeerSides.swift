@@ -37,6 +37,7 @@ extension PeerChannel {
                 throw PeerRun.Closes(other == nil || other == key ? nil : refused, error)
             }
             channel.opens(send: done.sendKey, receive: done.receiveKey, peer: welcome) // before the auth: no frame is missed
+            pipe.proved() // and before it too: what comes after the auth may be the longest list there is
             pipe.sendText(Json.write(done.auth))
             return true
         }
@@ -62,6 +63,7 @@ extension PeerChannel {
             if text == asked.text { return false } // the same hello once more, sent before our welcome was there
             guard asked.made.proves(try? Json.object(text)) else { throw PeerRun.Closes(refused, AutarkError("The device's signature is not valid.")) }
             channel.opens(send: asked.made.keys.toClient, receive: asked.made.keys.toServer, peer: asked.said)
+            pipe.proved() // the next frame may be the longest list there is
             return true
         }
         if pipe.isClosed { run.fails(PeerChannel.turnedAway) }
