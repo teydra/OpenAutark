@@ -13,6 +13,8 @@ import { resetDriven } from '../../../src/runtime/chat/driven-input.ts';
 import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { ASK } from '../../../src/runtime/person/join-tool.ts';
+import { entryId, Line } from '../../../src/runtime/person/line.ts';
+import { Notes } from '../../../src/runtime/person/notes.ts';
 import { localAgentTurn, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
 import { first } from '../numbers/rig.ts';
@@ -63,7 +65,7 @@ async function asked(t: TestContext, at: Server, how: Open = {}) {
 const wrong = (digits: string) => (digits === '47' ? '48' : '47');
 
 test('the person says the digits to the agent, the agent lets the phone in, and every device shows that it did', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const [office, laptop, phone] = [await firstHome(t, 'Office', at), await newcomer(t, 'Laptop', at), await newcomer(t, 'Phone', at)];
   await typed(laptop, office);
   await online(office, 'Laptop');
@@ -72,6 +74,14 @@ test('the person says the digits to the agent, the agent lets the phone in, and 
   await phone.service.join({ number }, {}, press());
   const digits = await digitsOf(phone);
   await rings(office);
+  // What the office PC tells the laptop: never the phone's entry without the agent that let it in.
+  const told: (string | undefined)[] = [];
+  const { tell } = Line.prototype;
+  t.mock.method(Line.prototype, 'tell', function tells(this: Line) {
+    const came = office.pc.store.look().list?.find((entry) => entry.t === 'add' && entry.key !== laptop.pc.me);
+    if (came && this.peer === laptop.pc.me) told.push(new Notes(office.pc.store.notes).read().agents[entryId(came)]);
+    tell.call(this);
+  });
   const looked = await add();
   assert.deepEqual({ asking: says(looked).asking, kind: says(looked).kind }, { asking: 1, kind: 'phone' });
   await person(`My new phone shows ${digits[0]} and ${digits[1]}`);
@@ -81,6 +91,7 @@ test('the person says the digits to the agent, the agent lets the phone in, and 
   for (const one of [office, laptop]) {
     await until('it shows who added it', async () => (await one.get()).news.some(({ what, device, by, agent: who }) => what === 'added' && device === 'Phone' && by === 'Office' && who === 'Ida'));
   }
+  assert.deepEqual([...new Set(told)], ['Ida']);
   // The agent's answers and this company's log carry neither the digits nor the number nor a key.
   for (const line of [text(looked), text(answer), ...app.seen.lines, ...office.lines]) {
     for (const secret of [number, office.pc.me, phone.pc.me]) assert.ok(!line.includes(secret), 'a key or the number');
@@ -89,7 +100,7 @@ test('the person says the digits to the agent, the agent lets the phone in, and 
 });
 
 test('the right digits that the person did not say: the agent hears whom to ask, nobody comes in and no try is spent', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const { office, digits, f, chat, from, add, says: person } = await asked(t, at);
   const no = async (why: string) => {
     for (let i = 0; i < 4; i++) assert.ok(text(await add({ digits })).includes(ASK), why); // more than the three that would count
@@ -113,7 +124,7 @@ test('the right digits that the person did not say: the agent hears whom to ask,
 });
 
 test('digits the person said wrong let nobody in, and the answer does not repeat them', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const { office, digits, add, says: person } = await asked(t, at);
   await person(`It shows ${wrong(digits)}`);
   const answer = await add({ digits: wrong(digits) });
@@ -124,7 +135,7 @@ test('digits the person said wrong let nobody in, and the answer does not repeat
 });
 
 test('the agent turns away what asks; with nobody asking it says so', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const { office, phone, add, says: person } = await asked(t, at);
   assert.equal(says(await add({ decline: true })).declined, 1);
   await until('the phone hears no', async () => (await joiningOf(phone))?.stop === 'declined');
@@ -135,7 +146,7 @@ test('the agent turns away what asks; with nobody asking it says so', async (t) 
 });
 
 test('two things in one call are none', async (t) => {
-  const { add, office, digits, says: person } = await asked(t, await meetingServer(t, LIMITS));
+  const { add, office, digits, says: person } = await asked(t, await meetingServer(t, { limits: LIMITS }));
   await person(digits);
   for (const args of [{ digits, decline: true }, { digits, number: '123456782' }, { number: '123456782', decline: true }]) assert.match(text(await add(args)), /One of them at a time/);
   assert.equal((await office.get()).asking?.count, 1);
@@ -143,7 +154,7 @@ test('two things in one call are none', async (t) => {
 });
 
 test('a number the person gave: this PC asks there, and its digits stand only in its own window', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const [office, notebook] = [await firstHome(t, 'Office', at), await newcomer(t, 'Notebook', at)];
   const { add, says: person, f, chat } = await talking(t, notebook);
   const number = await numberOf(office);
@@ -163,7 +174,7 @@ test('a number the person gave: this PC asks there, and its digits stand only in
 });
 
 test('a PC that has a My ID leaves it only when the agent says "instead"', async (t) => {
-  const at = await meetingServer(t, LIMITS);
+  const at = await meetingServer(t, { limits: LIMITS });
   const [office, other] = [await firstHome(t, 'Office', at), await firstHome(t, 'Other', at)];
   const { add, says: person } = await talking(t, other);
   const number = await numberOf(office);
@@ -178,7 +189,7 @@ test('a PC that has a My ID leaves it only when the agent says "instead"', async
 
 /** The tool in this company: not offered, and refused when it is called all the same, with digits the person did say. */
 async function closed(t: TestContext, how: Open, more: (app: Company) => void = () => undefined): Promise<void> {
-  const { office, digits, app, add, says: person } = await asked(t, await meetingServer(t, LIMITS), how);
+  const { office, digits, app, add, says: person } = await asked(t, await meetingServer(t, { limits: LIMITS }), how);
   await person(digits);
   more(app);
   assert.equal(app.seen.tools.get(NAME)!.worksWhen!.here(app.s), false);
@@ -194,7 +205,7 @@ test('a member\'s PC: the tool is not there', (t) => closed(t, {}, (app) => {
 test('a PC whose own person nobody knows: the tool is not there', (t) => closed(t, {}, (app) => { app.db.run('UPDATE devices SET self = 0'); }));
 
 test('a call from another device that says of itself "I am this agent", from another company, or of an agent that is gone', async (t) => {
-  const { office, digits, app, add, says: person } = await asked(t, await meetingServer(t, LIMITS));
+  const { office, digits, app, add, says: person } = await asked(t, await meetingServer(t, { limits: LIMITS }));
   await person(digits);
   const elsewhere = { ...app.s, org: { get: () => app.s.org.get(IDA) } } as unknown as RuntimeServices;
   const tool = app.seen.tools.get(NAME)!;
@@ -210,7 +221,7 @@ test('a call from another device that says of itself "I am this agent", from ano
 });
 
 test('the digits and the number stay out of the list of what an agent did', async (t) => {
-  const { app } = await asked(t, await meetingServer(t, LIMITS));
+  const { app } = await asked(t, await meetingServer(t, { limits: LIMITS }));
   const tool = app.seen.tools.get(NAME)!;
   assert.deepEqual([...tool.hideArgs!].sort(), ['digits', 'number']);
   for (const args of [{ digits: '47' }, { number: '123456782' }]) assert.doesNotMatch(JSON.stringify(tool.describe!(args as never, {} as never)), /47|1234/);

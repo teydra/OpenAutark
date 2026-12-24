@@ -25,9 +25,9 @@ const devices = async (app: Company) => (await mine(app)).devices.map(({ key }) 
 const other = (digits: string) => String((Number(digits) + 1) % 100).padStart(2, '0');
 
 /** Two PCs with Autark on each: one has its My ID, the other is asked whether it is the first. */
-async function two(t: TestContext): Promise<{ server: Server; office: Company; laptop: Company }> {
+async function two(t: TestContext, timers = quick): Promise<{ server: Server; office: Company; laptop: Company }> {
   const server = await meetingServer(t, { limits: LIMITS });
-  const office = open(t, root(t), { seed: ONE, server, start: { timers: quick } });
+  const office = open(t, root(t), { seed: ONE, server, start: { timers } });
   await number(office);
   const laptop = open(t, root(t), { seed: TWO, server, start: { timers: quick } });
   assert.equal((await mine(laptop)).is, 'ask');
@@ -144,16 +144,34 @@ const OWNERS: Record<string, ClientScope> = {
   'an agent\'s command line': { kind: 'owner', desktop: true, person: true, agentId: 'ag_ida00001' },
 };
 
+/** A PC on which the five minutes a closed code still counts are over at once; those of a request are not. */
+function hasty() {
+  let closing = false;
+  const timers: typeof quick = { ...quick, set: (run, ms) => quick.set(run, closing && ms === 5 * 60_000 ? 20 : ms) };
+  return { timers, close: async (closes: () => Promise<void>) => { closing = true; await closes(); closing = false; await new Promise((resolve) => setTimeout(resolve, 150)); } };
+}
+
 test('the value in the code goes to this window alone, and nobody else can end it', async (t) => {
-  const { office, laptop } = await two(t);
+  const { timers, close } = hasty();
+  const { office, laptop } = await two(t, timers);
   const { url } = await office.call<MyIdQr>('myId.qr', { size: 'small' });
   for (const [who, scope] of Object.entries(OWNERS)) {
     assert.equal(await office.call('myId.qr', { size: 'small' }, scope), null, who);
-    assert.deepEqual(await office.call('myId.qrClosed', {}, scope), { ok: true });
+    await close(async () => { assert.deepEqual(await office.call('myId.qrClosed', {}, scope), { ok: true }); });
   }
   await laptop.call('myId.connect', { url }); // still the one that counts
   await shows(laptop);
   assert.equal((await asked(office)).scanned, true);
+});
+
+test('a code whose view this window closed is worth nothing five minutes later', async (t) => {
+  const { timers, close } = hasty();
+  const { office, laptop } = await two(t, timers);
+  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'small' });
+  await close(async () => { assert.deepEqual(await office.call('myId.qrClosed'), { ok: true }); });
+  await laptop.call('myId.connect', { url });
+  await until('it is to be scanned again', async () => (await mine(laptop)).joining?.stop === 'scan');
+  assert.equal((await mine(office)).asking, undefined);
 });
 
 test('every opening makes a value of its own; the one before is worth nothing', async (t) => {
