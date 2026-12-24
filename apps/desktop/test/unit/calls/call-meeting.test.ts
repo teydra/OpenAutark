@@ -152,13 +152,13 @@ test('7.1.13: a device whose start failed leaves as one that dropped out: a 1:1 
   const h = setup(['per_ben']);
   const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
   h.ben(id, false);
-  h.log.hangUp(id, PC.key, 'older', true);
+  h.log.dropStart(id, PC.key, 'older');
   assert.equal(h.record(id).holderOut, undefined, 'a stay that is over already takes no newer one along');
-  h.log.hangUp(id, PC.key, 'first', true);
+  h.log.dropStart(id, PC.key, 'first');
   assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
   const one = setup([]);
   const alone = one.log.start(one.chat.id, MINE);
-  one.log.hangUp(alone, PC.key, undefined, true);
+  one.log.dropStart(alone, PC.key);
   assert.ok(one.record(alone).endedAt !== undefined, 'nobody is in');
 });
 
@@ -166,7 +166,7 @@ test('7.1.13: such a leave from a call another PC holds: its note says no hang-u
   const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
   h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
   h.log.joinDevice(h.chat.id, 'call_ava', MINE);
-  h.log.hangUp('call_ava', PC.key, undefined, true);
+  h.log.dropStart('call_ava', PC.key);
   await new Promise<void>((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(h.sent.filter((params) => params.left === true).map((params) => params.hungUp), [undefined]);
 });

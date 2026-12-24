@@ -102,9 +102,7 @@ export class CallLog {
     admit(s, conversationId);
     const running = (callId && isRunning(s, conversationId, callId) ? callId : runningCall(s, conversationId, this.listed, this.calls.values()));
     if (running) return this.attach(conversationId, running, device, { signal, ...(how.handoff !== undefined ? { handoff: how.handoff } : {}) }).callId;
-    const now = s.clock.now();
-    const id = syncedId(s.db, 'call', now);
-    const text = `Call from ${device.name}`;
+    const now = s.clock.now(), id = syncedId(s.db, 'call', now), text = `Call from ${device.name}`;
     const pc = thisPc(s);
     const record: CallRecord = { id, participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.signs ? { signs: this.who(device.key) } : {}), ...(device.stay ? { stays: { [this.who(device.key)]: device.stay } } : {}), ...personHere(s), ...(device.personId ? { personId: device.personId } : {}), startedAt: now, lines: [] };
     const row = s.chats.send({ conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
@@ -134,8 +132,7 @@ export class CallLog {
    */
   private take(conversationId: string, callId: string, device: CallDevice, signal?: AbortSignal): Taken {
     const s = this.s;
-    const held = this.calls.get(callId);
-    const guest = this.guests.get(callId);
+    const held = this.calls.get(callId), guest = this.guests.get(callId);
     const { row, record, state } = this.row(conversationId, callId);
     if (state !== 'ringing' && state !== 'running') throw new WorkforceError('conflict', 'The call already ended.', { details: { callId } });
     const now = s.clock.now();
@@ -217,12 +214,11 @@ export class CallLog {
     if (rowId) writeCallRow(this.s, rowId, (record) => (record.agents?.includes(agentId) ? record : { ...record, agents: [...(record.agents ?? []), agentId] }));
   }
 
-  /** The person hangs up on `deviceKey`. A phone the call names on another PC too (phone-legs.ts) is out there as well: one note says it (noted). `asked`: the stay that is over – a newer one of the same device stays in, here and there (stay.ts). `dropped`: nobody hung up, its start failed – out here as when its connection closed. */
-  hangUp(callId: string, deviceKey: string, asked?: string, dropped = false): void {
+  /** The person hangs up on `deviceKey`. A phone the call names on another PC too (phone-legs.ts) is out there as well: one note says it (noted). `asked`: the stay that is over – a newer one of the same device stays in, here and there (stay.ts). */
+  hangUp(callId: string, deviceKey: string, asked?: string): void {
     const chat = (this.calls.get(callId) ?? this.guests.get(callId))?.conversationId ?? this.chatOf?.(callId);
     const held = this.calls.get(callId), mine = legsOfKey(deviceKey, [held, this.guests.get(callId)])[0]?.device, stay = asked ?? mine?.stay;
     if (asked && chat !== undefined && othersStay(this.record(chat, callId), `device:${deviceKey}`, asked)) throw new WorkforceError('forbidden', 'This call belongs to another device.');
-    if (dropped) { if (!asked || (mine && sameStay(asked, mine.stay))) this.end(callId, deviceKey, true); return; }
     if (stay) this.out(callId, deviceKey, stay);
     const phone = chat === undefined ? undefined : phoneElsewhere(this.s, this.record(chat, callId), deviceKey, stay);
     if (chat === undefined || !phone) {
@@ -284,6 +280,9 @@ export class CallLog {
     // The call's voice does its last act with the whole call in its session.
     this.tell(call, true);
   }
+
+  /** The start of `deviceKey` failed and nobody hung up: it is out here as when its connection closed – by the stay it `asked` for, a newer one stays in. */
+  dropStart(callId: string, deviceKey: string, asked?: string): void { const mine = legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)])[0]?.device; if (!asked || (mine && sameStay(asked, mine.stay))) this.end(callId, deviceKey, true); }
 
   /** The listeners of a call's end; `handOver` false: it left this PC without an end here (taken by another PC, its row deleted). */
   private tell(call: OpenCall, handOver: boolean): void { this.ending.tell((error) => this.s.log.warn('call end listener failed', { callId: call.id, error: String(error) }), call.conversationId, call.id, handOver); }
