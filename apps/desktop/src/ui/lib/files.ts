@@ -54,7 +54,7 @@ export function toBase64(bytes: Uint8Array): string {
  * Only one chunk is held in memory at a time, so long recordings never sit in RAM twice.
  * `onProgress` gets 0..1.
  */
-export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string): Promise<FileRef> {
+export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string, beforeCall?: () => void): Promise<FileRef> {
   if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const uploadId = newId('up');
   const mime = blob.type || undefined;
@@ -62,6 +62,7 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
   for (let index = 0; index < count; index++) {
     const part = new Uint8Array(await blob.slice(index * chunk, (index + 1) * chunk).arrayBuffer());
     const final = index === count - 1;
+    beforeCall?.(); // after each read: the next call must not send this chunk on a different person's link
     const result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
     onProgress?.((index + 1) / count);
     if (final) {
@@ -73,7 +74,11 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
-export interface UploadTarget { conversationId?: string }
+export interface UploadTarget {
+  conversationId?: string;
+  /** Check the intended recipient of the bytes immediately before every call, after the asynchronous read. */
+  beforeCall?: () => void;
+}
 
 /** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
@@ -81,8 +86,10 @@ export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
-  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat);
-  return via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
+  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat, target?.beforeCall);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  target?.beforeCall?.();
+  return via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(bytes) });
 }
 
 /** A stored file as a message attachment. */

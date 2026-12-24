@@ -22,7 +22,7 @@ test('a draft picture is a thumbnail with its own x; other files stay named chip
 
 test('the x drops exactly that file from the draft', () => {
   const source = read('src/ui/chat/Composer.tsx');
-  assert.match(source, /onRemove=\{\(fileId\) => \{ dropRetry\(chat\.id, fileId\); updateDraft\(chat\.id, \{ attachments: draft\.value\.attachments\.filter\(\(entry\) => entry\.fileId !== fileId\) \}\); \}\}/);
+  assert.match(source, /onRemove=\{\(fileId\) => \{\s+if \(!sameAuthor\(\)\) return;\s+for \(const file of draft\.value\.attachments\) if \(file\.fileId === fileId\) forgetChip\(chat\.id, file\);\s+dropRetry\(chat\.id, fileId\);\s+updateDraft\(chat\.id, \{ attachments: draft\.value\.attachments\.filter\(\(entry\) => entry\.fileId !== fileId\) \}\);\s+\}\}/);
 });
 
 test('the thumbnail is tiny and its x sits on its corner', () => {

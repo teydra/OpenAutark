@@ -52,7 +52,7 @@ import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './com
 import type { Suggestion } from './composer/Suggestions.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
-import { forgetChip, isMedia, uploadMedia } from './composer/record-take.ts';
+import { chatUploadGuard, forgetChip, isMedia, recordKey, uploadMedia } from './composer/record-take.ts';
 import { clearDraftSpeech } from './composer/draft-speech.ts';
 import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
@@ -82,9 +82,15 @@ function dictationPreview(chatId: string): (() => string) | undefined {
 }
 
 export function Composer(props: { chat: ConversationSummary }) {
+  // The pending file names, menu state and callbacks are as private as the draft itself.
+  return <AuthorComposer key={recordKey(props.chat.id)} chat={props.chat} />;
+}
+
+function AuthorComposer(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const draft = draftFor(chat.id);
-  const sameAuthor = () => draftFor(chat.id) === draft;
+  const key = recordKey(chat.id);
+  const sameAuthor = () => !!key && draftFor(chat.id) === draft;
   const { text, attachments, level, replyTo, secrets = [], marks, notSent } = draft.value;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -147,9 +153,9 @@ export function Composer(props: { chat: ConversationSummary }) {
       if (!sameAuthor()) { setUploading([]); return; }
       try {
         const attachment = isMedia(file) ? await uploadMedia(file, file.name, chat.id) // a recording or video: chunked, no 20 MB cap
-          : await uploadFile(file, undefined, { conversationId: chat.id }); // F-52: a person's file goes into this chat
+          : await uploadFile(file, undefined, { conversationId: chat.id, beforeCall: chatUploadGuard(chat.id) }); // F-52: a person's file goes into this chat
         if (sameAuthor()) updateDraft(chat.id, { attachments: [...draft.value.attachments, attachment] });
-      } catch (error) { toastError(error, 'Upload failed'); }
+      } catch (error) { if (sameAuthor()) toastError(error, 'Upload failed'); }
       setUploading((current) => { const index = current.indexOf(file.name); return index === -1 ? current : [...current.slice(0, index), ...current.slice(index + 1)]; });
     }
   };
@@ -160,7 +166,7 @@ export function Composer(props: { chat: ConversationSummary }) {
       try {
         const refs = await bridge.files.pick(images ? 'images' : 'files');
         if (refs.length && sameAuthor()) updateDraft(chat.id, { attachments: [...draft.value.attachments, ...refs.map(toAttachment)] });
-      } catch (error) { toastError(error, 'Upload failed'); }
+      } catch (error) { if (sameAuthor()) toastError(error, 'Upload failed'); }
       return;
     }
     void pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) }).then(addFiles);
@@ -267,7 +273,7 @@ export function Composer(props: { chat: ConversationSummary }) {
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
   const micOnly = !sendable && !uploading.length && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
   const primary = <button type="button" class={`send-button${micOnly ? ' away' : ''}`} aria-label="Send" {...sendMenu}
-    disabled={!sendable || sending || uploading.length > 0 || record.held}
+    disabled={!sendable || sending || uploading.length > 0 || record.held || !key}
     onClick={() => { if (!justStarted(chat.id)) void send(); }}><Icon name="arrow-up" size={19} /></button>; // a double tap on the mic: Send slid under its second tap
 
   return (
@@ -277,7 +283,7 @@ export function Composer(props: { chat: ConversationSummary }) {
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
         <SuggestionList items={visibleItems} active={suggest.active} onPick={accept} onHover={suggest.setActive} />
         {secretOpen && <ChatSecretBar key={chat.id} conversationId={chat.id} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
-          onAttach={(id) => updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] })} />}
+          onAttach={(id) => { if (sameAuthor()) updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] }); }} />}
         {record.bar}
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { setReply(chat.id, null); fieldRef.current?.focus(); }} />}
         {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {}; // makes lib/outbox.ts build its page adapter, replaced by a map below
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 
 const disk = new Map<string, unknown>();
 const calls: Record<string, unknown>[] = [];
@@ -29,7 +29,7 @@ Object.assign(pageStorage!, {
   async remove(key: string) { disk.delete(key); },
   async values(prefix: string) { return [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value)); },
 });
-session.value = { kind: 'owner', secure: true, allowedMethods: [] } as never;
+negotiated.value = session.value = { kind: 'owner', secure: true, allowedMethods: [] } as never;
 
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');

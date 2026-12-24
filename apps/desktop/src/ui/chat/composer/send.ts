@@ -38,6 +38,8 @@ export interface DraftSend {
 /** Hands the draft to the outbox; true once a PC holds the line (false: it waits for one, or came back to the field). */
 export function sendDraft(send: DraftSend): Promise<boolean> {
   const { conversationId, level } = send;
+  const key = recordKey(conversationId);
+  if (!key) return Promise.resolve(false); // no author: don't consume any part of the draft
   const id = send.id ?? newId('msg');
   const saved = draftFor(conversationId).peek();
   const body = send.body.trim();
@@ -47,13 +49,12 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const sentMarks = renameTakes(fitting, names);
   const marks = renameTakes(saved.marks, names); // a refused line comes back with its takes
   const recordings = recordingsOf(saved.attachments);
-  const recordingScope = recordings.length ? { recordings, recordKey: recordKey(conversationId) } : {};
   const kept = emptyForSend(conversationId);
   return queueLine({
     ...saved, ...(marks ? { marks } : {}), attachments: [...saved.attachments, ...files],
     id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
     ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
     ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
-    ...recordingScope,
+    recordKey: key, ...(recordings.length ? { recordings } : {}),
   }, kept);
 }

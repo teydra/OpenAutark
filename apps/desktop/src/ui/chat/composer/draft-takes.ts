@@ -17,10 +17,11 @@ import type { TakeFile } from '../../lib/dictation.ts';
 import { spokenFrom } from '../../lib/spoken-from.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { HELD_PREFIX } from '../../lib/take-store.ts';
-import { draftFor, updateDraft, type Draft } from './draft.ts';
+import { draftFor, draftScope, updateDraft, type Draft } from './draft.ts';
 import { swapWords, whenComposed } from './take-targets.ts';
 
-interface DraftTake extends TakeSound { chat: string; file: Attachment }
+/** `author`: whose draft it stands in – two people at this page can each have a draft in the same chat. */
+interface DraftTake extends TakeSound { author: string; chat: string; file: Attachment }
 
 const takes = new Map<string, DraftTake>();
 
@@ -28,14 +29,15 @@ const spanOf = (draft: Draft, name: string) => draft.marks?.dictated?.find((span
 
 /** Keeps a recording the draft's words were heard from; its name, for their span. `blob`: its sound, when no PC has it yet. */
 export function keepTake(chat: string, file: Attachment, blob?: Blob): string {
-  takes.set(file.fileId, { chat, file, name: file.name, ...(blob ? { blob } : { uploaded: file }) });
+  takes.set(file.fileId, { author: draftScope(), chat, file, name: file.name, ...(blob ? { blob } : { uploaded: file }) });
   return file.fileId;
 }
 
-/** Keeps a take that was just recorded; the chat's takes whose words are gone or changed are let go. */
+/** Keeps a take that was just recorded; this author's takes in the chat whose words are gone or changed are let go. */
 export function keepSound(chat: string, sound: TakeFile): string {
   const draft = draftFor(chat).peek();
-  for (const [name, take] of takes) if (take.chat === chat && !spanOf(draft, name)) takes.delete(name);
+  const author = draftScope();
+  for (const [name, take] of takes) if (take.author === author && take.chat === chat && !spanOf(draft, name)) takes.delete(name);
   return keepTake(chat, { fileId: HELD_PREFIX + newId('up'), name: sound.name, mime: sound.blob.type || 'audio/wav', size: sound.blob.size }, sound.blob);
 }
 

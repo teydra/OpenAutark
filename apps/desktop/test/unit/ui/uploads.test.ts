@@ -70,6 +70,25 @@ test('uploadRef: exactly 4 MB still goes inline; more than 20 MB is refused befo
   assert.equal(big.calls.length, 0);
 });
 
+test('beforeCall: asked after each read and right before the call, inline and chunked; when it throws, nothing more goes out', async () => {
+  const steps: string[] = [];
+  const bytes = () => { steps.push('read'); return Promise.resolve(new ArrayBuffer(3)); };
+  const file = { size: 3, type: 'text/plain', arrayBuffer: bytes, slice: () => ({ arrayBuffer: bytes }) } as unknown as Blob;
+  const inline = fakeRpc();
+  await uploadRef(file, 'note.txt', inline.via, 4, { beforeCall: () => { steps.push(`check ${inline.calls.length}`); } });
+  const chunked = fakeRpc();
+  await uploadRef(file, 'note.txt', chunked.via, 2, { beforeCall: () => { steps.push(`check ${chunked.calls.length}`); } });
+  assert.deepEqual(steps, ['read', 'check 0', 'read', 'check 0', 'read', 'check 1']);
+
+  const text = new Blob(['0123456789']);
+  const left = fakeRpc();
+  await assert.rejects(uploadRef(text, 'note.txt', left.via, 4, { beforeCall: () => { if (left.calls.length === 1) throw new Error('Somebody else is here.'); } }), /Somebody else/);
+  assert.deepEqual(left.calls.map((call) => call.params.index), [0]);
+  const never = fakeRpc();
+  await assert.rejects(uploadRef(text, 'note.txt', never.via, 100, { beforeCall: () => { throw new Error('Somebody else is here.'); } }), /Somebody else/);
+  assert.equal(never.calls.length, 0);
+});
+
 test('uploadBlob: reports progress per chunk and needs the final file', async () => {
   const { via } = fakeRpc();
   const progress: number[] = [];

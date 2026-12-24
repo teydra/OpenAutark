@@ -57,14 +57,14 @@ test('C: a failed write of the chat entry keeps the recording and the saved draf
   full = true; answer = 'down';
   assert.equal(await send('chC'), false);
   await tick();
-  assert.ok(disk.has(`dictation:${piece.key}`), 'the only saved copy of the recording is still in storage');
+  assert.ok(disk.has(`held-dictation:owner:${piece.key}`), 'the only saved copy of the recording is still in storage');
   assert.notEqual(saved.get('chC'), '', 'the PC draft was not emptied');
   assert.equal(draftFor('chC').peek().text, '', 'the field is free for the next message');
   full = false; answer = 'echo';
-  await (await import('../../../src/ui/chat/pending-sends.ts')).queueLine({ id: 'msg_probe', conversationId: 'chC', at: Date.now(), text: 'x', attachments: [], level: 'normal', body: 'x', mentions: [], as: 'normal' });
+  await (await import('../../../src/ui/chat/pending-sends.ts')).queueLine({ id: 'msg_probe', recordKey: 'composer:owner:chC', conversationId: 'chC', at: Date.now(), text: 'x', attachments: [], level: 'normal', body: 'x', mentions: [], as: 'normal' });
   await tick();
   assert.equal(sentIn('chC').length >= 2, true, 'the first line went again with the round that followed');
-  assert.equal(disk.has(`dictation:${piece.key}`), false, 'a PC has the message: the piece is dropped');
+  assert.equal(disk.has(`held-dictation:owner:${piece.key}`), false, 'a PC has the message: the piece is dropped');
   assert.equal(saved.get('chC'), '', 'and the saved draft is emptied');
 });
 
@@ -74,12 +74,12 @@ test('C: a write that works later also lets go of the piece and the draft', asyn
   full = true; answer = 'down';
   await send('chC2');
   await tick();
-  assert.ok(disk.has(`dictation:${piece.key}`));
+  assert.ok(disk.has(`held-dictation:owner:${piece.key}`));
   full = false; // the next round writes the entry, then the PC takes it
   answer = 'echo';
-  await (await import('../../../src/ui/chat/pending-sends.ts')).queueLine({ id: 'msg_probe2', conversationId: 'chC3', at: Date.now(), text: 'y', attachments: [], level: 'normal', body: 'y', mentions: [], as: 'normal' });
+  await (await import('../../../src/ui/chat/pending-sends.ts')).queueLine({ id: 'msg_probe2', recordKey: 'composer:owner:chC3', conversationId: 'chC3', at: Date.now(), text: 'y', attachments: [], level: 'normal', body: 'y', mentions: [], as: 'normal' });
   await tick();
-  assert.equal(disk.has(`dictation:${piece.key}`), false);
+  assert.equal(disk.has(`held-dictation:owner:${piece.key}`), false);
   assert.equal(saved.get('chC2'), '');
 });
 

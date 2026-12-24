@@ -16,9 +16,10 @@ import type { UploadRpc } from '../../lib/files.ts';
 import { isPersonSession } from '../../lib/people.ts';
 import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { authorConnected } from '../../lib/draft-author.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
 import { forgetAttached, keepAttached, recoverAttached, sameTake, type AttachedTake, type TakeRef } from '../../pwa/idb.ts';
-import { draftConnected, draftFor, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
+import { draftFor, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
 
 export type RecordKind = 'audio' | 'video';
 
@@ -86,10 +87,21 @@ export function phoneCamera(): boolean {
 /** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
 export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
 
+/** Capture the intended chat and author before the first read, never after reconnecting. */
+export function chatUploadGuard(conversationId: string): () => void {
+  const key = recordKey(conversationId);
+  const check = () => {
+    if (!key || recordKey(conversationId) !== key) throw new Error('The active user changed. The recording was not discarded.');
+    if (!authorConnected()) throw new Error('Connect to attach the file.');
+  };
+  check();
+  return check;
+}
+
 /** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1. */
 export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc): Promise<Attachment> {
   if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined));
+  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, chatUploadGuard(conversationId)));
 }
 
 /** Chats whose take is being attached right now. */
@@ -126,17 +138,10 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     return pending.job.then(next, next);
   }
   const job = (async () => {
-    const transport: UploadRpc = options.via ?? rpc;
-    const via: UploadRpc = {
-      call(method, params) {
-        checkSession();
-        if (!options.via && !draftConnected()) throw new Error('Connect to attach the recording.');
-        return transport.call(method, params);
-      },
-    };
+    checkSession();
     const mime = take.mime.split(';')[0].trim() || take.blob.type.split(';')[0].trim() || 'application/octet-stream';
     const name = take.blob instanceof File && take.blob.name ? take.blob.name : recordName(mime, options.now ?? new Date());
-    const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, via);
+    const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, options.via);
     checkSession();
     const chips = field.peek().attachments;
     // the same bytes are the same file id: an Attach again after an answer that got lost adds no second chip

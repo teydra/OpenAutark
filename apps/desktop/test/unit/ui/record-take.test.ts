@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { UploadRpc } from '../../../src/ui/lib/files.ts';
 
 // ---- a small in-memory IndexedDB (the store pwa/idb.ts uses)
 type Callback = (() => void) | undefined;
@@ -77,7 +78,7 @@ const { loadSession, session, sessionDisconnected } = await import('../../../src
 const { draftFor, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/pwa/idb.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
-const { recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { chatUploadGuard, recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
 
 const owner = { kind: 'owner', secure: true, allowedMethods: [] } as const;
 const useOwner = () => loadSession(async () => ({ ...owner, allowedMethods: [] }));
@@ -369,6 +370,31 @@ test('a switched person cannot see, join, or finish another recording upload; le
   assert.equal((await loadTake('compose:' + chat))?.id, legacy.id);
   await useOwner();
   assert.equal(await loadTake(recordKey(chat)), undefined);
+});
+
+test('between two chunks somebody else arrives, or the link is lost: the rest stays here; nothing goes before the link says whose it is', async (t) => {
+  t.after(async () => { await useOwner(); });
+  const { CHUNK_BYTES, uploadFile } = await import('../../../src/ui/lib/files.ts');
+  const film = new Blob([new Uint8Array(CHUNK_BYTES + 1)], { type: 'video/webm' });
+  for (const [change, said] of [[() => usePerson('per_b'), /active user changed/], [async () => { sessionDisconnected(); }, /Connect to attach/]] as const) {
+    await usePerson('per_a');
+    const went: unknown[] = [];
+    const via = { async call(_method: string, params: { index: number }) { went.push(params.index); await change(); return { received: 1 }; } } as unknown as UploadRpc;
+    await assert.rejects(uploadMedia(film, 'Video.webm', 'ch_between', undefined, via), said);
+    assert.deepEqual(went, [0]);
+  }
+
+  // The link is down or has not answered yet (sessionDisconnected above): no upload is even queued, a recording's or an ordinary file's.
+  chunks.length = 0;
+  await assert.rejects(uploadMedia(new Blob(['voice'], { type: 'audio/webm' }), 'Recording.webm', 'ch_between'), /Connect to attach/);
+  assert.throws(() => chatUploadGuard('ch_between'), /Connect to attach/);
+  await usePerson('per_a');
+  const beforeCall = chatUploadGuard('ch_between');
+  await usePerson('per_b');
+  await assert.rejects(uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', beforeCall }), /active user changed/);
+  await usePerson('per_a');
+  await uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', beforeCall });
+  assert.deepEqual(chunks.map((params) => params.name), ['plan.txt'], 'only their own, on their own link');
 });
 
 test('two full drafts from empty windows: the missing chip is still recoverable on restart', async (t) => {
