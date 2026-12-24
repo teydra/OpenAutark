@@ -310,8 +310,6 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (want === 'call' && tail.some((word, i) => (i < namedAt.from || i >= namedAt.from + namedAt.count)
         && !FILLER.has(word) && !asksToRing([word]))) {
       if (clock() >= by || (reading?.want === 'task' && reading.at !== undefined)) return undefined;
-      // The time model sometimes calls these immediate even on a second reading.
-      if (tail.some((word) => /^(?:heures?|uur|uhr|saat|oclock)$/.test(word))) return undefined;
       const direct = await read(end.words, true);
       if (clock() >= by || direct?.want !== 'call' || direct.place?.id !== place.id || direct.sure < VERY_SURE || direct.at !== undefined) return undefined;
       checked = direct;

@@ -41,8 +41,11 @@ export function reportedEnding(text: string): boolean {
   const at = words.findLastIndex((word) => asksToRing([word]) || sends(word));
   if (at < 0) return false;
   const before = words.slice(0, at).join(' ');
-  return /(?:^| )(?:do not|don t|dont|never|not|nicht|niemals|label reads|button reads|it reads|it says|beschriftung lautet|da steht)(?: please| bitte)?$/u.test(before)
-    || /["“”„«»‹›「『‘]/u.test(text) && /["“”«»‹›」』’][.!?\s]*$/u.test(text);
+  return /(?:^| )(?:do not|don t|dont|never|not|nicht|niemals)(?: ever| want to| wish to| need to| going to| supposed to| mehr)?(?: please| bitte)?$/u.test(before)
+    || /(?:^| )(?:label reads|button reads|it reads|it says|beschriftung lautet|da steht)$/u.test(before)
+    || /["“”„«»‹›「『‘]/u.test(text) && /["“”«»‹›」』’][.!?\s]*$/u.test(text)
+    || /(?:^|[\s:(])'[^']+'[.!?\s]*$/u.test(text)
+    || asksToRing([words[at]]) && words.slice(at + 1).some((word) => /^(?:heures?|uur|uhr|saat|oclock)$/.test(word));
 }
 
 /** Scripts that write without spaces between the words. */

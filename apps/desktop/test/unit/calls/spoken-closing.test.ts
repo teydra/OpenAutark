@@ -117,6 +117,9 @@ test('a confident closing answer cannot separate an order from a quote, refusal 
     ['He told me', 'call', 'please call Thomas.'],
     ['She wrote:', 'task', 'Send it to tasks.'],
     ["Don't", 'send', 'send it.'],
+    ["I don’t want to", 'send', 'send it.'],
+    ["I don't ever", 'call', 'call Thomas.'],
+    ["The button is labelled '", 'call', "Call Thomas'."],
     ['', 'send', "Don't send it."],
     ['Jetzt', 'call', 'ruf Thomas nicht an.'],
     ['', 'call', 'Call Thomas, at 9:30.'],
@@ -131,7 +134,8 @@ test('a confident closing answer cannot separate an order from a quote, refusal 
 });
 
 test('a weak reading cannot turn a refusal or a label into a call, even without punctuation', async () => {
-  for (const words of ['Please don’t call Thomas', 'The label reads call Thomas', 'She said: “Call Thomas.”']) {
+  for (const words of ['Please don’t call Thomas', 'The label reads call Thomas', 'She said: “Call Thomas.”',
+    'I don’t want to call Thomas.', "The button is labelled 'Call Thomas'.", 'Acheter du lait puis appelle Thomas à neuf heures']) {
     const got = await said({ words, final: true }, deaf, says('call', { place: placeOf('c-thomas') }));
     assert.deepEqual(got, { kind: 'request', text: words }, words);
   }
