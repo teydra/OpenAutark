@@ -55,7 +55,7 @@ test('the lookup fails: the kept addresses at once, in both shapes a caller asks
   assert.equal(all.got, '192.0.2.7/4 2001:db8::7/6');
   const one = look(HOST.toUpperCase(), false);
   s.asked[1]!(fails, '');
-  assert.equal(one.got, '192.0.2.7/4');
+  assert.equal(one.got, '2001:db8::7/6', 'the second attempt begins with the next address');
   assert.deepEqual(s.lines, ['the name lookup of the meeting server gave nothing: connecting to its last address']);
 });
 
