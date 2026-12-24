@@ -58,9 +58,10 @@ function securityTexts(services: RuntimeServices, agent: Agent): string[] {
 function trustNotes(services: RuntimeServices): string[] {
   return safe(() => {
     const settings = services.settings.get();
-    const [devices, company] = [deviceUseText(settings), companyNoteText(settings)];
-    const both = devices && company ? '\n\nWhere this and “Who uses which devices” differ, the more careful one holds.' : '';
-    return [part('Who uses which devices', devices), part('What holds for the whole company', company + both)];
+    const company = companyNoteText(settings);
+    // Said also when it stands alone: this PC's old choice and the security texts can differ from it too.
+    const careful = company && '\n\nWhere this and another text of my prompt differ, the more careful one holds.';
+    return [part('Who uses which devices', deviceUseText(settings)), part('What holds for the whole company', company + careful)];
   }, []);
 }
 

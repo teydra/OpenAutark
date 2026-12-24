@@ -83,6 +83,16 @@ test('Trust AI: the note for the whole company stands beside the personal one fo
   }
 });
 
+test('Trust AI: the note for the whole company alone also says that the more careful text holds', (t) => {
+  const { manager, colleague, settings, prompt } = start(t, 'trust');
+  settings.update({ onboarding: { deviceSetup: false }, profile: { companyNote: companyWords } }); // a company from before the question
+  for (const agent of [manager, colleague]) {
+    const { stable } = prompt(agent);
+    assert.doesNotMatch(stable, /## Who uses which devices/);
+    assert.match(stable.slice(stable.indexOf('## What holds for the whole company\n' + companyWords)), /^.*\n.*\n\n.*differ, the more careful one holds\./);
+  }
+});
+
 test('Secure: the first reply gets no Trust setup brief and an existing device note stays stored but out of context', (t) => {
   const { settings, greeting, prompt, reply } = start(t, 'secure', note);
   settings.update({ profile: { companyNote: companyWords } });

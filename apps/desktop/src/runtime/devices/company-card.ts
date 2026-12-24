@@ -7,6 +7,9 @@
 // Whether it is one is read from the devices list, which may arrive after the first link: what was not taken yet is asked
 // again when the list moves, and what failed – a link that was just replaced, a PC that has the logo's name before its
 // bytes – after a while (PACE.work, TRIES times; then the next link-up).
+// A company with several PCs has one that was off for a while: until those PCs synced it still holds the older note, or none
+// yet. So the note goes out with the version its line in the change list has (sync/feed.ts), and a member's PC leaves one
+// that is older than what another PC of the company gave it (outdated).
 // Owns: the two methods, and profile.company, profile.logoFileId and profile.companyNote on a seat. Never: the person's name,
 // picture, zone or own note, a CEO's PC (their settings sync), or bytes that are no picture or not the ones the card names.
 
@@ -19,16 +22,22 @@ import { COMPANY_NOTE_MAX } from '../../shared/model/settings-scope.ts';
 import type { Profile } from '../../shared/model/system.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { detectMime } from '../files/mime.ts';
+import { KvRepo } from '../store/kv.ts';
 import { errorText } from './basics.ts';
 import { pullBytes } from './files/index.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { blobPiece } from './sync/blobs.ts';
+import { Feed } from './sync/feed.ts';
 import { linkOf, links } from './sync/home.ts';
+import { joinedAt } from './sync/own-room.ts';
 import { underCompany } from './sync/seat.ts';
 import { DevicesRepo } from './repo.ts';
 
 const CARD = 'company.card';
 const CHANGED = 'company.card.changed';
+/** kv: which PC of the company gave the note that is here, its version there, and the joining it belongs to (joinedAt). */
+const TAKEN = 'company.card';
+const NOTE = 'note';
 /** The largest logo that travels, and how long one answer may take. */
 const LOGO_MAX = 25 * 1024 * 1024;
 const ANSWER_MS = 20_000;
@@ -47,6 +56,8 @@ export interface CardDeps {
  * company. A PC from before the note says nothing of it (undefined): the one here stays.
  */
 interface Card { company: string; logo: string | null; note?: string }
+/** When the note was last changed, as the change list counts it: its logical time and the clock's; 0 and 0 – never. */
+interface NoteAt { l: number; at: number }
 
 export class CompanyCard {
   private readonly deps: CardDeps;
@@ -104,7 +115,10 @@ export class CompanyCard {
     const { s } = this.deps;
     const card = this.card();
     const { logo, offset } = (params ?? {}) as { logo?: unknown; offset?: unknown };
-    if (logo === undefined) return card;
+    if (logo === undefined) {
+      const line = new Feed(s.db, () => 0).get('settings', 'profile.companyNote');
+      return { ...card, noteAt: { l: line?.l ?? 0, at: line?.at ?? 0 } satisfies NoteAt };
+    }
     if (card.logo === null || logo !== card.logo || !Number.isSafeInteger(offset) || Number(offset) < 0) return undefined;
     await s.files.local(card.logo); // its row may have come over from another PC of the CEO before its bytes
     return blobPiece(s, card.logo, Number(offset));
@@ -166,7 +180,10 @@ export class CompanyCard {
     const { s, mesh } = this.deps;
     const card = readCard(await mesh.call(id, CARD, {}, undefined, ANSWER_MS));
     if (!this.mayTake(id)) return false; // left the company meanwhile
-    if (card.note !== undefined) this.keep({ companyNote: card.note || null }); // also an emptied one: it no longer holds here
+    if (card.note !== undefined && !this.outdated(id, card.noteAt)) {
+      this.keep({ companyNote: card.note || null }); // also an emptied one: it no longer holds here
+      new KvRepo(s.db).set(TAKEN, NOTE, { ...card.noteAt, from: id, joined: joinedAt(s.db) }, Date.now());
+    }
     if (!card.company && !card.logo) return true; // no name or logo of its own yet: what is here stays
     if (card.company) this.keep({ company: card.company }); // the name does not wait for the picture
     if (card.logo && !await this.here(card.logo)) {
@@ -179,6 +196,17 @@ export class CompanyCard {
     }
     this.keep({ logoFileId: card.logo });
     return true;
+  }
+
+  /**
+   * Whether the note PC `from` has is older than the one here, which another PC of the same company gave. Older by both
+   * times: two PCs that have not synced may each hold a real change, and their clocks may differ. What the same PC says
+   * always counts, also when it went back to a backup.
+   */
+  private outdated(from: string, now: NoteAt): boolean {
+    const { db } = this.deps.s;
+    const had = new KvRepo(db).get<NoteAt & { from: string; joined?: number }>(TAKEN, NOTE);
+    return had !== undefined && had.from !== from && had.joined === joinedAt(db) && now.l < had.l && now.at < had.at;
   }
 
   /** Writes the value unless it is there already (a value set a moment ago counts). */
@@ -198,9 +226,11 @@ export class CompanyCard {
   }
 }
 
-function readCard(answer: unknown): Card {
-  const { company, logo, note } = (answer ?? {}) as { company?: unknown; logo?: unknown; note?: unknown };
+function readCard(answer: unknown): Card & { noteAt: NoteAt } {
+  const { company, logo, note, noteAt } = (answer ?? {}) as { company?: unknown; logo?: unknown; note?: unknown; noteAt?: { l?: unknown; at?: unknown } | null };
+  const time = (value: unknown): number => (Number.isSafeInteger(value) ? Math.max(0, Number(value)) : 0);
   return {
+    noteAt: { l: time(noteAt?.l), at: time(noteAt?.at) },
     company: typeof company === 'string' ? explicitCompanyName(company).slice(0, 120) : '',
     logo: typeof logo === 'string' && FILE_ID.test(logo) ? logo : null,
     // as the settings take it (settings/validate.ts): one they refuse would be asked for again and again

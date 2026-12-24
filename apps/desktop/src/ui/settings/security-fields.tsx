@@ -190,7 +190,7 @@ export function CompanyNoteGroup(props: { settings: Settings; editable: boolean;
   const { settings: current, editable, ceoSets } = props;
   return (
     <NoteGroup settings={current} editable={editable && !ceoSets} name="companyNote" max={COMPANY_NOTE_MAX} title="For the whole company" label="For the whole company: what holds for everyone"
-      hint={ceoSets ? MEMBER_PC_NOTE : 'What holds for everyone in this company. It goes to every PC of the company, team members can read it there, so leave out secrets. It does not grant access.'}
+      hint={ceoSets ? MEMBER_PC_NOTE : 'What holds for everyone in this company. It goes to every PC of the company, team members can read it there, so leave out secrets. A team member with a company of their own on their PC keeps their own text. It does not grant access.'}
       empty={ceoSets ? 'No text yet' : 'No text yet. For example: "The office PC is only for the AI team. Customer files stay on it."'} />
   );
 }
