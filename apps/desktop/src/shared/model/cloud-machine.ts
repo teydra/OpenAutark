@@ -1,7 +1,7 @@
 // A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
 // jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
 // `device` cannot reach it. Its record stays on the PC that started it.
-// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession(), standsSince() and replaced(). Never: reads, sends or stores.
+// Owns: the shapes of a machine and a job, shown() – what a reader sees –, hasSession(), standsSince(), overAt() and replaced(). Never: reads, sends or stores.
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
@@ -33,7 +33,7 @@ export interface CloudMachine {
   off?: number;
 }
 
-/** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
+/** queued: waits here for a machine that is free. sent: on its way there (`unsent`: only its files), no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
 export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'unknown' | 'gone' | 'refused' | 'not_stopped';
 
@@ -61,7 +61,10 @@ export interface CloudJob {
   /** Kept only until the machine has it. */
   script?: string;
   state: JobState;
+  /** When the hand-over began, then the last send of its script that may have arrived, then when it was seen to run. */
   sentAt?: number;
+  /** With `sent`: its script has not gone out yet, so nothing of it can run there. Absent there, nobody here knows. */
+  unsent?: true;
   exit?: number;
   why?: JobWhy;
   detail?: string;
@@ -90,6 +93,10 @@ export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): bool
 export const standsSince = (machine: Pick<CloudMachine, 'state' | 'since' | 'off'>): number | undefined => (machine.state === 'signed_out' ? machine.since : machine.off);
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+
+const LATE_MS = 2 * 60_000;
+/** From when on a job without a word counts as late. */
+export const overAt = (job: Pick<CloudJob, 'sentAt' | 'at' | 'minutes'>): number => (job.sentAt ?? job.at) + job.minutes * 60_000 + LATE_MS;
 
 /** Whether the session a job's work is tied to is no longer its machine's: started anew, a machine keeps its id and has an empty
  *  disk. A row without a session is judged by its times. `earlier`: the job it builds on. */

@@ -228,7 +228,7 @@ test('a session that no longer exists fails the job and the machine at once', as
 
 test('no internet: a job that was never sent gives up after a few tries, one that runs there is waited for', async () => {
   const before = world();
-  for (let i = 0; i < 20; i += 1) before.cloud.faults.push(offline());
+  for (let i = 0; i < 20; i += 1) before.cloud.faults.push(offline({ unsent: true }));
   before.jobs.add(jobRow('cj_offline'));
   await before.jobs.idle();
   assert.deepEqual([before.jobs.get('cj_offline')!.why, before.cloud.sent.length, before.machines.get('cm_one')!.why], ['not_sent', 6, 'offline']);

@@ -212,7 +212,7 @@ test('the script goes out hours after the first file and the plan is switched of
 });
 
 test('switched on again it looks before it sends: a script that arrived is not sent twice, and a job lost meanwhile is told', async () => {
-  for (const [ms, end] of [[3 * MIN, { state: 'done', why: undefined }], [20 * MIN, { state: 'failed', why: 'asleep' }], [HOUR, { state: 'failed', why: 'unknown' }]] as const) {
+  for (const [ms, end] of [[3 * MIN, { state: 'done', why: undefined }], [20 * MIN, { state: 'failed', why: 'asleep' }], [HOUR, { state: 'failed', why: 'asleep' }]] as const) {
     const w = world(); const machine = w.at('cm_one'); const look = machine.look.bind(machine);
     w.add('cj_a');
     await w.clock.run(100);
@@ -316,7 +316,7 @@ test('no internet till the time of a sent job is over: nobody says that it could
 });
 
 test('a script that never got out is still said to have not been sent', async () => {
-  const w = world(); cut(w);
+  const w = world(); w.at('cm_one').send = async () => { throw offline({ unsent: true }); };
   w.add('cj_a');
   await w.clock.run(10 * MIN);
   assert.deepEqual([w.jobs.get('cj_a')!.why, w.wakes], ['not_sent', ['cj_a']]);

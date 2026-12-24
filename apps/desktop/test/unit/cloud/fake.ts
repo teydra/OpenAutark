@@ -153,7 +153,8 @@ export class FakeFiles implements JobFiles {
 }
 
 export const quiet = { warn: () => {} };
-export const offline = () => new CloudError('offline', 'getaddrinfo ENOTFOUND api.anthropic.com');
+/** `unsent`: provably nothing left this PC; without it the message may have arrived. */
+export const offline = (more: { unsent?: true } = {}) => new CloudError('offline', 'getaddrinfo ENOTFOUND api.anthropic.com', more);
 /** The plan the machines run on, signed in and free. */
 export const planRow = (more: Partial<Account> = {}): Account => ({ id: 'acc_one', provider: 'claude', auth: 'cli', enabled: true, state: 'ok', ...more } as Account);
 export const machineRow = (more: Partial<CloudMachine> = {}): CloudMachine => ({ id: 'cm_one', name: 'Cloud machine', account: 'acc_one', session: 'session_fake', key: 'fake-key', startedAt: T0, state: 'ready', since: T0, ...more });
