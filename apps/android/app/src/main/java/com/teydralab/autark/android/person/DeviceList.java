@@ -173,8 +173,8 @@ public final class DeviceList {
 
     /**
      * This list with everything of `given` that belongs to it. Left out: another person's entries, a second `open`, an `add` that lets the
-     * first device in again (it could make a ring), and what was signed by a device that was never in. `given` must be checked. This same
-     * object comes back when there is nothing new, and when the list is finished.
+     * first device in again (it could make a ring), and what was signed by a device that was never in. It looks at no signature: whoever
+     * keeps what comes out has checked it. This same object comes back when there is nothing new, and when the list is finished.
      */
     public DeviceList joined(List<Entry> given) {
         Entry open = open();

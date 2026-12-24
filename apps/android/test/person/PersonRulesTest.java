@@ -19,7 +19,7 @@ import java.util.Random;
 
 /**
  * The rules of a person's device list ("My ID") that the shared vectors hold no case for, above all the limits, whose lists would be too
- * long for that file. The desktop has the same cases in test/unit/person (list, taking, proof).
+ * long for that file. The desktop has the same cases in test/unit/person (list, taking, proof); what reading a list costs is in PersonLooksTest.
  */
 public final class PersonRulesTest {
     private static final Verify LIBRARY = Signatures::fits;
@@ -73,9 +73,24 @@ public final class PersonRulesTest {
         check(Keys.signedBy(all, a, "a text", secondHalf(sig, order.subtract(BigInteger.ONE))), "the largest second half there is");
         for (int more = 0; more < 3; more++) check(!Keys.signedBy(all, a, "a text", secondHalf(sig, order.add(BigInteger.valueOf(more)))), "the group order is too much");
         check(!Keys.signedBy(all, a, "a text", secondHalf(sig, BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE))), "the largest number of 32 bytes");
+        // For what is no key or no signature no library is asked. The neutral point lies in the main group, so only this keeps it out.
+        Verify never = (key, text, one) -> { throw new AssertionError("the library was asked"); };
+        for (String no : new String[] { "AQ" + "A".repeat(41), otherwise(a), a + "A", "" }) check(!Keys.signedBy(never, no, "a text", sig), "no key");
+        byte[] neutral = Crypto.fromB64url(sig);
+        Arrays.fill(neutral, 0, 32, (byte) 0);
+        neutral[0] = 1;
+        for (String no : new String[] { Crypto.b64url(neutral), otherwise(sig), sig + "A", "" }) check(!Keys.signedBy(never, a, "a text", no), "no signature");
         for (int again = 0; again < 2; again++) check(Keys.isKey(noPoint) && !Keys.signedBy(all, noPoint, "a text", sig), "a key that is no point, asked again too");
         for (int i = 0; i < 2_100; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 2_000, "the keys it remembers do not pile up");
         check(Keys.signedBy(LIBRARY, a, "a text", sig), "a key it had forgotten");
+        // { byte, value, 1 inside }: 32 bytes that only begin like the neutral point, as the PC's own arithmetic answers them.
+        int[][] almost = { { 0, 0, 0 }, { 0, 1, 1 }, { 0, 2, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 2, 1, 0 }, { 15, 1, 0 }, { 15, 2, 1 }, { 30, 1, 0 }, { 30, 3, 1 }, { 31, 1, 0 } };
+        for (int[] one : almost) {
+            byte[] point = new byte[32];
+            point[0] = 1;
+            point[one[0]] = (byte) one[1];
+            equal(one[2] == 1, Signatures.inMainGroup(point), "byte " + one[0] + " is " + one[1] + ": in the main group");
+        }
     }
 
     /** The signature with this number as its second half. */
@@ -300,6 +315,11 @@ public final class PersonRulesTest {
         equal(0, checks[0], "refused before anything is checked");
         check(Taking.take(held, pub("A"), pub("B"), tooLong.subList(0, 802), LIBRARY) != null, "as long as a list can be");
         equal(802, Taking.MAX_ENTRIES, "the longest list");
+        List<Object> filled = said("R:A A+B");
+        while (filled.size() < 802) filled.add(filled.get(1));
+        equal("AB", names(first(filled, "R", "B", "A")), "a first list as long as a list can be");
+        filled.add(filled.get(1));
+        check(first(filled, "R", "B", "A") == null, "one more, though all of it is right");
     }
 
     private static void firstLists() {

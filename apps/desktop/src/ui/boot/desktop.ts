@@ -14,7 +14,7 @@ import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { callRequest, navigate, route } from '../lib/router.ts';
+import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
@@ -32,15 +32,18 @@ import { openTask } from '../tasks/jump.ts';
 import { saveLineNow } from '../tasks/line-sync.ts';
 import { fetchTask } from '../tasks/task-cache.ts';
 import { startSignInBack } from '../settings/sign-in-back.ts';
+import { showMyIdRequest, startMyIdRequests } from '../shell/my-id/state.ts';
 import { stopFieldTake } from '../tasks/use-dictation.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 
 /**
  * Opens what a notification click points at: a chat; a task (its notice tag) by the one door every surface uses – its chat,
- * an ask at its line (tasks/jump.ts openTask, which has to know the task first: a notice comes before the window read it); a chat with a task's message there (the floating bar's request).
+ * an ask at its line (tasks/jump.ts openTask, which has to know the task first: a notice comes before the window read it); a chat with a task's message there (the floating bar's request);
+ * a new device that asks to join My ID: the profile menu with that request.
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
+  if (request.view === 'my-id') { showMyIdRequest(); return; }
   if (request.taskId && !request.conversationId) {
     await fetchTask(request.taskId).catch(() => undefined);
     openTask(request.taskId);
@@ -104,6 +107,7 @@ export function endCallHere(conversationId: string): void {
  *  words are kept) and a recording stops like its Stop (the take goes into the draft). The app hears voice.live off
  *  once all of it stopped. */
 export function stopAllVoice(): void {
+  callLink.value = null;
   callRequest.value = null;
   stopRealtime();
   for (const chat of voiceSessions.peek()) void stopVoice(chat.conversationId);
@@ -116,7 +120,7 @@ export function stopAllVoice(): void {
   stopRecordings();
 }
 
-/** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop) and the phone's plan sign-ins. */
+/** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop), the phone's plan sign-ins and its My ID notice. */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
     dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, // a take: dictated or recorded
@@ -131,6 +135,7 @@ export function startDesktopBridge(): void {
     reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held);
     onNative('voice.stop', stopAllVoice);
     startSignInBack(); // 2.1.110: a plan sign-in confirmed in the phone's browser, and one still open after a reload
+    startMyIdRequests(); // a tap on the phone's notice that a new device wants to join My ID
     // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own
     // signal and the PC never tells it a value (Settings › General shows the phone's row, lib/phone-usage.ts).
     watchBetaVersions(); // the Android app's copy of "Beta versions"

@@ -28,7 +28,7 @@ public final class PersonVectorsTest {
 
     public static void main(String[] args) throws Exception {
         file = Json.object(new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "../desktop/test/link-vectors", "person-v1.json")), StandardCharsets.UTF_8));
-        Set<String> known = new HashSet<>(List.of("keys", "limits", "entries", "lists", "refused", "spelling", "library", "takes", "joins", "gives", "hears", "asks", "proofs", "shown", "people"));
+        Set<String> known = new HashSet<>(List.of("keys", "limits", "entries", "lists", "refused", "spelling", "library", "points", "takes", "joins", "gives", "hears", "asks", "proofs", "shown", "people"));
         equal(known, file.keySet(), "the sections of the file; a new one needs its test here");
         for (Map<String, Object> one : rows("entries")) VALUES.add(cast(one.get("entry")));
         keysAndLimits();
@@ -37,6 +37,7 @@ public final class PersonVectorsTest {
         refused();
         spelling();
         library();
+        points();
         takes();
         joins();
         gives();
@@ -114,10 +115,11 @@ public final class PersonVectorsTest {
 
     private static void spelling() {
         Map<String, Object> spelling = map(file, "spelling");
-        equal(3, spelling.size(), "kinds of spelling");
+        equal(4, spelling.size(), "kinds of spelling");
         for (Map.Entry<String, Object> one : map(spelling, "keys").entrySet()) equal(one.getValue(), Keys.isKey(one.getKey()), "a key: " + one.getKey());
         for (Map.Entry<String, Object> one : map(spelling, "signatures").entrySet()) equal(one.getValue(), Keys.isSig(one.getKey()), "a signature: " + one.getKey());
         for (Map.Entry<String, Object> one : map(spelling, "joins").entrySet()) equal(one.getValue(), Entry.isJoin(one.getKey()), "a join value: " + one.getKey());
+        for (Map.Entry<String, Object> one : map(spelling, "numbers").entrySet()) equal(one.getValue(), PersonProof.isNumber(one.getKey()), "a person's number: " + one.getKey());
         for (Object value : new Object[] { null, 5.0, true, Collections.emptyMap(), Collections.singletonList("A") }) {
             check(!Keys.isKey(value) && !Keys.isSig(value) && !Entry.isJoin(value), "no text: " + value);
         }
@@ -133,17 +135,35 @@ public final class PersonVectorsTest {
             for (Verify library : new Verify[] { LIBRARY, (k, t, s) -> true }) equal(one.get("holds"), Keys.signedBy(library, key, text, sig), why);
             check(!Keys.signedBy((k, t, s) -> false, key, text, sig), "never against the library: " + why);
         }
-        equal(12, holds.size(), "signatures on which libraries do not agree");
+        equal(25, holds.size(), "signatures on which libraries do not agree");
         check(holds.indexOf(true) == 0 && holds.lastIndexOf(true) == 0, "only the ordinary one holds");
+    }
+
+    /** Which points lie in the main group: here a library says it, on the PC the rule's own arithmetic. */
+    private static void points() {
+        int points = 0;
+        for (Map<String, Object> one : rows("points")) for (String side : new String[] { "inside", "outside" }) for (String text : JsonRows.<String>list(one, side)) {
+            points++;
+            equal(side.equals("inside"), Signatures.inMainGroup(Crypto.fromB64url(text)), one.get("why") + ": " + text);
+        }
+        equal(413, points, "points");
+    }
+
+    /** Which signatures are looked at is part of the rule: never more of them than the PC needs. */
+    private static void looks(Map<String, Object> one, People.Asked asked) {
+        check(asked.looks <= Json.num(one, "looks", -1), one.get("why") + ": looks " + asked.looks);
     }
 
     private static void takes() {
         for (Map<String, Object> one : rows("takes")) {
             String why = (String) one.get("why");
             DeviceList held = People.listOf(values(one, "holds"));
-            Taking.Taken got = Taking.take(held, pub(one, "me"), pub(one, "from"), values(one, "given"), LIBRARY);
+            People.Asked asked = new People.Asked();
+            Taking.Taken got = Taking.take(held, pub(one, "me"), pub(one, "from"), values(one, "given"), asked);
+            looks(one, asked);
             equal(one.get("list"), got == null ? null : numbers(got.list.entries), why);
-            equal(one.get("refused"), got == null ? null : (double) got.refused, why + ": refused");
+            equal(one.get("refused"), got == null ? null : (Object) (double) got.refused, why + ": refused");
+            equal(one.get("stopped"), got == null ? null : (Object) got.stopped, why + ": stopped");
             equal(one.get("in"), got == null ? null : People.names(got.list.standing().in), why + ": in");
         }
     }
@@ -151,12 +171,14 @@ public final class PersonVectorsTest {
     private static void joins() {
         for (Map<String, Object> one : rows("joins")) {
             String why = (String) one.get("why");
-            DeviceList list = Taking.firstList(values(one, "given"), pub(one, "root"), pub(one, "me"), pub(one, "by"), LIBRARY);
-            if (list == null) { equal(one.get("list"), "refused", why); continue; }
+            People.Asked asked = new People.Asked();
+            DeviceList list = Taking.firstList(values(one, "given"), pub(one, "root"), pub(one, "me"), pub(one, "by"), asked);
+            if (list == null) { equal(one.get("list"), "refused", why); looks(one, asked); continue; }
             List<Object> told = new ArrayList<>();
             for (List<Double> answer : JsonRows.<List<Double>>list(one, "told")) told.add(valuesOf(answer));
             List<Object> held = values(one, "held");
-            Taking.Joining got = Taking.joinList(list, pub(one, "me"), pub(one, "by"), held.isEmpty() ? null : People.listOf(held), told, LIBRARY);
+            Taking.Joining got = Taking.joinList(list, pub(one, "me"), pub(one, "by"), held.isEmpty() ? null : People.listOf(held), told, asked);
+            looks(one, asked);
             equal(one.get("list"), got.why == null ? numbers(got.list.entries) : word(got.why), why);
         }
     }
@@ -172,8 +194,12 @@ public final class PersonVectorsTest {
 
     private static void hears() {
         for (Map<String, Object> one : rows("hears")) {
-            Object notice = Json.map("chain", values(one, "chain"), "removal", VALUES.get((int) Json.num(one, "removal", -1)));
-            DeviceList got = Taking.hear(People.listOf(values(one, "holds")), pub(one, "me"), pub(one, "from"), notice, LIBRARY);
+            List<Object> chain = values(one, "chain");
+            if (one.get("beside") != null) chain.addAll(JsonRows.<Object>list(one, "beside")); // no entries: they have no number
+            Object notice = Json.map("chain", chain, "removal", VALUES.get((int) Json.num(one, "removal", -1)));
+            People.Asked asked = new People.Asked();
+            DeviceList got = Taking.hear(People.listOf(values(one, "holds")), pub(one, "me"), pub(one, "from"), notice, asked);
+            looks(one, asked);
             equal(one.get("list"), got == null ? null : numbers(got.entries), (String) one.get("why"));
         }
     }

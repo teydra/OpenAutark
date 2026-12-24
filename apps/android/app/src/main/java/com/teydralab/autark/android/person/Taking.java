@@ -3,6 +3,8 @@
 // test/person/PersonVectorsTest). Entries are taken only from a device that is in by the taker's own list, and only while the taker is
 // in itself. A device that is out hears one thing: the removal that put it out, with the way from the first device to its signer.
 // In every call `me` is this device and comes before the other one. Null is always the answer that changes nothing.
+// Looking at a signature is what costs here. So each call first decides as if every signature held and looks only at those that would
+// then count, in the order `DeviceList.joined` puts them: every app does it in the same one. With the eleventh wrong one it ends.
 // Never: who is on the other end (the connection proves the key), signing, storage.
 package com.teydralab.autark.android.person;
 
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +21,8 @@ import java.util.TreeSet;
 public final class Taking {
     /** The longest list a device can hold: one `open`, a `leave` for every device. More is refused before anything is checked. */
     public static final int MAX_ENTRIES = 1 + Entry.MAX_ADDS + DeviceList.MAX_REMOVALS_ALL + Entry.MAX_DEVICES;
+    /** So many entries of one list may turn out wrong; with the next one the looking ends. */
+    public static final int MAX_WRONG = 10;
 
     private Taking() {}
 
@@ -29,18 +34,17 @@ public final class Taking {
 
     private static boolean isList(Object given, int most) { return given instanceof List && ((List<?>) given).size() <= most; }
 
-    /** The entries of a given list that hold. `newer`: it has a kind this version does not know. */
+    /** The well-formed entries of a given list; no signature is looked at. `newer`: one has a kind this version does not know. */
     private static final class Read {
         final List<Entry> entries = new ArrayList<>();
         int refused;
         boolean newer;
 
-        /** Those already in `known` are left out without checking them again. */
-        Read(Object given, Verify verify, Set<String> known) {
+        /** Those already in `known` are left out. */
+        Read(Object given, Set<String> known) {
             for (Object value : (List<?>) given) {
                 Entry entry = Entry.in(value);
-                if (entry != null && known.contains(entry.id())) continue;
-                if (entry != null && entry.isSigned(verify)) { entries.add(entry); continue; }
+                if (entry != null) { if (!known.contains(entry.id())) entries.add(entry); continue; }
                 refused++;
                 Object kind = value instanceof Map ? ((Map<?, ?>) value).get("t") : null;
                 if (kind instanceof String && Entry.Kind.of(kind) == null) newer = true;
@@ -48,19 +52,64 @@ public final class Taking {
         }
     }
 
-    /** `list` is the list from now on (the same object: nothing new). */
+    /** What `settled` found. `wrong`: how many there were. `stopped`: more than MAX_WRONG, and only what was found right by then is in it. */
+    private static final class Settled {
+        final DeviceList list;
+        final int wrong;
+        final boolean stopped;
+        Settled(DeviceList list, int wrong, boolean stopped) { this.list = list; this.wrong = wrong; this.stopped = stopped; }
+    }
+
+    /**
+     * `held` with everything of `given` that belongs to it and holds. Only what `joined` would take is looked at, in the order it puts them:
+     * so an entry is looked at only when every step down to its signer is known or was found right. A wrong one is struck out and `joined` is
+     * asked again at once: that entry, not its id, for a wrong copy may stand before the right one. `before`: wrong ones there were already.
+     */
+    private static Settled settled(DeviceList held, List<Entry> given, Verify verify, int before) {
+        Set<Entry> right = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Entry> left = new ArrayList<>(given);
+        for (int wrong = before; wrong <= MAX_WRONG; wrong++) {
+            DeviceList list = held.joined(left);
+            Entry bad = firstWrong(list.entries.subList(held.entries.size(), list.entries.size()), right, verify);
+            if (bad == null) return new Settled(list, wrong, false);
+            left.removeIf(entry -> entry == bad);
+        }
+        left.removeIf(entry -> !right.contains(entry));
+        return new Settled(held.joined(left), MAX_WRONG + 1, true);
+    }
+
+    /** The first of `entries` that does not hold; those before it are in `right` from now on, and none of these is looked at again. */
+    private static Entry firstWrong(List<Entry> entries, Set<Entry> right, Verify verify) {
+        for (Entry entry : entries) {
+            if (right.contains(entry)) continue;
+            if (!entry.isSigned(verify)) return entry;
+            right.add(entry);
+        }
+        return null;
+    }
+
+    /**
+     * `list` is the list from now on (the same object: nothing new). `refused`: how many were not well-formed, or looked at and wrong.
+     * `stopped`: too many were wrong. What is in `list` holds then too, but nothing more is to be taken from that device now.
+     */
     public static final class Taken {
         public final DeviceList list;
         public final int refused;
         public final boolean newer;
-        Taken(DeviceList list, Read read) { this.list = list; refused = read.refused; newer = read.newer; }
+        public final boolean stopped;
+        private Taken(Settled settled, Read read) {
+            list = settled.list;
+            refused = read.refused + settled.wrong;
+            newer = read.newer;
+            stopped = settled.stopped;
+        }
     }
 
     /** What device `me` makes of the list `given` by device `from`; null: it takes nothing from that one. */
     public static Taken take(DeviceList held, String me, String from, Object given, Verify verify) {
         if (!isList(given, MAX_ENTRIES) || !together(held, me, from)) return null;
-        Read read = new Read(given, verify, held.ids());
-        return new Taken(held.joined(read.entries), read);
+        Read read = new Read(given, held.ids());
+        return new Taken(settled(held, read.entries, verify, 0), read);
     }
 
     // ------------------------------------------------------------------ coming in
@@ -71,17 +120,19 @@ public final class Taking {
      */
     public static DeviceList firstList(Object given, String root, String me, String by, Verify verify) {
         if (!isList(given, MAX_ENTRIES)) return null;
-        Read read = new Read(given, verify, Collections.emptySet());
+        List<Entry> entries = new Read(given, Collections.emptySet()).entries;
         Entry open = null;
-        for (Entry entry : read.entries) {
+        int wrong = 0;
+        for (Entry entry : entries) {
             if (entry.kind != Entry.Kind.OPEN || !entry.root.equals(root)) continue;
-            if (open != null) return null;
+            if (!entry.isSigned(verify)) { if (++wrong > MAX_WRONG) return null; continue; }
+            if (open != null) return null; // two beginnings
             open = entry;
         }
         if (open == null) return null;
-        DeviceList list = DeviceList.begun(open).joined(read.entries);
-        if (!together(list, me, by)) return null;
-        for (Entry add : list.letIn().getOrDefault(by, Collections.emptyList())) if (add.key.equals(me)) return list;
+        Settled whole = settled(DeviceList.begun(open), entries, verify, wrong);
+        if (whole.stopped || !together(whole.list, me, by)) return null;
+        for (Entry add : whole.list.letIn().getOrDefault(by, Collections.emptyList())) if (add.key.equals(me)) return whole.list;
         return null;
     }
 
@@ -99,17 +150,22 @@ public final class Taking {
      * The list of device `me` once `firstList` has read what `by` gave it. `held`: what this device still has of the same person from before
      * (null: nothing); it belongs to its list again. `told`: what other devices answered when it asked for removals, each a list of
      * entries. Those only decide whether it joins and are not kept: anybody may answer, so a device that was kicked out can spoil a join
-     * this way, no more.
+     * this way, no more. An answer with too many wrong ones counts as none.
      */
     public static Joining joinList(DeviceList list, String me, String by, DeviceList held, List<?> told, Verify verify) {
         DeviceList all = held == null ? list : held.joined(list.entries);
         if (all.finish() != null) return new Joining(null, NoJoin.FINISHED);
         if (!together(all, me, by)) return new Joining(null, NoJoin.REMOVED);
         Set<String> known = all.ids();
-        for (Object answer : told) {
-            if (isList(answer, MAX_ENTRIES) && !together(all.joined(new Read(answer, verify, known).entries), me, by)) return new Joining(null, NoJoin.REMOVED);
-        }
+        for (Object answer : told) if (isList(answer, MAX_ENTRIES) && spoils(all, me, by, new Read(answer, known).entries, verify)) return new Joining(null, NoJoin.REMOVED);
         return new Joining(all, null);
+    }
+
+    /** Whether `me` or `by` is out by what another device answered. */
+    private static boolean spoils(DeviceList all, String me, String by, List<Entry> answer, Verify verify) {
+        if (together(all.joined(answer), me, by)) return false; // not even if every signature in it held
+        Settled after = settled(all, answer, verify, 0);
+        return !after.stopped && !together(after.list, me, by);
     }
 
     /**
@@ -172,20 +228,30 @@ public final class Taking {
         return notice == null ? null : new Given(null, notice);
     }
 
-    /** The list of device `me` after `from` told it in `notice` ({ chain, removal }) that it is out; null: that does not hold, and nothing changes. */
+    /**
+     * The list of device `me` after `from` told it in `notice` ({ chain, removal }) that it is out; null: that does not hold, and nothing
+     * changes. Everything in it has to hold, and one wrong entry ends it: first the way to `from` from the top, then the removal, then the
+     * rest. So a stranger gets no further than the first step of his own way that does not hold.
+     */
     public static DeviceList hear(DeviceList held, String me, String from, Object notice, Verify verify) {
         if (!(notice instanceof Map)) return null;
         Object chain = ((Map<?, ?>) notice).get("chain");
         if (!isList(chain, Entry.MAX_DEVICES)) return null;
-        Entry removal = Entry.ok(((Map<?, ?>) notice).get("removal"), verify);
+        Entry removal = Entry.in(((Map<?, ?>) notice).get("removal"));
         if (removal == null) return null; // an entry of another kind puts nobody out: `effectOf` below
-        Read way = new Read(chain, verify, held.ids());
-        if (way.refused > 0) return null;
-        for (Entry entry : way.entries) if (entry.kind != Entry.Kind.ADD) return null; // another `open` is another person
-        DeviceList wider = held.joined(way.entries);
+        Read read = new Read(chain, held.ids());
+        if (read.refused > 0) return null;
+        for (Entry entry : read.entries) if (entry.kind != Entry.Kind.ADD) return null; // another `open` is another person
+        DeviceList wider = held.joined(read.entries);
         if (!together(wider, me, from)) return null;
         DeviceList next = wider.joined(Collections.singletonList(removal));
-        return next != wider && DeviceList.effectOf(removal, next.letIn()).contains(me) ? next : null;
+        if (next == wider || !DeviceList.effectOf(removal, next.letIn()).contains(me)) return null;
+        List<Entry> order = new ArrayList<>(wider.chainOf(from));
+        order.retainAll(read.entries); // what this device holds already it looked at when it came
+        order.add(removal);
+        for (Entry entry : read.entries) if (!order.contains(entry)) order.add(entry);
+        for (Entry entry : order) if (!entry.isSigned(verify)) return null;
+        return next;
     }
 
     // ------------------------------------------------------------------ what the person presses

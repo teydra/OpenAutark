@@ -1163,6 +1163,54 @@
    "entry": {
     "t": "add",
     "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNd",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "bxGKhPg2ByllHWziCmXo_tjhoOavgcVCWmRVf5QJZowGEXgaDs6rIj4UuT5UUVpsiD8IzvLVwqurmLA70lNYDw",
+    "sig": "uoSv153v5r2lciv1IYEciz6q1sj-QK9ouDKnm6SQGR0mxdEugyurFrsFGZi4hvuFtR_gsoYF_aCNM88I7I7VAQ"
+   },
+   "texts": [
+    "wf-person-add-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNd|CUHBBKJuFYQdItZPBYoj1A",
+    "wf-person-join-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNd|CUHBBKJuFYQdItZPBYoj1A"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "key": "rFzX_Bw64ano30CQsy3DHGS_RzgezFowvIFSp7WLqS4",
+    "join": "mNgi29TerqJP3eP2kMsRXQ",
+    "yes": "iItLNIBEjP-38RDjJhRDb8jwDTHYyqCmlw0qUaQBdLFsrr-zQmB0ddOrD3jZ11NHQ7KgTrpLV9kUYdHnvX0tCB",
+    "sig": "xPUncHJFymaQXDwj2TWvIkJJ_yCdgRVtQv9uTE3MeKLzwJwMgetEym5Ze7OKnqb-W1VCwG7c6kEfGAJJGRRJCw"
+   },
+   "texts": [
+    "wf-person-add-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|rFzX_Bw64ano30CQsy3DHGS_RzgezFowvIFSp7WLqS4|mNgi29TerqJP3eP2kMsRXQ",
+    "wf-person-join-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|rFzX_Bw64ano30CQsy3DHGS_RzgezFowvIFSp7WLqS4|mNgi29TerqJP3eP2kMsRXQ"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "key": "7dyF2UUG2sMR24bteQaFdsWRrk-HVeeaZVedhOD3InQ",
+    "join": "Y-EKpudrVIbg4ro2DMMMbw",
+    "yes": "zveczTtnLLPwugsNPBD7Rof54fxb-8682M7BwMgk0Bz7Bg2Z_DBJUx13KaVA8AaXakmRqt7gBb4l7FiSrdi7BA",
+    "sig": "PnYy-HCoiGUJ5_0nYU5EUG7tbHBRgnXWNSY4BIWfU_1533yYyXgrXOemhNsb4Di_j6G5bsSg34a0FEgwPuzwCB"
+   },
+   "texts": [
+    "wf-person-add-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|7dyF2UUG2sMR24bteQaFdsWRrk-HVeeaZVedhOD3InQ|Y-EKpudrVIbg4ro2DMMMbw",
+    "wf-person-join-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|7dyF2UUG2sMR24bteQaFdsWRrk-HVeeaZVedhOD3InQ|Y-EKpudrVIbg4ro2DMMMbw"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
     "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
     "key": "3SaDpNvF_WI8X_rtCmGoUL4D507t_HtY22HkXUcS-OM",
     "join": "v0I28ePxfDGx_GE9z0C9Hw",
@@ -1317,6 +1365,62 @@
    },
    "texts": [
     "wf-person-remove-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|7dyF2UUG2sMR24bteQaFdsWRrk-HVeeaZVedhOD3InQ,pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE|"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "yes": "x8olhfRLnRR-nSVUYnh2lFDapQ4EYcSA4Q58eV5knGQ_OrSu3XCzIUrlB-wigDJq1zdMMw54eANhZ-VvsrGpAw",
+    "sig": "WnV_QUWDQ7WaqcAPzBkX-VGMpwNqECczX1v5wCJiBywX1ajqmciejGiAAn-XRB-BlohytnSIpXgJ0I5UksD-DQ"
+   },
+   "texts": [
+    "wf-person-open-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "wf-person-first-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d1",
+    "yes": "-_4vZ1hlng1i3XpUiYb8dUj61qbAd0YfoeG_ZAigh_p3yPQVmj_fucolmP5LPJ5drVowUGRaZ9ItOpEbScmWCw",
+    "sig": "idcO5YTnSo0Ic6LIKhnptwb2pAIdGlb4chpnVShVLtykPwOmaRwO1X8hj7HQ-j2wJgsBnTL5GMEHCfB3PFSUDg"
+   },
+   "texts": [
+    "wf-person-open-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d1",
+    "wf-person-first-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d1"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0",
+    "yes": "qVWyav9Jvb7L-nQH1ZkWtxWjEul_jY5f3f561IaNSeq06jiWmo3-3NQoh3ldN1ni2WFXcw-UFWxNGWjnc_t4Ax",
+    "sig": "iTcNdgubt7XHzhuysu_vAHRSYrorWPXE_ZaWpoNe3vmAkxZ0DUt_kppPWQ3RtxuzaoUxXFahzpMGGJeTaTxhDA"
+   },
+   "texts": [
+    "wf-person-open-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0",
+    "wf-person-first-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0",
+    "yes": "qVWyav9Jvb7L-nQH1ZkWtxWjEul_jY5f3f561IaNSeq06jiWmo3-3NQoh3ldN1ni2WFXcw-UFWxNGWjnc_t4Aw",
+    "sig": "iTcNdgubt7XHzhuysu_vAHRSYrorWPXE_ZaWpoNe3vmAkxZ0DUt_kppPWQ3RtxuzaoUxXFahzpMGGJeTaTxhDB"
+   },
+   "texts": [
+    "wf-person-open-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0",
+    "wf-person-first-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|A0-VDIoSWCq449HJMEjTRxaeuNN9sTNIbaeDNNOb1d0"
    ],
    "holds": false
   },
@@ -2976,6 +3080,10 @@
    "qrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": false,
    "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKEA": false,
    "": false,
+   "pqrjR-NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": true,
+   "pqrjR_NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": true,
+   "pqrjR+NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": false,
+   "pqrjR/NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": false,
    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": false,
    "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": false,
    "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": true,
@@ -3010,6 +3118,10 @@
    "9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCgA": false,
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg\n": false,
+   "l9kVR-nblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "l9kVR_nblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
+   "l9kVR+nblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "l9kVR/nblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
    "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
    "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": true,
@@ -3035,9 +3147,39 @@
    "AAAAAAAAAAAAAAAAAAAAA": false,
    "AAAAAAAAAAAAAAAAAAAAAA": true,
    "a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9": true,
+   "a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9a/+9": false,
    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": false,
    "AAAAAAAAAAAAAAAAAAAAAA\n": false,
    "AAAAAAAAAAAAAAAAAAAAAA=": false
+  },
+  "numbers": {
+   "10775214": false,
+   "107752140": false,
+   "107752141": false,
+   "107752142": false,
+   "107752143": false,
+   "107752144": true,
+   "107752145": false,
+   "107752146": false,
+   "107752147": false,
+   "107752148": false,
+   "107752149": false,
+   "1077521440": false,
+   "abcdefgh0": false,
+   "abcdefgh1": false,
+   "abcdefgh2": false,
+   "abcdefgh3": false,
+   "abcdefgh4": false,
+   "abcdefgh5": false,
+   "abcdefgh6": false,
+   "abcdefgh7": false,
+   "abcdefgh8": false,
+   "abcdefgh9": false,
+   "107752144\n": false,
+   " 107752144": false,
+   "107 752 144": false,
+   "１２３": false,
+   "": false
   }
  },
  "library": [
@@ -4221,6 +4363,45 @@
    ],
    "stopped": true,
    "looks": 11
+  },
+  {
+   "why": "ten wrong ones, and badly spelled ones that count for nothing: a new device, a yes, a signature",
+   "me": "A",
+   "from": "B",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "given": [
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    69,
+    70,
+    71,
+    6
+   ],
+   "list": [
+    0,
+    1,
+    3,
+    6
+   ],
+   "refused": 13,
+   "in": [
+    "A",
+    "B"
+   ],
+   "stopped": false,
+   "looks": 11
   }
  ],
  "joins": [
@@ -4233,7 +4414,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4241,7 +4422,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "looks": 8
   },
@@ -4254,7 +4435,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4285,8 +4466,8 @@
     0,
     1,
     3,
-    69,
-    70
+    72,
+    73
    ],
    "held": [],
    "told": [],
@@ -4299,9 +4480,9 @@
    "me": "N",
    "by": "B",
    "given": [
-    71,
-    72,
-    73
+    74,
+    75,
+    76
    ],
    "held": [],
    "told": [],
@@ -4318,7 +4499,7 @@
     1,
     3,
     43,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4363,7 +4544,7 @@
     0,
     1,
     3,
-    74
+    77
    ],
    "held": [
     0,
@@ -4385,7 +4566,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [
@@ -4434,19 +4615,19 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [
     [
-     75
+     78
     ]
    ],
    "list": [
     0,
     1,
     3,
-    69
+    72
    ],
    "looks": 8
   },
@@ -4460,7 +4641,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4477,7 +4658,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4485,7 +4666,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "looks": 10
   },
@@ -4508,7 +4689,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4516,7 +4697,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "looks": 18
   },
@@ -4540,7 +4721,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4567,7 +4748,7 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [],
@@ -4583,19 +4764,19 @@
     0,
     1,
     3,
-    69
+    72
    ],
    "held": [],
    "told": [
     [
-     76
+     79
     ]
    ],
    "list": [
     0,
     1,
     3,
-    69
+    72
    ],
    "looks": 9
   },
@@ -4623,7 +4804,7 @@
      65,
      66,
      67,
-     77
+     80
     ]
    ],
    "list": "removed",
@@ -4643,7 +4824,7 @@
    "held": [],
    "told": [
     [
-     77,
+     80,
      58,
      59,
      60,
@@ -4654,7 +4835,7 @@
      65,
      66,
      67,
-     78
+     81
     ]
    ],
    "list": [
@@ -4692,11 +4873,61 @@
      67
     ],
     [
-     77
+     80
     ]
    ],
    "list": "removed",
    "looks": 20
+  },
+  {
+   "why": "the first device says its own yes, R never did: nothing more is looked at",
+   "root": "R",
+   "me": "N",
+   "by": "B",
+   "given": [
+    82,
+    1,
+    3,
+    72
+   ],
+   "held": [],
+   "told": [],
+   "list": "refused",
+   "looks": 1
+  },
+  {
+   "why": "ten wrong ones, and badly spelled beginnings that count for nothing: a first device, a yes, a signature",
+   "root": "R",
+   "me": "N",
+   "by": "B",
+   "given": [
+    83,
+    84,
+    85,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    0,
+    1,
+    3,
+    72
+   ],
+   "held": [],
+   "told": [],
+   "list": [
+    0,
+    1,
+    3,
+    72
+   ],
+   "looks": 18
   }
  ],
  "gives": [
@@ -4736,13 +4967,13 @@
     0,
     1,
     3,
-    79
+    86
    ],
    "says": {
     "chain": [
      0
     ],
-    "removal": 79
+    "removal": 86
    }
   },
   {
@@ -4755,7 +4986,7 @@
     3,
     4,
     6,
-    80,
+    87,
     7
    ],
    "says": {
@@ -4763,7 +4994,7 @@
      0,
      4
     ],
-    "removal": 80
+    "removal": 87
    }
   },
   {
@@ -4833,7 +5064,7 @@
     0,
     1,
     3,
-    79
+    86
    ],
    "says": null
   },
@@ -4845,14 +5076,14 @@
     0,
     1,
     3,
-    79,
+    86,
     6
    ],
    "says": {
     "chain": [
      0
     ],
-    "removal": 79
+    "removal": 86
    }
   }
  ],
@@ -4871,13 +5102,13 @@
     1,
     36
    ],
-   "removal": 80,
+   "removal": 87,
    "list": [
     0,
     1,
     3,
     36,
-    80
+    87
    ],
    "looks": 3
   },
@@ -4895,13 +5126,13 @@
     1,
     36
    ],
-   "removal": 80,
+   "removal": 87,
    "list": [
     0,
     1,
     3,
     36,
-    80
+    87
    ],
    "looks": 3
   },
@@ -4919,7 +5150,7 @@
     1,
     36
    ],
-   "removal": 80,
+   "removal": 87,
    "list": null,
    "looks": 0
   },
@@ -4936,7 +5167,7 @@
     0,
     1
    ],
-   "removal": 80,
+   "removal": 87,
    "list": null,
    "looks": 0
   },
@@ -4972,7 +5203,7 @@
     37,
     44
    ],
-   "removal": 81,
+   "removal": 88,
    "list": null,
    "looks": 0
   },
@@ -4988,53 +5219,6 @@
    "chain": [
     0,
     37,
-    82,
-    83,
-    84,
-    85,
-    86,
-    87,
-    88,
-    89,
-    90,
-    91,
-    92,
-    93,
-    94,
-    95,
-    96,
-    97,
-    98,
-    99,
-    100,
-    101,
-    102,
-    103,
-    104,
-    105,
-    106,
-    107,
-    108,
-    109,
-    110,
-    111,
-    112,
-    113,
-    114
-   ],
-   "removal": 115,
-   "list": [
-    0,
-    1,
-    3,
-    37,
-    82,
-    83,
-    84,
-    85,
-    86,
-    87,
-    88,
     89,
     90,
     91,
@@ -5061,7 +5245,54 @@
     112,
     113,
     114,
-    115
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121
+   ],
+   "removal": 122,
+   "list": [
+    0,
+    1,
+    3,
+    37,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    122
    ],
    "looks": 69
   },
@@ -5075,12 +5306,12 @@
     3
    ],
    "chain": [
-    116,
+    123,
     0,
     1,
     36
    ],
-   "removal": 80,
+   "removal": 87,
    "list": null,
    "looks": 3
   },
@@ -5096,7 +5327,7 @@
    "chain": [
     0,
     4,
-    117,
+    124,
     37
    ],
    "removal": 58,
@@ -5115,11 +5346,11 @@
    "chain": [
     0,
     4,
-    117,
+    124,
     37,
-    118
+    125
    ],
-   "removal": 119,
+   "removal": 126,
    "list": null,
    "looks": 2
   },
@@ -5134,13 +5365,57 @@
    ],
    "chain": [
     0,
-    120,
+    127,
     44,
-    121
+    128
    ],
-   "removal": 119,
+   "removal": 126,
    "list": null,
    "looks": 2
+  },
+  {
+   "why": "all of it right, and beside it a step of a kind this version does not know",
+   "me": "C",
+   "from": "B",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "chain": [
+    0,
+    1,
+    36
+   ],
+   "beside": [
+    {
+     "t": "later"
+    }
+   ],
+   "removal": 87,
+   "list": null,
+   "looks": 0
+  },
+  {
+   "why": "all of it right, and beside it something that is no entry",
+   "me": "C",
+   "from": "B",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "chain": [
+    0,
+    1,
+    36
+   ],
+   "beside": [
+    5
+   ],
+   "removal": 87,
+   "list": null,
+   "looks": 0
   }
  ],
  "asks": [
@@ -5327,6 +5602,28 @@
    "ticked": [],
    "out": [
     "D",
+    "C",
+    "B"
+   ],
+   "stay": []
+  },
+  {
+   "holds": [
+    0,
+    1,
+    2,
+    14
+   ],
+   "me": "A",
+   "target": "B",
+   "falls": [
+    {
+     "key": "C",
+     "by": "B"
+    }
+   ],
+   "ticked": [],
+   "out": [
     "C",
     "B"
    ],

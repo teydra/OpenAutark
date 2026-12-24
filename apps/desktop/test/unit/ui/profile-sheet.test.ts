@@ -17,7 +17,8 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact'; export { Popover, Menu } from './popover.tsx';
-    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;`,
+    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;
+    export const Button = () => null; export const Spinner = () => null;`, // both for My ID's views, which show nothing while it is off
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
@@ -33,7 +34,8 @@ const STUBS: Record<string, string> = {
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
-  'settings/controls.tsx': 'export const act = async () => undefined;',
+  'settings/controls.tsx': `export const act = async () => undefined;
+    export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
   'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
     export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
   'lib/devices.ts': 'export const deviceList = { use() {} };',

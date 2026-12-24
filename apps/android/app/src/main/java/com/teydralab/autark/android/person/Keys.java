@@ -70,15 +70,16 @@ public final class Keys {
     }
 
     /**
-     * Whether `key` signed exactly `text`. Both must have passed isKey and isSig. The library is asked first, so rubbish stays cheap;
-     * its yes counts only for a signature and a key without a small part, on which every library agrees. One that throws says no.
+     * Whether `key` signed exactly `text`. Of what is well spelled the library is asked first, so rubbish stays cheap; its yes counts only
+     * for a signature and a key without a small part, on which every library agrees. One that throws says no.
      */
     static boolean signedBy(Verify verify, String key, String text, String sig) {
+        if (!isKey(key) || !isSig(sig)) return false;
         try {
             byte[] pub = Crypto.fromB64url(key);
             byte[] raw = Crypto.fromB64url(sig);
             if (!verify.fits(pub, text, raw)) return false;
-            if (numberIn(Arrays.copyOfRange(raw, 32, 64)).compareTo(ORDER) >= 0 || !Signatures.inMainGroup(raw)) return false;
+            if (numberIn(Arrays.copyOfRange(raw, 32, 64)).compareTo(ORDER) >= 0 || !Signatures.inMainGroup(Arrays.copyOf(raw, 32))) return false;
             if (ORDINARY.contains(key)) return true;
             if (!Signatures.inMainGroup(pub)) return false;
             if (ORDINARY.size() >= MOST_ORDINARY) ORDINARY.clear();
