@@ -95,7 +95,7 @@ test('no voice named by the runtime: just "Voice" (the title says Connecting…)
 
 test('one name per voice: the badge and the fallback line say it alike', () => {
   assert.equal(engineBadge({ engine: 'gpt-realtime', mode: 'live' }), 'GPT Realtime');
-  assert.equal(fallbackLine('gpt-realtime'), 'GPT Realtime didn\'t connect – no voice available; connect an account to call.');
+  assert.equal(fallbackLine('gpt-realtime'), 'GPT Realtime didn\'t connect – no voice available; try again in a moment.');
 });
 
 // 3.4.69 (c): the card's note that paid use is off carries the Allow – until paid use is on, and only for its own call
