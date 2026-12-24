@@ -70,7 +70,7 @@ test('media.listen without a listening model: the local hearing report – sound
     assert.equal(report.transcript, 'Hallo, hier spricht Ada.');
     assert.equal(report.listener, NO_LISTENER);
     assert.deepEqual(tagger.installs, ['ced-mini'], 'the sound model was downloaded on first need');
-    assert.ok(ctx.notes.includes('downloading the sound model (48 MB, once)'));
+    assert.ok(ctx.notes.includes('downloading the sound model (10 MB, once)'));
     assert.equal(heard, 1);
     assert.equal(t.chats().length, 0);
 
@@ -172,7 +172,7 @@ test('media.view adds a video\'s sounds; without the sound model it starts the o
     await t.media.idle();
     const ctx = { agent: t.h.org.require('ag_ada'), runId: 'run_1', conversationId: t.chat.id, mode: 'general', services, signal: new AbortController().signal, status() {} };
     const first = (await look.run({ file: clip.id }, ctx)).structured as Record<string, unknown>;
-    assert.match(String(first.soundsNote), /CED Mini, 48 MB\) is being downloaded once; call again in a minute/);
+    assert.match(String(first.soundsNote), /CED Mini, 10 MB\) is being downloaded once; call again in a minute/);
     assert.equal(first.sounds, undefined);
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(tagger.installs, ['ced-mini']);

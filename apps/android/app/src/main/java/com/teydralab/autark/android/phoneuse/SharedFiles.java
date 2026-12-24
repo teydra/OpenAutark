@@ -126,7 +126,7 @@ public final class SharedFiles {
 
     void request(Map<String, Object> request, PageLink.Reply reply) {
         if (!site) {
-            reply.error("unavailable", "Shared files need the website build of Autark for Android. The Google Play build cannot use them.");
+            reply.error("unavailable", "The Google Play edition of Autark cannot use shared files.");
             return;
         }
         boolean folder = request.get("args") instanceof Map && "folder".equals(((Map<?, ?>) request.get("args")).get("action"));

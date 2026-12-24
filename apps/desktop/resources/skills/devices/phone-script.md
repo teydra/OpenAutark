@@ -14,7 +14,7 @@ code: `phone.shortcuts` finds it, `phone.open` goes there. A tap, a link or a no
 copying files to a PC or back with `phone.files` and `phone.push_media`.
 
 ## What it takes
-- An Android phone with the Autark app from openautark.com, linked to the company. An iPhone cannot do it, nor can the app
+- An Android phone linked to the company with “Code from agents” in the Autark app. An iPhone cannot do it, nor can the app
   from Google Play, a phone with a 32-bit Android or one I reach over ADB alone; the answer says so, and I take another way.
 - The person's switch, off at first: in the Autark app on the phone, Settings › Devices › Agents on this phone › **Code from
   agents** › Manage. It counts for one company, and turning it on takes their fingerprint or screen lock. That is theirs to

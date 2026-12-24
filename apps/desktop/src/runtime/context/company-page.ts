@@ -11,6 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { SECURITY_LABELS, SECURITY_TOPICS, TRUST_TOPICS, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { deviceUseText } from '../../shared/model/device-use.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { offeredTools } from './environment.ts';
@@ -71,6 +72,7 @@ export function companyPage(services: RuntimeServices, templates: PromptTemplate
     notes && part(`How ${values.user_name || 'the person'} wants to be spoken to`, notes),
     part('Language', safe(() => templates.renderText('language', values, { agentId: agent.id }), '')),
     safe(() => skillsText(services, templates, agent, mode), '').trim(),
+    part('Who uses which devices', safe(() => deviceUseText(services.settings.get()), '')),
     ...securityTexts(services, agent),
     modeSection(mode),
   ].filter(Boolean).join('\n\n');

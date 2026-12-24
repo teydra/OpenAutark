@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
 import type { Strength } from '../contracts.ts';
-import { normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { effortRank, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
 export interface PriorEntry {
@@ -59,6 +59,8 @@ export interface PriorsData {
   models: PriorEntry[];
   /** 20.12.2026: the model table's row per model base (scripts/model-priors/table.mts, written into the feed by generate.mts); only the feed carries it. */
   scores?: Record<string, ModelScores>;
+  /** 24.12.2026: what each model is good for per model base, written by a rule from others' measurements (scripts/model-priors/about.mts); only the feed carries it. */
+  notes?: Record<string, string>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -160,6 +162,16 @@ export class Priors {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
+  /** What the feed says a model is good for (its id as for scoresOf); undefined when it has no text for it. */
+  noteOf(model: string): string | undefined {
+    return this.data.notes?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
+  /** Is an entry's note one of the feed's texts? Those speak of the hosted model; the entries carry them for apps from before 24.12.2026. */
+  wrote(note: string | undefined): boolean {
+    return note !== undefined && Object.values(this.data.notes ?? {}).includes(note);
+  }
+
   /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
   strengthOf(model: string): Strength {
     const smarts = (this.forModel(model) ?? this.forNewer(model))?.smarts;
@@ -227,11 +239,17 @@ export class Priors {
       const clean = /^[a-z0-9]{1,80}$/.test(base) ? scoresRow(row) : undefined;
       if (clean) scores[base] = clean;
     }
+    const notes: Record<string, string> = Object.create(null);
+    for (const [base, value] of Object.entries(raw.notes && typeof raw.notes === 'object' ? raw.notes : {})) {
+      const clean = /^[a-z0-9]{1,80}$/.test(base) ? noteText(value) : undefined;
+      if (clean) notes[base] = clean;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
       ...(Object.keys(scores).length ? { scores } : {}),
+      ...(Object.keys(notes).length ? { notes } : {}),
     });
   }
 
@@ -254,13 +272,31 @@ export class Priors {
   }
 }
 
+/**
+ * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
+ * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). High to max brought the 11 models of the
+ * table with an overall at both a median of 3.5 points and a mean of 4.4; xhigh to max only 1.5 (8 models), so a model
+ * tested at xhigh gets nothing.
+ */
+const HIGH_TO_MAX = 4;
+/** The overall the prompt's table is ordered by, and the models' texts go by (scripts/model-priors/about.mts): the best one measured at an effort the route takes, from its rated one up; undefined without one. `untested` 0: the measured score alone. */
+export function orderScore(scores: Pick<ModelScores, 'overall' | 'effort' | 'efforts'> | undefined, efforts: readonly Effort[], untested = HIGH_TO_MAX): number | undefined {
+  if (scores?.overall === undefined) return undefined;
+  const { effort, overall } = scores;
+  if (!effort) return overall;
+  const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
+  const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
+  if (measured.length) return Math.max(overall, ...measured);
+  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? untested : 0);
+}
+
 /** A score on the model table's 0–100 scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
 function scoreValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
 }
 
-/** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
-const NOTE_MAX = 300;
+/** Longest note taken from the feed: it stands in one cell of the table the AI reads. */
+export const NOTE_MAX = 300;
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
  *  last whole part that fits (steps apart by " · ", the tests of a step or the boards of a firsts cell by "; "), else

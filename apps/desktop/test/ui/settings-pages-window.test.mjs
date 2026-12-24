@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
+import { modelHash } from '../../src/runtime/voice/local/store.ts';
 import { localSpeechModel } from '../../src/shared/model/local-speech-models.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -40,7 +41,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const fc = localSpeechModel('fastconformer-de-int8');
   const fcDir = path.join(profile, 'models', 'speech', fc.id);
   await mkdir(fcDir, { recursive: true });
-  await writeFile(path.join(fcDir, '.installed.json'), JSON.stringify({ id: fc.id, sha256: fc.download.sha256 }));
+  await writeFile(path.join(fcDir, '.installed.json'), JSON.stringify({ id: fc.id, sha256: modelHash(fc) }));
   for (const file of fc.files) await writeFile(path.join(fcDir, file), 'x');
 
   const app = await electron.launch({

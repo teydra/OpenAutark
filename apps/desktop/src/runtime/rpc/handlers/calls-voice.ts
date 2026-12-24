@@ -90,8 +90,9 @@ export function register(table: HandlerTable): void {
     try { offer = seen ? undefined : voice(ctx).engines().engines.find((one) => one.id === engine); } catch { /* no accounts to ask */ }
     const line = fallbackLine(engine, undefined, seen ? shownWhy(seen) : offer && !offer.available ? offer.why : undefined);
     voiceFailed(ctx.services, 'call live voice missed', call, engine, why, { device: callDevice(ctx).name });
-    // the connect's own fallback may have put this very line into the call already
-    if (!callRecordOf(ctx.services, call.conversationId, call.callId)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
+    // the connect's own fallback may have put this very line into the call already; one that is over (hung up while its voice opened) gets none (2.1.255)
+    const record = callRecordOf(ctx.services, call.conversationId, call.callId);
+    if (record?.endedAt === undefined && !record?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
     return { line };
   });
   // a call whose other people hear no agent leaves no trace on any PC unless the device says how its audio stands

@@ -36,6 +36,7 @@ import { topicsOf } from '../scopes.ts';
 import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { settingsReply } from '../settings-reply.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { paidPart, settingsNeed } from '../../security/rpc-needs.ts';
 import { ASIDE_CLICK, asideScope, clickDue } from '../../security/person-click.ts';
@@ -110,13 +111,16 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
   if (asideScope(ctx.scope) && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', ASIDE_CLICK); // the guard looks at owner sessions only
+  if (!isPersonScope(ctx.scope) && (patch.profile === null || Object.hasOwn(patch.profile ?? {}, 'deviceUse')) && securityOf(services.settings.get()).mode === 'secure') {
+    throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note.');
+  }
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse is a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
   const updated = actingAs(by, patch, () => services.settings.update(patch));
   if (securityOf(services.settings.get()).mode !== mode) endFullAutark(services, services.clock.now()); // it was signed for the mode before
-  return updated;
+  return settingsReply(updated, ctx.scope);
 }
 
 /** B-044 system.root: <data>, the workspace, the map (written now when it is missing) and the settings file's quiet notice. */
@@ -227,7 +231,7 @@ export function register(table: HandlerTable): void {
   table.add('settings.get', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const person = personOf(ctx);
     const settings = ctx.services.settings.get();
-    return person ? personSettings(settings, person) : settings; // a person's app: defaults with their name, never the owner's setup
+    return person ? personSettings(settings, person) : settingsReply(settings, ctx.scope); // a person's app: defaults with their name, never the owner's setup
   });
   table.add('settings.update', { agent: settingsNeed, params: {
     type: 'object',
