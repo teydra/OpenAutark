@@ -1,12 +1,12 @@
 // What a call keeps of a voice that failed: the raw reason in the PC log and on the call's record (CallRecord.voiceFailures).
 // The screen gets the plain line (shared/model/voice-line.ts) – with the reason only where its error was marked as one the
 // person can act on, which the record remembers, so a device that reports the same miss later gets the same line.
-// Owns: that part of the record. Never: writes a chat line or picks a voice.
+// Owns: that part of the record, and that a voice's line stands once in its chat. Never: words that line or picks a voice.
 
 import type { CallVoiceFailure } from '../../../shared/model/call.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { callRecordOf, callRowId, writeCallRow } from '../call-row.ts';
+import { callRecordOf, callRowId, quiet, writeCallRow } from '../call-row.ts';
 import { redactSecrets } from './login-token.ts';
 
 const KEPT = 10;
@@ -41,6 +41,19 @@ export const REPEAT_SCAN = 40;
 export function repeatsRecent(messages: ReadonlyArray<{ kind: string; body: string; createdAt: number }>, text: string, now: number): boolean {
   const same = text.trim();
   return messages.some((message) => message.kind === 'status' && message.body.trim() === same && now - message.createdAt < REPEAT_MS);
+}
+
+/**
+ * A voice's line in the call's chat, from `agentId`. 5A13 (company-6 1.1.2 #125–#131: "ChatGPT Live didn't connect" seven times in a
+ * row): the same line stands once per chat while it is recent – a new call that fails the same way adds nothing the person does not already read.
+ */
+export function noteOnce(s: RuntimeServices, call: FailedCall, text: string, agentId: string | undefined): void {
+  const { callId, conversationId } = call;
+  if (repeatsRecent(quiet(() => s.chats.messages(conversationId, { limit: REPEAT_SCAN }), []), text, s.clock.now())) {
+    quiet(() => s.log.info('call voice line not repeated', { callId, conversationId }), undefined);
+    return;
+  }
+  try { s.chats.status(conversationId, { type: 'note', text, details: { callId } }, agentId ? { authorId: agentId } : {}); } catch { /* the chat is gone */ }
 }
 
 /** What the screen's line may say about it: the reason, if the person can act on it. */

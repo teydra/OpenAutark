@@ -137,6 +137,9 @@ function small(): Point[] {
   }
 }
 
+/** Takes every signature: what holds with it does not hang on what a library makes of odd ones (OpenSSL 3.5.7 and 3.5.9 differ). */
+const takesAll = (): boolean => true;
+
 test('no key of small order is a device, in none of its spellings: a signature fits it that anybody can make', () => {
   const ys = new Set(small().map(([, y]) => y));
   assert.equal(ys.size, 5);
@@ -145,12 +148,25 @@ test('no key of small order is a device, in none of its spellings: a signature f
     if (y + P < 2n ** 255n) assert.equal(isKey(spelled(y + P, sign)), false);
     assert.equal(isKey(spelled(y > 9n ? y - 2n : y + 2n, sign)), true, 'its neighbour is an ordinary one');
   }
-  // What it would mean: with the point 1 as "key", R = s*B fits every text.
-  const weak = spelled(1n);
+  // With the point 1 as "key", R = s*B fits every text. Some libraries take that, so the list refuses it by itself.
   const s = Buffer.alloc(32); s[0] = 1;
-  const base = Buffer.from(spelled(4n * inverse(5n) % P), 'base64url');
-  assert.equal(verify(fromB64url(weak), 'any text at all', Buffer.concat([base, s])), true, 'node takes it, so the list must not');
-  assert.equal(ok({ t: 'leave', root: R.pub, by: weak, sig: b64url(Buffer.concat([base, s])) }), undefined);
+  const sig = b64url(Buffer.concat([Buffer.from(spelled(4n * inverse(5n) % P), 'base64url'), s]));
+  for (const y of ys) for (const sign of [0, 1]) assert.equal(entryOk({ t: 'leave', root: R.pub, by: spelled(y, sign), sig }, takesAll), undefined);
+  assert.ok(entryOk({ t: 'leave', root: R.pub, by: A.pub, sig }, takesAll), 'only the key was wrong');
+});
+
+test('Same list everywhere: a signature that begins with a point of small order holds on no device, whatever its library says', () => {
+  const [, rest] = [0, 32].map((at) => Buffer.from(leave(R, A).sig, 'base64url').subarray(at, at + 32));
+  const from = (point: string): string => b64url(Buffer.concat([Buffer.from(point, 'base64url'), rest]));
+  for (const y of new Set(small().map(([, one]) => one))) for (const sign of [0, 1]) {
+    for (const spelling of [y, y + P].filter((one) => one < 2n ** 255n)) {
+      for (const entry of good) for (const name of ['yes', 'sig']) {
+        if (name in entry) assert.equal(entryOk(but(entry, { [name]: from(spelled(spelling, sign)) }), takesAll), undefined, `${entry.t}.${name} ${spelling}`);
+      }
+    }
+    assert.equal(isSig(from(spelled(y > 9n ? y - 2n : y + 2n, sign))), true, 'its neighbour is an ordinary one');
+  }
+  for (let i = 0; i < 300; i++) assert.equal(isSig(A.sign(`plain ${i}`)), true);
 });
 
 test('a key has one spelling and a signature has one', () => {

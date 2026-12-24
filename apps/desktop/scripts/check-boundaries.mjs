@@ -58,6 +58,7 @@ export const ENTRIES = [
   'src/ui/pwa/sw.ts',
   'src/ui/sandbox/wf.ts',
   'src/ui/lib/pcm-worklet.ts', // D13: the microphone's AudioWorklet module, bundled as its own file (app/ui/pcm-worklet.js)
+  'src/ui/lib/older-webview.ts', // 23.12.2026: what an older phone's WebView lacks, its own file before main.js (app/ui/older-webview.js, index.html)
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/runtime/calls/relay/relay-main.ts', // 22.12.2026: the meeting relay's own process (app/relay.mjs, calls/relay/relay-process.ts)
@@ -86,6 +87,7 @@ export const KNOWN_ORPHANS = {
   'src/shared/person/index.ts': 'My ID: used by runtime/person',
   'src/shared/person/keys.ts': 'My ID: used by runtime/person',
   'src/shared/person/list.ts': 'My ID: used by runtime/person',
+ 'src/shared/person/main-group.ts': 'My ID: used by runtime/person',
   'src/shared/person/proof.ts': 'My ID: used by runtime/person',
   'src/shared/person/taking.ts': 'My ID: used by runtime/person',
 };

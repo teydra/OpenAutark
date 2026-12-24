@@ -7,6 +7,9 @@
 // - lists     the numbers of the entries given to an empty device, in every order the same: ever, in, finished
 // - refused   entries that no device takes, each with the reason
 // - spelling  what is a key, a signature, a join value, and what is not
+// - library   signatures on which libraries do not agree. Keys and signatures here pass `spelling`, and still only the ordinary one
+//             holds: the app refuses the others by itself, also with a library that says yes to all of them. `exact`: what a
+//             library says that compares both sides as they are (the PC's does)
 // - takes     what a device makes of a list from another one (`list`: the numbers it holds then; null: it takes nothing)
 // - joins     what a device makes of the first list it gets (`held`: its own from before, `told`: what others answered): the numbers
 //             it holds then, or "refused" (no list for it), or "removed" (it or the one that let it in is out)
@@ -26,10 +29,12 @@ import {
   type Entries, type Entry,
 } from '../../src/shared/person/index.ts';
 import { add, joinOf, key, leave, listOf, open, remove, said, verify } from '../unit/person/people.ts';
+import { besideThePoint, fromPointOne, mixedKey, withOrder } from './odd-signatures.ts';
 
 export const PERSON_VECTORS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'person-v1.json');
 
 const R = key('R');
+const ORDERS = [2, 4, 8] as const;
 const NAMES = ['R', 'R2', 'A', 'B', 'C', 'D', 'E', 'N', 'P', 'T', 'U', 'X'];
 const nameOf = (pub: string): string => NAMES.find((name) => key(name).pub === pub) ?? pub;
 const sorted = (pubs: Iterable<string>): string[] => [...pubs].map(nameOf).sort();
@@ -93,6 +98,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'R lets a device in after the first', entry: add(R, R, key('X')) },
     { why: 'a join value that is too short', entry: add(R, key('A'), key('B'), 'A'.repeat(21)) },
     { why: 'a key of small order: this signature fits every text', entry: { t: 'leave', root: R.pub, by: 'AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', sig: 'WGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmYBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } },
+    { why: 'a signature that begins with a point of small order: the owner of the key can make it, and libraries do not agree on it', entry: { ...leave(R, key('A')), sig: fromPointOne(key('A'), idOf(leave(R, key('A')))) } },
     { why: 'a key that is spelled well but is no point of the curve: a library may throw here, and that is a no', entry: { ...leave(R, key('A')), by: `Ag${'A'.repeat(41)}` } },
     { why: 'the group order added to the second half of the signature', entry: { ...leave(R, key('A')), sig: withOrder(leave(R, key('A')).sig) } },
   ];
@@ -104,9 +110,23 @@ export async function personVectors(): Promise<Record<string, unknown>> {
       A, `${A}=`, `${A}\n`, ` ${A}`, `${A.slice(0, -1)}${next(A)}`, `${A.slice(0, -1)}+`, A.slice(1), '',
       ...['00', '01', '05', '7a', '7f', '80', '81', '85', 'fa', 'ff'].flatMap((end) => ends(end)),
     ].map((text) => [text, isKey(text)])),
-    signatures: Object.fromEntries([sig, `${sig}==`, `${sig.slice(0, -1)}${next(sig)}`, sig.slice(1), `${sig}\n`].map((text) => [text, isSig(text)])),
+    signatures: Object.fromEntries([sig, `${sig}==`, `${sig.slice(0, -1)}${next(sig)}`, sig.slice(1), `${sig}\n`,
+      ...['00', '05', '7a', '7f', '80', 'ff'].flatMap((end) => ends(end)).map((point) => startsWith(sig, point))].map((text) => [text, isSig(text)])),
     joins: Object.fromEntries(['A'.repeat(21), 'A'.repeat(22), 'a_-9'.repeat(16), 'A'.repeat(65), `${'A'.repeat(22)}\n`, `${'A'.repeat(22)}=`].map((text) => [text, isJoin(text)])),
   };
+
+  const text = idOf(leave(R, key('A')));
+  const leaveOf = (pub: string): string => idOf({ ...leave(R, key('A')), by: pub });
+  const library = [
+    { why: 'an ordinary one', key: A, text, sig, exact: true, holds: true },
+    { why: 'the group order added to the second half', key: A, text, sig: withOrder(sig), exact: false, holds: false },
+    { why: 'it begins with bytes that are no point of the curve', key: A, text, sig: startsWith(sig, `Ag${'A'.repeat(41)}`), exact: false, holds: false },
+    ...ORDERS.flatMap((order) => [
+      { why: `a point of order ${order} added to the point it begins with: only a library that multiplies by 8 takes it`, key: A, text, sig: besideThePoint(key('A'), text, order), exact: false, holds: false },
+      { why: `a key with a point of order ${order} added, where that point falls out: every library takes it`, ...mixedKey(key('A'), leaveOf, true, order), exact: true, holds: false },
+      { why: 'the same key, where it does not: only a library that multiplies by 8 takes it', ...mixedKey(key('A'), leaveOf, false, order), exact: false, holds: false },
+    ]),
+  ];
 
   const start = said('R:A A+B A+C');
   const lying = said('T-A')[0];
@@ -176,7 +196,9 @@ export async function personVectors(): Promise<Record<string, unknown>> {
 
   const asked = listOf(said('R:A A+B B+C C+D B+E'));
   const asks = [[], ['C'], ['D'], ['C', 'D', 'E']].map((stay) => {
-    const { out, stay: stays } = removalOf(asked, A, key('B').pub, stay.map((name) => key(name).pub))!;
+    const signs = removalOf(asked, A, key('B').pub, stay.map((name) => key(name).pub));
+    if (typeof signs !== 'object') throw new Error('This removal has to be possible.');
+    const { out, stay: stays } = signs;
     return { holds: asked.map(numberOf), me: 'A', target: 'B', falls: fallsWith(asked, A, key('B').pub).map(({ key: one, by }) => ({ key: nameOf(one), by: nameOf(by) })), ticked: stay, out: out.map(nameOf), stay: stays.map(nameOf) };
   });
 
@@ -192,7 +214,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     keys: Object.fromEntries(NAMES.map((name) => [name, { seed: key(name).seed.toString('hex'), pub: key(name).pub }])),
     limits,
     entries: entries.map((entry) => ({ entry, texts: textsOf(entry), holds: Boolean(entryOk(entry, verify)) })),
-    lists, refused, spelling, takes, joins, gives, hears, asks, proofs, people,
+    lists, refused, spelling, library, takes, joins, gives, hears, asks, proofs, people,
   };
 }
 
@@ -213,14 +235,8 @@ function ends(end: string): string[] {
   };
   return (starts[low] ?? ['11'.repeat(31)]).map((start) => Buffer.from(start + end, 'hex').toString('base64url'));
 }
-/** The same signature with the group order added to its second half. */
-function withOrder(sig: string): string {
-  const raw = Buffer.from(sig, 'base64url');
-  let sum = 2n ** 252n + 27742317777372353535851937790883648493n;
-  for (let i = 63; i >= 32; i--) sum += BigInt(raw[i]) << BigInt(8 * (i - 32));
-  for (let i = 32; i < 64; i++, sum >>= 8n) raw[i] = Number(sum & 255n);
-  return raw.toString('base64url');
-}
+/** The same signature with another point (as the text of a key) as its first half. */
+const startsWith = (sig: string, point: string): string => Buffer.concat([Buffer.from(point, 'base64url'), Buffer.from(sig, 'base64url').subarray(32)]).toString('base64url');
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   writeFileSync(PERSON_VECTORS_FILE, `${JSON.stringify(await personVectors(), null, 1)}\n`);

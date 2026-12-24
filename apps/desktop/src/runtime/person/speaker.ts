@@ -12,7 +12,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import {
-  addText, begun, cannotLetIn, entryOk, fallsWith, firstList, firstText, give, hear, isJoin, isKey, joined, joinList, joinText, leaveText,
+  addText, begun, cannotJoin, cannotLetIn, entryOk, fallsWith, firstList, firstText, give, hear, isJoin, isKey, joined, joinList, joinText, leaveText,
   openText, proofOf, removalOf, removeText, standingOf, take,
   type Add, type Entries, type Entry, type Leave, type Notice, type NoRoom, type PersonProof, type Remove,
 } from '../../shared/person/index.ts';
@@ -84,18 +84,26 @@ export class Speaker {
     return own.key;
   }
 
-  /** The new key's word that it comes into the My ID `root` through the device `by`. The same question gets the same answer; another one needs a new key. */
-  joinBy({ root, by, join }: { root: string; by: string; join: string }): string {
+  /**
+   * The new key's word that it comes into the My ID `root` through the device `by`. The same question gets the same answer;
+   * another one needs a new key. 'removed', 'finished': by what this device still holds of that My ID, `joined` would say so
+   * afterwards; so it gives no word, and the other device lets in no key that nobody will use.
+   */
+  joinBy({ root, by, join }: { root: string; by: string; join: string }): { sig: string } | 'removed' | 'finished' {
     if (!isKey(root) || !isKey(by) || !isJoin(join) || root === by) throw new WorkforceError('bad_request', 'The other device sent something unreadable.');
     const { next } = this.#keys;
-    this.#change((snapshot, write) => {
+    const why = this.#change((snapshot, write) => {
       this.#free(snapshot);
+      const held = snapshot.lists.get(root)?.list;
+      const no = held && cannotJoin(held, by);
+      if (no) return no;
       const row = snapshot.next;
       if (!next || row?.key !== next.key || [root, by].includes(next.key)) throw refuse('There is no key to join with.');
       if (row.root && (row.root !== root || row.by !== by || row.join !== join)) throw refuse('This key is already on its way to another device.');
       write.key('next', { ...row, root, by, join });
+      return undefined;
     });
-    return signed(next!.private, joinText(root, by, next!.key, join));
+    return why ?? { sig: signed(next!.private, joinText(root, by, next!.key, join)) };
   }
 
   /**
@@ -142,13 +150,15 @@ export class Speaker {
   /**
    * Removes `target`. `asked`: the devices the person was shown as falling with it (fallsWith); `mine`: those of them that
    * stay. 'changed': others would fall by now, so the person has to be asked again. 'nothing': there is nothing to remove.
+   * 'full': this device has signed as many removals as one may; another device can still do it.
    */
-  remove(target: string, { mine, asked }: { mine: readonly string[]; asked: readonly string[] }): Remove | 'changed' | 'nothing' {
+  remove(target: string, { mine, asked }: { mine: readonly string[]; asked: readonly string[] }): Remove | 'changed' | 'nothing' | 'full' {
     return this.#asMe((list, me, keep) => {
       const falls = new Set(fallsWith(list, me.key, target).map(({ key }) => key));
       if (falls.size !== new Set(asked).size || asked.some((key) => !falls.has(key))) return 'changed';
       const what = removalOf(list, me.key, target, mine);
       if (!what) return 'nothing';
+      if (what === 'full') return 'full';
       const root = this.#root(list);
       const entry: Remove = { t: 'remove', root, by: me.key, ...what, sig: signed(me.private, removeText(root, me.key, what.out, what.stay)) };
       keep(joined(list, [entry]));
