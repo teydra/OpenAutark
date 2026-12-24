@@ -164,6 +164,13 @@ test('refreshPriorsFeed: a 404 page, odd JSON or no network is skipped – the s
   assert.equal(next.data.version, '2999-01-01');
 });
 
+test('13.1.5: the rating may take two minutes: a busy runtime reads it slowly, and nobody waits for it', async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return new AbortController().signal; });
+  await refreshPriorsFeed({ db: memoryDb(), clock: clock(), log: new MemoryLogger(), priors: Priors.load(SHIPPED), fetch: async () => answer(copy('2999-01-01'))() });
+  assert.deepEqual(limits, [120_000]);
+});
+
 test('without a stored copy the shipped priors are in use', () => {
   const priors = Priors.load(SHIPPED);
   const version = priors.data.version;

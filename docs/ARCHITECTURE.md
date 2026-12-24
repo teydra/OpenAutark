@@ -1680,8 +1680,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   `model-priors`/`feed`, and a copy not older than the priors in use is adopted in place into the one priors object
   (`Priors.shipped`, held by the catalog, routing and turn pricing; `Priors.adopt`), then the catalog rebuilds. The shipped
   file stays the fallback (no copy, or an app update with newer priors); at start `compose/services.ts` puts the stored
-  copy in (`useStoredCopy`). A failure is logged and retried after 6 h; the fake engine and tests (`priceFeed: false`)
-  fetch nothing.
+  copy in (`useStoredCopy`). Both downloads may take two minutes, as a busy runtime reads them slowly and nobody waits
+  for them (24.12.2026). A failure is logged and retried after 1 h at the earliest; the fake engine and tests
+  (`priceFeed: false`) fetch nothing.
 * **Routing** (`routing/router.ts`, whose header is the rule). A turn runs on the model named for it, else the agent's own, else
   the company's, else the one its session is on, else the best connected one (14.12.2026). 22.12.2026 (2.1.112): when none of
   the chosen model's accounts can run it, another connected model of any maker **stands in at once** (`routing/stand-in.ts`: on a

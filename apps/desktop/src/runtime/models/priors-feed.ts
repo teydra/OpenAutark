@@ -20,7 +20,8 @@ export const PRIORS_FEED_URL = 'https://openautark.com/model-priors.json';
 export const PRIORS_FEED_MS = 2 * 60 * 60_000;
 /** After a failure, the next try waits this long. */
 const RETRY_MS = 60 * 60_000;
-const TIMEOUT_MS = 20_000;
+/** Nobody waits for this answer, and a busy runtime reads it slowly (price-feed.ts TIMEOUT_MS). */
+const TIMEOUT_MS = 120_000;
 /** The generated file is ~20 kB; anything this large is not it. */
 const MAX_CHARS = 2_000_000;
 const KV = { ns: 'model-priors', key: 'feed' } as const;
