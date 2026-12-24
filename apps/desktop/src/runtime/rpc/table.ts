@@ -66,8 +66,10 @@ export interface HandlerContext {
   topics: Set<Topic>;
   /** Aborted when the connection closes (long calls may observe it). */
   signal: AbortSignal;
-  /** Send this request's result now, if its next synchronous step will disconnect the caller. */
+  /** Send this request's result now: its next synchronous step disconnects the caller, or an event right behind it builds on the answer. */
   replyNow?(result: unknown): void;
+  /** agents.follow for this caller's connection (rpc/follow-runs.ts); absent for a call without one (POST /rpc, in-process). */
+  follow?(ask: ParamsOf<'agents.follow'>): ResultOf<'agents.follow'>;
   /** Set by the server: owner, or a device on a secure transport. Absent counts as not secure. */
   secure?: boolean;
   /** Set by the server for a call that came in on a phone's link: which way, and the key that proved itself there. */

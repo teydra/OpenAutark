@@ -1,0 +1,45 @@
+// Linux: this app as a systemd service (launcher-tasks.ts linuxUnits starts it as one). When a service's main process ends,
+// systemd ends everything else in it – also a detached child. So whatever has to outlive this app, the wake helper
+// (sleeper.ts) and the start after a quit (app-relaunch.ts), runs as a service of its own. 24.12.2026: a virtual screen (Xvfb: the
+// launcher's, launcher-tasks.ts HEADLESS_DISPLAY, or a person's own xvfb-run) may end with the app. The service it is in is no
+// sure sign: Electron moves its own process into a scope at its start, newer ones the processes below it as well.
+// Owns: whether this process is in a service, the start outside it, and whether its screen may go. Never: decides what is started.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from '../host/child-process.ts';
+
+/** Runs a program outside the systemd service this app runs as; false: there is none, or it could not. */
+export type ServiceRun = (exe: string, args: readonly string[], set?: Readonly<Record<string, string>>) => boolean;
+/** What the app needs from its environment when such a service starts it (named one by one: a command line is readable by others). */
+const SERVICE_ENV = ['PATH', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'APPIMAGE'];
+
+/** systemd-run's arguments: a service whose end leaves what it started alone (KillMode=process); `set`: further variables.
+ *  systemd reads `$` in a service's arguments (not in its program) as a variable, `$$` is the sign itself. */
+export function serviceArgs(exe: string, args: readonly string[], env: NodeJS.ProcessEnv, set: Readonly<Record<string, string>> = {}): string[] {
+  const passed = [...Object.entries(set), ...SERVICE_ENV.map((name) => [name, env[name]] as const)].filter(([, value]) => value);
+  return ['--user', '--quiet', '--collect', '--property=KillMode=process', ...passed.map(([name, value]) => `--setenv=${name}=${value}`), '--', exe, ...args.map((arg) => arg.replace(/\$/g, '$$$$'))];
+}
+
+/** Whether a process's cgroup (Linux: /proc/self/cgroup, v2) is a systemd service of its own. */
+export const isServiceCgroup = (cgroup: string): boolean => /^0::.*\/(?!user@)[^/]+\.service$/m.test(cgroup);
+
+const readText = (file: string) => readFileSync(file, 'utf8');
+
+export const inServiceOfItsOwn: ServiceRun = (exe, args, set) => {
+  if (process.platform !== 'linux') return false;
+  try { if (!isServiceCgroup(readText('/proc/self/cgroup'))) return false; } catch { return false; }
+  return spawnSync('systemd-run', serviceArgs(exe, args, process.env, set), { stdio: 'ignore', timeout: 5000 }).status === 0;
+};
+
+/** Whether the X screen this app shows itself on may be gone after the app: a virtual one (Xvfb), or one outside this PC, such as
+ *  that of an `ssh -X` session. In doubt yes: a wrong yes only costs the rest, a wrong no a company that cannot come back. */
+export function onPassingScreen(platform: string = process.platform, display: string | undefined = process.env.DISPLAY, read: (file: string) => string = readText, list: (dir: string) => string[] = readdirSync): boolean {
+  if (platform !== 'linux' || !display) return false;
+  const screen = /^:(\d+)/.exec(display)?.[1];
+  if (!screen) return true;
+  const server = (pid: string) => { try { return read(`/proc/${pid}/comm`).trim(); } catch { return ''; } };
+  let own = '';
+  try { own = server(read(`/tmp/.X${screen}-lock`).trim()); } catch { /* a server that chose its number itself (-displayfd) writes no lock file */ }
+  if (own) return own === 'Xvfb';
+  try { return list('/proc').some((name) => /^\d+$/.test(name) && server(name) === 'Xvfb'); } catch { return false; }
+}

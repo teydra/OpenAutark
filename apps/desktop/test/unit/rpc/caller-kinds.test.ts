@@ -9,6 +9,7 @@
 // it, they trust each other") – over a secure transport alone; until then the list was a CEO's and removing was the PC's own user's.
 // 23.12.2026 (2.1.199): a member's phone may end itself: its "Delete from this phone" and "Remove me" reached no PC of a CEO, so
 // it stayed in the company's list. Both name only the caller's own row and person (rpc/handlers/phone-use.ts ownPhoneOf).
+// 24.12.2026 (16.1.9): a person's device follows the running work (agents.follow) – the runs agents.activity shows them, as changes.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -19,7 +20,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 /** A person of the organisation (member), on plain LAN http or a secure transport alike. */
 const MEMBER = [
-   'agents.activity', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
+   'agents.activity', 'agents.follow', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
    'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',

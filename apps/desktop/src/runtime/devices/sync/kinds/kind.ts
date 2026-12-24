@@ -31,9 +31,10 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
- * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here).
+ * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
+ * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number } }
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number }; overtaken?: () => boolean }
 
 export interface Kind {
   name: string;
@@ -73,7 +74,10 @@ export interface Kind {
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
-  drop(key: string, ctx: Ctx): void | 'kept' | Promise<void | 'kept'>;
+  drop(key: string, ctx: Ctx): void | 'kept' | 'overtaken' | Promise<void | 'kept' | 'overtaken'>;
+  /** The sha256 of the bytes a thing noted here still waits for (sync/lane.ts), and what puts them in place now that they are here. */
+  waits?(key: string): string | undefined;
+  arrived?(key: string): Promise<void>;
   /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
   /** The service event after a write. */
@@ -94,9 +98,9 @@ export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolea
 /**
  * What a write says (Kind.write). `left`: the state exactly as this write left it, for a thing something else writes too
  * (a CLI renews its login file): the line notes that state instead of a later look, so a change right after the write
- * still counts as one of this device.
+ * still counts as one of this device. 'overtaken': nothing was written, the newer line here stands (Ctx.overtaken).
  */
-export type Written = boolean | void | 'kept' | { left: State };
+export type Written = boolean | void | 'kept' | 'overtaken' | { left: State };
 
 /** A kind's write throws this when the state as it is can never be applied here; the message names no value. */
 export class Refused extends Error {}

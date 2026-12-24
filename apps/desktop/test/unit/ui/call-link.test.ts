@@ -27,7 +27,8 @@ test('both cards read the signal and neither writes an end of its own', () => {
   assert.match(card, /callLinkLost\.value/);
   assert.match(card, /lost \? 'lost' : callPhaseOf\(/, 'the card shows the lost phase over any other');
   assert.match(card, /useLevels\(card, realtime && !lost/, 'the ring stops moving');
-  assert.match(row, /callLinkLost\.value/);
+  assert.match(row, /const lost = callLost\(call\.id, call, now\)/, 'the item asks call-away.ts: this link, or the call\'s own PC (its cases: call-ended-page.test.ts)');
+  assert.match(read('call-away.ts'), /if \(callLinkLost\.value\) return true;/, 'a link that is down counts at once, before the list is asked');
   assert.match(row, /itemHead\(call, now, lost\)/);
-  for (const source of [card, row, read('call-card-model.ts'), read('call-link.ts')]) assert.doesNotMatch(source, /endedAt\s*=[^=]|calls\.end/, 'a lost link ends no call here – the PC writes endedAt');
+  for (const source of [card, row, read('call-card-model.ts'), read('call-link.ts'), read('call-away.ts')]) assert.doesNotMatch(source, /endedAt\s*=[^=]|calls\.end/, 'a lost link ends no call here – the PC writes endedAt');
 });

@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { randomBytes, webcrypto } from 'node:crypto';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { HEAVY, KNOCKS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
+import { HEAVY, KNOCKS, LAST_MS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
-import { BACK_MS, CALM, FIRST_MS, LONGEST_MS } from '../../../src/runtime/person/patience.ts';
+import { MAX_WAITING } from '../../../src/runtime/person/line.ts';
+import { BACK_MS, CALM, FIRST_MS, LONGEST_MS, OPENING } from '../../../src/runtime/person/patience.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { BEGIN, joins, pc, removes, type Pc } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
@@ -23,8 +24,9 @@ const fpOf = (key: string): string => fingerprintOf(fromB64url(key));
 interface Site {
   pc: Pc;
   links: Links;
-  /** How often the list was read, one was to be written down, a connection was signed for, and something changed here. */
-  seen: { looks: number; takes: number; signs: number; changed: number };
+  /** How often the list was read, told, one was to be written down, a connection was signed for, something changed here, and the
+   *  last line of a removed device was gone. */
+  seen: { looks: number; gives: number; takes: number; signs: number; changed: number; ends: number };
   /** What fails here while it is set. */
   fails: { give?: string; take?: boolean };
   notes: Notes;
@@ -43,7 +45,7 @@ for (const name of ['digest', 'importKey', 'exportKey', 'generateKey', 'deriveBi
 }
 
 /** The network of a test: who can be dialled, by fingerprint. */
-interface Net { time: FakeTimers; at: Map<string, (wire: SocketLike) => void>; pass(ms: number): Promise<void>; settle(): Promise<void> }
+interface Net { time: FakeTimers; at: Map<string, (wire: SocketLike, from?: 'near' | 'meeting') => void>; pass(ms: number): Promise<void>; settle(): Promise<void> }
 
 function net(): Net {
   const time = fakeTimers(BEGIN);
@@ -60,22 +62,23 @@ function net(): Net {
 function site(t: TestContext, { time, at }: Net, one: Pc): Site {
   one.now = time.now;
   const { store, speaker } = one;
-  const seen = { looks: 0, takes: 0, signs: 0, changed: 0 };
+  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0 };
   const fails: Site['fails'] = {};
   const notes = new Notes(store.notes);
   const links: Links = new Links({
     store: { look: () => { seen.looks++; return store.look(); } },
     speaker: {
-      give: (to) => { if (fails.give === to) throw new Error('cannot be read'); return speaker.give(to); },
+      give: (to) => { seen.gives++; if (fails.give === to) throw new Error('cannot be read'); return speaker.give(to); },
       take: (from, given) => { seen.takes++; if (fails.take) throw new Error('the disk is full'); return speaker.take(from, given); },
       hear: (from, notice) => speaker.hear(from, notice),
     },
     notes, clock: { now: time.now } as LinksDeps['clock'], timers: time.timers, card: () => ({ name: one.mark ?? 'PC', kind: 'pc' }),
     ways: [(fp) => { const there = at.get(fp); if (!there) return undefined; const [mine, other] = socketPair(); there(other); return Promise.resolve(mine); }],
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
-    changed: () => { seen.changed++; links.tell(); }, noted: () => undefined, others: () => undefined,
+    changed: () => { seen.changed++; if (one.is === 'out') links.end(() => { seen.ends++; }); else links.tell(); }, // as the service does it
+    noted: () => undefined, others: () => undefined,
   });
-  at.set(fpOf(one.me), (wire) => void links.answer(wire));
+  at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));
   t.after(() => links.stop());
   return { pc: one, links, seen, fails, notes };
 }
@@ -147,10 +150,12 @@ test('a thousand changes and a thousand true messages at once: one list for all 
   const [a, b] = [site(t, at, office), site(t, at, laptop)];
   a.links.reach(); b.links.reach();
   await at.pass(MINUTE);
-  const before = a.seen.looks;
+  const [before, told, signed] = [a.seen.looks, b.seen.gives, a.seen.signs + b.seen.signs];
   for (let i = 0; i < 1_000; i++) b.links.tell();
   await at.pass(5_000);
-  assert.ok(a.links.online(laptop.me), 'nothing ended for it');
+  // The first at once, and one more for all that changed until its next turn. More would cost it this line, and a new one would stand here.
+  assert.ok(b.seen.gives - told <= 2, `${b.seen.gives - told} lists told`);
+  assert.ok(a.links.online(laptop.me) && a.seen.signs + b.seen.signs === signed, 'nothing ended for it: the same line stands');
   assert.ok(a.seen.looks - before < 30, `the list was read ${a.seen.looks - before} times`);
 
   // The same as a thousand messages, as a device with a fault may send them: it loses the line, and has it back.
@@ -158,12 +163,17 @@ test('a thousand changes and a thousand true messages at once: one list for all 
   b.links.stop();
   at.at.delete(fpOf(laptop.me));
   await at.pass(5 * MINUTE);
-  const line = (await mad.open(office))!;
-  for (let i = 0; i < 1_000; i++) line.channel.send(mad.says(list(laptop)));
-  await at.pass(10_000);
-  assert.ok(line.closed());
+  const { takes } = a.seen;
+  // The line ends when too many wait, so it may open a few more until its account is empty. Then it has to wait.
+  const most = CALM / (OPENING + MAX_WAITING) + 2;
+  for (let line = await mad.open(office); line && mad.lines <= most; line = await mad.open(office)) {
+    for (let i = 0; i < (mad.lines === 1 ? 1_000 : 30); i++) line.channel.send(mad.says(list(laptop)));
+    await at.pass(10_000);
+    assert.ok(line.closed());
+  }
+  assert.ok(mad.lines >= 1 && mad.lines <= most, `it opened ${mad.lines} lines, and its account is still not empty`);
+  assert.ok(a.seen.takes - takes < CALM, `${a.seen.takes - takes} lists`);
   assert.equal(office.speaker.trusts(laptop.me), true, 'still one of the person\'s devices');
-  assert.equal(await mad.open(office), undefined, 'not at once');
   const again = site(t, at, laptop);
   again.links.reach();
   await at.pass(3 * MINUTE);
@@ -227,6 +237,28 @@ test('opening lines without end: only so many handshakes, no list read for them,
   b.links.reach();
   for (const end = at.time.at + 5 * MINUTE; at.time.at < end; await at.pass(5_000)) for (let i = 0; i < 150; i++) { const [, other] = socketPair(); at.at.get(fpOf(office.me))!(other); }
   assert.ok(a.links.online(laptop.me));
+});
+
+test('whoever fills one way with lines that prove nothing does not close the other', async (t) => {
+  const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
+  const at = net();
+  const a = site(t, at, office);
+  const laptopAt = async (from: 'near' | 'meeting') => {
+    const [mine, other] = socketPair();
+    at.at.get(fpOf(office.me))!(other, from);
+    try { (await connectSecure(mine, { deviceId: 'my-id', publicKey: fromB64url(laptop.me), sign: (data: Uint8Array) => fromB64url(laptop.speaker.sign(data)) }, fpOf(office.me))).close(); return true; } catch { return false; }
+  };
+  const silent = (from: 'near' | 'meeting') => { let closed = false; const [mine, other] = socketPair(); mine.onClose(() => { closed = true; }); at.at.get(fpOf(office.me))!(other, from); return () => closed; };
+  for (const [full, free] of [['near', 'meeting'], ['meeting', 'near']] as const) {
+    const filled = Array.from({ length: KNOCKS }, () => silent(full));
+    const more = silent(full);
+    await at.settle();
+    assert.deepEqual([filled.some((closed) => closed()), more()], [false, true], `${full} is full`);
+    assert.equal(await laptopAt(full), false);
+    assert.equal(await laptopAt(free), true, `over ${free} it comes in`);
+    await at.pass(MINUTE);
+  }
+  assert.equal(a.seen.takes, 0);
 });
 
 test('new keys that a stolen device lets in are no new beginning', async (t) => {
@@ -305,6 +337,58 @@ test('a removed device that was off for months hears it, also through one that h
   assert.deepEqual(a.links.pins().map(({ pub }) => pub).includes(phone.me), false, 'nobody has to tell it again');
 });
 
+/** The office removes the phone and never answers its last word. The phone has a line to the laptop as well. */
+async function unanswered(t: TestContext) {
+  const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
+  laptop.speaker.take(office.me, list(office)); // it knows the phone, or it would give it no line
+  const at = net();
+  const [b, p] = [site(t, at, laptop), site(t, at, phone)];
+  b.links.reach(); p.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(p.links.online(laptop.me));
+  const remover = new Stolen(at, office);
+  const line = await remover.open(phone);
+  assert.ok(line);
+  await at.pass(MINUTE);
+  removes(office, phone.me);
+  const given = office.speaker.give(phone.me);
+  assert.ok(given && 'notice' in given);
+  const says = { t: 'notice', v: 1, notice: given.notice };
+  line.channel.send(says);
+  await at.pass(1_000);
+  assert.deepEqual([phone.is, line.heard.at(-1)?.t], ['out', 'heard']);
+  return { at, office, laptop, phone, p, remover, line, says };
+}
+
+test('the line with a removed device\'s last word stands until the other side closes it, for ten seconds at most', async (t) => {
+  const { at, laptop, office, p, remover, line } = await unanswered(t);
+  assert.deepEqual([line.closed(), p.links.online(laptop.me), p.seen.ends], [false, false, 0], 'that one line stands, every other one ended at once');
+  assert.deepEqual([p.links.pins().map(({ pub }) => pub), p.links.known()], [[office.me], []], 'the way to it stays, and it looks for nobody');
+  assert.equal(await remover.open(p.pc), undefined, 'no other line');
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.closed(), p.seen.ends], [false, 0]);
+  await at.pass(3_000);
+  assert.deepEqual([line.closed(), p.seen.ends, p.links.pins()], [true, 1, []]);
+  await at.pass(5 * MINUTE);
+  assert.equal(p.seen.ends, 1, 'once');
+
+  const other = await unanswered(t);
+  other.line.channel.close();
+  await other.at.settle();
+  assert.equal(other.p.seen.ends, 1, 'closed by the other side: done at once');
+});
+
+test('a removed device says nothing after its last word, and nothing it hears then counts', async (t) => {
+  const { at, laptop, office, phone, p, remover, line, says } = await unanswered(t);
+  const [said, held, { takes, gives }] = [line.heard.length, JSON.stringify(list(phone)), p.seen];
+  assert.equal(await joins(await pc(t, 'tablet'), laptop), 'in');
+  for (const message of [remover.says(list(laptop)), { t: 'have', v: 1, h: 'other' }, says, { t: 'heard', v: 1 }]) line.channel.send(message);
+  p.links.tell(); p.links.reach(); p.links.wake();
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.heard.length - said, line.closed()], [0, false]);
+  assert.deepEqual([JSON.stringify(list(phone)), p.seen.takes - takes, p.seen.gives - gives, office.speaker.trusts(phone.me)], [held, 0, 0, false]);
+});
+
 test('a list that cannot be told or written down now: the others hear theirs, and that one is there again', async (t) => {
   const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
   const at = net();
@@ -321,19 +405,18 @@ test('a list that cannot be told or written down now: the others hear theirs, an
   await at.pass(5 * MINUTE);
   assert.ok(a.links.online(laptop.me) && has(laptop, first));
 
-  // The disk of the laptop is full for half an hour: it does not try without end, and then it has everything. Each of the two
-  // others gets a line after 1, 2, 4 and 8 minutes. In between they knock, once a minute at most and quicker for the first five
-  // times; the laptop answers each knock with one signature and looks at no list.
+  // The disk of the laptop is full for half an hour: each of the two others gets a line once a minute, no more and no less, and
+  // knocks a few times in between, which costs the laptop one signature each. With room on the disk it has everything soon.
   assert.equal(await joins(second, office), 'in');
   b.fails.take = true;
   a.links.tell();
   const { takes, signs } = b.seen;
   await at.pass(30 * MINUTE);
   assert.equal(has(laptop, second), false);
-  assert.ok(b.seen.takes - takes <= 2 * 6, `${b.seen.takes - takes} lists in half an hour`);
-  assert.ok(b.seen.signs - signs <= 2 * (30 + 5 * 6), `${b.seen.signs - signs} handshakes in half an hour`);
+  assert.ok(b.seen.takes - takes <= 2 * 31, `${b.seen.takes - takes} lists in half an hour`);
+  assert.ok(b.seen.signs - signs <= 2 * (30 + 5 * 30), `${b.seen.signs - signs} handshakes in half an hour`);
   b.fails.take = false;
-  await at.pass(65 * MINUTE);
+  await at.pass(3 * MINUTE);
   assert.ok(has(laptop, second) && b.links.online(office.me) && b.links.online(tablet.me));
 });
 

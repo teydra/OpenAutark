@@ -1,7 +1,8 @@
 // The tunnel is the rare fallback (18.11.2026): a daily byte budget per device key, per client source and in total,
-// and the emergency stop RELAY_TUNNELS=off. Past a budget the sender's full tunnels close with code 'quota'; a new tunnel
-// then opens only as a signalling tunnel (64 KiB, one per minute per key and source) so the devices can still agree on a
-// direct path; the next UTC day starts at 0; with tunnels off only signalling tunnels open, meeting and presence go on.
+// and the emergency stop RELAY_TUNNELS=off. Past the budget of a device or a source its tunnels go on slowly
+// (slow-lane.test.ts, 23.12.2026). Past the total – the cost ceiling – the sender's full tunnels close with code 'quota';
+// a new tunnel then opens only as a signalling tunnel (64 KiB, one per minute per key and source) so the devices can still
+// agree on a direct path; the next UTC day starts at 0; with tunnels off only signalling tunnels open, meeting and presence go on.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,9 +27,9 @@ function frame(tid: number, size: number): Buffer {
   return out;
 }
 
-test('a device over its daily tunnel budget loses its tunnels (quota) and cannot open new ones until the next day', async (t) => {
+test('past the total of the day a sender loses its tunnels (quota) and only signalling tunnels open until the next day', async (t) => {
   let clock = Date.parse('2026-11-18T10:00:00Z');
-  const relay = await createRelay({ port: 0, host: '127.0.0.1', now: () => clock, limits: { tunnelBytesPerDay: 100_000, bytesPerSecond: 1024 * 1024 * 1024 } });
+  const relay = await createRelay({ port: 0, host: '127.0.0.1', now: () => clock, limits: { tunnelBytesPerDayTotal: 100_000, bytesPerSecond: 1024 * 1024 * 1024 } });
   t.after(() => relay.close());
   const { ca, cb } = await pinnedPair(relay.port);
   t.after(() => { ca.ws.close(); cb.ws.close(); });
@@ -47,7 +48,7 @@ test('a device over its daily tunnel budget loses its tunnels (quota) and cannot
 
   ca.send({ t: 'open', ref: 2, to: cb.fp });
   const signal = await ca.next('opened');
-  assert.equal(signal.held, 'quota', 'past the budget a tunnel opens only for signalling');
+  assert.equal(signal.held, 'quota', 'past the total a tunnel opens only for signalling');
   await cb.next('incoming');
   ca.ws.send(frame(signal.tid, 16_000)); // a WebRTC offer passes
   await settle(100);
@@ -62,7 +63,7 @@ test('a device over its daily tunnel budget loses its tunnels (quota) and cannot
   assert.equal(refused.ref, 3);
   clock += 61_000;
   cb.send({ t: 'open', ref: 6, to: ca.fp });
-  assert.equal((await cb.next('opened')).held, 'quota', 'towards the device over its budget also only signalling');
+  assert.equal((await cb.next('opened')).held, 'quota', 'for every device, also one that sent nothing');
 
   ca.send({ t: 'find', ref: 4, id: '123456782' });
   assert.ok(await ca.next('found'), 'meeting and lookups go on');
@@ -122,4 +123,11 @@ test('day counter: counts per key within a UTC day, resets on the next', () => {
   assert.equal(day.get('b'), 0);
   clock += 2_000;
   assert.equal(day.get('a'), 0);
+});
+
+test('day counter: however many keys come, the total of the day is kept', () => {
+  const day = new DayCounter(() => Date.parse('2026-12-23T10:00:00Z'));
+  for (let key = 0; key < 100_005; key++) { day.add(`k:${key}`, 1); day.add('*', 1); }
+  assert.equal(day.get('*'), 100_005);
+  assert.equal(day.get('k:0'), 0, 'the single ones are forgotten');
 });

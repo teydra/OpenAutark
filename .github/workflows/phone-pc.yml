@@ -4,8 +4,9 @@
 # On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
 # "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
-# And what starts a call on the phone: the app's own ways, not an address (calls.mjs). Beside it, on both processors a phone can have,
-# the gate that keeps the app's files from an agent's own code is attacked (native/code/test.sh).
+# And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
+# person and kept from the app's files and parts (code.mjs). Beside it, on both processors a phone can have, the gate that keeps the app's
+# files from that code is attacked (native/code/test.sh).
 # The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
@@ -18,6 +19,7 @@ on:
     paths:
       - apps/android/native/**
       - apps/android/app/src/phonepc/**
+      - apps/android/app/src/*/java/com/teydralab/autark/android/code/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
@@ -31,6 +33,7 @@ on:
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
       - apps/desktop/resources/phone-display/**
+      - apps/desktop/resources/skills/devices/phone-script.md
       - apps/desktop/scripts/runtime-tarball.mjs
       - apps/desktop/scripts/build.mjs
       - apps/desktop/scripts/bundle-licences.mjs
@@ -48,6 +51,7 @@ on:
       - apps/desktop/src/runtime/phone/adb-here.ts
       - apps/desktop/src/runtime/phone/app-shell.ts
       - apps/desktop/src/runtime/phone/connect.ts
+      - apps/desktop/src/runtime/phone/script*.ts
       - apps/desktop/src/runtime/phone/second-screen*.ts
       - apps/desktop/src/runtime/remote/attended.ts
       - apps/desktop/src/runtime/remote/own-company.ts
@@ -155,7 +159,7 @@ jobs:
           cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
           ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
           for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do unzip -l "$out/phonepc.apk" "assets/phonepc/licenses/$text.txt" >/dev/null || { echo "$text.txt is not in the APK"; exit 1; }; done
-      - name: Two small apps for screen.mjs, the person's and the agent's
+      - name: Two small apps for screen.mjs and code.mjs, the person's and the agent's
         working-directory: apps/android
         run: PATH="$JAVA_HOME_17_X64/bin:$PATH" bash tools/phonepc/probe/build.sh "$RUNNER_TEMP/out/probe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -167,8 +171,9 @@ jobs:
 
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
-  # company's agents (Android 14 and newer). calls: what starts a call. These four on Android 16 alone: they need the page, own and screen
-  # from the first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
+  # person's yes. These five run on Android 16 alone: switch, own, screen and calls need the page, own and screen from the first questions
+  # on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -178,7 +183,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -196,7 +201,7 @@ jobs:
           "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
-          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\nhw.gps=yes\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini" # code.mjs gives it a position
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
@@ -208,7 +213,7 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
-      - name: The phone becomes a PC of a company, its own switch refuses an agent, it holds a company alone, its agent works on a second screen, or it starts calls
+      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, or calls start
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit

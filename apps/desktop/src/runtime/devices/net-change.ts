@@ -60,6 +60,12 @@ export function localGone(ws: unknown, interfaces?: Interfaces): boolean | undef
   } catch { return undefined; }
 }
 
+/** True when a socket goes out over IPv6, where a router translates no port; false over IPv4 and when it does not tell. */
+export function overIpv6(ws: unknown): boolean {
+  const address = (ws as { _socket?: { remoteAddress?: string } } | undefined)?._socket?.remoteAddress;
+  return Boolean(address && plain(address).includes(':'));
+}
+
 /**
  * Calls `changed` each time the print moved since the last check (every `every` ms); returns the stop. On a phone also when a
  * line of the app says the network changed or its list misses an address that was there – once: that check keeps the print too.

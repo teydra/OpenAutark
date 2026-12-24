@@ -305,8 +305,9 @@ export class EmulatorPhone {
   }
   /** What the phone reaches out here at its own loopback address; gone whenever adbd starts anew. */
   async ways() {
-    if (this.relayPort) await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`); // own.mjs has no meeting server
-    await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
+    const way = (there, here) => adb('reverse', `tcp:${there}`, `tcp:${here}`).catch(async (error) => { throw new Error(`${error.message}; on the phone that port is held by: ${await look(`netstat -tanp | grep ':${there} '`) || 'nothing now'}`); });
+    if (this.relayPort) await way(this.relayPort, this.cablePort); // own.mjs has no meeting server
+    await way(this.modelPort, this.modelPort);
   }
   /** adbd without root, as on a phone one buys: what an app of ours starts through it is the user shell then, and no more than that.
    *  The proof's own looks as root go through su from here on. */

@@ -20,21 +20,24 @@ export type ByeReason = AwayReason | typeof LEFT;
 /** Is a received `device.bye` the goodbye of a PC that left? */
 export const isLeft = (params: unknown): boolean => (params && typeof params === 'object' ? params as { reason?: unknown } : {}).reason === LEFT;
 
+/** What a goodbye says besides its reason: `rests` only of a company that ended itself (DeviceAway). */
+const restsOf = (reason: AwayReason, value: { rests?: unknown }): { rests?: true } => (reason === 'quit' && value.rests === true ? { rests: true } : {});
+
 const isReason = (value: unknown): value is AwayReason => typeof value === 'string' && (AWAY_REASONS as readonly string[]).includes(value);
 
 /** A received `device.bye` as stored: the reason it names and this PC's own time (the sender's clock is not trusted). */
 export function awayOf(params: unknown, now: number): DeviceAway | undefined {
-  const reason = (params && typeof params === 'object' ? params as { reason?: unknown } : {}).reason;
-  return isReason(reason) ? { reason, at: now } : undefined;
+  const o = (params && typeof params === 'object' ? params : {}) as { reason?: unknown; rests?: unknown };
+  return isReason(o.reason) ? { reason: o.reason, at: now, ...restsOf(o.reason, o) } : undefined;
 }
 
 /** A stored away state as far as it is readable (repo.ts reads it from its JSON column). */
 export function storedAway(value: unknown): DeviceAway | undefined {
-  const o = (value && typeof value === 'object' ? value : {}) as { reason?: unknown; at?: unknown };
-  return isReason(o.reason) && typeof o.at === 'number' && Number.isFinite(o.at) ? { reason: o.reason, at: o.at } : undefined;
+  const o = (value && typeof value === 'object' ? value : {}) as { reason?: unknown; at?: unknown; rests?: unknown };
+  return isReason(o.reason) && typeof o.at === 'number' && Number.isFinite(o.at) ? { reason: o.reason, at: o.at, ...restsOf(o.reason, o) } : undefined;
 }
 
 /** Sends the goodbye to every live link at once and waits at most BYE_MS for their answers (a failure is no error). */
-export async function sayBye(peers: ReadonlyArray<{ call(method: string, params: unknown, options: { timeoutMs: number }): Promise<unknown> }>, reason: ByeReason): Promise<void> {
-  await Promise.allSettled(peers.map((peer) => peer.call(BYE_METHOD, { reason }, { timeoutMs: BYE_MS })));
+export async function sayBye(peers: ReadonlyArray<{ call(method: string, params: unknown, options: { timeoutMs: number }): Promise<unknown> }>, reason: ByeReason, rests?: true): Promise<void> {
+  await Promise.allSettled(peers.map((peer) => peer.call(BYE_METHOD, { reason, ...(rests ? { rests } : {}) }, { timeoutMs: BYE_MS })));
 }

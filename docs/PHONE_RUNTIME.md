@@ -200,6 +200,10 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
 - **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
   phone's own launcher has for second screens (SECONDARY_HOME), from Android 15 on: Android 14 brings it up in front of the person, so there
   it is refused. Anything else that cannot be there opens in front of the person, and `why` says why.
+- **On an iPhone** the list is the app's own (`apps/ios` `Core/QuickOpen.swift`, checked in `iphone-entries.ts`), because iOS gives an app no
+  list of what is installed: known apps by the links their owners publish, and the settings pages for which Apple has a public call.
+  `App-Prefs:` links are private and cost apps their review, so no other page is offered. A universal link opens the app or nothing, never
+  the browser. iOS opens something for an app only while that app is in front; Autark is behind afterwards, which the answer says as `away`.
 
 ## A company that lives only on the phone
 
@@ -784,6 +788,10 @@ anywhere else in the Linux.
 - on Android 16, what starts a call (`calls.mjs`): an address opens its chat and no more, with the app open, with the app ended and in the
   page itself; the bubble's Call starts one with the page behind it and without a page, and the app opened again from Recents starts none;
   a ring accepted in its notice runs, and one whose chat alone is opened rings on to its end. Whether a call runs is read on the PC. The emulator has no sound, so nobody hears one here;
+- on Android 16, an agent's own code (`code.mjs`): "Code from agents" is off at first and only the person turns it on, with the PIN or a
+  finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
+  it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
+  screens, services, providers or notifications is refused (`code-attacks.mjs`);
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

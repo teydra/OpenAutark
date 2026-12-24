@@ -1,7 +1,7 @@
 // Owns: the download overview at /download/ (PC first, then phone) and, through `subpages`, the
 // per-platform pages at /download/<id>/ (src/platform.mjs).
 // Never: install wording (data/install.mjs) or file names (config.mjs).
-import { site, release, downloads, platforms, maker } from '../config.mjs';
+import { site, release, downloads, platforms, maker, stores } from '../config.mjs';
 import { page, pageHero, esc, downloadButton, platformRows, countNotice, releaseLineOr } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { platformPages } from '../platform.mjs';
@@ -17,17 +17,17 @@ export default function downloadPage(rel) {
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
-    mac: `The Mac DMG is notarized; the ZIP is not.`,
+    mac: `Apple notarized the app in both the DMG and the ZIP.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
-    iphone: `Install the app from TestFlight, then <em>Enter a code</em>: your My ID. Not in the App Store yet.`,
+    iphone: `Install the app from the <a href="${stores.apple}" rel="noopener">App Store</a>, then connect it with your My ID.`,
   };
 
   return page({
     slug: 'download',
     rel,
     title: `Download ${site.name}`,
-    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; the iPhone app comes through TestFlight. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
+    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; the iPhone app is in the App Store. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
     ld: [{
       '@type': 'ItemList', name: `${site.name} downloads`, numberOfItems: platforms.length,
       itemListElement: platforms.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: `${site.name} for ${p.os}`, url: `${site.url}/download/${p.id}/` })),
@@ -58,7 +58,7 @@ ${pageHero({
       </ul>
 
       <h2 id="steps">Install</h2>
-      <p>The Windows installer is code-signed; the Mac DMG is notarized; the ZIP is not. Each system may still ask once. Each platform page shows exactly what you will see.</p>
+      <p>The Windows installer is code-signed, and the Mac app is notarized by Apple. Each system may still ask once. Each platform page shows exactly what you will see.</p>
       <table>
         <tbody>${platforms.map((p) => `<tr><td><a href="${root}download/${p.id}/">${p.os}</a></td><td>${short[p.id]}</td></tr>`).join('')}</tbody>
       </table>
