@@ -86,8 +86,9 @@ final class WakeLine {
     /** Main thread; it does not wait for the sound. A motor that knows no strengths takes any of them for "on". */
     private static void give(Context context, WakeSignal signal) {
         boolean dark = dark(context);
+        TestLink.log("signal " + signal + ", dark " + dark);
         vibrate(context, VibrationEffect.createWaveform(signal.shakes(dark), signal.strengths(dark), -1));
-        if (dark) SOUNDS.execute(() -> { if (rings(context)) play(signal.sound()); });
+        if (dark) SOUNDS.execute(() -> { if (rings(context)) { TestLink.log("signal sound " + signal); play(signal.sound()); } else TestLink.log("signal without sound " + signal); });
     }
 
     /** As loud as the notifications. */
