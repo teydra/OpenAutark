@@ -5,7 +5,15 @@
 
 import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { JobFiles } from './jobs.ts';
+
+/** The files of jobs on this PC. */
+export interface JobFiles {
+  /** A copy of what goes along, made when the job was given: what was checked is what is sent. */
+  kept(job: string, name: string): Promise<Buffer>;
+  drop(job: string): Promise<void>;
+  /** Writes a result below the job's own folder and answers with its path. */
+  save(job: string, name: string, bytes: Buffer): Promise<string>;
+}
 
 /** A plain file name that every system takes: no folder, no hidden file, nothing Windows reserves. */
 export function plainName(name: string): boolean {
