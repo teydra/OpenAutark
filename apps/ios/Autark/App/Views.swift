@@ -124,7 +124,7 @@ struct StartScreen: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityHidden(true)
             Text(model.cancelable ? "Add a company" : "Connect to Autark").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24)
                 .accessibilityIdentifier("title")
-            Text("Scan My ID in Settings › Devices on your PC. This phone then uses the same account. New in a company? Scan its Company ID.").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
+            Text("Scan My ID in Settings › Devices on your PC or other phone. This phone then uses the same account. New in a company? Scan its Company ID.").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
             Text(model.message).font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).frame(minHeight: 44).accessibilityIdentifier("message")
             ForEach(model.offeredAgain, id: \.company) { row in AgainRow(row: row) { model.connect(row.code, again: row) }.padding(.bottom, 12) }
