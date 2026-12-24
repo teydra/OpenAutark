@@ -3,11 +3,12 @@
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { others } from './join-rig.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, knows, LIMITS, names, newcomer, numberOf, online, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
+import { seal } from './pcs.ts';
 
 const NOBODYS = '123456782';
 
@@ -223,6 +224,54 @@ test('it breaks off after the PC let it in: with the next start it is in, and st
   await online(office, 'Pocket');
   assert.equal(entries(office).length, 2);
   await knows(phone, 'Office,Pocket');
+});
+
+/** The PC let the phone in, the phone ended before it had its list, and its key store does not open at the next start. */
+async function letInAndSealed(t: TestContext) {
+  const server = await meetingServer(t, { limits: LIMITS });
+  let phone: Home | undefined;
+  let office: Home | undefined;
+  let cut = 0;
+  office = await firstHome(t, 'Office', server, { card: () => { if (!cut && office && entries(office).length === 2) { cut++; phone!.service.stop(); } return { name: 'Office', kind: 'pc' }; } });
+  phone = await newcomer(t, 'Pocket', server);
+  await phone.service.join({ number: await numberOf(office) }, {}, press());
+  const digits = await digitsOf(phone);
+  await rings(office);
+  assert.ok('ok' in await office.service.enter(digits, press()));
+  const key = (office.pc.store.look().list ?? []).flatMap((entry) => entry.t === 'add' ? [entry.key] : [])[0]!;
+  const locked = { is: true, asked: 0, first: '' };
+  phone.pc.seal = { ...seal, open: async (sealed) => {
+    const opened = await seal.open(sealed);
+    locked.first ||= opened;
+    if (locked.is && opened === locked.first) { locked.asked++; throw new Error('this key does not open'); }
+    return opened;
+  } };
+  await phone.restart({ store: phone.pc.store });
+  await until('it says so', async () => (await phone.get()).is === 'sealed');
+  return { office, phone, locked, key };
+}
+
+test('the key store is locked at the start after the PC let it in: it waits, and comes in with the same key', async (t) => {
+  const { office, phone, locked, key } = await letInAndSealed(t);
+  await assert.rejects(() => phone.service.joinAgain(press()), /cannot be opened right now/, 'once more is the same join, so it is the same key');
+  const { asked } = locked;
+  await until('it tries again by itself', () => locked.asked > asked + 1);
+  assert.equal((await phone.get()).is, 'sealed');
+  locked.is = false;
+  await isIn(phone);
+  assert.equal(phone.pc.me, key);
+  assert.equal(entries(office).length, 2);
+  await online(office, 'Pocket');
+});
+
+test('a new key takes the place of one that does not open only when the person connects again', async (t) => {
+  const { office, phone, key } = await letInAndSealed(t);
+  await phone.service.join({ number: await numberOf(office) }, {}, press());
+  const digits = await digitsOf(phone);
+  await rings(office);
+  assert.ok('ok' in await office.service.enter(digits, press()));
+  await isIn(phone);
+  assert.notEqual(phone.pc.me, key);
 });
 
 test('the server goes away after the PC let it in: once it is back, the new device gets its list', async (t) => {

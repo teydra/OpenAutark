@@ -2,6 +2,8 @@
 // heard of a removal yet, whether the server said yes to the number, and which company's window speaks for the key. None of it
 // is signed and none of it decides anything: a file that is gone or unreadable costs names until the devices are heard again.
 // Any process of this PC may read it; only the one that holds the lock writes.
+// It never grows past what is read again: then the agents' names go first, the oldest ones before the others, then when a device
+// was heard, then names of devices. The number and who knows of a removal stay; where they alone are too much, the old file does.
 // Owns: that file, and what of a stranger's words fits into it. Never: a key, a number, a decision about who is in.
 
 import fs from 'node:fs';
@@ -57,6 +59,23 @@ const rows = <T>(value: unknown, read: (row: unknown) => T | undefined): Record<
   return out;
 };
 
+/** As it is written: within MAX_BYTES, or undefined. */
+function fitting(kept: Kept): string | undefined {
+  let text = JSON.stringify(kept);
+  let over = Buffer.byteLength(text) - MAX_BYTES;
+  for (const less of [kept.agents, kept.heard, kept.cards]) {
+    if (over <= 0) break;
+    for (const [key, row] of Object.entries(less)) {
+      if (over <= 0) break;
+      over -= Buffer.byteLength(JSON.stringify({ [key]: row as unknown })) - 2;
+      delete less[key];
+    }
+    text = JSON.stringify(kept);
+    over = Buffer.byteLength(text) - MAX_BYTES;
+  }
+  return over <= 0 ? text : undefined;
+}
+
 export class Notes {
   readonly #file: string;
   constructor(file: string) { this.#file = file; }
@@ -88,8 +107,8 @@ export class Notes {
     const kept = this.read();
     const before = JSON.stringify(kept);
     work(kept);
-    const after = JSON.stringify(kept);
-    if (after === before) return false;
+    const after = fitting(kept);
+    if (after === undefined || after === before) return false;
     const next = `${this.#file}.${process.pid}`;
     try {
       fs.writeFileSync(next, after, { mode: 0o600 });

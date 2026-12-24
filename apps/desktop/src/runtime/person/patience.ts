@@ -5,10 +5,10 @@
 //   one. All devices share this account, because a stolen one can let in any number of new keys and each would begin afresh.
 //   Only a device that sent a wrong one draws from it; to all others it does not matter how much is owed there.
 // - Messages, true ones too: each device has an account of its own. An honest one needs two or three for a change.
-// Whoever has nothing left loses the line and waits FIRST_MS. After wrong signatures, or when this device could not keep what it
-// heard, the wait is twice as long each time, up to LONGEST_MS, until a list without fault comes. Mere messages never make it
-// longer: their account alone sets the pace, and an honest device on a bad line needs many. Nothing gets lost by a wait, because
-// a new line begins with the whole list.
+// Whoever has nothing left loses the line and waits FIRST_MS. After wrong signatures the wait is twice as long each time, up to
+// LONGEST_MS, until a list without fault comes. Mere messages never make it longer: their account alone sets the pace, and an
+// honest device on a bad line needs many. Nor does a list this device could not keep (a full disk): that is its own fault, and
+// the other one waits FIRST_MS each time. Nothing gets lost by a wait, because a new line begins with the whole list.
 // A device that is out here starts afresh in that moment and always waits the short time: it has to hear its removal. No
 // signature it sends is ever looked at (shared/person), so the shared account does not concern it.
 // It counts by key, never by line, so a new line is no new beginning. Autark's restart is one.
@@ -83,8 +83,8 @@ export class Patience {
     one.own.spend(messages);
     if (useless > 0) { one.wrong = true; this.#shared.spend(useless); }
     if (how === 'fine') one.doubled = 0;
-    const grows = how === 'stopped' || how === 'failed' || (this.#draws(one) && this.#shared.left() > 0);
-    if (!grows && one.own.left() === 0) return true;
+    const grows = how === 'stopped' || (this.#draws(one) && this.#shared.left() > 0);
+    if (!grows && how !== 'failed' && one.own.left() === 0) return true;
     if (grows && !out) one.doubled = Math.min(LONGEST_MS, one.doubled * 2 || FIRST_MS);
     one.wait = grows && !out ? one.doubled : FIRST_MS;
     one.until = this.#now() + one.wait;

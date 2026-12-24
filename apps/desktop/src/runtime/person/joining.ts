@@ -26,7 +26,7 @@ export type NearFind = (to: { number: string; at?: string[] }, found: (found: Fo
 
 export interface JoiningHost {
   /** Who signs for this device's own request; it takes the lock when nobody has it. */
-  speaker(): Promise<Speaker>;
+  speaker(resumes?: boolean): Promise<Speaker>;
   leave(): Promise<void>;
   /** This device is in: it speaks from now on. */
   came(): void;
@@ -58,7 +58,7 @@ export class Joining {
     const tries = this.#tries = new Tries(`${deps.store.notes}.tries`, clock);
     this.run = new JoinRun({
       clock, timers, log, tries, card,
-      speaker: () => host.speaker(),
+      speaker: (resumes) => host.speaker(resumes),
       line: (speaker, key) => new ServerLine({ key, sign: (data) => speaker.sign(data, 'next'), log, timers, ...(relay ? { relay } : {}) }),
       ...(nearFind ? { near: (to, found) => nearFind('code' in to ? { number: to.code.number, at: to.code.at } : to, found) } : {}),
       leave: () => host.leave(),
