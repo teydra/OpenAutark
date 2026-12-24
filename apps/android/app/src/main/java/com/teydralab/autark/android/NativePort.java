@@ -476,8 +476,9 @@ final class NativePort {
      * the page's away line names it (ui/shell/connection-line.ts).
      * Floor hint 0.3.29: `floor` (or null) – why a PC gave this app no channel: floor 'app' (this app is older than floorPc,
      * Autark floorApp) or 'pc' (floorPc is older than this app); the connection line says it at once.
+     * 2.1.199: `removed` – the company let this phone go (RemovedMark): the page says so and offers adding it again.
      */
-    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
+    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed) {
         try {
             status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
@@ -486,6 +487,7 @@ final class NativePort {
             if (limitUntil > 0) status.put("limit", limitUntil);
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
+            if (removed) status.put("removed", true);
         } catch (JSONException error) { return; }
         send(status);
     }

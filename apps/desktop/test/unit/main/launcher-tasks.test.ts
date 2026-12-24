@@ -8,7 +8,8 @@
 // registered). macOS – the LaunchAgent (KeepAlive on a failed exit, no periodic start); Linux – the
 // autostart entry plus a systemd --user service and a timer that starts it once after sign-in. Nothing in
 // development or test mode; a failing command is logged, never thrown. B-072: another company has its own of each,
-// started with --company=<id>, and leaves the login item to the first company.
+// started with --company=<id>, and leaves the login item to the first company. 12.1.3: "Wake while closed" alone registers the
+// same task, agent or units, never a login item; only both switches off remove them; when the session began (sessionStart).
 // Owns: these assertions only. Never: runs schtasks, launchctl or systemctl, registers a task or touches the real profile.
 
 import { test, after } from 'node:test';
@@ -17,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { sessionStart, windowsSignedInAt } from '../../../src/host/session-start.ts';
 import { HEADLESS_DISPLAY, applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { CRASH_DELAY, armDueStart, crashQuery, windowsTaskName, windowsTaskXml } from '../../../src/main/launcher-windows.ts';
 
@@ -109,7 +111,7 @@ test('Task Scheduler accepts both variants (validate only – nothing is registe
 
 test('Windows: one task, created once, again when the installation moved, no login item of its own, removed when turned off', async () => {
   const h = harness('win32', 'win');
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.deepEqual(h.set, [], 'the task signs in');
   assert.deepEqual(h.calls.map((call) => call.slice(0, 4)), [['schtasks', '/Create', '/TN', TASK]]);
   assert.deepEqual(h.calls[0].slice(4), ['/XML', path.join(h.deps.dataDir, 'tmp', 'launcher-task.xml'), '/F']);
@@ -117,23 +119,23 @@ test('Windows: one task, created once, again when the installation moved, no log
   assert.doesNotMatch(h.xmls[0], /<TimeTrigger>/, 'a start writes no time trigger');
   assert.ok(!existsSync(path.join(h.deps.dataDir, 'tmp', 'launcher-task.xml')), 'the XML file is removed');
   assert.deepEqual([h.marker().task, h.marker().due], [TASK, null]);
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.deepEqual(h.calls.slice(1), [['schtasks', '/Query', '/TN', TASK]], 'unchanged and present: only a query');
-  await applyLauncher(true, { ...h.deps, executable: 'D:\\Other\\Workforce.exe' });
+  await applyLauncher('login', { ...h.deps, executable: 'D:\\Other\\Workforce.exe' });
   assert.equal(h.calls.filter((call) => call[1] === '/Create').length, 2, 'a moved installation registers again');
   assert.match(h.xmls[1], /<Command>D:\\Other\\Workforce\.exe<\/Command>/);
-  await applyLauncher(false, h.deps);
+  await applyLauncher('off', h.deps);
   assert.deepEqual(h.calls.at(-1), ['schtasks', '/Delete', '/TN', TASK, '/F']);
   assert.ok(!existsSync(path.join(h.deps.dataDir, 'launcher.json')));
   const count = h.calls.length;
-  await applyLauncher(false, h.deps);
+  await applyLauncher('off', h.deps);
   assert.equal(h.calls.length, count, 'never registered here: no schtasks process at every start');
   assert.deepEqual(h.lines, []);
 });
 
 test('Windows: an update quit writes the one time trigger at the next due work, a quit by the person removes it – only when that time changed', async () => {
   const h = harness('win32', 'win-due');
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   const creates = () => h.calls.filter((call) => call[1] === '/Create').length;
   h.due(NOW + 120 * MIN);
   await armDueStart(true, 'update', h.deps);
@@ -151,7 +153,7 @@ test('Windows: an update quit writes the one time trigger at the next due work, 
   assert.equal(creates(), 3, 'nothing to remove: no schtasks process');
   await armDueStart(true, 'update', h.deps);
   assert.equal(creates(), 4);
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.equal(creates(), 4, 'the next start keeps it (only a query)');
   h.due(NOW + 30 * 1000);
   await armDueStart(true, 'update', h.deps);
@@ -181,7 +183,7 @@ test('"Wake this PC for scheduled work": while the app runs the trigger follows 
   await armDueStart(true, 'running', h.deps);
   assert.equal(creates(), 0, 'off: a running app arms nothing');
   const wake = { ...h.deps, wake: true };
-  await applyLauncher(true, wake);
+  await applyLauncher('login', wake);
   assert.match(h.xmls[0], /<WakeToRun>true<\/WakeToRun>/);
   await armDueStart(true, 'running', wake);
   assert.equal(creates(), 2);
@@ -197,12 +199,12 @@ test('"Wake this PC for scheduled work": while the app runs the trigger follows 
 
 test('Windows: a refused task is logged and retried at the next start; development and test mode register nothing', async () => {
   const h = harness('win32', 'win-fail', { 'schtasks /Create': 1 });
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.match(h.lines[0], /launcher task not created: failed/);
   assert.ok(!existsSync(path.join(h.deps.dataDir, 'launcher.json')));
   const dev = harness('win32', 'win-dev');
-  await applyLauncher(true, { ...dev.deps, packaged: false });
-  await applyLauncher(true, { ...dev.deps, testMode: true });
+  await applyLauncher('login', { ...dev.deps, packaged: false });
+  await applyLauncher('login', { ...dev.deps, testMode: true });
   assert.deepEqual([dev.calls, dev.set], [[], []], 'never registers electron.exe');
 });
 
@@ -212,14 +214,14 @@ test('macOS: the login item plus a LaunchAgent (KeepAlive on a failed exit, no p
   assert.doesNotMatch(plist, /StartCalendarInterval|StartInterval/);
   assert.match(plist, /<string>--background<\/string><string>--launcher<\/string>/);
   const h = harness('darwin', 'mac');
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.deepEqual(h.set, [], 'the login item is already on');
   const file = path.join(h.deps.home, 'Library', 'LaunchAgents', 'com.teydralab.workforce.launcher.plist');
   assert.ok(readFileSync(file, 'utf8').includes('&quot;force&quot;'), 'the path is escaped');
   assert.deepEqual(h.calls, [['launchctl', 'bootout', 'gui/501/com.teydralab.workforce.launcher'], ['launchctl', 'bootstrap', 'gui/501', file]]);
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   assert.equal(h.calls.length, 2, 'unchanged: not loaded again');
-  await applyLauncher(false, h.deps);
+  await applyLauncher('off', h.deps);
   assert.deepEqual(h.set, [{ openAtLogin: false }], 'no arguments on macOS');
   assert.ok(!existsSync(file));
   assert.deepEqual(h.calls.at(-1), ['launchctl', 'bootout', 'gui/501/com.teydralab.workforce.launcher']);
@@ -233,16 +235,16 @@ test('Linux: the autostart entry plus a systemd user service (restart on failure
   assert.doesNotMatch(units.timer, /OnUnitInactiveSec|OnCalendar/, 'no periodic start');
   assert.equal(units.timerName, 'autark-launcher.timer');
   const h = harness('linux', 'linux');
-  await applyLauncher(true, h.deps);
+  await applyLauncher('login', h.deps);
   const entry = readFileSync(autostartFile(h.deps.configHome, h.deps.name), 'utf8');
   assert.match(entry, /^Exec="\/opt\/Work \\"force\\"\/app \\\$HOME" --background$/m);
   assert.match(linuxAutostartEntry({ name: 'A\nB', executable: '/x' }), /^Name=A B$/m);
   assert.deepEqual(h.calls, [['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'enable', '--now', 'autark-launcher.timer']]);
-  await applyLauncher(false, h.deps);
+  await applyLauncher('off', h.deps);
   assert.ok(!existsSync(autostartFile(h.deps.configHome, h.deps.name)));
   assert.ok(!existsSync(path.join(h.deps.configHome, 'systemd', 'user', units.timerName)));
   const plain = harness('linux', 'no-systemd', { 'systemctl --user': 1 });
-  await applyLauncher(true, plain.deps);
+  await applyLauncher('login', plain.deps);
   assert.match(plain.lines[0], /no systemd user session/);
   assert.ok(existsSync(autostartFile(plain.deps.configHome, plain.deps.name)), 'the sign-in start still works');
 });
@@ -254,15 +256,15 @@ test('B-072: another company keeps its own task, LaunchAgent, units and entry, s
   assert.match(windowsTaskXml({ name: 'Autark', user: 'DESKTOP-1\\Ann', executable: 'C:\\W.exe', company: null }), /<Arguments>--background --launcher<\/Arguments>/);
   const win = harness('win32', 'win-company');
   const deps = { ...win.deps, name: 'Autark company-2', company: 'company-2' };
-  await applyLauncher(true, deps);
+  await applyLauncher('login', deps);
   assert.deepEqual(win.calls[0].slice(0, 4), ['schtasks', '/Create', '/TN', 'Autark company-2 Launcher (Ann)']);
   assert.match(win.xmls[0], /--company=company-2/);
-  await applyLauncher(false, deps);
+  await applyLauncher('off', deps);
   assert.deepEqual(win.calls.at(-1), ['schtasks', '/Delete', '/TN', 'Autark company-2 Launcher (Ann)', '/F'], 'only its own task goes');
 
   assert.match(macLaunchAgent({ executable: '/A', company: 'company-2' }), /<key>Label<\/key><string>com\.teydralab\.workforce\.launcher\.company-2<\/string>[\s\S]*<string>--background<\/string><string>--launcher<\/string><string>--company=company-2<\/string>/);
   const mac = harness('darwin', 'mac-company');
-  await applyLauncher(true, { ...mac.deps, name: 'Autark company-2', company: 'company-2' });
+  await applyLauncher('login', { ...mac.deps, name: 'Autark company-2', company: 'company-2' });
   assert.deepEqual(mac.set, [], 'the login item (no arguments) is the first company\'s');
   assert.ok(existsSync(path.join(mac.deps.home, 'Library', 'LaunchAgents', 'com.teydralab.workforce.launcher.company-2.plist')));
   assert.deepEqual(mac.calls.at(-1)!.slice(0, 2), ['launchctl', 'bootstrap']);
@@ -272,6 +274,81 @@ test('B-072: another company keeps its own task, LaunchAgent, units and entry, s
   assert.match(units.service, /^ExecStart=\/bin\/sh -c .* sh "\/opt\/a" --background --launcher --company=company-2$/m);
   assert.match(linuxAutostartEntry({ name: 'Autark company-2', executable: '/opt/a', company: 'company-2' }), /^Exec="\/opt\/a" --background --company=company-2$/m);
   assert.equal(path.basename(autostartFile('/cfg', 'Autark company-2')), 'autark-company-2.desktop');
+});
+
+test('12.1.3 Windows, "Wake while closed" alone: the same task without a time trigger; only both switches off remove it', async () => {
+  const h = harness('win32', 'win-wake-only');
+  const creates = () => h.calls.filter((call) => call[1] === '/Create').length;
+  h.due(NOW + 120 * MIN);
+  await applyLauncher('wake', h.deps);
+  assert.deepEqual(h.calls.map((call) => call.slice(0, 4)), [['schtasks', '/Create', '/TN', TASK]]);
+  assert.match(h.xmls[0], /<LogonTrigger>[\s\S]*<Arguments>--background --launcher<\/Arguments>/);
+  assert.doesNotMatch(h.xmls[0], /<TimeTrigger>/, 'the wake helper keeps the due times');
+  await applyLauncher('login', h.deps);
+  assert.equal(creates(), 1, '"Keep agents running" on: the same task, only a query');
+  await armDueStart(true, 'update', h.deps);
+  assert.match(h.xmls.at(-1)!, /<TimeTrigger>/);
+  await applyLauncher('login', h.deps);
+  assert.equal(creates(), 2, 'still on: its time trigger stays');
+  await applyLauncher('wake', h.deps);
+  assert.equal(creates(), 3);
+  assert.doesNotMatch(h.xmls.at(-1)!, /<TimeTrigger>/, 'turned off: the time trigger it left goes');
+  assert.equal(h.marker().due, null);
+  await applyLauncher('wake', h.deps);
+  assert.equal(creates(), 3, 'unchanged: only a query');
+  await applyLauncher('off', h.deps);
+  assert.deepEqual(h.calls.at(-1), ['schtasks', '/Delete', '/TN', TASK, '/F']);
+  assert.ok(!existsSync(path.join(h.deps.dataDir, 'launcher.json')));
+});
+
+test('12.1.3 macOS and Linux, "Wake while closed" alone: the agent or the units, never a login item or an autostart entry', async () => {
+  const mac = harness('darwin', 'mac-wake-only'); // an "Open at login" entry is there
+  const agent = path.join(mac.deps.home, 'Library', 'LaunchAgents', 'com.teydralab.workforce.launcher.plist');
+  await applyLauncher('wake', mac.deps);
+  assert.deepEqual(mac.set, [{ openAtLogin: false }], 'it would open the app at every sign-in');
+  assert.ok(existsSync(agent));
+  await applyLauncher('off', mac.deps);
+  assert.ok(!existsSync(agent));
+
+  const linux = harness('linux', 'linux-wake-only');
+  const entry = autostartFile(linux.deps.configHome, linux.deps.name), timer = path.join(linux.deps.configHome, 'systemd', 'user', 'autark-launcher.timer');
+  await applyLauncher('login', linux.deps);
+  assert.deepEqual([existsSync(entry), existsSync(timer)], [true, true]);
+  await applyLauncher('wake', linux.deps);
+  assert.deepEqual([existsSync(entry), existsSync(timer)], [false, true], 'the entry goes, the timer stays');
+  await applyLauncher('off', linux.deps);
+  assert.deepEqual([existsSync(entry), existsSync(timer)], [false, false]);
+});
+
+test('12.1.3 macOS: an app its own agent started changes only the file – ending that job would end the app', async () => {
+  const h = harness('darwin', 'mac-own-job');
+  const label = 'com.teydralab.workforce.launcher', file = path.join(h.deps.home, 'Library', 'LaunchAgents', `${label}.plist`);
+  const own = { ...h.deps, job: label };
+  await applyLauncher('wake', own);
+  assert.ok(existsSync(file));
+  await applyLauncher('off', own);
+  assert.ok(!existsSync(file));
+  assert.deepEqual(h.calls, []);
+  await applyLauncher('wake', { ...h.deps, job: `${label}.company-2` });
+  assert.equal(h.calls.length, 2, 'another company\'s job: loaded as usual');
+});
+
+test('12.1.3 when this session began: a sign-in after the PC\'s start counts (Fast Startup, sign-out); the log is asked once, only when it matters', () => {
+  const boot = NOW - 300 * MIN, signIn = NOW - MIN;
+  let asked = 0;
+  const since = sessionStart(boot, () => { asked++; return signIn; });
+  assert.equal(since(undefined), boot);
+  assert.equal(since(boot - MIN), boot);
+  assert.equal(asked, 0, 'a mark from before the PC\'s start: no process');
+  assert.equal(since(NOW - 60 * MIN), signIn, 'a quit before the last sign-in is no quit of this session');
+  assert.equal(since(NOW - 1), signIn);
+  assert.equal(asked, 1);
+  assert.equal(sessionStart(boot, () => undefined)(NOW - MIN), boot, 'no answer: the PC\'s start');
+  assert.equal(sessionStart(boot, () => boot - 60 * MIN)(NOW - MIN), boot, 'an older sign-in says nothing');
+  const event = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>7001</EventID><TimeCreated SystemTime='2026-10-25T11:59:00.1234567Z'/></System></Event>";
+  assert.equal(windowsSignedInAt(() => event), Date.UTC(2026, 9, 25, 11, 59, 0, 123));
+  for (const bad of ['', "SystemTime='soon'"]) assert.equal(windowsSignedInAt(() => bad), undefined);
+  assert.equal(windowsSignedInAt(() => { throw new Error('blocked'); }), undefined);
 });
 
 test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xvfb, escaped for systemd, never over a real screen', () => {

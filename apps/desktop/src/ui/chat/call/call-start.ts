@@ -22,7 +22,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
 import { nativeCan } from '../../pwa/native-port.ts';
 import { settings } from '../../lib/store.ts';
-import { toastError } from '../../lib/toasts.ts';
+import { clearCallEnded, toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
 import { discardRealtimeOutput, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
 import { inTurn, startsNow } from './start-turn.ts';
@@ -64,6 +64,7 @@ const DEPS: TalkDeps = {
 /** Starts the chat's voice mode from the tap; `callId`: the call it takes (`there`: a ring, answered on the PC that rang). */
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, there = false): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
+  clearCallEnded();
   const output = deps.prepare(); // inside the tap: mobile browsers keep a later output suspended
   await inTurn(conversationId, (still) => talk(conversationId, callId, deps, output, still, there && callId !== undefined));
 }
@@ -139,7 +140,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     try {
       await ring((here) => deps.live(conversationId, (reason) => {
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
-        if (reason === CALL_LOST) { deps.error(new Error(reason), 'Call ended'); return; }
+        if (reason === CALL_LOST) { deps.error(new Error(reason), 'Call ended', true); return; }
         if (reason !== VOICE_LEFT) deps.error(new Error(reason), 'Live voice ended');
         void deps.voice(conversationId); // the call goes on in the chat's voice conversation
       }, output, callId, here));
@@ -172,6 +173,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
 /** Owner 19.11.2026 / 3.1.182: this device joins the running call, then talks in it – with the call's voice when it holds it now. */
 export async function joinCall(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
+  clearCallEnded();
   const output = deps.prepare(); // inside the tap, before the runtime's answer
   await inTurn(conversationId, (still) => join(conversationId, callId, deps, output, still));
 }

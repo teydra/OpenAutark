@@ -23,6 +23,12 @@
 // A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app again detached
 // as an ordinary 'person' start, so the app never runs as the task's instance (re-registering the task cannot end it,
 // IgnoreNew never swallows a crash event). The boot journal (runtime/repair/journal.ts) is not touched.
+// 12.1.3 (23.12.2026: a notebook restarted, one of its three companies was open, "the PC is off" stood for the other two and
+// nothing could start them): with "Keep agents running" off, "Wake while closed" (devices.wakeHelper, absent = on) registers the
+// launcher too (launchMode 'wake'). Such a start asks only whether the company is needed now (shared/model/company-need.ts, the
+// wake helper's own rule): yes – it goes on in the background; no ('unneeded') – index.ts leaves the wake helper waiting and ends.
+// Beside `ends` (the cap above) the state counts unexpected ends in a row (`fails`): that rule waits longer after each from the 3rd
+// on, and the start after the 3rd says so once ('failing'). A start by hand, a quit and a run of 30 minutes (clearFails) end the count.
 // While an update installs (the install helper's lock folder, younger than 10 minutes) a launcher start ends before
 // anything else – no handoff, no sibling company, no wake helper (installHoldOff, index.ts): it would hold the files.
 // Owns: the run-state file, the launch decision and the quit marks. Never: imports electron (index.ts
@@ -31,7 +37,8 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPDATE_GRACE_MS, type NextDue, type QuitBy, type RunState } from '../shared/model/launch.ts';
+import { CRASH_ENDS, failsOf, needOf, type Need } from '../shared/model/company-need.ts';
+import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPDATE_GRACE_MS, WORK_STATE_FILE, type NextDue, type QuitBy, type RunState, type WorkState } from '../shared/model/launch.ts';
 
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
@@ -41,11 +48,18 @@ export const CAP_WINDOW_MS = 30 * 60_000;
 export const QUIT_SETTLE_MS = 5 * 60_000;
 
 export type LaunchSource = 'person' | 'task' | 'unit';
-export type LaunchNotice = 'restarted' | 'capped';
+export type LaunchNotice = 'restarted' | 'failing' | 'capped';
+/** What starts a closed company without the person: 'login' – "Keep agents running", at every sign-in; 'wake' – only "Wake while closed", when it is needed; 'off' – neither. */
+export type LaunchMode = 'login' | 'wake' | 'off';
+export const launchMode = (openAtLogin: boolean, wakeHelper: boolean): LaunchMode => (openAtLogin ? 'login' : wakeHelper ? 'wake' : 'off');
+/** When this session began: the PC's start – or, for a mark made at `at`, what the caller looks up for it (host/session-start.ts). */
+export type SessionStart = number | ((at: number | undefined) => number);
+export const sessionSince = (start: SessionStart, at: number | undefined): number => (typeof start === 'number' ? start : start(at));
 
 export const NOTICES: Record<LaunchNotice, { title: string; body: string }> = {
   restarted: { title: 'Restarted after an unexpected close', body: '' },
-  capped: { title: 'Closed unexpectedly 3 times', body: 'It will not restart by itself until you open it again.' },
+  failing: { title: 'Closed unexpectedly 3 times in a row', body: 'It tries again by itself when work is waiting. You can also open it yourself.' },
+  capped: { title: 'Closed unexpectedly 3 times', body: 'It stays closed for now. You can open it again yourself.' },
 };
 
 export interface LaunchInput {
@@ -54,11 +68,13 @@ export interface LaunchInput {
   now: number;
   bootAt: number; // when this system booted (a 'running' state from before it ended with the system; a quit before it: a task start is a sign-in)
   pid: number;
+  need?: Need | null; // 'wake' mode only: what company-need.ts says (null: nothing needs it)
+  byHand?: boolean; // the person opened it on this PC (no --background, no --launcher): the unexpected ends in a row are over
 }
 
 export interface LaunchDecision {
   start: boolean;
-  reason: 'start' | 'unexpected' | 'capped' | 'quit' | 'updating' | 'resume' | 'signin';
+  reason: 'start' | 'unexpected' | 'capped' | 'quit' | 'updating' | 'resume' | 'signin' | 'needed' | 'unneeded';
   write?: RunState; // the state to write now (none: leave the file as it is)
   notice?: LaunchNotice;
   handoff?: true; // a Windows task start that goes on: start the app again detached (it writes the state)
@@ -82,18 +98,28 @@ function decide(input: LaunchInput): LaunchDecision {
   const recent = (previous?.ends ?? []).filter((at) => Number.isFinite(at) && now - at >= 0 && now - at < CAP_WINDOW_MS);
   const unexpected = previous?.state === 'running' && previous.at >= input.bootAt;
   const ends = unexpected ? [...recent, now].slice(-CAP_ENDS) : recent;
-  const running: RunState = { state: 'running', at: now, pid: input.pid, ...(ends.length ? { ends } : {}) };
-  if (input.source === 'person' || !previous) return { start: true, reason: 'start', write: running };
+  const fails = input.byHand ? 0 : failsOf(previous, previous && previous.at <= now ? previous.at : undefined, input.bootAt);
+  const inARow = fails ? { fails } : {};
+  const running: RunState = { state: 'running', at: now, pid: input.pid, ...(ends.length ? { ends } : {}), ...inARow };
+  const failing = unexpected && fails === CRASH_ENDS; // once per row
+  const again: LaunchNotice = failing ? 'failing' : 'restarted';
+  const updating = previous?.state === 'quit' && previous.by === 'update' && now - previous.at < UPDATE_GRACE_MS;
+  if (input.need !== undefined && input.source !== 'person') { // needOf has weighed the quit and the unexpected ends
+    if (updating && previous.at >= input.bootAt) return { start: false, reason: 'updating' }; // no wake helper either: it would hold the files
+    if (!input.need || input.need.at > now) return { start: false, reason: 'unneeded' };
+    return { start: true, reason: 'needed', write: running, ...(unexpected ? { notice: again } : {}) };
+  }
+  if (input.source === 'person' || !previous) return { start: true, reason: 'start', write: running, ...(failing ? { notice: again } : {}) };
   if (previous.capped !== undefined) {
     if (input.source === 'task' && now - previous.capped >= CAP_WINDOW_MS) return { start: true, reason: 'signin', write: running };
     return { start: false, reason: 'capped' };
   }
   if (unexpected) {
-    if (ends.length >= CAP_ENDS) return { start: false, reason: 'capped', write: { state: 'quit', by: 'launcher', at: now, ends, capped: now }, notice: 'capped' };
-    return { start: true, reason: 'unexpected', write: running, notice: 'restarted' };
+    if (ends.length >= CAP_ENDS) return { start: false, reason: 'capped', write: { state: 'quit', by: 'launcher', at: now, ends, capped: now, ...inARow }, notice: 'capped' };
+    return { start: true, reason: 'unexpected', write: running, notice: again };
   }
   if (previous.state === 'running') return { start: true, reason: 'resume', write: running }; // ended with the system before this boot
-  if (previous.by === 'update' && now - previous.at < UPDATE_GRACE_MS) return { start: false, reason: 'updating' };
+  if (updating) return { start: false, reason: 'updating' };
   if (previous.by === 'update' || previous.by === 'system') return { start: true, reason: 'resume', write: running };
   if (input.source === 'task' && (now - previous.at >= QUIT_SETTLE_MS || previous.at < input.bootAt)) return { start: true, reason: 'signin', write: running };
   return { start: false, reason: 'quit' };
@@ -145,6 +171,17 @@ export function readNextDue(dataDir: string): number | null | undefined {
   return typeof value?.at === 'number' || value?.at === null ? value.at : undefined;
 }
 
+/** What the runtime last said about open work and the next time, or undefined (an older version, or unreadable). */
+export function readWorkState(dataDir: string): Partial<WorkState> | undefined {
+  const value = readJson(path.join(dataDir, WORK_STATE_FILE));
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Partial<WorkState> : undefined;
+}
+
+/** Whether a closed company is needed, from its three small files (company-need.ts). */
+export function readNeed(dataDir: string, now: number, since: number): Need | undefined {
+  return needOf({ work: readWorkState(dataDir), nextDue: readNextDue(dataDir), run: readRunState(dataDir), now, since });
+}
+
 /** Small atomic write (temp file + rename); never throws (a missing file only means "start"). */
 export function writeRunState(dataDir: string, state: RunState, log?: (line: string) => void): void {
   const file = path.join(dataDir, RUN_STATE_FILE);
@@ -159,10 +196,20 @@ export function writeRunState(dataDir: string, state: RunState, log?: (line: str
 }
 
 /** Reads the state, decides and writes the new state (index.ts, before anything else starts). */
-export function beginLaunch(input: Omit<LaunchInput, 'previous'> & { dataDir: string }): LaunchDecision {
-  const decision = decideLaunch({ ...input, previous: readRunState(input.dataDir) });
+export function beginLaunch(input: Omit<LaunchInput, 'previous' | 'need' | 'bootAt'> & { dataDir: string; bootAt: SessionStart; mode?: LaunchMode }): LaunchDecision {
+  const previous = readRunState(input.dataDir);
+  const bootAt = sessionSince(input.bootAt, previous?.at);
+  const need = input.mode === 'wake' ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
+  const decision = decideLaunch({ ...input, previous, bootAt, ...(need === undefined ? {} : { need }) });
   if (decision.write) writeRunState(input.dataDir, decision.write);
   return decision;
+}
+
+/** The app of `pid` has run for 30 minutes (index.ts): the unexpected ends before it are over. */
+export function clearFails(dataDir: string, pid: number, log?: (line: string) => void): void {
+  const state = readRunState(dataDir);
+  if (state?.state !== 'running' || state.pid !== pid || state.fails === undefined) return;
+  writeRunState(dataDir, { state: 'running', at: state.at, pid, ...(state.ends ? { ends: state.ends } : {}) }, log);
 }
 
 /**

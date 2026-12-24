@@ -144,15 +144,22 @@ for (const way of WAYS) {
     const phone = entry(9, MAX, 'max_phone', { kind: 'phone' });
     const at = pc(STANS);
     await at.hear(way, MAXS, [phone]);
-    await at.hear('sync', STANS, [{ ...phone, removedAt: 500 }]);
-    assert.equal(at.numbers.deviceByKey(phone.key)?.removedAt, 500, 'it left');
+    await at.hear('sync', STANS, [{ ...phone, removedAt: 500_000 }]);
+    assert.equal(at.numbers.deviceByKey(phone.key)?.removedAt, 500_000, 'it left');
     const left = at.list();
     for (const user of [STAN, LENA, GONE, AGENT, 77]) await at.hear(way, MAXS, [entry(10, user, 'again', { kind: 'phone', key: phone.key })]);
     await at.hear(way, LENAS, [entry(10, STAN, 'again', { key: phone.key })]);
     assert.deepEqual(at.list(), left, 'no entry under its key for somebody else');
-    await at.hear(way, MAXS, [entry(10, MAX, 'again', { kind: 'phone', key: phone.key })]);
-    assert.notEqual(at.numbers.deviceByKey(phone.key)?.removedAt, undefined, 'and the key stays out for its own person too');
+    await at.hear(way, MAXS, [entry(10, MAX, 'again', { kind: 'phone', key: phone.key, addedAt: 50 })]);
+    assert.notEqual(at.numbers.deviceByKey(phone.key)?.removedAt, undefined, 'an earlier pairing than the one that left: the key stays out for its own person too');
     assert.equal(at.numbers.devices().some((device) => device.key === phone.key), false);
+    // 5.1.8: paired again after it left, which only its own person's PC (or a CEO's) can say
+    const anew = (n: number, user: number) => entry(n, user, 'anew', { kind: 'phone', key: phone.key, addedAt: 600_000 });
+    const before = at.list();
+    for (const user of [STAN, LENA, GONE, AGENT, 77]) await at.hear('sync', MAXS, [anew(11, user)]);
+    assert.deepEqual(at.list(), before, 'not for somebody else');
+    await at.hear('sync', MAXS, [anew(11, MAX)]);
+    assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.numbers.deviceByKey(phone.key)?.removedAt, at.ownerOf(phone.key)], [11, undefined, MAX]);
   });
 }
 
@@ -161,7 +168,7 @@ test('sync: a member\'s phone paired again at their PC takes its new number, and
   const again = entry(10, MAX, 'max_phone_again', { kind: 'phone', key: phone.key });
   const at = pc(STANS);
   await at.hear('sync', MAXS, [phone]);
-  for (const other of [{ ...again, user: STAN }, { ...again, kind: 'pc' as const }, { ...again, n: 8 }]) await at.hear('sync', MAXS, [other]);
+  for (const other of [{ ...again, user: STAN }, { ...again, kind: 'pc' as const }, { ...again, n: 8, addedAt: phone.addedAt }]) await at.hear('sync', MAXS, [other]);
   assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [9, MAX]);
   await at.hear('sync', MAXS, [again]);
   assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [10, MAX]);
@@ -172,6 +179,8 @@ test('sync: a member\'s phone paired again at their PC takes its new number, and
   await at.hear('sync', LENAS, [lenas]);
   await at.hear('sync', MAXS, [entry(12, LENA, 'lena_again', { kind: 'phone', key: lenas.key }), entry(12, MAX, 'lena_again', { kind: 'phone', key: lenas.key })]);
   assert.deepEqual([at.numbers.deviceByKey(lenas.key)?.n, at.ownerOf(lenas.key)], [11, LENA], 'another person\'s phone stays');
+  for (const user of [LENA, MAX]) await at.say(MAXS, PEOPLE, [...HELD, lenas, entry(12, user, 'lena_again', { kind: 'phone', key: lenas.key })]);
+  assert.deepEqual([at.numbers.deviceByKey(lenas.key)?.n, at.ownerOf(lenas.key)], [11, LENA], 'also when their list names it a second time');
 });
 
 for (const way of WAYS) {
@@ -218,4 +227,21 @@ test('lists: whose a device is goes by the person\'s record, not by the number t
   assert.deepEqual(owners, ['lena_pc per_lena', 'max_pc per_max', 'stan_pc human'], 'every device stays its person\'s, and no other came');
   assert.equal(at.numbers.user(at.numbers.self()!.user)?.ref, 'human');
   assert.deepEqual([at.numbers.userOf('human')?.role, at.numbers.userOf('per_max')?.role], ['ceo', 'member'], 'and no role changed');
+});
+
+test('sync: a phone that left, then paired by another person at their PC, is theirs, and nobody brings it back as the first one\'s', async () => {
+  const phone = entry(9, LENA, 'lena_phone', { kind: 'phone', addedAt: 101 }); // it leaves at 105: after its pairing, before the next one
+  const now = entry(10, MAX, 'max_now', { kind: 'phone', key: phone.key });
+  for (const early of [false, true]) {
+    const at = pc(STANS);
+    await at.hear('sync', LENAS, [phone]);
+    if (early) await at.hear('sync', MAXS, [now]); // before the word that it left: no member takes a phone in use
+    assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [9, LENA]);
+    await at.hear('sync', LENAS, [{ ...phone, removedAt: 105 }]);
+    await at.hear('sync', MAXS, [now]);
+    assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.numbers.deviceByKey(phone.key)?.removedAt, at.ownerOf(phone.key)], [10, undefined, MAX]);
+    assert.equal(at.numbers.device(9)?.user, LENA, 'the earlier row stays whose it was');
+    await at.hear('sync', MAXS, [entry(11, LENA, 'lena_back', { kind: 'phone', key: phone.key })]);
+    assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [10, MAX]);
+  }
 });

@@ -39,7 +39,7 @@ function AgentCodeRow() {
   ) : null;
 }
 
-export function PhoneAgentsGroup(props: { ceo: boolean }) {
+export function PhoneAgentsGroup() {
   const state = usePhoneAgents();
   const pc = usePhonePc();
   const runs = pc?.on === true;
@@ -65,7 +65,7 @@ export function PhoneAgentsGroup(props: { ceo: boolean }) {
       {state.on && <FullAccessRow />}
       {state.on && <SharedFilesRow />}
       {state.on && <AgentCodeRow />}
-      <PhonePcRow ceo={props.ceo} allowed={state.on} />
+      <PhonePcRow allowed={state.on} />
     </Group>
   );
 }
