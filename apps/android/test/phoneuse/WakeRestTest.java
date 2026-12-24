@@ -237,27 +237,30 @@ public final class WakeRestTest {
         }
         check(told[1] == 0 && told[0] == looks, "at " + loud + ": " + told[0] + " looks were still, " + told[1] + " found a sound");
         short[] call = clip();
-        int met = 0, tries = 0;
+        int met = 0, called = 0, tries = 0;
         for (int from = 0; from + LiveMic.BLOCK * 6 < call.length; from += LiveMic.BLOCK * 2) { // the look begins anywhere in the call
             tries++;
             told[1] = heard[0] = 0;
             ear.look(() -> told[0]++, () -> told[1]++);
             look(mic, random, low, loud, call, from);
+            for (int i = 0; i < 10 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
             if (told[1] + heard[0] > 0) met++;
-            if (heard[0] > 0) { // the words themselves: a take would follow
+            if (heard[0] > 0) { // the words themselves, whole enough: a take would follow
+                called++;
                 ear.stop();
                 ear = listening(mic, new SoundGate(new WordEar(net, WordEar.LOCKED)), heard);
+                for (int i = 0; i < 20 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
             }
-            for (int i = 0; i < 10 * SECOND; i++) mic.to.heard(hiss(random, low, loud, 1, 1, null, 0), LiveMic.BLOCK);
-            check(ear.rest(), "after the sound it can rest again");
+            check(ear.rest(), "after the sound it can rest again: still for " + ear.still() + " ms");
         }
         check(tries > 0 && met * 10 >= tries * 8, "at " + loud + ": a look into a call meets it " + met + " of " + tries + " times");
-        System.out.println("  a room at " + loud + ": " + looks + " looks still, a call met " + met + " of " + tries);
+        System.out.println("  a room at " + loud + ": " + looks + " looks still, a call met " + met + " of " + tries + ", heard at once " + called);
     }
 
     private static void look(Fake mic, Random random, double[] low, double loud, short[] voice, int from) {
         mic.gives(3, 0);
-        for (int i = 0; i < 2 + SECOND + WakeEar.START && mic.to != null; i++) {
+        int blocks = Math.max(2 + SECOND + WakeEar.START, voice == null ? 0 : (voice.length - from) / LiveMic.BLOCK + 1);
+        for (int i = 0; i < blocks; i++) {
             double begins = Math.min(1, i / 2.0), ends = Math.min(1, (i + 1) / 2.0); // swelling over 0.13 s
             mic.to.heard(hiss(random, low, loud, begins, ends, voice, from + i * LiveMic.BLOCK), LiveMic.BLOCK);
         }

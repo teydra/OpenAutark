@@ -1,0 +1,180 @@
+// Owns: the course of a nap of "Hey Autark" (owner, 24.12.2026; WakeNap says when): the microphone rests and the processor may sleep,
+// every EVERY_MS Android's exact alarm wakes them for one look (WakeWord.look), and then they rest again. A sound that stands out, or
+// anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps: there is nothing to save. It checks
+// itself: a phone that hardly sleeps between two looks saves nothing and only misses words, so after TRIAL_MS such a phone gives it up
+// until the app starts anew, and says so in its log – as it does how each nap went. Pure (WakeRhythmTest); main thread.
+// Never: the microphone (WakeEar), the alarm (WakeAlarm), the sensors (WakeSense), or the states of the phone (TodoButton).
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.Locale;
+
+final class WakeRhythm {
+    /** The phone, as TodoButton knows it. */
+    interface Phone {
+        /** SystemClock.elapsedRealtime. */
+        long now();
+        /** SystemClock.uptimeMillis: it stands still while the processor sleeps. */
+        long ran();
+        /** Dark, locked, on its battery, nothing of Autark under way, and Android wakes it exactly (WakeAlarm.exact). */
+        boolean alone();
+        /** No light falls on it; false also where it cannot tell. */
+        boolean dim();
+        /** WakeHabit.need for this hour. */
+        float need();
+        /** The alarm rings then (rang), WakePace.NONE: not at all. */
+        void ring(long at);
+        /** Holds the processor while a look runs. */
+        void awake(boolean on);
+        /** Runs it on the main thread. */
+        void main(Runnable then);
+        /** A nap ended by itself: TodoButton looks at once, and holds the processor for the listener. */
+        void woke();
+        /** The nap is over and its microphone cannot be had: as WakeWord's `lost`. */
+        void lost();
+        void log(String line);
+    }
+
+    /** From one look to the next. Android wakes nobody sooner than 5 s, and below 4 s a nap costs more than it saves. */
+    static final long EVERY_MS = 5_000;
+    /** After so long it is clear whether the processor sleeps, and what share of the time it has to. */
+    static final long TRIAL_MS = 10 * 60_000;
+    static final float SLEPT = 0.3f;
+    /** The listener counts its sound, not the clock: two sounds closer than this are the same one. */
+    private static final long SLACK_MS = 2_000;
+
+    private final Phone phone;
+    private final WakeNap nap;
+    /** Whose microphone rests; null: no nap. */
+    private WakeWord ear;
+    private boolean looking, poor;
+    private long heard, began, ran, due, late;
+    private int looks;
+
+    WakeRhythm(Phone phone) {
+        this.phone = phone;
+        this.nap = new WakeNap(phone.now());
+        this.heard = phone.now();
+    }
+
+    /** Each look of TodoButton.followWake: whether `listens`, the running listener (null: none), naps. Then the processor may sleep. */
+    boolean follow(WakeWord listens) {
+        long now = phone.now();
+        if (ear != null && ear != listens) over("another listener");
+        if (listens == null) {
+            nap.stir(now);
+            return false;
+        }
+        if (ear == null) {
+            long last = now - listens.still();
+            if (last > heard + SLACK_MS) nap.sound(heard = last);
+        }
+        boolean naps = naps(now);
+        if (naps && ear == null) begin(listens, now);
+        else if (!naps && ear != null) {
+            wake("the phone is not alone");
+            phone.awake(false);
+        }
+        return ear != null;
+    }
+
+    /** When a nap begins if nothing happens until then, for WakeLook; WakeNap.NEVER for none. */
+    long due() { return ear != null || poor || !phone.alone() ? WakeNap.NEVER : nap.due(phone.need(), phone.dim()); }
+
+    /** The phone was lifted or moved, or somebody said the words. */
+    void stir() {
+        nap.stir(phone.now());
+        if (ear != null) leave("somebody is there");
+    }
+
+    /** The alarm: one look. */
+    void rang() {
+        if (ear == null) return;
+        long now = phone.now();
+        phone.awake(true);
+        late += Math.max(0, now - due);
+        if (looking) { // the last one is not over: this microphone is too slow for it
+            nap.sound(now);
+            leave("a look took too long");
+            return;
+        }
+        if (now - began >= TRIAL_MS && slept(now) < SLEPT) {
+            poor = true;
+            leave("this phone does not sleep between the looks, so it naps no more");
+            return;
+        }
+        if (!naps(now)) {
+            leave("the phone is not alone");
+            return;
+        }
+        int look = ++looks;
+        looking = true;
+        next(now);
+        if (ear.look(() -> phone.main(() -> still(look)), () -> phone.main(() -> stirred(look)))) return;
+        nap.sound(now);
+        leave("no microphone");
+    }
+
+    /** The service ends. */
+    void close() { if (ear != null) over("closed"); phone.awake(false); }
+
+    private boolean naps(long now) { return nap.naps(now, !poor && phone.alone(), phone.need(), phone.dim()); }
+
+    private void begin(WakeWord listens, long now) {
+        if (!listens.rest()) {
+            nap.sound(now);
+            return;
+        }
+        ear = listens;
+        looking = false;
+        looks = 0;
+        late = 0;
+        began = now;
+        ran = phone.ran();
+        next(now);
+    }
+
+    private void next(long now) { phone.ring(due = now + EVERY_MS); }
+
+    private void still(int look) {
+        if (ear == null || !looking || look != looks) return;
+        looking = false;
+        if (ear.rest()) phone.awake(false);
+        else stirs();
+    }
+
+    private void stirred(int look) {
+        if (ear == null || !looking || look != looks) return;
+        looking = false;
+        stirs();
+    }
+
+    private void stirs() {
+        nap.sound(heard = phone.now());
+        leave("a sound");
+    }
+
+    /** A nap that ends outside followWake: TodoButton takes over before the processor is let go. */
+    private void leave(String why) {
+        wake(why);
+        phone.woke();
+        phone.awake(false);
+    }
+
+    private void wake(String why) {
+        WakeWord mine = ear;
+        over(why);
+        if (!mine.wake()) phone.lost();
+    }
+
+    private void over(String why) {
+        long now = phone.now();
+        phone.ring(WakePace.NONE);
+        phone.log(String.format(Locale.ROOT, "nap over (%s): %d looks in %d s, asleep %d %%, the alarm %d ms late", why, looks, (now - began) / 1_000,
+                Math.round(100 * slept(now)), looks == 0 ? 0 : late / looks));
+        ear = null;
+        looking = false;
+    }
+
+    /** The share of this nap the processor slept. */
+    private float slept(long now) { return now <= began ? 0 : 1 - (phone.ran() - ran) / (float) (now - began); }
+}
