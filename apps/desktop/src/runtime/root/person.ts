@@ -138,9 +138,11 @@ const placed = (seen: Seen, data: string): Bound => {
 };
 
 /** The person of the company in app.dataDir; undefined: an empty folder nobody chose one for. Throws when its binding is unreadable. */
-export function bound(app: App): Bound | undefined {
+export function bound(app: App, seen?: Seen): Bound | undefined {
   const own = written(app);
   if (own || !app.companies || !used(app.dataDir)) return own;
+  // A writer may have just recorded these folders. A second connection cannot see that decision yet.
+  if (seen) return placed(seen, app.dataDir);
   try {
     return placed(hasOwners(app.companies.dir) ? recorded(app, seenIn) : look(app).seen, app.dataDir);
   } catch { return { ...apart(app.dataDir), failed: true }; }

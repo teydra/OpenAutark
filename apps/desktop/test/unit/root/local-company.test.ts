@@ -7,15 +7,16 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { after, test } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { luhnDigit } from '../../../src/shared/model/remote.ts';
 import { homeKey } from '../../../src/runtime/accounts/company-homes.ts';
-import { knownHomes } from '../../../src/runtime/accounts/home-access.ts';
+import { knownHomes, recordHome } from '../../../src/runtime/accounts/home-access.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { keepRemoved, removedIn } from '../../../src/runtime/root/home-owners.ts';
 import { createLocalUser, listLocalUsers, openLocalUser } from '../../../src/runtime/root/local-users.ts';
-import { bind, bindingFile, bound, LEGACY, profileFile, readJson } from '../../../src/runtime/root/person.ts';
+import { bind, bindingFile, bound, LEGACY, owners, profileFile, readJson, recorded } from '../../../src/runtime/root/person.ts';
 import { createForLocalUser, createForProfile, dropHandedCode, handedCode, joinForLocalUser, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-create-'));
@@ -199,6 +200,102 @@ test('reassignment between namesakes leaves the original registration but not a 
   assert.deepEqual(rows(former.id), ['company-4', 'company-5']);
   assert.deepEqual(rows(current.id), ['company-2', 'company-3']);
   assert.equal(readFileSync(path.join(store(former.id), 'note'), 'utf8'), 'Original');
+});
+
+/** Let the other window commit just as this one requests the owner transaction.
+ * Both use the real database; the order doesn't depend on a worker winning a race. */
+function beforeOwnerWrite(t: TestContext, finish: () => void): void {
+  const { exec } = DatabaseSync.prototype;
+  let waiting = true;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+    if (waiting && sql === 'BEGIN IMMEDIATE') {
+      waiting = false;
+      finish();
+    }
+    exec.call(this, sql);
+  });
+}
+
+test('creating a second company during reassignment keeps the first user’s plans and removals after restart', (t) => {
+  const { app, at, make, rows, store } = pc();
+  const first = createLocalUser(app, 'Dana');
+  const second = createLocalUser(app, 'Kim');
+  const original = make(first.id);
+  const other = make(second.id);
+  const plan = path.join(store(first.id), 'claude', 'plan');
+  mkdirSync(plan, { recursive: true });
+  recordHome(original, { provider: 'claude', home: plan }); // recorded for the person, not run by the company
+  owners(original, (db) => keepRemoved(db, first.id, [['claude:old', 1]]));
+  assert(knownHomes(original).mine.has(homeKey(plan)));
+  assert(!knownHomes(other).mine.has(homeKey(plan)));
+
+  const entries = profileEntries(original, listCompanies(original));
+  beforeOwnerWrite(t, () => { make(first.id, 'Office'); });
+  joinProfile(original, entries, second.id);
+
+  assert.deepEqual(rows(first.id), ['company-4']);
+  assert.deepEqual(rows(second.id), ['company-2', 'company-3']);
+  for (const [folder, person, directory] of [
+    ['company-4', first, first], ['company-2', second, first], ['company-3', second, second],
+  ] as const) {
+    const reopened = at(folder);
+    assert(profileLogins(reopened) === store(directory.id));
+    assert(bound(reopened)?.id === person.id);
+    assert.equal(knownHomes(reopened).mine.has(homeKey(plan)), person === first);
+    assert.equal(recorded(reopened, (db) => removedIn(db, person.id).has('claude:old')), person === first);
+  }
+});
+
+test('a creation that waited for the last company’s reassignment makes nothing, and the plans follow that company', (t) => {
+  const { app, at, make, rows, store } = pc();
+  const first = createLocalUser(app, 'Dana');
+  const second = createLocalUser(app, 'Kim');
+  const original = make(first.id);
+  make(second.id);
+  const plan = path.join(store(first.id), 'claude', 'plan');
+  mkdirSync(plan, { recursive: true });
+  recordHome(original, { provider: 'claude', home: plan });
+
+  const entries = profileEntries(original, listCompanies(original));
+  beforeOwnerWrite(t, () => { joinProfile(original, entries, second.id); });
+  assert.throws(() => make(first.id, 'Office'), { code: 'unavailable' });
+
+  assert(!existsSync(at('company-4').dataDir));
+  assert.deepEqual(rows(first.id), []);
+  assert.deepEqual(rows(second.id), ['company-2', 'company-3']);
+  assert(knownHomes(at('company-2')).mine.has(homeKey(plan)));
+});
+
+test('a later reassignment rechecks which profile the original company still belongs to', (t) => {
+  const { app, make, rows, store, at } = pc();
+  const original = createLocalUser(app, 'Dana');
+  const next = createLocalUser(app, 'Kim');
+  const last = createLocalUser(app, 'Lee');
+  const source = make(original.id);
+  make(next.id);
+  make(last.id);
+  const entries = profileEntries(source, listCompanies(source));
+  beforeOwnerWrite(t, () => { joinProfile(source, entries, next.id); });
+  assert.throws(() => joinProfile(source, entries, last.id), { code: 'unavailable' });
+  assert.deepEqual(rows(next.id), ['company-2', 'company-3']);
+  assert.deepEqual(rows(last.id), ['company-4']);
+  assert(profileLogins(at('company-2')) === store(original.id));
+});
+
+test('reassignment can use the first owner record before any old company has started', () => {
+  const { app, at, rows } = pc();
+  const sibling = at('company-2');
+  const target = at('company-3');
+  for (const [where, name] of [[app, 'Dana'], [sibling, 'Dana'], [target, 'Kim']] as const) {
+    mkdirSync(where.dataDir, { recursive: true });
+    writeFileSync(path.join(where.dataDir, 'settings.json'), JSON.stringify({ profile: { name } }));
+  }
+  const first = bound(app)!.id;
+  const second = bound(target)!.id;
+  joinProfile(app, profileEntries(app, listCompanies(app)), second);
+  assert.deepEqual(rows(first), ['company-2']);
+  assert.deepEqual(rows(second), [null, 'company-3']);
+  assert(!existsSync(bindingFile(sibling.dataDir)));
 });
 
 test('an unreadable live binding does not turn a promoted user into a first-time user', () => {

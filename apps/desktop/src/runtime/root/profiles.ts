@@ -12,7 +12,7 @@ import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type
 import { validRemoteId } from '../../shared/model/remote.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
-import { joinUsers } from './home-owners.ts';
+import { joinUsers, seenIn, type Seen } from './home-owners.ts';
 import { checkProfile as check, profileCard as profile, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
 import { writeAtomic } from './text-doc.ts';
@@ -91,10 +91,10 @@ function chosen(app: App, entries: CompanyEntry[], id: string): { person: Bound;
 }
 
 /** Whether another company here is still `id`'s, or that cannot be told. */
-function hasOtherCompany(app: App, id: string): boolean {
+function hasOtherCompany(app: App, id: string, seen: Seen): boolean {
   try {
     return otherCompanies(app).filter((dataDir) => !existsSync(path.join(dataDir, REMOVED_FILE))).some((dataDir) => {
-      const other = bound({ ...app, dataDir });
+      const other = bound({ ...app, dataDir }, seen);
       return other?.failed || other?.id === id;
     });
   } catch { return true; }
@@ -111,12 +111,15 @@ export function joinProfile(app: App, entries: CompanyEntry[], profileId: string
   const { person, shown } = chosen(app, entries, profileId);
   if (person.id === own.id) throw new WorkforceError('bad_request', 'Choose another profile than this company\'s.');
   if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
-  const apart = hasOtherCompany(app, own.id);
   try {
     owners(app, (db) => {
-      if (!apart) joinUsers(db, own.id, person.id);
+      // Another window may have published a company or reassigned this one while we waited.
+      const seen = seenIn(db);
+      const current = bound(app, seen);
+      if (!current || current.failed || current.id !== own.id || current.storeId !== own.storeId) throw new WorkforceError('unavailable', NO_RECORD);
+      if (!hasOtherCompany(app, current.id, seen)) joinUsers(db, current.id, person.id);
       if (!existsSync(profileFile(dir, person.id))) save(dir, person.id, shown.name, shown.photo, shown.photoOf); // so its name follows (followProfile)
-      bind(app.dataDir, { ...own, id: person.id });
+      bind(app.dataDir, { ...current, id: person.id });
     });
   } catch { throw new WorkforceError('unavailable', NO_RECORD); }
   startPerson(app); // the homes it runs are this person's now
