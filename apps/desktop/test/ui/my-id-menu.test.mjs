@@ -880,4 +880,4 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 });
 
 function viewportOf(page) { return page.viewportSize(); }
-function focused(page) { return page.evaluate(() => document.activeElement?.getAttribute('aria-label')); }
+function focused(page) { return page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent); }
