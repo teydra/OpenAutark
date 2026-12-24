@@ -13,8 +13,9 @@ const starting = signal<string | null>(null);
 /** The chat whose start is on its way now (null: none). */
 export const startingChat: ReadonlySignal<string | null> = starting;
 
-/** How long after its tap a new call is still asked for when the link broke: nobody expects the microphone to open long after. */
-export const START_ASK_MS = 15_000;
+/** How long after its tap a new call is still asked for when the link broke: as long as a PC keeps a device whose link is down
+ *  (DROP_GRACE_MS). A phone's page that just went behind another app needed more than 15 s for one break (24.12.2026). */
+export const START_ASK_MS = 30_000;
 let began = 0;
 let longest = START_ASK_MS;
 

@@ -3,8 +3,8 @@
 // conversation, a dictation/transcription take or a recording of this page holds the microphone. boot/desktop.ts feeds it the page's
 // signals and reports it: the desktop window over the bridge (voiceLive – main keeps a hidden window's page at full
 // speed), the Android app over the native port ({t:'voice.live', on, kind: 'call' | 'dictation', connected, starting, held} – the app keeps
-// the page and the microphone running in the background; `connected` once a call's voice is up, so a call from the phone
-// bubble can step back behind the person's app; `held`: the chat of a live voice, whose session one PC holds – after a link
+// the page and the microphone running in the background; `connected` once a call's voice is up and the PC has answered its start, so a
+// call from the phone bubble can step back behind the person's app; `held`: the chat of a live voice, whose session one PC holds – after a link
 // break the app brings the page back to that PC, relay/PcLinks.java; sent on change, when a port arrives and when the page shows again).
 // 7.1.13: the app hears of a call from its tap on, before any voice: its start may wait for a broken link, and a hang-up on the
 // phone's bubble or its call notice must reach it. `starting` says that no voice is there yet: the app takes the phone's sound
@@ -17,7 +17,7 @@ import { computed, effect, type ReadonlySignal } from '@preact/signals';
 import type { BubbleCall } from '../../shared/api/desktop.ts';
 
 /** One chat talking on this page (lib/shell-state.ts VoiceChat). */
-export interface TalkingChat { conversationId: string; listening?: boolean }
+export interface TalkingChat { conversationId: string; listening?: boolean; phase?: string }
 
 /** What the page's voice is made of right now (`dictation`: a dictated or recorded take). */
 export interface VoiceFacts { dictation: boolean; chats: readonly TalkingChat[]; realtime: string | null }
@@ -47,9 +47,10 @@ export function voiceKind(facts: VoiceFacts): 'call' | 'dictation' | null {
   return facts.dictation ? 'dictation' : null;
 }
 
-/** A call whose voice is up: the realtime call past its connecting, else a running conversation. */
+/** A call whose voice is up: the realtime call past its connecting, else a conversation whose start the PC has answered. The app
+ *  steps back on it, and a page behind another app may ask slowly: the question for the call has to be through by then (7.1.13). */
 export function callConnected(facts: VoiceFacts, phase?: CallPhase): boolean {
-  return facts.realtime !== null ? phase !== 'connecting' : facts.chats.length > 0;
+  return facts.realtime !== null ? phase !== 'connecting' : facts.chats.some((chat) => chat.phase !== 'starting');
 }
 
 /** The chat whose call the page holds: realtime voice's, else the listening conversation's, else the first one's. */

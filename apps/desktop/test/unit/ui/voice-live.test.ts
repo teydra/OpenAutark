@@ -84,6 +84,10 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
   assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }), true);
   assert.equal(callConnected({ dictation: false, chats: [{ conversationId: 'a' }], realtime: null }), true);
   assert.equal(callConnected({ dictation: true, chats: [], realtime: null }), false);
+  const talks = (...phases: string[]) => callConnected({ dictation: false, chats: phases.map((phase, i) => ({ conversationId: `c${i}`, phase })), realtime: null });
+  assert.equal(talks('starting'), false, '7.1.13: the PC has not answered the start yet, the app stays in front');
+  assert.equal(talks('listening'), true);
+  assert.equal(talks('starting', 'speaking'), true, 'a second chat starts beside the one that runs');
   const chats = signal<readonly TalkingChat[]>([]);
   const realtime = signal<string | null>(null);
   const phase = signal<'connecting' | 'listening' | 'speaking'>('listening'); // left by the call before
