@@ -483,7 +483,8 @@ public final class CallAudioRouteRuleTest {
         check(both.muted(music) == -1 && both.muted(music) == -1 && both.owes(music) && both.back(music, 10) == 3 && both.muted(speaker) == -1, "a level before the call waits as long as the stream is muted, and comes back after it");
         check(CallAudioRouteRule.Levels.before(1, 0, false) == 1 && CallAudioRouteRule.Levels.before(1, 6, false) == 6, "the ear's own media level of 0 goes back as 1: a 0 there would mute the person's music on the loudspeaker");
         check(CallAudioRouteRule.Levels.before(1, 0, true) == 0, "... but media that was muted before the call is muted after it");
-        check(CallAudioRouteRule.Levels.before(2, 0, false) == 0 && CallAudioRouteRule.Levels.before(3, 0, false) == 0, "... and where the person listens to media a 0 stays a 0");
+        check(CallAudioRouteRule.Levels.before(7, 0, false) == 1 && CallAudioRouteRule.Levels.before(7, 0, true) == 0, "... and the call side of a classic headset is like the ear: its music plays on another output");
+        for (int output : new int[] { 2, 3, 4, 8, 22, 26 }) check(CallAudioRouteRule.Levels.before(output, 0, false) == 0, "... and where the person listens to media a 0 stays a 0: " + output);
         CallAudioRouteRule.Levels old = new CallAudioRouteRule.Levels(other + "=0:11");
         old.moved(other, 11, 10);
         check(old.back(other, 10) == 0, "a 0 the ear is still owed from an earlier call goes back as 0 when media is muted as the next one begins");
@@ -491,9 +492,12 @@ public final class CallAudioRouteRuleTest {
         old.heard();
         old.moved(other, 11, 10);
         check(old.back(other, 10) == 1, "... and as 1 when it is not: at the end of that call it would mute the person's music");
-        old = new CallAudioRouteRule.Levels("0@1=0:11 3@1=6:11 3@2=0:14");
+        old = new CallAudioRouteRule.Levels("3@7=0:0");
         old.heard();
-        check("0@1=0:11 3@1=6:11 3@2=0:14".equals(old.toString()), "... and nothing else changes with it");
+        check(old.back("3@7", 0) == 1, "... the same for a classic headset, left at 0 by a call while media was at 0: the next one would mute the music turned on since");
+        old = new CallAudioRouteRule.Levels("0@1=0:11 3@1=6:11 3@2=0:14 3@7=5:9 3@8=0:9 6@7=0:9");
+        old.heard();
+        check("0@1=0:11 3@1=6:11 3@2=0:14 3@7=5:9 3@8=0:9 6@7=0:9".equals(old.toString()), "... and nothing else changes with it");
         CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
         late.arrived(music, 6);
         late.moved(music, 6, 11);

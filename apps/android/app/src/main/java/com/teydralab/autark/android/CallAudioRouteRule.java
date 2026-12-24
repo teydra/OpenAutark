@@ -300,17 +300,22 @@ public final class CallAudioRouteRule {
 
         static String key(int stream, int output) { return stream + "@" + output; }
 
+        /** Media plays there only in a call: the ear, and the call side of a classic headset, whose music is on BLUETOOTH_A2DP. */
+        static boolean callOnly(int output) { return output == BUILTIN_EARPIECE || output == BLUETOOTH_SCO; }
+
         /**
          * The media level `output` gets back after the call when it read `was` before it. A 0 mutes media on every output: given back to the
-         * ear, it silenced the person's music on the loudspeaker (10.1.8). Nothing plays media at the ear outside a call, so its own 0 goes
-         * back as 1, which nobody hears. Read while media was `muted`, the 0 is the whole stream's, and stays.
+         * ear, it silenced the person's music on the loudspeaker (10.1.8). Where media plays only in a call, an own 0 goes back as 1, which
+         * nobody hears. Read while media was `muted`, the 0 is the whole stream's, and stays.
          */
-        static int before(int output, int was, boolean muted) { return was == 0 && !muted && output == BUILTIN_EARPIECE ? 1 : was; }
+        static int before(int output, int was, boolean muted) { return was == 0 && !muted && callOnly(output) ? 1 : was; }
 
-        /** A call begins and media is not muted: a 0 the ear is still owed, from an earlier call or an older app, is no mute of today and goes back as 1 too. */
+        /** A call begins and media is not muted: a 0 still owed there, from an earlier call or an older app, is no mute of today and goes back as 1 too. */
         void heard() {
-            int[] one = owed.get(key(MUSIC, BUILTIN_EARPIECE));
-            if (one != null) one[0] = before(BUILTIN_EARPIECE, one[0], false);
+            for (int output : new int[] { BUILTIN_EARPIECE, BLUETOOTH_SCO }) {
+                int[] one = owed.get(key(MUSIC, output));
+                if (one != null) one[0] = before(output, one[0], false);
+            }
         }
 
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
