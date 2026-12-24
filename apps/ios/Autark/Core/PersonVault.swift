@@ -7,7 +7,7 @@ import Foundation
 
 public enum PersonVaultLook: Equatable {
     case here(String)
-    /// Said only when the place was open and has no such value.
+    /// The place says that it has no such value. It counts at the second look (PersonService).
     case none
     /// It cannot be opened right now, for whatever reason. It says nothing about the value.
     case shut

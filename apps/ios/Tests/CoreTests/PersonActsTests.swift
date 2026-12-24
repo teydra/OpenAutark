@@ -11,8 +11,8 @@ final class PersonActsTests: XCTestCase {
         do { try step() } catch { return (error as? LinkRefusal)?.code ?? "another error" }
         return nil
     }
-    private func leavesFirst(_ phone: TestPhone, sealed: Bool = false, instead: Bool = false, joining: Bool = false) throws -> Bool {
-        try PersonActs.leavesFirst(try phone.look, sealed: sealed, instead: instead, joining: joining)
+    private func leavesFirst(_ phone: TestPhone, silent: PersonView.Silent? = nil, instead: Bool = false, joining: Bool = false) throws -> Bool {
+        try PersonActs.leavesFirst(try phone.look, silent: silent, instead: instead, joining: joining)
     }
 
     // MARK: off
@@ -99,6 +99,10 @@ final class PersonActsTests: XCTestCase {
         XCTAssertEqual(try start(b), .joins)
         guard case .sealed = try b.store.speak(joins: true) else { return XCTFail("it is only shut") }
         b.place.shut = false
+        b.place.stuck = [try found(try b.look.joining).key.text]
+        guard case .sealed = try b.store.speak() else { return XCTFail("its earlier key opens, but this one is waited for") }
+        guard case .speaker = try b.store.speak(anew: true) else { return XCTFail("the person goes on without it") }
+        b.place.stuck = []
         XCTAssertEqual(b.place.files, files)
         XCTAssertEqual(b.place.writes, writes)
         guard case .speaker(let speaker) = try b.store.speak(joins: true) else { return XCTFail("it opens again") }
@@ -119,7 +123,29 @@ final class PersonActsTests: XCTestCase {
         XCTAssertEqual(try speaker.joined(list), .in)
     }
 
+    func testAWaitingKeyThatIsNotThereIsNoShutOne() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        _ = try b.isLetIn(by: a).get()
+        b.place.keys = [:]
+        guard case .copied = try b.store.speak(joins: true) else { return XCTFail("whoever waits with it hears so") }
+        guard case .speaker = try b.store.speak() else { return XCTFail("the next join makes a new one") }
+    }
+
     // MARK: beginning
+
+    /// The key may open in a minute, whatever this phone is in its My ID.
+    func testNoPressGoesOnWithoutAKeyThatIsOnlyShut() throws {
+        let (none, here, left) = (try TestPhone(), try TestPhone(), try TestPhone())
+        for one in [here, left] { try one.speaker.begin() }
+        _ = try acts(left).leave()
+        for one in [none, here, left] {
+            XCTAssertThrowsError(try leavesFirst(one, silent: .sealed)) {
+                XCTAssertEqual($0 as? LinkRefusal, LinkRefusal("The key of this device can't be opened right now. Try again in a minute.", code: "unavailable"))
+            }
+            XCTAssertFalse(try leavesFirst(one, silent: .sealed, instead: true), "the person was asked")
+        }
+    }
 
     func testASecondTapMakesNoSecondMyId() throws {
         let a = try TestPhone()
@@ -150,7 +176,7 @@ final class PersonActsTests: XCTestCase {
         try a.speaker.begin()
         a.place.files["my-id.json"] = Crypto.utf8("{\"v\":99}")
         let files = a.place.files
-        for sealed in [false, true] { XCTAssertEqual(refused { _ = try leavesFirst(a, sealed: sealed, instead: true) }, "unavailable") }
+        for silent in [nil, .sealed, .copied] as [PersonView.Silent?] { XCTAssertEqual(refused { _ = try leavesFirst(a, silent: silent, instead: true) }, "unavailable") }
         XCTAssertThrowsError(try PersonActs.begins(a.speaker, try a.look))
         XCTAssertEqual(a.place.files, files, "a press touches it no more than a start does")
     }
@@ -161,7 +187,8 @@ final class PersonActsTests: XCTestCase {
         try b.joins(a)
         let old = try b.me
         b.place.keys[old.text] = nil
-        XCTAssertFalse(try leavesFirst(b, sealed: true), "it cannot sign that it leaves")
+        XCTAssertFalse(try leavesFirst(b, silent: .copied), "it cannot sign that it leaves")
+        XCTAssertFalse(try leavesFirst(b, silent: .copied, instead: true))
         try b.restart(anew: true)
         try PersonActs.begins(b.speaker, try b.look)
         XCTAssertEqual(try b.look.is, .in)

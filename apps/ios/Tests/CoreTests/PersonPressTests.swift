@@ -7,6 +7,7 @@ import XCTest
 
 final class PersonPressTests: XCTestCase {
     private let minute: Int64 = 60_000
+    private let hour: Int64 = 3_600_000
     private let server = TestServer(TestTime(TestPhone.begin))
     private var time: TestTime { server.time }
 
@@ -94,6 +95,61 @@ final class PersonPressTests: XCTestCase {
 
     // MARK: a key that did not open
 
+    /// It may open in a minute, and then this phone is what it was to all others.
+    func testAPressWhileTheKeyIsShutChangesNothingAndSaysWhy() throws {
+        let all = try phones(server, 2), (a, b) = (all[0], all[1]), (me, root) = (try a.phone.me, try a.phone.root)
+        a.phone.place.shut = true
+        for one in all { one.service.front(true) }
+        let (files, keys, writes) = (a.phone.place.files, a.phone.place.keys, a.phone.place.writes)
+        for _ in 0..<3 {
+            let pressed = a.presses()
+            guard pressed.done, case .failure(let error) = pressed.results[0] else { return XCTFail("nothing may begin") }
+            XCTAssertEqual(error as? LinkRefusal, LinkRefusal("The key of this device can't be opened right now. Try again in a minute.", code: "unavailable"))
+            time.run(10_000)
+        }
+        XCTAssertEqual(a.word, "sealed")
+        XCTAssertEqual(a.phone.place.files, files)
+        XCTAssertEqual(a.phone.place.keys, keys)
+        XCTAssertEqual(a.phone.place.writes, writes)
+        a.phone.place.shut = false
+        time.run(minute)
+        XCTAssertEqual(a.word, "in")
+        XCTAssertEqual([try a.phone.me, try a.phone.root], [me, root])
+        XCTAssertTrue(try b.online(a))
+        XCTAssertEqual(b.devices.count, 2)
+    }
+
+    /// The person said to go on without it, and in that moment it opens: then this phone leaves first, as with any other key.
+    func testAKeyThatOpensAtThePressSaysThatItLeavesBeforeItGoes() throws {
+        let a = try phones(server, 2)[0], (me, root) = (try a.phone.me, try a.phone.root)
+        a.phone.place.shut = true
+        a.service.front(true)
+        a.phone.place.shut = false
+        let pressed = a.presses(instead: true)
+        time.run(minute)
+        XCTAssertTrue(pressed.worked)
+        XCTAssertNotEqual(try a.phone.root, root)
+        guard case .here(let snapshot) = try PersonRecord(a.phone.place).look() else { return XCTFail("there is a record") }
+        XCTAssertNotNil(try found(snapshot.lists[root]).list.left(me))
+    }
+
+    func testAKeyThatNeverOpensAgainGivesWayToThePersonsWord() throws {
+        let all = try phones(server, 2), (a, b) = (all[0], all[1]), (me, root) = (try a.phone.me, try a.phone.root)
+        a.phone.place.stuck = [me.text]
+        a.service.front(true)
+        time.run(hour)
+        XCTAssertEqual(a.word, "sealed")
+        XCTAssertEqual(a.presses().code, "unavailable")
+        let pressed = a.presses(instead: true)
+        time.run(minute)
+        XCTAssertTrue(pressed.worked)
+        XCTAssertEqual(a.word, "in")
+        XCTAssertNotEqual(try a.phone.me, me)
+        XCTAssertNotEqual(try a.phone.root, root)
+        XCTAssertNotNil(a.service.get()["number"])
+        XCTAssertTrue(try b.phone.there.contains(me), "the others keep the old one, with Remove")
+    }
+
     func testAKeyThatOpensAfterAllIsNotGivenUpForAPress() throws {
         let a = try phones(server, 1)[0], me = try a.phone.me
         a.phone.place.shut = true
@@ -110,6 +166,7 @@ final class PersonPressTests: XCTestCase {
         let a = try phones(server, 1)[0], root = try a.phone.root
         a.phone.place.keys = [:]
         a.service.front(true)
+        time.run(5_000)
         XCTAssertEqual(a.word, "copied")
         let pressed = a.presses()
         time.run(minute)

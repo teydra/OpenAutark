@@ -3,6 +3,7 @@
 // - No key: no connection. This phone never begins by itself (PersonActs.start).
 // - `sealed`: its key or its record cannot be opened right now. Tried again after 5 and then every 30 seconds, and when the page asks. A new key
 //   instead of a silent one is only the person's press, and even then the old one is tried once more first.
+// - `copied`: its key is not here. Only a second look 5 seconds later says so (`gone`); until then it is `sealed`.
 // - Only in front. iOS ends the sockets of an app that is not, so the lines are given up then and begin again when it is back. That is no error.
 //   What was pressed shortly before is told when the lines stand again; only a leaving and a last word go on for the few seconds they need.
 // Everything runs on the owner's one queue (PersonRuntime).
@@ -61,6 +62,10 @@ final class PersonService {
     /// Whether the key opens was looked at once since the start.
     private var opened = false
     private var again: (() -> Void)?
+    /// The keychain said that there is no such key (`gone`); `sure`: 5 seconds went by since then.
+    private var missed = false
+    private var sure = false
+    private var second: (() -> Void)?
     /// What the person pressed waits for what they pressed before.
     private var turn: [(@escaping () -> Void) -> Void] = []
     private var busy = false
@@ -77,6 +82,7 @@ final class PersonService {
         if on { if speaking == nil { begins() } else { wake() }; return }
         again?()
         again = nil
+        if !sure { found() } // looked at from the beginning when it is back
         if leaving || speaking?.ends == true { return }
         quiet()
     }
@@ -99,6 +105,7 @@ final class PersonService {
         stopped = true
         again?()
         again = nil
+        found()
         quiet()
     }
 
@@ -109,19 +116,48 @@ final class PersonService {
         do {
             let look = try deps.store.look()
             PersonActs.mend(look, deps.notes)
-            guard PersonActs.start(look, deps.notes.read()) == .speaks else {
-                let was = silent
-                silent = nil
-                shut = 0
-                if was != nil { deps.changed() }
-                return
-            }
-            switch try deps.store.speak() {
-            case .speaker(let speaker): speak(speaker)
+            guard let start = PersonActs.start(look, deps.notes.read()) else { rests(); return }
+            let joins = start == .joins // another device may list the key it waits with already, so that one is waited for just the same
+            let spoken = try deps.store.speak(joins: joins)
+            if case .copied = spoken {} else { found() }
+            switch spoken {
+            case .speaker(let speaker): if joins { rests() } else { speak(speaker) }
             case .sealed: stays(.sealed)
-            case .copied: stays(.copied) // trying again would change nothing: the person decides
+            case .copied:
+                if !gone() { stays(.sealed) } else if joins { rests() } else { stays(.copied) } // trying again would change nothing: the person decides
             }
-        } catch { stays(.sealed) } // the record cannot be read at the moment, which never means that there is none
+        } catch { // the record cannot be read at the moment, which never means that there is none
+            found()
+            stays(.sealed)
+        }
+    }
+
+    /// It has nothing to tell anybody, or nothing to tell it with.
+    private func rests() {
+        let was = silent
+        silent = nil
+        shut = 0
+        if was != nil { deps.changed() }
+    }
+
+    /// Whether it counts that the keychain has no such key. It can say so for a moment about a key that is there, so the first look that says it
+    /// is taken for a shut key; what counts is a look at least 5 seconds later, with none between them that said anything else.
+    private func gone() -> Bool {
+        if missed { return sure }
+        missed = true
+        second = deps.timers(PersonService.sealedFirst) { [weak self] in
+            self?.sure = true
+            self?.begins()
+        }
+        return false
+    }
+
+    /// The key is there, or nobody can tell.
+    private func found() {
+        second?()
+        second = nil
+        missed = false
+        sure = false
     }
 
     private func stays(_ why: PersonView.Silent) {
@@ -137,6 +173,7 @@ final class PersonService {
     }
 
     private func speak(_ speaker: PersonSpeaker) {
+        found()
         silent = nil
         shut = 0
         opened = true
@@ -247,7 +284,7 @@ final class PersonService {
             do {
                 try self.running() // before it leaves anything
                 if self.silent != nil { self.begins() } // a key that opens after all is not given up for a press made while it did not
-                guard try PersonActs.leavesFirst(try self.look(), sealed: self.silent != nil, instead: instead, joining: false) else {
+                guard try PersonActs.leavesFirst(try self.look(), silent: self.silent, instead: instead, joining: false) else {
                     ends(Result { try self.anew() })
                     return
                 }
@@ -261,7 +298,7 @@ final class PersonService {
         quiet()
         do {
             let look = try self.look()
-            guard case .speaker(let speaker) = try deps.store.speak(anew: true) else { throw PersonService.shutNow }
+            guard case .speaker(let speaker) = try deps.store.speak(anew: true) else { throw PersonActs.shut }
             try PersonActs.begins(speaker, look)
             speak(speaker)
             return get()
@@ -312,19 +349,17 @@ final class PersonService {
     /// Whoever speaks for this phone's key; its connections begin with that where they are missing.
     private func speaker() throws -> PersonSpeaker {
         if let now = speaking { return now.speaker }
-        guard let spoken = try? deps.store.speak(), case .speaker(let speaker) = spoken else { throw PersonService.shutNow }
+        guard let spoken = try? deps.store.speak(), case .speaker(let speaker) = spoken else { throw PersonActs.shut }
         speak(speaker)
         return speaker
     }
 
     private func look() throws -> PersonLook {
-        guard let look = try? deps.store.look() else { throw PersonService.shutNow }
+        guard let look = try? deps.store.look() else { throw PersonActs.shut }
         return look
     }
 
     private func running() throws { if stopped { throw LinkRefusal("Autark is closing.", code: "unavailable") } }
-
-    private static let shutNow = LinkRefusal("The key of this device cannot be opened right now.", code: "unavailable")
 
     // MARK: one after the other
 

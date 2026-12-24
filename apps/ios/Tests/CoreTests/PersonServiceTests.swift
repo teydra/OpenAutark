@@ -118,6 +118,118 @@ final class PersonServiceTests: XCTestCase {
         XCTAssertEqual(try a.phone.root, root)
     }
 
+    // MARK: a key that is not there
+
+    /// The keychain can say so for a moment although the key is there: what the menu shows is that it does not open right now.
+    func testAKeyThatIsNotThereForAMomentIsTakenForAShutOne() throws {
+        let all = try phones(server, 2), (a, b) = (all[0], all[1]), me = try a.phone.me, keys = a.phone.place.keys
+        let (files, writes) = (a.phone.place.files, a.phone.place.writes)
+        a.phone.place.keys = [:]
+        for one in all { one.service.front(true) }
+        XCTAssertEqual(a.word, "sealed")
+        let pressed = a.presses()
+        XCTAssertEqual(pressed.code, "unavailable")
+        time.run(4_000)
+        XCTAssertEqual(a.word, "sealed")
+        XCTAssertEqual(a.phone.place.files, files)
+        XCTAssertEqual(a.phone.place.writes, writes)
+        a.phone.place.keys = keys
+        time.run(1_000)
+        XCTAssertEqual(a.word, "in")
+        time.run(minute)
+        XCTAssertEqual(try a.phone.me, me)
+        XCTAssertTrue(try b.online(a))
+        XCTAssertEqual(b.devices.count, 2)
+    }
+
+    func testOnlyALookFiveSecondsLaterSaysThatTheKeyIsNotThere() throws {
+        let a = try phones(server, 1)[0]
+        a.phone.place.keys = [:]
+        a.service.front(true)
+        for _ in 0..<4 {
+            time.run(1_200)
+            a.service.wake() // it looks again each time
+            XCTAssertEqual(a.word, "sealed")
+        }
+        time.run(200)
+        XCTAssertEqual(a.word, "copied")
+        a.service.wake()
+        XCTAssertEqual(a.word, "copied")
+        a.service.front(false)
+        a.service.front(true)
+        XCTAssertEqual(a.word, "copied", "the second look was long ago")
+    }
+
+    func testALookThatSaysSomethingElseInBetweenBeginsTheFiveSecondsAnew() throws {
+        let a = try phones(server, 1)[0], keys = a.phone.place.keys
+        a.phone.place.keys = [:]
+        a.service.front(true)
+        time.run(3_000)
+        a.phone.place.shut = true
+        a.service.wake()
+        a.phone.place.shut = false
+        a.service.wake()
+        time.run(4_900)
+        XCTAssertEqual(a.word, "sealed")
+        time.run(200)
+        XCTAssertEqual(a.word, "copied")
+        a.phone.place.keys = keys
+        a.service.wake()
+        XCTAssertEqual(a.word, "in", "a key that is there after all counts at once")
+    }
+
+    func testBehindOtherAppsNoSecondLookIsWaitedFor() throws {
+        let a = try phones(server, 1)[0]
+        a.phone.place.keys = [:]
+        a.service.front(true)
+        time.run(3_000)
+        a.service.front(false)
+        XCTAssertEqual(time.waiting, 0)
+        time.run(minute)
+        a.service.front(true)
+        XCTAssertEqual(a.word, "sealed")
+        time.run(5_000)
+        XCTAssertEqual(a.word, "copied")
+        a.service.stop()
+        XCTAssertEqual(time.waiting, 0)
+    }
+
+    // MARK: a key that waits for its list
+
+    /// Another device may have let it in already: a new one in its place would leave a device in the list that is none.
+    func testAKeyThatWaitsForItsListIsWaitedForWhileItIsShut() throws {
+        let (a, b) = (try phones(server, 1)[0], ServicePhone(server))
+        let list = try b.phone.isLetIn(by: a.phone).get()
+        let (files, keys, key) = (b.phone.place.files, b.phone.place.keys, try b.phone.look.joining?.key)
+        b.phone.place.shut = true
+        b.service.front(true)
+        XCTAssertEqual(b.word, "sealed")
+        XCTAssertEqual(b.presses().code, "unavailable")
+        time.run(hour)
+        XCTAssertEqual(b.phone.place.files, files)
+        XCTAssertEqual(b.phone.place.keys, keys)
+        b.phone.place.shut = false
+        time.run(minute)
+        XCTAssertEqual(b.word, "ask")
+        XCTAssertEqual(time.waiting, 0, "nothing is tried any more")
+        XCTAssertEqual(try b.phone.look.joining?.key, key)
+        try b.phone.restart()
+        XCTAssertEqual(try b.phone.speaker.joined(list), .in)
+        XCTAssertEqual(try a.phone.there.count, 2)
+    }
+
+    func testAKeyThatWaitsForItsListAndIsGoneHoldsNothingUp() throws {
+        let (a, b) = (try phones(server, 1)[0], ServicePhone(server))
+        _ = try b.phone.isLetIn(by: a.phone).get()
+        b.phone.place.keys = [:]
+        b.service.front(true)
+        XCTAssertEqual(b.word, "sealed")
+        time.run(5_000)
+        XCTAssertEqual(b.word, "ask")
+        XCTAssertEqual(time.waiting, 0)
+        XCTAssertTrue(b.presses().worked)
+    }
+
     /// The backup of another phone: its record came along, its key did not. Trying again would not bring it.
     func testARecordWithoutItsKeyWaitsForThePerson() throws {
         let a = try phones(server, 1)[0]

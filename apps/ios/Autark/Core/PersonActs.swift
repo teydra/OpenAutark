@@ -52,12 +52,17 @@ struct PersonActs {
 
     // MARK: beginning
 
+    /// The key, or the record, does not open right now. It may in a minute, so nothing is changed.
+    static let shut = LinkRefusal("The key of this device can't be opened right now. Try again in a minute.", code: "unavailable")
+
     /// Before "Yes, this is my first device": throws when it must not happen. True: the phone is in a My ID and leaves that one first (`leave`).
-    /// `sealed`: its key does not open now; then the press is the person's choice to go on without it. `instead`: they saw that there is one.
-    static func leavesFirst(_ look: PersonLook, sealed: Bool, instead: Bool, joining: Bool) throws -> Bool {
+    /// `silent`: why its key does not speak, looked at just now. `instead`: the person was asked and goes on without what is there, also without a
+    /// key that only does not open right now; a key that is not here at all needs no such word.
+    static func leavesFirst(_ look: PersonLook, silent: PersonView.Silent?, instead: Bool, joining: Bool) throws -> Bool {
         if look.is == .newer { throw LinkRefusal(PersonRecord.Unusable.newer.says, code: "unavailable") }
         if joining { throw LinkRefusal("This phone is joining a My ID right now.", code: "conflict") }
-        if look.is != .in || sealed { return false }
+        if silent == .sealed, !instead { throw shut }
+        if look.is != .in || silent != nil { return false }
         if !instead { throw LinkRefusal("This phone already has a My ID.", code: "conflict") }
         return true
     }

@@ -9,6 +9,8 @@ final class PhonePlace: PersonFiles, PersonVault {
     var keys = [String: String]()
     /// The keychain does not open right now.
     var shut = false
+    /// Keys that do not open, whatever the others do.
+    var stuck = Set<String>()
     /// The disk cannot be read right now.
     var blind = false
     /// No file can be written any more.
@@ -63,7 +65,7 @@ final class PhonePlace: PersonFiles, PersonVault {
     // MARK: the keychain
 
     func read(_ name: String) -> PersonVaultLook {
-        if shut { return .shut }
+        if shut || stuck.contains(name) { return .shut }
         guard let value = keys[name] else { return .none }
         return .here(value)
     }

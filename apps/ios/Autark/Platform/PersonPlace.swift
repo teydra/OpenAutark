@@ -2,7 +2,7 @@
 // - its private key in the keychain under a service of its own, for this device only, never in iCloud or a backup, open after the first
 //   unlock. Unlike KeychainStore it tells "not there" (the keychain's own word for it) from every other failure;
 // - its files in a folder of the app that no backup takes along and that opens at the same moment as that key. So whoever could read the
-//   record can also open the key, and "not there" is then really so.
+//   record can also open the key. The keychain has been seen to say "not there" for a moment all the same; PersonService looks a second time.
 // The keychain stays when the app is deleted and the folder goes; so a new install begins anew (PersonRecord), and drops the old key then.
 // A simulator build that is not signed has no keychain entitlement (errSecMissingEntitlement). There, and only there, files in that folder stand
 // in: a build for a phone does not contain them. On a phone that same answer means that the keychain is shut (PersonVaultAnswer), as every other

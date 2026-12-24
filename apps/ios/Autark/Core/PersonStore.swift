@@ -31,13 +31,15 @@ final class PersonStore {
 
     /// Speaks for this device. With `anew` a key that does not open does not stand in the way: it stays silent, and this device can begin anew
     /// or join with a new key. That is the person's decision, so it is never the default. `joins`: this device is in no My ID and waits for a list
-    /// that has its new key in it (PersonActs.start); then only that key has to open, because another one may have let it in already.
+    /// that has its new key in it (PersonActs.start); then only that key has to open. While it is shut the answer is `sealed`, however it was asked:
+    /// a speaker without it would make another one in its place. `copied` to `joins`: that key is not here.
     func speak(anew: Bool = false, joins: Bool = false) throws -> Spoken {
         try record.alone {
             var now: PersonOwn?
             var next: PersonOwn?
             var silent = false
-            if case .here(let snapshot) = try record.look() {
+            let looked = try record.look()
+            if case .here(let snapshot) = looked {
                 if let row = snapshot.now {
                     switch PersonOwn.opened(row.key, in: vault) {
                     case .own(let own): now = own
@@ -49,8 +51,9 @@ final class PersonStore {
                 if let row = snapshot.next {
                     switch PersonOwn.opened(row.key, in: vault) {
                     case .own(let own): next = own
-                    // Another device may have let this key in already, and it is all this one has: it is not given up for a moment's sake.
-                    case .sealed where !anew && (joins || snapshot.now == nil) && row.root != nil: return .sealed
+                    // Another device may have let this key in already, and it is all this one has: shut means wait. A device that is in needs none.
+                    case .sealed where !anew && row.root != nil && PersonLook(looked).is != .in: return .sealed
+                    case .copied where !anew && joins && row.root != nil: return .copied
                     case .sealed, .copied: break // as good as none: the next join makes a new one
                     }
                 }
