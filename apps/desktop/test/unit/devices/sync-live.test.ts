@@ -1,4 +1,5 @@
-// Ephemeral feed.changed snapshots between CEO PCs: loss recovery, expiry and Stop.
+// Running work between CEO PCs while somebody looks at the one that hears of it: loss recovery, expiry and Stop. When
+// nobody looks, and with an older PC: sync-live-look.test.ts.
 // Owns: these assertions. Never: network, Electron or engines.
 
 import { after, test } from 'node:test';
@@ -6,7 +7,9 @@ import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
+import { beginLook } from '../../../src/runtime/chat/looking.ts';
 import { CANCEL_METHOD, LiveSync } from '../../../src/runtime/devices/sync/live.ts';
+import { FOLLOW_METHOD } from '../../../src/runtime/devices/sync/live-wire.ts';
 import { CHANGED_METHOD, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { agent } from '../chat/harness.ts';
 import { Net, link, makePc, settle, type Pc } from './sync-net.ts';
@@ -25,16 +28,22 @@ function setup(pulseMs?: number, ttlMs?: number) {
   const a = makePc(net, 'pc_a');
   const b = makePc(net, 'pc_b');
   link(a, b);
-  for (const pc of [a, b]) pc.h.org.add(agent('ag_tom', 'Tom'));
+  for (const pc of [a, b]) {
+    pc.h.org.add(agent('ag_tom', 'Tom'));
+    pc.handlers.set(FOLLOW_METHOD, (params, from) => pc.sync.core.notices.follow(params, from));
+    beginLook(pc.h.bus, () => true);
+  }
   const cancelledA: string[] = [];
   const liveA = withLive(a, cancelledA, pulseMs, ttlMs);
   const liveB = withLive(b, [], pulseMs, ttlMs);
-  const sent = () => net.calls.filter((entry) => entry.method === CHANGED_METHOD && entry.from === 'pc_a' && Array.isArray((entry.params as { runs?: unknown }).runs)).map((entry) => entry.params as Record<string, unknown>);
+  const sent = () => net.calls.filter((entry) => entry.method === CHANGED_METHOD && entry.from === 'pc_a' && ofRuns(entry.params)).map((entry) => entry.params as Record<string, unknown>);
   return { net, a, b, liveA, liveB, cancelledA, sent };
 }
 
 const tom = (chatId: string, extra: Partial<AgentActivity> = {}): AgentActivity => ({ agentId: 'ag_tom', runId: 'run_tom', conversationId: chatId, note: 'bash', startedAt: 100, modelName: 'Opus 5.5', effort: 'high', toolCalls: 2, ...extra });
 const call = (runId: string, file = 'C:/data/invoices.pdf'): RunItem => ({ id: 'ri_1', runId, seq: 1, kind: 'tool_call', name: 'Read', data: { callId: 'c1', args: { file_path: file } }, createdAt: 1 });
+/** Whether a feed.changed is about running work. */
+const ofRuns = (params: unknown) => Boolean(params && typeof params === 'object' && ('runs' in params || 'live' in params));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The running runs that work for a chat on that PC (chat/live.ts) – what its windows and phones show there. */
 const liveOf = (pc: Pc, chatId: string) => chatLiveOf(pc.h.bus)!.of(chatId);
@@ -74,6 +83,7 @@ test('the feed carries only display fields; no changes to persistent rows, no pu
   assert.equal(liveOf(b, 'chat')[0]?.note.length, 300);
   assert.equal(a.sync.core.feed.latest(), seq);
   assert.ok(!net.calls.slice(start).some((entry) => entry.method === PULL_METHOD || entry.from === b.id));
+  a.handlers.delete(FOLLOW_METHOD); // from here on A is an older PC: B takes what it sends
   await b.sync.core.notices.changed({ runs: [null, {}, { ...tom('chat'), chats: ['chat', 2], deviceId: 'other' }] }, a.id);
   assert.deepEqual(liveOf(b, 'chat').map((run) => [run.deviceId, run.toolCalls, run.chats]), [[a.id, undefined, ['chat']]]);
 });
@@ -202,8 +212,10 @@ test('only a CEO link sends live work or a Stop', async () => {
   a.h.bus.emit('agent.activity', { active: [tom('chat')] });
   await settle();
   for (const peer of [employee, phone]) {
-    assert.ok(!net.calls.some((call) => call.to === peer.id && call.method === CHANGED_METHOD && 'runs' in (call.params as object)));
-    await assert.rejects(a.sync.core.notices.changed({ runs: [] }, peer.id), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+    assert.ok(!net.calls.some((call) => call.to === peer.id && (call.method === FOLLOW_METHOD || call.method === CHANGED_METHOD && ofRuns(call.params))));
+    for (const refused of [() => a.sync.core.notices.changed({ runs: [] }, peer.id), () => a.sync.core.notices.changed({ live: { n: 1, look: true } }, peer.id), () => a.sync.core.notices.follow({ look: true }, peer.id)]) {
+      await assert.rejects(refused, (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+    }
   }
   await assert.rejects(liveA.cancel({ runId: 'run_tom' }, 'pc_emp'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });

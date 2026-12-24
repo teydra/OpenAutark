@@ -12,6 +12,7 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { ClientScope, RpcEvent, Topic } from '../../shared/api/protocol.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { allActivity } from '../chat/live.ts';
+import { beginLook } from '../chat/looking.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { personView } from '../people/events.ts';
 import { RunFollow, type SeenWork } from './follow-runs.ts';
@@ -73,6 +74,7 @@ export class RunningWork<C extends WorkClient> {
   /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect);
    *  one that follows hears what changed since its list, which it asked for first. */
   joined(client: C): void {
+    this.looked();
     if (client.follow) { this.tellOne(client, this.now()); return; }
     if (client.scope.kind === 'person') return;
     const work = this.now();
@@ -83,8 +85,21 @@ export class RunningWork<C extends WorkClient> {
   follow(client: C, ask: ParamsOf<'agents.follow'>): ResultOf<'agents.follow'> {
     client.follow ??= new RunFollow(() => this.host.services().clock.now());
     if (ask.keep && client.follow.on) this.tellOne(client, this.now()); // a renewal also brings what no event told of
-    return client.follow.answer(ask, () => this.seenBy(client, this.now()));
+    const answer = client.follow.answer(ask, () => this.seenBy(client, this.now()));
+    if (ask.on) this.looked();
+    return answer;
   }
+
+  /** The other PCs send the steps of their work while somebody looks here (devices/sync/live.ts): they are told that it begins, and ask `seen` whether it goes on. */
+  private looked(): void {
+    beginLook(this.host.services().bus, this.seen);
+  }
+
+  /** A client that follows sees the work until its lease ends; an older one cannot say that its page is hidden, so it always does. */
+  private readonly seen = (): boolean => {
+    for (const client of this.host.clients) if (client.topics.has('org') && (client.follow?.on ?? true)) return true;
+    return false;
+  };
 
   /** Sends the running runs with a changed `open` list to the owner's windows and phones; nothing when it is the one they have. */
   private refresh(): void {

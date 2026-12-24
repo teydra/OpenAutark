@@ -2330,7 +2330,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in calls of their own, half as many each; one that failed alone twice is held out for that device (named once) and
   answered as failed – every claim to it stays below its stamp, so it comes again after a restart or as soon as it changes.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live snapshots, handed-over wakes), `sync.lists`, `sync.file` (pieces); listeners
+  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live work, handed-over wakes), `sync.live.follow`, `sync.lists`, `sync.file` (pieces); listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
   unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
   next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)
@@ -2343,11 +2343,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
   left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
-  running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
-  run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
-  `{s,h}` (counter + 6-character hash, ~21 characters) every 5 s while it has running work, and its whole state at
-  link-up or when the receiver finds a gap or a differing pulse (`w:1`); the receiver drops a PC's state 15 s after its
-  last message (a 0.3.16 PC, which sends `{runs}` whole and never repeats, never expires). The receiver keeps it per PC
+  running runs – the one source of who is working (§4.2). The receiving PC asks (`sync.live.follow` `{look}`, 24.12.2026)
+  and gets the whole list with a number; from then on `feed.changed` `{live}` brings the changed runs and the ids of ended
+  ones, each with the next number, and every 5 s while work runs a sign of life that repeats the last number. `look` says
+  whether somebody looks at the receiving PC (`chat/looking.ts`: a page that follows, an older client, up to 10 s ago):
+  only then the steps travel, otherwise only starts, ends and moves to another chat. It asks again when a number does not
+  fit, when somebody begins or stops to look, and whenever a link to that PC begins to carry (`notices.ts linkUp`), so
+  nothing depends on hearing that a link died; 15 s after a PC's last message its runs leave. A PC that never asked is an
+  older one: it gets `{runs}`, always whole, at once for a start, an end or a move and every 5 s for the steps. Another
+  CEO's PC hears only of the chats its person reads (`live.ts shown`), also in all of this. The receiver keeps it per PC
   (`ChatLive.setRemote`) as running runs with that PC's `deviceId` in the one list its windows and phones hear
   (`agent.activity`), so every place that says who works shows the other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`

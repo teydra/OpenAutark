@@ -9,6 +9,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { peopleRig } from '../people/rig.ts';
+import { anybodyLooks, onLook } from '../../../src/runtime/chat/looking.ts';
 import { FOLLOW_MS } from '../../../src/runtime/rpc/follow-runs.ts';
 import { runChanges, runTexts, withRunChanges } from '../../../src/shared/model/run-changes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -233,6 +234,32 @@ test('a person\'s device hears changes only of what they may see: a run that lea
   assert.deepEqual(rest, [{ n: 3, ended: ['run_a', 'run_b'] }], 'ended for her, and no number for what she cannot see');
   assert.ok(!JSON.stringify(anna.client.raw.received).match(/secret|salaries|private|Payroll/i), 'no word of it reached her device');
   assert.deepEqual(anna.client.events('agent.activity'), []);
+});
+
+// What the other PCs go by (devices/sync/live.ts): they send the steps of their work only while somebody looks at this one.
+test('somebody looks at this PC while a page follows and is seen, or an older client is there', async (t) => {
+  const f = setup(t);
+  let begun = 0;
+  t.after(onLook(f.bus, () => { begun++; }));
+  const looks = () => anybodyLooks(f.bus);
+  assert.equal(looks(), false);
+  const older = new TestClient(f.server, PHONE);
+  await older.call('events.subscribe', { topics: ['system'] });
+  assert.equal(looks(), false, 'a client that does not hear of the work');
+  await older.call('events.subscribe', { topics: ['org'] });
+  assert.deepEqual([looks(), begun], [true, 1], 'it cannot say that its page is hidden');
+  older.detach();
+  assert.equal(looks(), false);
+
+  const { client } = await f.page();
+  assert.equal(looks(), true);
+  await client.call('agents.follow', { on: false });
+  assert.equal(looks(), false, 'hidden');
+  const before = begun;
+  await client.call('agents.follow', { on: true });
+  assert.deepEqual([looks(), begun], [true, before + 1], 'seen again, and the other PCs are told');
+  f.clock.advance(FOLLOW_MS + 1);
+  assert.equal(looks(), false, 'a page that was paused before it could say so');
 });
 
 // The day that began this (23.12.2026): 47 runs at work, about four steps a second, for the 615 seconds that were replayed.
