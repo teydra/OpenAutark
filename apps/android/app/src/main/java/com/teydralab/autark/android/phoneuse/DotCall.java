@@ -129,6 +129,13 @@ public final class DotCall {
         return pageCall;
     }
 
+    /** How long the page may still start the call of `target`, counted from the tap; 0 once the bubble gave it up, -1 when it
+     *  asked for no call there. A call ended on the dot counts on: the page's late start is stopped then (heard). */
+    public long startLeft(String target, long now) {
+        if (target == null || !target.equals(chat)) return -1;
+        return asked || unwanted ? Math.max(0, askedAt + START_MS - now) : 0;
+    }
+
     boolean active() { return asked; }
 
     Dot dot() {

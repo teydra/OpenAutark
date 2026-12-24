@@ -53,7 +53,16 @@ async function main() {
     const calls = await live();
     need(!calls.length, `${when}: a call is already live: ${clip(JSON.stringify(calls), 400)}`);
   };
-  const scene = (title, work) => step(title, async () => { await idle(title); await work(); });
+  // A scene that fails keeps where the phone's page is and what it shows. An ended app took its page along, so the one there now is asked.
+  const scene = (title, work) => step(title, async () => {
+    await idle(title);
+    try { await work(); } catch (error) {
+      await phone.attach().catch((gone) => log(`no page after the failure: ${gone.message}`));
+      fact(`${title}: failed with the page at ${await place().catch((gone) => gone.message)}`);
+      await phone.failed(title).catch((gone) => log(`nothing kept: ${gone.message}`));
+      throw error;
+    }
+  });
   const running = (what, ms) => until(async () => (await live()).find((call) => call.state === 'running'), (call) => Boolean(call?.callId), what, ms);
   // Hung up on the phone, as a person does: a call belongs to the device that holds it.
   const ended = (ms = 30_000) => until(live, (calls) => calls.length === 0, 'the call to end', ms);

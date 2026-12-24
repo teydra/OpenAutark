@@ -67,6 +67,21 @@ public final class DotCallTest {
         check(call.dot() == DotCall.Dot.CONNECTING && call.due(60_000 + DotCall.GAP_MS) == DotCall.Over.ENDED && !call.active(), "off for good: the call ended");
         check(call.due(90_000) == DotCall.Over.NO, "said once");
 
+        // 24.12.2026 (7.1.28): the page hears how long it may still start the call, from the tap on, and never after the bubble gave up.
+        call = new DotCall();
+        check(call.startLeft("chat", 0) == -1, "no call was asked for");
+        call.ask("chat", true, 1_000);
+        check(call.startLeft("chat", 4_400) == DotCall.START_MS - 3_400 && call.startLeft("other", 4_400) == -1 && call.startLeft(null, 4_400) == -1, "the rest of the bubble's wait, for its own chat");
+        check(call.due(1_000 + DotCall.START_MS) == DotCall.Over.FAILED && call.startLeft("chat", 1_000 + DotCall.START_MS) == 0 && call.startLeft("chat", 2_000) == 0, "given up: no call any more");
+        call.ask("chat", true, 50_000);
+        call.end();
+        check(call.startLeft("chat", 51_000) == DotCall.START_MS - 1_000 && call.heard(true, false, 52_000) == DotCall.Step.STOP, "ended on the dot before it began: the page's late start is stopped");
+        check(call.startLeft("chat", 53_000) == 0 && call.heard(false, false, 53_100) == DotCall.Step.NOTHING, "and none after it");
+        call.askQuiet("chat", 100_000);
+        check(call.due(100_000 + DotCall.QUIET_MS) == DotCall.Over.APP && call.startLeft("chat", 100_000 + DotCall.QUIET_MS) == 0, "the page behind did not take it");
+        call.ask("chat", true, 105_100);
+        check(call.startLeft("chat", 105_100) == DotCall.START_MS, "the way through the app counts from its own start");
+
         // A call that never starts, or never connects, is a failure said once.
         call = new DotCall();
         call.ask("chat", true, 0);
@@ -218,6 +233,7 @@ public final class DotCallTest {
         String port = source(base + "NativePort.java");
         check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), "), "the page says when the call is connected");
         check(port.contains("case \"call.hungUp\": DotCall.PHONE.hungUp(text(in, \"chat\"))") && begun.contains("DotCall.PHONE.askQuiet(callChat,"), "End on the page names the bubble’s target");
+        check(method(port, "private void sendOpened()").contains("long left = DotCall.PHONE.startLeft(chat, now);") && method(port, "private void sendOpened()").contains("if (left >= 0) out.put(\"left\", left);"), "the page hears how long the bubble still waits for its call");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("public static void end(Context context)") && keep.contains("public static boolean holdsMicrophone()"), "the service's stop and what it holds");
         System.out.println("DotCallTest: " + assertions + " assertions passed");
