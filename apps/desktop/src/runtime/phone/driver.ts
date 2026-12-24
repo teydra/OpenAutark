@@ -92,7 +92,7 @@ export type PhonePressed = string | { key: string; dark?: boolean; already?: boo
 
 /** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
  *  screen was tried; `why`: why it is not there but in front of the person. `front`: the app that is in front instead, one it led on to or, where it closed itself, the one from before. */
-export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; /** An iPhone: Autark is behind it now. */ away?: boolean; screen?: 'second' | 'main'; why?: string };
+export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; /** An iPhone: Autark is behind it now. */ away?: boolean; /** …or behind something else: iOS never confirmed it. */ unsure?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;

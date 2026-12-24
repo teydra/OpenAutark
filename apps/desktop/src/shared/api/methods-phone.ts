@@ -70,7 +70,8 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * An iPhone (its app reports a model such as iPhone16,1 and `ready: false`) answers only 'say', 'done', 'shortcuts' and 'open': 'shortcuts'
  * `{platform: 'ios', entries: [{id, kind: 'app' | 'settings', title, package, words?}]}` – known apps and the settings pages Apple opens
  * to apps –, and 'open' takes `{shortcut: {id}}`, `{package}`, `{app}` or a web `{url}` and answers `{opened, away: true}`: Autark is
- * behind what opened. While Autark is not in front it answers unavailable, because iOS opens nothing for an app behind.
+ * behind what opened. `unsure: true` beside it: Autark went behind, but iOS has not said that this opened. While Autark is not in front it
+ * answers unavailable, because iOS opens nothing for an app behind.
  */
 export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts';
 

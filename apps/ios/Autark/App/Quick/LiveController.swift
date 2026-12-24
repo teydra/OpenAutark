@@ -25,6 +25,8 @@ final class LiveController {
     /// The last ActivityKit failure (diagnostics, tests).
     private(set) var lastError: String?
     private var activity: Activity<AutarkAgentActivityAttributes>?
+    /// The activities that are on their way out: a step right after the end starts a new one and does not write into these.
+    private var ending = Set<String>()
     private var watching = false
     /// The activities whose push token is watched already (one watch each).
     private var tokenWatched = Set<String>()
@@ -59,6 +61,7 @@ final class LiveController {
     func end(_ state: LiveState) {
         guard let current = running(job: state.job) ?? activity else { return }
         if activity?.id == current.id { activity = nil }
+        ending.insert(current.id)
         let job = current.content.state.job
         Task { await current.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(LiveController.endedSeconds))) }
         if pushEnabled { tokens?.activity(job: job, token: nil) }
@@ -87,8 +90,13 @@ final class LiveController {
     /// The running activity of the PC's run `job`: the app's own, or one the PC started by push (not adopted yet after a relaunch).
     private func running(job: String) -> Activity<AutarkAgentActivityAttributes>? {
         if let current = activity, current.activityState == .active, current.content.state.job == job { return current }
-        return Activity<AutarkAgentActivityAttributes>.activities.first { $0.activityState == .active && $0.content.state.job == job }
+        return Activity<AutarkAgentActivityAttributes>.activities.first { $0.activityState == .active && !ending.contains($0.id) && $0.content.state.job == job }
     }
+
+    #if DEBUG
+    /// How many activities say that this phone is in use (QuickOpener.runDemo).
+    var running: Int { Activity<AutarkAgentActivityAttributes>.activities.filter { $0.activityState == .active }.count }
+    #endif
 
     /// The push-to-start token and activities the PC started by push (once, at launch; only with push).
     func watchPush() {

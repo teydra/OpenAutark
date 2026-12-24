@@ -245,7 +245,11 @@ Alles hier läuft in der App selbst, ohne Kabel und ohne Runner.
   `AccessibilitySettings.openSettings`), je nach iOS-Version. `App-Prefs:` und `prefs:` sind privat, führen zur Ablehnung (Richtlinie 2.5.1) und
   gehen unter iOS 26 nicht mehr zuverlässig.
 - **Grenze:** iOS öffnet für eine App nur etwas, solange sie vorn ist. Danach ist Autark im Hintergrund (`away` in der Antwort), und das nächste
-  Öffnen geht erst, wenn die Person zurück ist. Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.
+  Öffnen geht erst, wenn die Person zurück ist. Dort kann iOS die App anhalten, bevor das `done` des PCs kommt; deshalb endet die Live Activity,
+  sobald etwas aufging, und der nächste Schritt startet sie neu. Pause und Frage bleiben stehen, damit die Person sie dort beantworten kann.
+- **Schema:** hier fragt iOS die Person beim ersten Mal, ob Autark die App öffnen darf. Ihr Abbrechen und eine fehlende App sehen für Autark gleich
+  aus, deshalb nennt die Antwort beides. Geht Autark nach hinten, ohne dass iOS das Öffnen bestätigt, steht `unsure` neben `away`.
+- **Rest:** Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.
 - **Prüfen ohne PC:** `-AutarkQuickOpen <id>` (nur Debug) schickt denselben Schritt durch denselben Weg; `E2E/QuickOpenUITests.swift` sieht nach,
   was dann vorn ist (`.github/workflows/ios-quick-open.yml`).
 

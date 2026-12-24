@@ -7,7 +7,8 @@
 // PC (part D1), not the app. The person's buttons on the activity: Pause / Continue / Stop go to the PC as phoneUse.control
 // {job, action: pause | continue | stop}; Stop answers a waiting question and every queued step with the error `ended`, a step of
 // an ended job is refused (UseState). Steps run one at a time in arrival order: a question holds the steps after it until it is
-// answered (Android's step thread waits the same way), and so does an `open` until iOS has answered. Time comes from `now` and `after` (tests drive both).
+// answered (Android's step thread waits the same way), and so does an `open` until iOS has answered. Once something opened, Autark is behind it
+// and iOS may suspend it before the PC's `done` comes, so the activity ends there and the run's next step starts it again. Time comes from `now` and `after` (tests drive both).
 // The PC sends a question again with the same id when this phone attaches anew (part D2: the app was suspended, the socket came back):
 // a request that already waits here is not queued twice, and one answered lately gets the same answer again (the PC may have missed it).
 // Never: blocks the caller's thread, acts on the screen, or answers one request two different ways.
@@ -18,7 +19,7 @@ public final class PhoneUseResponder {
     public static let askMs = 60_000
     /// How long iOS may take to open something; the PC waits 20 s for a step.
     public static let openMs = 10_000
-    static let openWaits = "iOS has not opened it yet. It may be asking the person whether Autark may open that app: they tap Open."
+    static let openWaits = "iOS has not said that it opened. It may be asking the person whether Autark may open that app: they tap Open."
 
     /// One step of the PC (phoneUse.request's data).
     public struct Request {
@@ -39,6 +40,15 @@ public final class PhoneUseResponder {
         }
     }
 
+    /// What came of an opening.
+    public enum Outcome: Equatable {
+        case opened
+        /// Autark went behind, but iOS has not said that something opened: the person may have left while iOS asked them.
+        case left
+        /// Nothing opened, and what was in the way.
+        case no(String)
+    }
+
     /// The answer to the request id: {id, result} or {id, error: {code, message}} (UseLink.reply).
     public var onReply: (JSONObject) -> Void = { _ in }
     /// phoneUse.control's params {job, action}.
@@ -46,8 +56,8 @@ public final class PhoneUseResponder {
     /// The activity's content after a change; nil before the first step.
     public var onShow: (LiveState) -> Void = { _ in }
 
-    /// Opens something on this phone; its closure hears nil once it opened, else what was in the way.
-    public var onOpen: ((QuickOpen.Target, @escaping (String?) -> Void) -> Void)?
+    /// Opens something on this phone; its closure hears once what came of it, also when that is later than openMs.
+    public var onOpen: ((QuickOpen.Target, @escaping (Outcome) -> Void) -> Void)?
     /// The settings pages this iOS version opens for an app.
     public var pages: () -> Set<QuickOpen.Page> = { [] }
 
@@ -218,23 +228,36 @@ public final class PhoneUseResponder {
             lock.unlock()
             // before it opens: the activity can start only while Autark is in front, and it is the person's way back
             show(request, line: nil, ask: false, labels: [])
-            after(PhoneUseResponder.openMs) { [weak self] in self?.opened(mine, PhoneUseResponder.openWaits) }
-            opener(target) { [weak self] problem in self?.opened(mine, problem) }
+            after(PhoneUseResponder.openMs) { [weak self] in self?.opened(mine, .no(PhoneUseResponder.openWaits)) }
+            opener(target) { [weak self] outcome in self?.opened(mine, outcome) }
         }
     }
 
-    /// iOS answered, or took too long: the first of the two is the reply. `away`: Autark is behind what opened.
-    private func opened(_ mine: Int, _ problem: String?) {
+    /// iOS answered, or took too long: the first of the two is the reply. `away`: Autark is behind what opened; `unsure`: iOS has not said
+    /// that it opened. What opens only after its reply (the person tapped Open late) puts Autark behind as well.
+    private func opened(_ mine: Int, _ outcome: Outcome) {
         lock.lock()
-        guard let open = opening, open.serial == mine else { lock.unlock(); return }
-        opening = nil
+        let open = opening?.serial == mine ? opening : nil
+        if open != nil { opening = nil }
         lock.unlock()
-        if let problem = problem {
-            reply(PhoneUseResponder.refusal(open.request.id, UseState.Refusal(code: "unavailable", message: problem)))
-        } else {
-            reply(["id": open.request.id, "result": ["opened": open.title, "away": true] as JSONObject])
+        if let open = open {
+            switch outcome {
+            case .opened: reply(["id": open.request.id, "result": ["opened": open.title, "away": true] as JSONObject])
+            case .left: reply(["id": open.request.id, "result": ["opened": open.title, "away": true, "unsure": true] as JSONObject])
+            case .no(let problem): reply(PhoneUseResponder.refusal(open.request.id, UseState.Refusal(code: "unavailable", message: problem)))
+            }
         }
-        drain()
+        if outcome == .opened || outcome == .left { leave() }
+        if open != nil { drain() }
+    }
+
+    /// Autark is behind what opened: a line would stay on the Lock Screen for hours, because iOS may suspend the app before the run's `done`
+    /// comes. A pause or a question stays, the person acts on it there.
+    private func leave() {
+        lock.lock()
+        let working = shown?.state == .working
+        lock.unlock()
+        if working { end() }
     }
 
     /// phone.say: a line answers {ok: true} at once; a question waits for a tap (or "none" after askMs).
@@ -315,7 +338,7 @@ public final class PhoneUseResponder {
         onShow(next)
     }
 
-    /// The run is over (done or Stop): state ended, no question, no buttons – the app closes the activity a few seconds later.
+    /// The run is over (done or Stop), or Autark is behind what it opened: state ended, no question, no buttons – the app closes the activity a few seconds later.
     private func end() {
         lock.lock()
         guard var next = shown, next.state != .ended else { lock.unlock(); return }

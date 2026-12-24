@@ -9,6 +9,7 @@ import XCTest
 
 final class QuickOpenUITests: XCTestCase {
     private var dir = ""
+    private var file = ""
     private var app: XCUIApplication!
     @MainActor private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     @MainActor private var settings: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.Preferences") }
@@ -40,7 +41,7 @@ final class QuickOpenUITests: XCTestCase {
     /// is answered as the person would. `asks`: the app asks for notifications first, as one that is in use has.
     @MainActor
     private func open(_ id: String, asks: Bool = false) -> String {
-        let file = dir + "/reply-" + UUID().uuidString + ".json"
+        file = dir + "/reply-" + UUID().uuidString + ".json"
         app = XCUIApplication()
         app.launchArguments = ["-AutarkQuickOpen", id, "-AutarkQuickOpenReply", file, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if asks { app.launchArguments += ["-AutarkQuickOpenAsk", "1"] }
@@ -57,6 +58,17 @@ final class QuickOpenUITests: XCTestCase {
         }
         print("QUICK-OPEN \(id) asked=\(asked) no reply")
         return ""
+    }
+
+    /// How many "is using this phone" ran on the Lock Screen when the last answer came, and 2 s later: "1 0" once Autark is behind something.
+    @MainActor
+    private func activities() -> String {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            if let text = try? String(contentsOfFile: file + ".live", encoding: .utf8), !text.isEmpty { return text }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return "not told"
     }
 
     /// The words an app shows right now, each once, from one reading of the screen: a page that is still moving has no element to ask twice.
@@ -148,6 +160,7 @@ final class QuickOpenUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         let reply = open(id, asks: true)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
+        XCTAssertEqual(activities(), "1 0", "\(id): nothing stays on the Lock Screen", line: line)
         guard settings.wait(for: .runningForeground, timeout: 20) else { look(id); XCTFail("\(id): Settings did not come to the front", line: line); return }
         var seen = [String]()
         let end = Date().addingTimeInterval(20)
@@ -171,6 +184,7 @@ final class QuickOpenUITests: XCTestCase {
         other.terminate()
         let reply = open(id)
         XCTAssertTrue(reply.contains("\"away\":true"), "\(id): \(reply)", line: line)
+        XCTAssertEqual(activities(), "1 0", "\(id): nothing stays on the Lock Screen", line: line)
         var front = other.wait(for: .runningForeground, timeout: 20)
         if !front, let shows = shows, other.state != .notRunning { front = words(other).contains { $0.contains(shows) } }
         print("QUICK-OPEN \(id) front=\(front) state=\(other.state.rawValue)")
@@ -250,6 +264,7 @@ final class QuickOpenUITests: XCTestCase {
         for id in ["app:net.whatsapp.WhatsApp", "app:com.spotify.client"] {
             let reply = open(id)
             XCTAssertTrue(reply.contains("\"unavailable\"") && reply.contains("Nothing opened"), "\(id): \(reply)")
+            XCTAssertEqual(activities(), "1 1", "\(id): Autark is in front, the run goes on")
             XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")
             XCTAssertNotEqual(safari.state, .runningForeground)
         }

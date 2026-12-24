@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { AWAY, AWAY_PAGE, IPHONE_HINT, IPHONE_LIMITS, iphoneEntriesOf, isIphone, NEEDS_IPHONE_APP, NO_ADB_ON_IPHONE } from '../../../src/runtime/phone/iphone-entries.ts';
+import { AWAY, AWAY_PAGE, AWAY_UNSURE, IPHONE_HINT, IPHONE_LIMITS, iphoneEntriesOf, isIphone, NEEDS_IPHONE_APP, NO_ADB_ON_IPHONE } from '../../../src/runtime/phone/iphone-entries.ts';
 import { phoneList } from '../../../src/runtime/phone/list.ts';
 import type { Shortcut } from '../../../src/runtime/phone/shortcuts.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -92,8 +92,15 @@ test('phone.open sends an iPhone the entry\'s id alone, asks it for nothing it d
   assert.deepEqual(asked.at(-1), { op: 'open', args: { shortcut: { id: 'settings:passwords' } } });
   assert.equal((await call('phone.open', { url: 'https://example.org/a?b=c' })).told.note, AWAY);
   assert.deepEqual(asked.at(-1), { op: 'open', args: { url: 'https://example.org/a?b=c' } });
-  assert.equal((await call('phone.open', { app: 'Spotify' })).told.opened, 'Spotify');
+  const spotify = (await call('phone.open', { app: 'Spotify' })).told;
+  assert.deepEqual([spotify.opened, spotify.note], ['Spotify', AWAY]);
   assert.deepEqual([...new Set(asked.map((request) => request.op))].sort(), ['open', 'shortcuts']);
+});
+
+test('an open that iOS never confirmed is no sure one', BOUNDED, async () => {
+  const { call } = rig({ answers: () => ({ result: { opened: 'Slack', away: true, unsure: true } }) });
+  const told = (await call('phone.open', { app: 'Slack' })).told;
+  assert.deepEqual([told.opened, told.away, told.unsure, told.note], ['Slack', true, true, AWAY_UNSURE]);
 });
 
 test('what cannot open says so: an app that is not there, an id the iPhone does not list, an app too old for it', BOUNDED, async () => {

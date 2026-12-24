@@ -13,6 +13,10 @@ enum QuickOpener {
     static let behind = "Autark is not in front on this iPhone, and iOS lets an app open something only while it is. The person opens Autark, then this works."
     static let covered = "Something lies over Autark on this iPhone, such as a question from iOS or the notifications. Once it is gone, this works."
     static let missing = "Nothing opened: this app is not on this iPhone, or its links are set to open in the browser."
+    /// iOS asks the person before it opens another app by its scheme, and tells an app the same for their Cancel as for a missing app.
+    static let missingOrRefused = "Nothing opened: this app is not on this iPhone, or the person said no when iOS asked them."
+    static let noAddress = "Nothing opened: iOS did not take this address."
+    static let noPage = "iOS did not open that settings page."
     /// iOS gives an app its notifications page only once the person was asked, and says nothing when it opens Settings without the page.
     static let notAsked = "Autark has not asked for notifications on this iPhone yet, so iOS has no page for them. The person turns them on in Autark first."
 
@@ -27,27 +31,28 @@ enum QuickOpener {
     }
 
     /// One opening. Autark goes behind while it runs: without the background task iOS may suspend it before the PC has its answer. iOS calls
-    /// back only once the other app is up, which can take longer than the PC waits; Autark being behind for a moment says the same earlier.
+    /// back only once the other app is up, which can take longer than the PC waits; Autark being behind for a moment says the same earlier –
+    /// unless iOS may ask first (`asks`): then the person can also have left with the question open, so iOS gets longer and the reply says it.
     @MainActor
     private final class Opening {
-        private var done: ((String?) -> Void)?
+        private var done: ((PhoneUseResponder.Outcome) -> Void)?
         private var task = UIBackgroundTaskIdentifier.invalid
         private var watch: NSObjectProtocol?
 
-        init(_ done: @escaping (String?) -> Void) {
+        init(asks: Bool, _ done: @escaping (PhoneUseResponder.Outcome) -> Void) {
             self.done = done
             task = UIApplication.shared.beginBackgroundTask(withName: "autark-quick-open") { [weak self] in MainActor.assumeIsolated { self?.release() } }
             watch = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { self?.finish(nil) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (asks ? 4 : 1.5)) { MainActor.assumeIsolated { self?.finish(asks ? .left : .opened) } }
             }
         }
 
-        func finish(_ problem: String?) {
+        func finish(_ outcome: PhoneUseResponder.Outcome) {
             guard let tell = done else { return }
             done = nil
             if let watch = watch { NotificationCenter.default.removeObserver(watch) }
             watch = nil
-            tell(problem)
+            tell(outcome)
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { self.release() } }
         }
 
@@ -58,25 +63,29 @@ enum QuickOpener {
         }
     }
 
-    /// `done` hears nil when it opened, else what was in the way (on the main thread, once).
+    /// `done` hears what came of it (on the main thread, once).
     @MainActor
-    static func open(_ target: QuickOpen.Target, done: @escaping (String?) -> Void) {
+    static func open(_ target: QuickOpen.Target, done: @escaping (PhoneUseResponder.Outcome) -> Void) {
         let state = UIApplication.shared.applicationState
-        guard state == .active else { done(state == .inactive ? covered : behind); return }
-        let opening = Opening(done)
-        let finish: @MainActor (String?) -> Void = { opening.finish($0) }
+        guard state == .active else { done(.no(state == .inactive ? covered : behind)); return }
+        var asks = false
+        if case .scheme = target.way { asks = true }
+        let opening = Opening(asks: asks, done)
+        let finish: @MainActor (String?) -> Void = { problem in opening.finish(problem.map(PhoneUseResponder.Outcome.no) ?? .opened) }
         switch target.way {
-        case .universal(let url): link(url, only: true, finish)
-        case .scheme(let url), .web(let url): link(url, only: false, finish)
+        case .universal(let url): link(url, only: true, else: missing, finish)
+        case .scheme(let url): link(url, else: missingOrRefused, finish)
+        case .web(let url): link(url, else: noAddress, finish)
         case .page(let page): settings(page, finish)
         }
     }
 
+    /// `finish` hears nil when it opened, else `problem`.
     @MainActor
-    private static func link(_ url: URL?, only: Bool, _ finish: @escaping @MainActor (String?) -> Void) {
-        guard let url = url else { finish(missing); return }
+    private static func link(_ url: URL?, only: Bool = false, else problem: String, _ finish: @escaping @MainActor (String?) -> Void) {
+        guard let url = url else { finish(problem); return }
         UIApplication.shared.open(url, options: only ? [.universalLinksOnly: true] : [:]) { opened in
-            onMain { finish(opened ? nil : missing) }
+            onMain { finish(opened ? nil : problem) }
         }
     }
 
@@ -88,14 +97,14 @@ enum QuickOpener {
             onMain { finish(problem) }
         }
         switch page {
-        case .autark: link(URL(string: UIApplication.openSettingsURLString), only: false, finish)
+        case .autark: link(URL(string: UIApplication.openSettingsURLString), else: noPage, finish)
         case .notifications:
             UNUserNotificationCenter.current().getNotificationSettings { now in
                 let asked = now.authorizationStatus != .notDetermined
-                onMain { if asked { link(URL(string: UIApplication.openNotificationSettingsURLString), only: false, finish) } else { finish(notAsked) } }
+                onMain { if asked { link(URL(string: UIApplication.openNotificationSettingsURLString), else: noPage, finish) } else { finish(notAsked) } }
             }
         case .defaultApps:
-            if #available(iOS 18.3, *) { link(URL(string: UIApplication.openDefaultApplicationsSettingsURLString), only: false, finish) } else { finish(old) }
+            if #available(iOS 18.3, *) { link(URL(string: UIApplication.openDefaultApplicationsSettingsURLString), else: noPage, finish) } else { finish(old) }
         case .passwords: ASSettingsHelper.openCredentialProviderAppSettings { ended($0) }
         case .verificationCodes: ASSettingsHelper.openVerificationCodeAppSettings { ended($0) }
         case .personalVoice:
@@ -123,7 +132,7 @@ enum QuickOpener {
     private static var demo: PhoneUseResponder?
 
     /// A check without a PC (launch argument -AutarkQuickOpen <entry id or web address>): the same step a PC sends, through the same responder; its
-    /// answer is written to `path` for the UI test that asked.
+    /// answer is written to `path` for the UI test that asked, and beside it (.live) how many activities ran when it came and 2 s later.
     @MainActor
     static func runDemo(_ id: String, reply path: String?) {
         guard UIApplication.shared.applicationState == .active else {
@@ -133,8 +142,18 @@ enum QuickOpener {
         let responder = PhoneUseResponder()
         demo = responder
         wire(responder)
+        responder.onShow = { state in onMain { LiveController.shared.show(state) } }
         responder.onReply = { reply in
-            if let path = path { try? Json.write(reply).write(toFile: path, atomically: true, encoding: .utf8) }
+            guard let path = path, Json.str(reply, "id") == "demo" else { return }
+            onMain {
+                let before = LiveController.shared.running
+                try? Json.write(reply).write(toFile: path, atomically: true, encoding: .utf8)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let later = MainActor.assumeIsolated { LiveController.shared.running }
+                    demo?.handle(PhoneUseResponder.Request(id: "end", op: "done", job: "demo")) // the next case starts without this one's activity
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { try? "\(before) \(later)".write(toFile: path + ".live", atomically: true, encoding: .utf8) }
+                }
+            }
         }
         let args: JSONObject = id.hasPrefix("http") ? ["url": id] : ["shortcut": ["id": id] as JSONObject]
         responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo", by: "Demo"))

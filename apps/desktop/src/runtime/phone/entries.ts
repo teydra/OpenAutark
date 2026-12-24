@@ -48,7 +48,7 @@ export function openedOf(answer: unknown, asked: string): PhoneOpened {
   if (told.biometric === true) return { opened, biometric: true };
   if (told.behind === true) return { opened, behind: true };
   if (told.stateUnknown === true) return { opened, stateUnknown: true };
-  if (told.away === true) return { opened, away: true };
+  if (told.away === true) return { opened, away: true, ...(told.unsure === true ? { unsure: true } : {}) };
   return named(told.front) ? { opened, front: told.front } : opened;
 }
 
