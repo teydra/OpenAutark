@@ -186,7 +186,8 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     return token;
   };
   const phone = await connect(info.port, pairedPhone('dev_ownswitch00001', 'Pixel'), 'pwa');
-  const older = await connect(info.port, pairedPhone('dev_olderapp000001', 'Old phone'), 'pwa'); // the page's list learns of it as it connects
+  const older = await connect(info.port, pairedPhone('dev_olderapp000001', 'Old phone'), 'pwa');
+  await page.reload(); // a pairing tells the open page; rows put into the file do not, so the page reads its list anew
   const others = linked.locator('.device-others .fold-head button');
   await others.waitFor({ timeout: 15_000 });
   assert.equal(await others.getAttribute('aria-expanded'), 'false');
