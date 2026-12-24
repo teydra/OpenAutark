@@ -16,7 +16,7 @@ import {
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
 const EVERY_IS: MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
-const STOPS: Record<JoinStop, true> = { 'no-match': true, 'two-ids': true, late: true, declined: true, nobody: true, full: true, rest: true, offline: true, busy: true, 'old-app': true, removed: true, finished: true };
+const STOPS: Record<JoinStop, true> = { 'no-match': true, 'two-ids': true, late: true, declined: true, nobody: true, full: true, scan: true, rest: true, offline: true, busy: true, 'old-app': true, removed: true, finished: true };
 const NO: Record<Extract<MyIdEntered, { no: string }>['no'], true> = { 'no-match': true, two: true, full: true, none: true, scan: true };
 const time = (at: number) => `time ${at}`;
 const day = (at: number) => `day ${at}`;
@@ -53,6 +53,9 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc'), /scan/i, no);
   assert.doesNotMatch(tooMany('pc'), /scan/i);
   assert.match(tooMany('phone'), /scan it with the new device/);
+  assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
+  assert.match(enteredLine('scan', 'phone'), /^Open the QR code here and scan it/);
+  assert.doesNotMatch(enteredLine('scan', 'phone'), /match/, 'nothing may have been tried');
 });
 
 test('a request is a number of devices and a kind, whatever it carried', () => {

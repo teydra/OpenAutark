@@ -9,7 +9,7 @@ import type { MyIdMethod } from './door.ts';
 
 type Fields = Record<string, unknown>;
 const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
-const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
+const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'scan', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
 const LISTED = 200; // more than a My ID can hold
 const QR_CHARS = 200_000;
 

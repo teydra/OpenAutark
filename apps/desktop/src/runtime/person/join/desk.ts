@@ -3,7 +3,8 @@
 // - Three places: two for requests through the server, one for the own network. A newer request never pushes an older one out.
 //   The server counts too, but a server broken into would pass a hundred and have a hundred guesses for one entry.
 // - When one was refused, the refused one may be the person's own. Digits are then tried only against the own network's request.
-// - A request that proves it read this screen's code has a place of its own; while it is there, digits are tried against it alone.
+// - A request that proves it read this screen's code has a place of its own and hears at once that it is held. Until its five minutes
+//   are over or somebody came in, digits are tried against a scan alone, also when it is gone: whoever carries it may have cut it off.
 // - One entry is one guess for everybody it was tried against, and closes them all. Two right proofs: nobody comes in.
 // - Three requests that came to nothing, and it no longer rings until somebody came in or the person opens the code.
 // Before the proof nothing a stranger wrote is shown: only pc or phone. Owns: places, entries, the code's value.
@@ -23,6 +24,7 @@ import { cardOf, type Card } from '../notes.ts';
 import { verify } from '../own.ts';
 import type { Speaker } from '../speaker.ts';
 import type { PersonStore } from '../store.ts';
+import { Rate } from './rate.ts';
 import { isWord, SealedTalk, type Word } from './sealed.ts';
 import { goneOf } from './told.ts';
 import { MISSED, type Tries } from './tries.ts';
@@ -87,16 +89,18 @@ export class Desk {
   #full = false;
   #wrong = 0;
   #code: { value: Uint8Array; timer?: ReturnType<Timers['set']> } | undefined;
+  /** Runs while digits count for a scan alone. Opening the code again does not end it: the new device may still show digits. */
+  #scanned: ReturnType<Timers['set']> | undefined;
   readonly #seen = new Set<string>();
   /** Keys whose request came to nothing here; one of them in the list means the person used another of their devices. */
   readonly #missed = new Set<string>();
-  readonly #rates = new Map<string, { from: number; count: number }>();
+  readonly #rate: Rate;
   #line: Promise<unknown> = Promise.resolve();
   #waiting = 0;
   #entry: Promise<unknown> = Promise.resolve();
   #stopped = false;
 
-  constructor(deps: DeskDeps) { this.#deps = deps; }
+  constructor(deps: DeskDeps) { this.#deps = deps; this.#rate = new Rate(deps.clock); }
 
   // ---------------------------------------------------------------- what the screens show and the person does
 
@@ -153,6 +157,7 @@ export class Desk {
     if (this.#stopped) return;
     this.#stopped = true;
     this.#forgetCode();
+    this.#forgetScan();
     for (const one of [...this.#held]) this.#drop(one, CODES.unavailable);
   }
 
@@ -214,6 +219,11 @@ export class Desk {
     const rings = !this.quiet;
     this.#held.push(one);
     this.#listen(one);
+    if (heard.scanned) {
+      this.#forgetScan();
+      this.#scanned = this.#deps.timers.set(() => { this.#scanned = undefined; }, OPEN_MS);
+      sealed.say({ t: 'here' });
+    }
     this.#deps.events.changed();
     if (rings && this.#held.includes(one)) this.#deps.events.ring();
   }
@@ -238,7 +248,7 @@ export class Desk {
     const { speaker, store, events } = this.#deps;
     const { me, root } = store.look();
     const { key, sig } = isWord(asked) ? asked : {} as Word;
-    if (!me || !root || !isKey(key) || !isSig(sig) || !this.#rate(speaker.trusts(key) ? 'again' : 'strange', AGAIN_A_MINUTE)
+    if (!me || !root || !isKey(key) || !isSig(sig) || !this.#rate.take(speaker.trusts(key) ? 'again' : 'strange', AGAIN_A_MINUTE)
       || !signedBy(verify, key, againText(root, me, key, e), sig)) { talk.end(CODES.unavailable); return; }
     const say = (given: ReturnType<Speaker['give']>) => {
       if (given && 'list' in given) talk.say({ t: 'list', list: given.list, card: this.#deps.card() });
@@ -252,7 +262,7 @@ export class Desk {
     talk.hear({
       word: (word) => {
         this.#deps.timers.clear(timer);
-        if (word.t !== 'way' || this.#stopped || !this.#rate('way', WAYS_A_MINUTE)) { talk.end(CODES.unavailable); return; }
+        if (word.t !== 'way' || this.#stopped || !this.#rate.take('way', WAYS_A_MINUTE)) { talk.end(CODES.unavailable); return; }
         const given = speaker.meet(key, word.way);
         say(given);
         this.#endLater(talk);
@@ -270,7 +280,7 @@ export class Desk {
         if (word.t === 'gone' && !one.asked) {
           one.asked = true;
           const { list } = this.#deps.store.look();
-          talk.say({ t: 'gone', list: list && isKey(word.key) && this.#rate('gone', LISTS_A_MINUTE) ? goneOf(list, word.key) : [] });
+          talk.say({ t: 'gone', list: list && isKey(word.key) && this.#rate.take('gone', LISTS_A_MINUTE) ? goneOf(list, word.key) : [] });
         } else if (word.t === 'end' && one.finish) {
           const { finish } = one;
           delete one.finish;
@@ -297,6 +307,7 @@ export class Desk {
     const open = this.#held.filter((one) => !one.tried);
     if (!open.length) return { no: 'none' };
     const scan = open.filter(({ place }) => place === 'scan');
+    if (!scan.length && this.#scanned !== undefined) return { no: 'scan' }; // no try and no wrong entry
     const tried = scan.length ? scan : this.#full ? open.filter(({ place }) => place === 'near') : open;
     if (!tried.length) return { no: 'full' };
     // Written down first, so that switching this device off in between is no way to a free guess.
@@ -355,6 +366,7 @@ export class Desk {
     this.#missed.clear();
     this.#wrong = 0;
     this.#forgetCode();
+    this.#forgetScan();
     this.#deps.events.came(add, card, one.kind);
     this.#deps.events.changed();
     return { ok: true, key: proven.peer, entry: entryId(add), kind: card?.kind ?? one.kind, ...(card ? { name: card.name } : {}) };
@@ -413,11 +425,9 @@ export class Desk {
     this.#code = undefined;
   }
 
-  #rate(what: string, most: number): boolean {
-    const now = this.#deps.clock.now();
-    const row = this.#rates.get(what);
-    if (!row || now - row.from >= 60_000 || now < row.from) { this.#rates.set(what, { from: now, count: 1 }); return true; }
-    return ++row.count <= most;
+  #forgetScan(): void {
+    if (this.#scanned !== undefined) this.#deps.timers.clear(this.#scanned);
+    this.#scanned = undefined;
   }
 
   #here(): void { if (this.#stopped) throw new WorkforceError('conflict', 'Another part of Autark speaks for this device now. Try again.'); }

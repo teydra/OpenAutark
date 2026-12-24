@@ -67,6 +67,7 @@ export type JoinStop =
   | 'declined'
   | 'nobody' // no device answers under this number
   | 'full' // every device holds others' requests
+  | 'scan' // the scanned device did not say that it holds the request, or no longer: scan its code again
   | 'rest' // five wrong proofs in a row: typing this number rests for an hour, a scan does not
   | 'offline' // a typed number needs the internet
   | 'busy' // the server asks to wait
@@ -139,7 +140,7 @@ export interface MyIdFalls {
 /** What two typed digits came to. */
 export type MyIdEntered =
   | { ok: true; device: string }
-  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row
+  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
 declare module '../api/methods.ts' {
   interface Methods {
