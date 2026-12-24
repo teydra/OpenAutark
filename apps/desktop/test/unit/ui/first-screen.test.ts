@@ -29,10 +29,13 @@ class Store implements UnitBackend {
   rows = 0;
   private holding: 'before' | 'after' | undefined;
   private gate = Promise.resolve();
+  private looked: () => void = () => undefined;
+  lookedUp = Promise.resolve();
   release: () => void = () => undefined;
 
   hold(when: 'before' | 'after' = 'before'): void {
     this.holding = when;
+    this.lookedUp = new Promise((resolve) => { this.looked = resolve; });
     this.gate = new Promise((resolve) => { this.release = () => { this.holding = undefined; resolve(); }; });
   }
 
@@ -49,7 +52,8 @@ class Store implements UnitBackend {
     const keys = [...this.data.keys()].filter((key) => key.startsWith(prefix) && (after === undefined || key > after)).sort().slice(0, count);
     const found = keys.map((key): [string, unknown] => [key, structuredClone(this.data.get(key))]);
     this.rows += found.length;
-    if (held === 'after') await this.gate;
+    // The message read follows the tasks and chats. Hold only here for 'after', once all three have been looked up.
+    if (held === 'after' && prefix === 'unit:messages/') { this.looked(); await this.gate; }
     return found;
   }
   keys(prefix: string): string[] { return [...this.data.keys()].filter((key) => key.startsWith(prefix)).sort(); }
@@ -252,6 +256,7 @@ for (const when of ['before', 'after'] as const) {
     store.hold(when);
     const { page, whole, stands } = open();
     assert.equal(await stands(), true);
+    if (when === 'after') await store.lookedUp;
     await says(page,
       ['messages', lineId('ch_1', 100), lineRow('ch_1', 100, 'came in the middle')],
       ['messages', lineId('ch_1', 98), lineRow('ch_1', 98, 'edited in the middle')],
@@ -331,22 +336,46 @@ test('a line on its way stays through the start', async (t) => {
   assert.equal(ids('ch_1').length, 101);
 });
 
-for (const [what, when, row] of [
-  ['a chat\'s row nobody can read', 'before', ['conversations', 'ch_2', { ...chatRow('ch_2'), members: [null] }]],
-  ['a task\'s row nobody can read', 'after', ['tasks', 'tsk_9', { ...taskRow('tsk_9', 'ch_0'), depends_on: 'null' }]],
+test('a failure while applying the early changes does not leave any view waiting or stop later changes', async (t) => {
+  const store = new Store();
+  fill(store);
+  const { open, usedBefore, says } = phone(t, store, 'ch_1');
+  await usedBefore();
+  store.hold('after');
+  const { page, whole, stands } = open();
+  assert.equal(await stands(), true);
+  await store.lookedUp;
+  await says(page, ['tasks', 'tsk_9', taskRow('tsk_9', 'ch_0')]);
+  const apply = t.mock.method(page, 'apply', () => { throw new Error('one failed step'); }, { times: 1 });
+  store.release();
+  assert.equal(await whole, 3);
+  assert.equal(apply.mock.callCount(), 1);
+  assert.equal(storeRead.peek(), true, 'no view waits any longer');
+  await says(page, ['messages', lineId('ch_1', 100), lineRow('ch_1', 100, 'came later')]);
+  assert.equal(chatOf('ch_1')?.unread, 3, 'later changes still reach the list');
+  await page.leave();
+  store.hold();
+  assert.equal(await open().stands(), true);
+  assert.equal(bodies('ch_1').at(-1), 'came later', 'and the next start\'s first screen');
+});
+
+for (const [what, row] of [
+  ['a chat\'s row nobody can read', ['conversations', 'ch_2', { ...chatRow('ch_2'), members: [null] }]],
+  ['a task\'s row nobody can read', ['tasks', 'tsk_9', { ...taskRow('tsk_9', 'ch_0'), depends_on: 'null' }]],
 ] as const) {
   test(`${what} comes while the history is read: the start still ends, and the page lives on`, async (t) => {
     const store = new Store();
     fill(store);
     const { open, usedBefore, says } = phone(t, store, 'ch_1');
     await usedBefore();
-    store.hold(when);
+    store.hold();
     const { page, whole, stands } = open();
     assert.equal(await stands(), true);
-    await says(page, [row[0], row[1], row[2]]);
+    await says(page, [row[0], row[1], row[2]], ['tasks', 'tsk_3', taskRow('tsk_3', 'ch_0')]);
     store.release();
     assert.equal(await whole, 3);
     assert.equal(storeRead.peek(), true, 'no view waits any longer');
+    assert.ok(taskViews.peek().has('tsk_3'), 'the following task is there');
     assert.equal(bodies('ch_1').length, 100);
     assert.equal(chatOf('ch_2')?.title, 'Chat ch_2', 'its chat stays on the list as it was');
 

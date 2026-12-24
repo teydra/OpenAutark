@@ -204,6 +204,12 @@ export class LocalPage {
       .slice(0, NEXT_CHATS).map((chat) => chat.id);
   }
 
+  /** A broken task must not cost the page its other tasks or the history that comes after them. */
+  private task(row: Row): TaskView | undefined {
+    try { return taskOf(row, this.title); }
+    catch (error) { console.warn('[local] a task could not be read', row.id, error); return undefined; }
+  }
+
   private showTasks(list: readonly TaskView[]): void {
     const fresh = list.filter((task) => !taskViews.peek().has(task.id));
     for (const task of fresh) this.shownTasks.add(task.id);
@@ -229,7 +235,7 @@ export class LocalPage {
     const rows = ids?.length ? await this.units.pick('messages', ids) : [];
     if (this.ready || run !== this.run) return true; // the whole store was faster, or the page ended
     batch(() => {
-      this.showTasks(tasks.map((row) => taskOf(row.s, this.title)));
+      this.showTasks(tasks.map((row) => this.task(row.s)).filter((task) => task !== undefined));
       const lines = rows.map((row) => {
         const line = lineOf(row.s);
         this.shownLines.set(line.id, { line, stamp: stampOf(row) });
@@ -267,7 +273,7 @@ export class LocalPage {
       all('tasks', (row) => { tasks.push(row); }),
     ]);
     if (run === this.run) batch(() => {
-      putTasks(tasks.map((row) => taskOf(row.s, this.title)));
+      putTasks(tasks.map((row) => this.task(row.s)).filter((task) => task !== undefined));
       const held = new Set(tasks.map((row) => row.id));
       if (!failed.has('tasks')) for (const id of this.shownTasks) if (!held.has(id)) dropTask(id);
     });
@@ -345,7 +351,12 @@ export class LocalPage {
             const before = taskViews.peek().get(id)?.conversationId;
             if (before) this.dirty.add(before);
             if (this.chats.has(id)) this.dirty.add(id); // a task's room
-            if (s) { const view = taskOf(s, this.title); put.push(view); for (const room of [view.conversationId, view.parentId]) if (room) this.dirty.add(room); } else dropTask(id); // a step's end stands in its quest's room
+            if (s) {
+              const view = this.task(s);
+              if (!view) continue;
+              put.push(view);
+              for (const room of [view.conversationId, view.parentId]) if (room) this.dirty.add(room); // a step's end stands in its quest's room
+            } else dropTask(id);
           } else if (k === 'agents') {
             if (s) upsertById(allAgents, toAgent(s)); else removeById(allAgents, id);
           } else if (k === 'people') {
