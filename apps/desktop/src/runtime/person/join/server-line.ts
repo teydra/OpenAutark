@@ -4,7 +4,7 @@
 // Owns: this connection and the wait for it. Never: whom the run asks (run.ts), the number (number.ts).
 
 import { fromB64url } from '../../../shared/bytes.ts';
-import { DEFAULT_RELAY } from '../../../shared/link/relay-url.ts';
+import { DEFAULT_RELAY } from '../../../shared/model/relay.ts';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { RelayClient } from '../../devices/rendezvous/relay-client.ts';

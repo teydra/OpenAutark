@@ -8,7 +8,7 @@
 import '../../../shared/model/my-id.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { requireOwnScreen } from '../../person/own-screen.ts';
+import { inThisWindow, requireOwnScreen } from '../../person/own-screen.ts';
 import type { MyIdService } from '../../person/service.ts';
 import { bad, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -36,7 +36,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner: this person\'s My ID, their own devices and what changed.',
     properties: {},
-  } }, (_params, ctx) => service(ctx).get());
+  } }, (_params, ctx) => service(ctx).get({ window: inThisWindow(ctx.scope) }));
 
   table.add('myId.first', { agent: 'person', params: {
     type: 'object',

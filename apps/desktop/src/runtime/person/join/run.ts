@@ -12,8 +12,7 @@ import { longOf, personNumberOf, type ScanCode } from '../../../shared/person/in
 import type { Clock, Logger } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { Speaker } from '../index.ts';
-import type { Card } from '../notes.ts';
-import { cardOf } from '../notes.ts';
+import { cardOf, type Card } from '../notes.ts';
 import { askList } from './list-ask.ts';
 import { Request, type Found, type Right, type Stop } from './request.ts';
 import { LONG } from './sealed.ts';
@@ -88,7 +87,7 @@ export class JoinRun {
       if (run.over) return;
       key = await speaker.newKey();
     } catch (error) {
-      if (!run.over) { this.#drop(run); this.#run = undefined; changed(); }
+      if (!run.over) { this.#drop(run); this.#run = undefined; this.#deps.idle(); changed(); }
       throw error;
     }
     if (!run.over) void this.#ask(run, speaker, key).catch((error: unknown) => this.#broke(run, error));
@@ -105,13 +104,14 @@ export class JoinRun {
     this.#deps.changed();
   }
 
-  /** The app started, or the network came back: a word that went out and got no list goes on. */
-  async resume(joining: { key: string; root?: string; by?: string } | undefined): Promise<void> {
+  /** The app started, or the network came back: a word that went out and got no list goes on. It comes back once that has begun. */
+  async resume({ key, root, by }: { key: string; root?: string; by?: string }): Promise<void> {
     if (this.busy) { this.#run!.wake?.(); return; }
-    const { key, root, by } = joining ?? {};
-    if (!key || !root || !by) return;
-    const run: Run = this.#run = { to: { number: personNumberOf(await longOf(root)) }, over: false, bound: true };
-    try { await this.#on(run, await this.#deps.speaker(), { key, root, by, told: [] }); } catch (error) { this.#broke(run, error); }
+    if (!root || !by) return;
+    const number = await personNumberOf(await longOf(root));
+    const speaker = await this.#deps.speaker();
+    const run: Run = this.#run = { to: { number }, over: false, bound: true };
+    void this.#on(run, speaker, { key, root, by, told: [] }).catch((error: unknown) => this.#broke(run, error));
   }
 
   stop(): void { this.#drop(this.#run); this.#run = undefined; }

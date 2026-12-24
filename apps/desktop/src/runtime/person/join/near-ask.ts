@@ -40,9 +40,11 @@ const json = (text: string): Record<string, unknown> | undefined => { try { cons
 // ---------------------------------------------------------------- the older device
 
 /** The answer to a question for `number`; undefined: it is none, or it asks for another one. */
-export function hereFor(message: Buffer, number: string, port: number): Buffer | undefined {
+export function hereFor(message: Buffer, numberNow: () => string | undefined, port: number): Buffer | undefined {
   const { v, t, n, m } = json(message.toString('utf8')) ?? {};
-  if (v !== 1 || t !== 'w' || !isNonce(n) || !same(m, tag(number, `w|${n}`))) return undefined;
+  if (v !== 1 || t !== 'w' || !isNonce(n)) return undefined;
+  const number = numberNow();
+  if (!number || !same(m, tag(number, `w|${n}`))) return undefined;
   return Buffer.from(JSON.stringify({ v: 1, t: 'h', n, p: port, m: tag(number, `h|${n}|${port}`) }));
 }
 

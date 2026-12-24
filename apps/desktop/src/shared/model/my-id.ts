@@ -83,6 +83,8 @@ export interface MyIdJoining {
   /** The digits were proved; the list is on its way. */
   proved?: true;
   stop?: JoinStop;
+  /** With 'no-match': so early that nobody can have typed yet, so somebody else did it. */
+  soon?: true;
   /** With 'busy' and 'rest': when it may go on (ms). */
   again?: number;
 }
