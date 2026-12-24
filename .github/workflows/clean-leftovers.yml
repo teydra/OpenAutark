@@ -1,0 +1,54 @@
+name: "Leftovers: checks"
+# Throwaway: one job per system for one branch, removed after it was read.
+on:
+  push:
+    branches: ['ci/clean-leftovers']
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: A temp folder without a short name in its path
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"
+          printf 'TEMP=%s\nTMP=%s\nTMPDIR=%s\n' "$RUNNER_TEMP/t" "$RUNNER_TEMP/t" "$RUNNER_TEMP/t" >> "$GITHUB_ENV"
+      - name: Type check
+        if: runner.os == 'Linux'
+        run: npm run typecheck && echo "::notice title=types::passed"
+      - name: Unit tests
+        if: always()
+        run: |
+          code=0
+          node --no-warnings --test --test-reporter=spec --test-concurrency=2 --test-timeout=120000 $(cat ../../.github/clean-leftovers/files.txt) > "$RUNNER_TEMP/unit.log" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/unit.log"
+          echo "::notice title=unit ${{ runner.os }}::exit $code, $(grep -aE '^. (tests|pass|fail|cancelled|skipped) [0-9]+' "$RUNNER_TEMP/unit.log" | tail -5 | sed 's/^[^a-z]*//' | paste -sd, -)"
+          grep -aE '^ *(✖|not ok)' "$RUNNER_TEMP/unit.log" | sort -u | head -8 | while read -r line; do echo "::error title=red ${{ runner.os }}::$line"; done
+          exit $code
+      - name: Counter-checks
+        if: always()
+        run: |
+          code=0
+          node --no-warnings ../../.github/clean-leftovers/counter.mjs . > "$RUNNER_TEMP/counter.log" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/counter.log"
+          echo "::notice title=counter ${{ runner.os }}::exit $code, seen $(grep -c '^seen' "$RUNNER_TEMP/counter.log" || true), missed $(grep -c '^MISSED' "$RUNNER_TEMP/counter.log" || true), red before $(grep -c '^RED' "$RUNNER_TEMP/counter.log" || true), $(tail -1 "$RUNNER_TEMP/counter.log")"
+          grep -E '^(MISSED|RED|\?\?)' "$RUNNER_TEMP/counter.log" | head -8 | while read -r line; do echo "::error title=counter ${{ runner.os }}::$line"; done
+          exit $code
