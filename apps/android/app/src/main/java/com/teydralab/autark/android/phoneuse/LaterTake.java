@@ -35,6 +35,28 @@ final class LaterTake {
         void leave() { for (HeldAudio take : takes) take.leave(); }
     }
 
+    /** Whether a round is due (main thread, TodoButton.hearLater): a take that ends while one runs was not in it, and needs the next. */
+    static final class Due {
+        private boolean waits = true, heard;
+
+        /** A take may wait that nobody heard: one more ended, a round was lost, another company, a start. */
+        void more() { waits = true; heard = false; }
+
+        /** A round begins, with all that waits now. */
+        void begins() { waits = heard = false; }
+
+        /** It is over. `left`: something in it was not heard; `stays`: its words could not land. */
+        void ended(boolean left, boolean stays) {
+            heard = !left && !waits;
+            waits |= left || stays;
+        }
+
+        boolean waits() { return waits; }
+
+        /** All that waits was heard: only the line is missing. */
+        boolean heard() { return heard; }
+    }
+
     private LaterTake() { }
 
     /** The pause after `tries` rounds in which the PC was there and did not hear. */

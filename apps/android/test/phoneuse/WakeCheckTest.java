@@ -62,8 +62,21 @@ public final class WakeCheckTest {
         check(near.equals(no.after(near, near)), "and nothing is cut from what is no name");
         check(Boolean.FALSE.equals(new WakeCheck().words(spoken, (wav, before) -> near)), "nobody to ask: a wrong reaction, as before");
 
-        // no PC, too late, a PC that does not know the question, and an error of ours: dropped, and quiet ends the take again
-        for (Exception none : new Exception[] { new java.io.IOException("the link refused: no PC, too late, or unsure not known"), new IllegalStateException("ours") }) {
+        // review of 24.12.2026, no internet and the phone's own login hears: no PC in reach is no "no"
+        int[] tries = new int[1];
+        boolean[] there = new boolean[1];
+        WakeCheck offline = new WakeCheck();
+        offline.near((said) -> { tries[0]++; return there[0] ? true : null; });
+        check(offline.words(spoken, (wav, before) -> near) == null && offline.holds(near) == null, "nobody could say it: the take goes on unchecked");
+        check(near.equals(offline.after(near, near)), "and nothing is cut from it");
+        check(Boolean.FALSE.equals(offline.holds("Wir ernähren uns hauptsächlich von Gemüse")) && tries[0] == 2, "far from the name it stays a no, and nobody is asked");
+        there[0] = true;
+        check(Boolean.TRUE.equals(offline.holds(near)) && "Was hat Anna geschrieben?".equals(offline.after(near, near)), "the PC is back: it is asked again, and its yes counts");
+        there[0] = false;
+        check(Boolean.FALSE.equals(offline.holds(near)) && tries[0] == 3, "once: an answer is not asked for twice");
+
+        // too late, a PC that does not know the question, and an error of ours: dropped, and quiet ends the take again
+        for (Exception none : new Exception[] { new java.io.IOException("the link refused: too late, or unsure not known"), new IllegalStateException("ours") }) {
             WakeCheck lost = new WakeCheck();
             lost.near((said) -> { throw none; });
             Boolean[] answer = new Boolean[1];

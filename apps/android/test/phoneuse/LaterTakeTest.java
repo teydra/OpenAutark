@@ -44,7 +44,7 @@ public final class LaterTakeTest {
 
     public static void main(String[] args) throws Exception {
         temp = Files.createTempDirectory("later-take-test").toFile();
-        try { said(); order(); unheard(); recording(); company(); } finally { deleteAll(temp); }
+        try { said(); order(); unheard(); recording(); company(); due(); } finally { deleteAll(temp); }
         System.out.println("LaterTakeTest: " + assertions + " assertions passed");
     }
 
@@ -53,6 +53,34 @@ public final class LaterTakeTest {
         check(LaterTake.words(" Buy milk tomorrow. ").equals("Buy milk tomorrow."), "a hearing that left the name out: the words are his all the same");
         check(LaterTake.words("Hey Autark.").isEmpty() && LaterTake.words("").isEmpty() && LaterTake.words("  ").isEmpty(), "the name alone says nothing");
         check(LaterTake.pause(0) == 30_000 && LaterTake.pause(1) == 120_000 && LaterTake.pause(2) == 300_000 && LaterTake.pause(9) == 300_000, "a PC that is there and does not hear is asked less and less");
+    }
+
+    /** When the next round is due (TodoButton.hearLater). */
+    private static void due() {
+        LaterTake.Due due = new LaterTake.Due();
+        check(due.waits() && !due.heard(), "after a start the disk is looked at once");
+        due.begins();
+        check(!due.waits(), "the round has all that waits");
+        due.ended(false, true);
+        check(due.waits() && due.heard(), "heard, and the phone is locked: only the line is missing");
+        due.begins();
+        due.ended(false, false);
+        check(!due.waits(), "in the line: nothing is due");
+        due.more();
+        due.begins();
+        due.more(); // another sentence ends while the PC hears the first
+        due.ended(false, true);
+        check(due.waits() && !due.heard(), "it was not in that round: it is heard, too, on the locked phone as well");
+        due.begins();
+        due.more();
+        due.ended(false, false);
+        check(due.waits() && !due.heard(), "also when the first ones are in the line already");
+        due.begins();
+        due.ended(true, false);
+        check(due.waits() && !due.heard(), "one was not heard: again");
+        due.begins();
+        due.more();
+        check(due.waits() && !due.heard(), "a round that was lost: again");
     }
 
     private static void order() {
