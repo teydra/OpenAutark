@@ -87,12 +87,12 @@ for (const asked of [false, true]) {
     const made = stamped(tower);
     await quiet(world);
     const before = [lists(tower), lists(notebook)];
-    give(tower.deps, { devices: [first, idOf(tower, 'Galaxy')], to: ANNA, ceo: true });
+    give(tower.deps, { devices: [second, idOf(tower, 'Galaxy')], to: ANNA, ceo: true });
     await quiet(world);
-    assert.equal(whose(notebook).Tower, ANNA);
+    assert.equal(whose(notebook).Notebook, ANNA);
     const counted = [joins(tower), joins(notebook)];
     off(world, notebook);
-    giveBack(tower.deps, first);
+    giveBack(tower.deps, second);
     on(world, notebook, asked);
     await quiet(world);
     assert.deepEqual(counted.map((count) => count()), [0, 0], 'no join');
@@ -103,13 +103,13 @@ for (const asked of [false, true]) {
   test(`a third PC that missed the reverse brings nothing back (${who})`, async (t) => {
     const { world, pcs: [tower, notebook, laptop] } = await linked(t, [first, second, third], THREE) as { world: World; pcs: [Pc, Pc, Pc] };
     const before = [tower, notebook, laptop].map(lists);
-    give(tower.deps, { devices: [first], to: ANNA, ceo: true });
+    give(tower.deps, { devices: [second], to: ANNA, ceo: true });
     await quiet(world);
-    assert.equal(whose(laptop).Tower, ANNA);
+    assert.equal(whose(laptop).Notebook, ANNA);
     const counted = [tower, notebook, laptop].map(joins);
     off(world, laptop);
     off(world, notebook);
-    giveBack(tower.deps, first);
+    giveBack(tower.deps, second);
     on(world, laptop, asked); // the stale one first
     await quiet(world);
     on(world, notebook, asked);

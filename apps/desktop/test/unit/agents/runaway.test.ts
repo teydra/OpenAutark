@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { GRACE_MS, RunawayGuard, SPENT_BYTES, spentMemory, WARNING_MS } from '../../../src/runtime/agents/runaway.ts';
 import { heavyFrom } from '../../../src/runtime/system/pc-memory.ts';
 import { commandsOf, type HeavyCommand, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
+import type { ShellOwner } from '../../../src/runtime/system/shell-job.ts';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -23,7 +24,7 @@ const COMMAND: UsageRow[] = [row(777, 50, 'pwsh.exe', 60), row(778, 777, 'node.e
 const APP: UsageRow[] = [row(60, 11, 'cmd.exe', 5), row(61, 60, 'node.exe', 60), row(62, 61, 'cmd.exe', 5), row(63, 62, 'node.exe', 5000)];
 
 function guarded(processes: UsageRow[] = [...BASE, ...COMMAND]) {
-  const state = { critical: true, spent: false, now: 1_000_000, processes: processes as UsageRow[] | undefined, shells: new Set<number>(), ends: (count: number) => count, listed: () => {} };
+  const state = { critical: true, spent: false, now: 1_000_000, processes: processes as UsageRow[] | undefined, shells: new Map<number, ShellOwner>(), atWork: [{ agentId: '1.1.1', runId: 'run_a' }, { agentId: '1.1.2', runId: 'run_b' }], ends: (count: number) => count, listed: () => {} };
   const told: Array<{ runId: string; text: string }> = [];
   const ended: number[][] = [];
   const guard = new RunawayGuard({
@@ -31,12 +32,12 @@ function guarded(processes: UsageRow[] = [...BASE, ...COMMAND]) {
     runtime: RUNTIME,
     critical: () => state.critical,
     spent: () => state.spent,
-    leases: () => [{ pid: 50, owner: 'claude:run_a', turn: true }, { pid: 51, owner: 'claude:run_b', turn: true }, { pid: 60, owner: 'app', turn: false }, { pid: 65, owner: 'app' }],
+    leases: () => [{ pid: 50, owner: 'claude:run_a', turn: true }, { pid: 51, owner: 'claude:run_b', turn: true }, { pid: 52, owner: 'codex:acc_1', turn: true }, { pid: 60, owner: 'app', turn: false }, { pid: 65, owner: 'app' }],
     shells: () => state.shells,
-    runs: () => [{ agentId: '1.1.1', runId: 'run_a' }, { agentId: '1.1.2', runId: 'run_b' }, { agentId: '1.1.3', runId: 'run_waiting', queued: 'memory' }],
+    runs: () => [...state.atWork, { agentId: '1.1.3', runId: 'run_waiting', queued: 'memory' }],
     tell: async (_agentId, runId, text) => { told.push({ runId, text }); },
     list: async () => { state.listed(); return state.processes; },
-    end: async (found) => { ended.push(found.map((one) => one.pid)); return state.ends(found.length); },
+    end: async (found) => { ended.push(found.map((one) => one.pid)); for (const one of found) state.shells.delete(one.pid); return state.ends(found.length); }, // as shell-job.ts: an ended command is known no more
     warn: () => {},
   });
   const seen = commandsOf(processes, RUNTIME);
@@ -185,19 +186,42 @@ test('nothing ends while memory is not critical, the command is no longer heavy 
   assert.equal(f.told.length, 5);
 });
 
-test('a command of the shell tool names no turn: every turn at work hears it, a waiting one does not; it counts only while it runs', async () => {
+test('24.12.2026: a command of the shell tool is told to the turn that started it, before and after it ends, and to no other; it counts only while it runs', async () => {
   const f = guarded([...BASE, row(70, 11, 'pwsh.exe', 4096)]);
-  f.state.shells.add(70);
+  f.state.shells.set(70, { agentId: '1.1.2', runId: 'run_b' });
   await f.later(0);
-  assert.deepEqual(f.told.map((line) => line.runId), ['run_a', 'run_b']);
+  assert.deepEqual(f.told.map((line) => line.runId), ['run_b'], 'before: every turn at work read that a command of its own took the memory');
   await f.later(GRACE_MS);
-  assert.deepEqual(f.ended, [[70]]);
+  assert.deepEqual([f.ended, f.told.map((line) => line.runId)], [[[70]], ['run_b', 'run_b']]);
   const over = guarded([...BASE, row(70, 11, 'pwsh.exe', 4096)]);
-  over.state.shells.add(70);
+  over.state.shells.set(70, { agentId: '1.1.1', runId: 'run_a' });
   await over.later(0);
   over.state.shells.clear(); // the tool's command ended: what has the pid now is another child of the runtime
   await over.later(GRACE_MS);
   assert.deepEqual(over.ended, []);
+});
+
+test('a background command outlived its turn: what runs of the same agent hears it; nobody when nothing does, or when an agent of another PC started it, and it ends all the same', async () => {
+  const cases: Array<[string, ShellOwner, string[]]> = [
+    ['a later turn and a part of that agent', { agentId: '1.1.1', runId: 'run_over' }, ['run_a', 'run_part']],
+    ['its agent has no turn now', { agentId: '1.1.9', runId: 'run_over' }, []],
+    ['its agent waits for memory itself', { agentId: '1.1.3', runId: 'run_over' }, []],
+    ['an agent of another PC', {}, []],
+  ];
+  for (const [what, owner, hears] of cases) {
+    const f = guarded([...BASE, row(70, 11, 'pwsh.exe', 4096)]);
+    f.state.atWork.push({ agentId: '1.1.1', runId: 'run_part' });
+    f.state.shells.set(70, owner);
+    await f.later(0);
+    await f.later(GRACE_MS);
+    assert.deepEqual([f.ended, f.told.map((line) => line.runId)], [[[70]], [...hears, ...hears]], what);
+  }
+});
+
+test('an engine that carries several turns does not tell whose command it is: every turn at work hears it', async () => {
+  const f = guarded([...BASE, row(52, 11, 'codex.exe', 200), row(790, 52, 'pwsh.exe', 4096)]);
+  await f.later(0);
+  assert.deepEqual(f.told.map((line) => line.runId), ['run_a', 'run_b']);
 });
 
 test('nothing could be ended: the turn is not told it was', async () => {

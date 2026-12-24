@@ -37,7 +37,7 @@ import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
 import { LINE_READ_BYTES, lineWindow } from './file-window.ts';
-import { drainJobOutput, keepShellCommand, shellJobArgs, shellJobBroker } from '../../system/shell-job.ts';
+import { drainJobOutput, keepShellCommand, shellJobArgs, shellJobBroker, type ShellOwner } from '../../system/shell-job.ts';
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
 import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
@@ -166,7 +166,7 @@ function readAction(ctx: ToolContext, summary: string, given: string | undefined
   return { summary, resource: workspaceResource(ctx.services.paths.workspace, given), reversible: true, external: false };
 }
 
-export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts), `gone`: what it left behind; default: its process group. */ killTree?: (pid: number, gone?: boolean) => void }) => {
+export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts), `gone`: what it left behind; default: its process group. */ killTree?: (pid: number, gone?: boolean) => void; owner?: ShellOwner }) => {
   readonly pid?: number;
   stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null;
   on(event: 'close', listener: (code: number | null, signal?: NodeJS.Signals | null) => void): unknown;
@@ -213,7 +213,7 @@ export const defaultShell = (command: string, options: Parameters<ShellSpawn>[1]
     ? broker ? nodeSpawn(broker, shellJobArgs(powershell.file, powershell.args), { ...spawnOptions, stdio: ['pipe', 'pipe', 'pipe'] })
       : nodeSpawn(powershell.file, powershell.args, spawnOptions)
     : nodeSpawn(command, { ...spawnOptions, shell: true });
-  keepShellCommand(child);
+  keepShellCommand(child, options.owner);
   if (broker) drainJobOutput(child);
   const kill = () => {
     if (broker) {

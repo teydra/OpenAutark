@@ -71,7 +71,11 @@ export function stopBackgroundOf(taskId: string, why: string, drop?: number): nu
 export function stopBackgroundIn(db: RuntimeServices['db'], why: string): number {
   return stopRuns((run) => run.db === db, why);
 }
-function stopRuns(which: (run: Pick<Running, 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
+/** This agent was removed from the company with this database (agents/removed.ts): its background and held commands end, waking nobody. */
+export function stopBackgroundOfAgent(db: RuntimeServices['db'], agentId: string, why: string): number {
+  return stopRuns((run) => run.db === db && run.agentId === agentId, why);
+}
+function stopRuns(which: (run: Pick<Running, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
   const runs = [...background.values()].filter(which);
   for (const run of runs) { run.stopped ??= why; run.controller.abort(); } // one that is ending already keeps its reason: after "Stop all" its agent hears of it
   return runs.length + stopHolds(which);
