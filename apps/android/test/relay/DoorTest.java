@@ -1,9 +1,9 @@
 // Owns: the way from the tunnel to another phone that holds Autark (24.12.2026, Door) on a host JVM, over real sockets: a pretend
 // meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
 // linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
-// it; what an answer may name and how long it counts; the small tunnel kept from the page until the answer is in, one time limit for
-// answer and dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device of the company the
-// phone does not pin; who is never asked; and a device with addresses, for which nothing changed.
+// it; what an answer may name and how long it counts; the small tunnel kept from the page until the answer is in, its end meanwhile,
+// one time limit for answer and dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device
+// of the company the phone does not pin; who is never asked; and a device with addresses, for which nothing changed.
 // Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
 package com.teydralab.autark.android.relay;
 
@@ -39,7 +39,7 @@ public final class DoorTest {
             noWallClock();
             for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
                     DoorTest::answerPastItsTime, DoorTest::silentRuntime, DoorTest::silentPort, DoorTest::networkAfterTheTunnel, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks,
-                    DoorTest::smallTunnelSilent, DoorTest::smallTunnelOneLimit, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
+                    DoorTest::smallTunnelSilent, DoorTest::keptTunnelEnds, DoorTest::smallTunnelOneLimit, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
                 Door.answerMs = answer;
                 Door.calmMs = calm;
                 Door.handshakeMs = handshake;
@@ -318,6 +318,26 @@ public final class DoorTest {
             t.meeting.offline(t.pc);
             t.meeting.online(t.pc);
             check(until(() -> t.meeting.tunnels.get() == 2) && until(t::up), "a kept tunnel that ended is opened again, and the page comes up");
+        }
+    }
+
+    /** A device whose small tunnels end while they are kept, and that stays online: each end is a failed try, so the next tunnel waits its pause (0.5 s, then 1 s). */
+    private static void keptTunnelEnds() throws Exception {
+        Door.answerMs = 60_000;
+        try (Try t = new Try()) {
+            t.meeting.small = true;
+            t.answer = call -> null;
+            t.start();
+            for (int ends = 1; ends <= 2; ends++) {
+                int tunnels = ends;
+                check(until(() -> t.questions() == tunnels) && t.meeting.tunnels.get() == tunnels, "asked on tunnel " + tunnels + ": " + t.meeting.tunnels);
+                long ended = System.nanoTime();
+                t.meeting.cut(t.pc);
+                check(until(() -> t.meeting.tunnels.get() > tunnels), "after its end comes the next one");
+                long took = (System.nanoTime() - ended) / 1_000_000;
+                check(took > 400 * tunnels, "not at once, after end " + tunnels + ": " + took + " ms");
+            }
+            check(!t.up(), "the page got none of them");
         }
     }
 

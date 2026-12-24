@@ -92,6 +92,9 @@ final class FakeMeeting implements AutoCloseable {
         for (Phone phone : phones.values()) { phone.end(pc); phone.say(Json.map("t", "presence", "fp", pc.fp, "online", false)); }
     }
 
+    /** Its tunnels end, and it stays online. */
+    void cut(Pc pc) { for (Phone phone : phones.values()) phone.end(pc); }
+
     @Override public void close() throws IOException {
         server.close();
         for (Phone phone : phones.values()) phone.socket.close();
