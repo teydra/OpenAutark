@@ -3,8 +3,8 @@
 // 1.1.49, 23.12.2026: on a Samsung phone in a call, Record audio kept almost nothing but zeros while dictation through the
 // app's microphone heard the call. The stream stays open beside it, and the take falls back to it where the app's microphone
 // does not open. The live words (live-words.ts) hear the blocks the take gets, so they show what is really recorded.
-// Owns: that choice and who hears a take's blocks. Never: opens or stops the recorder's stream, keeps sound, or changes the
-// source of a running take (one that began before the call stays on its stream).
+// Owns: that choice, when it changes under an open preview, and who hears a take's blocks. Never: opens or stops the
+// recorder's stream, keeps sound, or changes the source of a running take (one that began before the call stays on its stream).
 
 import { openMicrophone, recordingPlain } from '../../lib/microphone.ts';
 import type { Microphone, MicrophoneOptions, SampleListener } from '../../lib/microphone.ts';
@@ -22,6 +22,15 @@ export function appMicrophoneInCall(): boolean {
  */
 export function takePlain(audio: boolean): MicrophoneOptions['plain'] {
   return callVoiceHere.peek() && !(audio && nativeDictationMic()) ? recordingPlain() : false;
+}
+
+/**
+ * Runs `changed` when a call's voice begins or ends here: a preview still open then holds a microphone opened for the other
+ * case, and the take recorded from it would lose the call's voice, or go without the processing after the call. Returns the end.
+ */
+export function onCallVoice(changed: () => void): () => void {
+  let was = callVoiceHere.peek();
+  return callVoiceHere.subscribe((now) => { if (now !== was) { was = now; changed(); } });
 }
 
 /** Who hears the blocks of a take on the app's microphone besides its recorder, by the take's stream. */

@@ -12,7 +12,7 @@
 // IndexedDB (pwa/idb.ts) under the widget's draft key until it is sent, retaken or discarded; a
 // widget that unmounts mid-recording finishes the take there (recordTake), so the next mount
 // offers "Resume unsent recording" (a mount right after waits for that save: unsentTake). Live
-// device changes are handled only while a preview is open. A take counts from the recorder's
+// device changes and a call that begins or ends are handled only while a preview is open. A take counts from the recorder's
 // 'start' event (Chromium fires it with the first written data, which can lag Record by a second
 // or more while the encoder starts): until then the widget says "Starting…", not a running time.
 // Owner 19.11.2026: `recordingLive` (every take recording now) counts as the page's voice live; stopRecordings is the
@@ -34,7 +34,7 @@ import type { CaptureMode } from './media-devices.ts';
 import { openMediaStream } from './media-stream.ts';
 import { PcmRecorder } from './pcm-recorder.ts';
 import type { TakeRecorder } from './pcm-recorder.ts';
-import { takePlain } from './take-microphone.ts';
+import { onCallVoice, takePlain } from './take-microphone.ts';
 
 export type RecordMode = 'audio' | 'video' | 'screen';
 export type RecorderState = 'idle' | 'preparing' | 'ready' | 'recording' | 'recorded' | 'error';
@@ -224,6 +224,8 @@ interface Live {
   timer: ReturnType<typeof setInterval> | null;
   gone: boolean;
   state: RecorderState;
+  /** How the open preview's microphone was opened (takePlain). */
+  plain: ReturnType<typeof takePlain>;
   /** recordTake's promise for the take in progress. */
   stored: Promise<void> | null;
 }
@@ -244,7 +246,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   const [take, setTake] = useState<Take | null>(null);
   const [resumable, setResumable] = useState<StoredTake | null>(null);
   const [facing, setFacing] = useState<string | undefined>(undefined);
-  const live = useRef<Live>({ stream: null, recorder: null, take: null, timer: null, gone: false, state: 'idle', stored: null });
+  const live = useRef<Live>({ stream: null, recorder: null, take: null, timer: null, gone: false, state: 'idle', plain: false, stored: null });
   const holder = useRef({}).current;
 
   const devices = useDeviceChoice(mode === 'screen' ? null : mode, {
@@ -323,7 +325,8 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     moveTo('preparing');
     release(); // never two open devices (a device switch reopens the preview)
     try {
-      const next = await openIfWanted(openStream(mode, camera, devices.chooser?.wanted()), () => !live.current.gone, stopStream);
+      const plain = live.current.plain = takePlain(mode === 'audio');
+      const next = await openIfWanted(openStream(mode, camera, devices.chooser?.wanted(), plain), () => !live.current.gone, stopStream);
       if (!next) return;
       stopStream(live.current.stream);
       live.current.stream = next;
@@ -334,12 +337,18 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
       setFacing(settings?.facingMode);
       void devices.chooser?.refresh(settings?.deviceId); // access is allowed now: device names are readable
       moveTo('ready');
+      followCall.current(); // a call that began or ended while the devices opened
     } catch (err) {
       if (live.current.gone) return;
       setError(friendlyError(err));
       moveTo('error');
     }
   };
+
+  /** A call began or ended under the open preview: it opens again as a take started now would. A shared screen has no microphone. */
+  const followCall = useRef(() => {});
+  followCall.current = () => { if (mode !== 'screen' && live.current.state === 'ready' && live.current.plain !== takePlain(mode === 'audio')) void prepare(); };
+  useEffect(() => onCallVoice(() => followCall.current()), []);
 
   /** The person picked another camera or microphone: remembered, and a live preview follows. */
   const chooseDevice = (id: string): void => {

@@ -2818,7 +2818,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, that starts
   while a call's voice runs in this window hears that call too: it opens its microphone without the echo canceller, on Android
   without any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
-  Without a call it opens with the processing (`take-microphone.ts` `takePlain`).
+  Without a call it opens with the processing (`take-microphone.ts` `takePlain`); a preview still open when a call begins or
+  ends opens again (`recorder.ts` `followCall`), a running take keeps its stream.
   An audio take that starts in the Android app while a call's voice runs there (`shell-state.ts` `callVoiceHere`) records from
   the app's own microphone, as dictation does (`take-microphone.ts` `openTakeMicrophone`; the live words hear the same blocks
   through `hearTake`); its stream stays open beside it and is the fallback. The app's microphone has one taker at a time: a
