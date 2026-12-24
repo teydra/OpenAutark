@@ -19,12 +19,27 @@ final class CodeSwitch {
 
     static boolean on(Context context, String device) { return device != null && kept(context).contains(GRANT + device); }
 
-    /** False when Android could not store it. */
+    /** False when Android could not store it; then it stays as it was. */
     static boolean set(Context context, String device, boolean on) {
-        SharedPreferences.Editor change = kept(context).edit();
-        boolean saved = (on ? change.putLong(GRANT + device, System.currentTimeMillis()) : change.remove(GRANT + device)).commit();
+        boolean saved = on ? allow(context, GRANT + device) : drop(context, GRANT + device);
         AgentsHere.tell();
         return saved;
+    }
+
+    // One change at a time, asks() too: one still on its way to the disk would write back what is gone since.
+
+    private static synchronized boolean allow(Context context, String grant) {
+        if (kept(context).edit().putLong(grant, System.currentTimeMillis()).commit()) return true;
+        kept(context).edit().remove(grant).commit(); // Android keeps in memory what it could not write
+        return false;
+    }
+
+    /** Gone from the disk too. Without room for the new file Android keeps the old one, which says yes again at the app's next start. Then
+     *  the file itself goes, which needs no room; the other companies are asked anew. */
+    private static synchronized boolean drop(Context context, String... names) {
+        SharedPreferences.Editor change = kept(context).edit();
+        for (String name : names) change.remove(name);
+        return change.commit() || context.getApplicationContext().deleteSharedPreferences(FILE);
     }
 
     /** True once per company: its agents need the switch and the person has not been told yet. */
@@ -35,7 +50,7 @@ final class CodeSwitch {
 
     /** The company leaves this phone. */
     static void forget(Context context, String device) {
-        kept(context).edit().remove(GRANT + device).remove(ASKED + device).commit();
+        drop(context, GRANT + device, ASKED + device);
         AgentsHere.tell();
     }
 }

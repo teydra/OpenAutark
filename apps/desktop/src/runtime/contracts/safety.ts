@@ -174,6 +174,8 @@ export interface NotificationService {
   /** Registers an extra push channel (web push …); returns a function that removes it.
    * Optional so simple fakes stay valid; the shipped implementation (notify/service.ts) has it. */
   addChannel?(channel: NotificationChannel): () => void;
+  /** To-dos are held for the end of quiet hours, in memory only: a company that ends now would never send them. */
+  readonly waiting?: boolean;
 }
 
 export interface RunJournal {

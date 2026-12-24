@@ -9,6 +9,8 @@
 //   time, and a due time leaves the quit PERSON_SETTLE_MS. A clock set back puts that quit into the future: it still holds, up to
 //   CLOCK_SLIP_MS ahead – a mark further off is damaged and holds nothing for ever;
 // - an update keeps UPDATE_GRACE_MS;
+// - a company that ended itself because it stood still (by: 'rest', company-rest.ts) is held by nothing: open work or a due time
+//   starts it at once;
 // - an app that keeps dying is started ever more rarely: from the CRASH_ENDS-th unexpected end in a row (`fails`, main/launcher.ts
 //   counts them) the next start waits 30 minutes from the last one, then 1, 2, 4 and at most 8 hours. A start by hand, a quit, a
 //   run of 30 minutes and a restart of the PC each begin anew.

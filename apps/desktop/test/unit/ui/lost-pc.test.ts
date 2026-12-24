@@ -50,7 +50,7 @@ function device(mic: Promise<void> = Promise.resolve()) {
       arrived.push(method === 'calls.end' ? `${method} ${params.callId}` : method);
       if (method === 'calls.start') return { callId: CALL, holder: 'device:dev_phone', voice: { engine: 'codex-live', transport: 'webrtc' } };
       if (method === 'calls.recent' && pc.row === 'refused') throw new Error('Unknown method'); // a PC on an older Autark
-      if (method === 'calls.recent') return { calls: [{ callId: 'call_other', state: 'running' }, { callId: CALL, state: pc.row }] };
+      if (method === 'calls.recent') return { calls: [{ callId: 'call_other', state: 'running' }, pc.row === 'lost' ? { callId: CALL, state: 'ended', lost: true } : { callId: CALL, state: pc.row }] };
       return { sdp: 'v=0' };
     },
     on: () => () => undefined,
@@ -144,9 +144,9 @@ test('the PC goes while the microphone is still being allowed: the call ends, an
   assert.equal(d.asked.includes('calls.voiceOffer'), false);
 });
 
-test('the page is on another PC, which finds the first one gone and takes the call out of its list: the live voice ends, says why and leaves the call; a call that was ended, or that the PC cannot tell about, goes quietly', async () => {
+test('the page is on another PC, which finds the first one gone and takes the call out of its list: the live voice ends, says why and leaves the call; a call its own PC ended because this device stayed away says so too (2.1.217); one that was hung up, or that the PC cannot tell about, goes quietly', async () => {
   rpc.status.value = 'open';
-  for (const [row, reason, left] of [['running', CALL_LOST, [`calls.end ${CALL}`]], ['ended', undefined, []], ['refused', undefined, []]] as const) {
+  for (const [row, reason, left] of [['running', CALL_LOST, [`calls.end ${CALL}`]], ['lost', CALL_LOST, []], ['ended', undefined, []], ['refused', undefined, []]] as const) {
     const d = device();
     await d.start();
     d.lists(true);

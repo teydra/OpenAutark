@@ -85,18 +85,24 @@ export class RuntimeClock implements Scheduler {
     return () => { this.jobs.delete(job); this.arm(); };
   }
 
+  /** The earliest due time or wake as the database says it now, also once the clock stopped (the work state's last word, compose/lifecycle.ts). */
+  earliest(): number | undefined {
+    const now = this.s.clock.now();
+    if (this.wakeScanAt > now) this.wakeScanAt = now; // clock went backwards
+    const moments = [this.s.wakes.nextDueAfter(this.running ? this.wakeScanAt : now)]; // stopped: no tick looks at what came due since the last scan
+    for (const source of this.sources) {
+      try { moments.push(source.next(now)); } catch (error) { this.s.log?.warn('clock: next time unknown', { error: String(error) }); }
+    }
+    const known = moments.filter((at): at is number => at !== undefined);
+    return known.length ? Math.min(...known) : undefined;
+  }
+
   arm(): void {
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.timer = undefined;
     if (!this.running) return;
     const now = this.s.clock.now();
-    if (this.wakeScanAt > now) this.wakeScanAt = now; // clock went backwards
-    const moments = [this.s.wakes.nextDueAfter(this.wakeScanAt)];
-    for (const source of this.sources) {
-      try { moments.push(source.next(now)); } catch (error) { this.s.log?.warn('clock: next time unknown', { error: String(error) }); }
-    }
-    const known = moments.filter((at): at is number => at !== undefined);
-    const due = known.length ? Math.min(...known) : undefined;
+    const due = this.earliest();
     try { this.nextDue?.report(due); } catch (error) { this.s.log?.warn('next-due report failed', { error: String(error) }); }
     // a job of the runtime's own never starts a closed app: it is not part of the next-due report
     const next = Math.min(due ?? Infinity, ...[...this.jobs].map((job) => job.at));

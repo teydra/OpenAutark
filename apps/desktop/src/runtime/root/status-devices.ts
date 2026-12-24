@@ -7,14 +7,19 @@
 // state is its phone link's (phone/linked.ts), waiting since it was last seen. A colleague's device (not linked until P6),
 // a browser and a PC still pairing stay out. Times are UTC like the problems below them and never relative, so the page
 // and the prompt's "System:" line stay the same until a state changes. The Sync line (identity-sync P6) names the devices
-// that lag behind in the version-vector sync the same way, with their last complete link-up.
+// that lag behind in the version-vector sync the same way, with their last complete link-up, and the files still to come
+// (16.1.4), the first ten by name, so an agent that misses one knows: they come by themselves, so the line stays as good as
+// it is without them.
 // Owns: these facts, their lines and their words. Never: pings, or reads more than the device rows and the agents.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { StatusLine, StatusWord } from './status.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { cleanLabel } from '../accounts/plan-hold.ts';
 import { DevicesRepo, type DeviceRecord } from '../devices/repo.ts';
+import { sizeText } from '../devices/landing.ts';
 import { linkQuality } from '../devices/link-quality.ts';
+import type { WaitingFile } from '../devices/sync/lane-files.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { agentPlaces } from '../devices/agent-homes.ts';
 
@@ -42,8 +47,8 @@ export interface DeviceFact {
 /** A device with agents off (as "3 Pixel") and the agents that still run there. */
 export interface CommOnlyHome { device: string; agents: string[] }
 
-/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, and the lines this PC could not read for it (asked for again at each pull). */
-export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number }
+/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, the lines this PC could not read for it (asked for again at each pull), and the files still to come from it. */
+export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number; waiting?: readonly WaitingFile[] }
 
 /** Entries that wait until their cause changes (devices/sync/health.ts stuckCounts). */
 export interface SyncStuck { unreadable: number; refused: number }
@@ -87,15 +92,33 @@ export function syncLine(devices: readonly SyncFact[], stuck: SyncStuck = { unre
   return waits.length ? { word: 'needs you', part: 'Sync', reason: [...waits, ...(lag.word === 'ok' ? [] : [lag.reason])].join('; ') } : lag;
 }
 
+/** So many waiting files of a device are named; the rest is counted. */
+const NAMED = 10;
+const leftText = (bytes: number): string => (bytes < 1024 ** 2 ? `${Math.ceil(bytes / 1024)} KB` : sizeText(bytes));
+
+/** "; 12 files (31 MB) from 2 Tower still to come, bit by bit or at once over a direct link: film.bin (8 MB), … and 2 more" ('' when none is), and the ones something else holds up. */
+function waitingText(devices: readonly SyncFact[]): string {
+  const count = (files: readonly WaitingFile[]) => `${files.length} ${files.length === 1 ? 'file' : 'files'}`;
+  const names = (files: readonly WaitingFile[], say: (file: WaitingFile) => string) => `${files.slice(0, NAMED).map(say).join(', ')}${files.length > NAMED ? ` and ${files.length - NAMED} more` : ''}`;
+  return devices.map(({ n, name, waiting = [] }) => {
+    const [coming, failed] = [waiting.filter((file) => !file.failed), waiting.filter((file) => file.failed)];
+    const left = coming.reduce((sum, file) => sum + file.left, 0);
+    return [
+      coming.length ? `; ${count(coming)} (${leftText(left)}) from ${numbered(n, name)} still to come, bit by bit or at once over a direct link: ${names(coming, (file) => `${excerpt(file.name)} (${leftText(file.left)})`)}` : '',
+      failed.length ? `; ${count(failed)} from ${numbered(n, name)} could not be taken yet and ${failed.length === 1 ? 'is tried again by itself' : 'are tried again by themselves'} (the log says why): ${names(failed, (file) => excerpt(file.name))}` : '',
+    ].join('');
+  }).join('');
+}
+
 function lagLine(devices: readonly SyncFact[]): StatusLine {
   const behind = devices.filter((device) => device.behind > 0 || device.unread);
-  if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})` };
+  if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})${waitingText(devices)}` };
   const last = (fact: SyncFact) => (fact.linkedAt === undefined ? 'never linked up yet' : `last complete link-up ${at(fact.linkedAt)}`);
   const lag = (fact: SyncFact) => [
     fact.behind > 0 ? `up to ${fact.behind} changes behind` : '',
     fact.unread ? `${fact.unread} ${fact.unread === 1 ? 'change' : 'changes'} not readable here (asked for again until they read; the log says why)` : '',
   ].filter(Boolean).join(', ');
-  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: ${lag(fact)}, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up` };
+  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: ${lag(fact)}, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up${waitingText(devices)}` };
 }
 
 const versionOf = (version: string | undefined): string => (version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40);

@@ -4,11 +4,13 @@
 //   name and kind, `cards` what it heard of the others by key, `agents` the agent behind an entry by the entry's id.
 // - {t:'have', v:1, h}  after every list: the digest of what the sender holds now. Equal ones: both know the same.
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
-// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
+// - {t:'heard', v:1}  the answer to it, so that nobody has to say it again. It is the last word of the device that is out: whoever
+//   gets it closes the line, and until then the line stands (`last`; links.ts, `end`). Closed at once it could be lost on the way.
 // Anything else is passed over, so that later versions can say more.
 // Every message costs its sender something when it comes in, the unknown ones too (patience.ts), and is then dealt with when it is
-// that device's turn (turns.ts). A list with too many wrong signatures ends the line: what was right in it is kept, everything
-// beside it counts for nothing. One notice for each line is looked at.
+// that device's turn (turns.ts). No more than MAX_WAITING of them wait: the line ends with the next one, and what waited goes with
+// it. A list with too many wrong signatures ends the line: what was right in it is kept, everything beside it counts for nothing.
+// One notice for each line is looked at.
 // What was new is always passed on, also when something after it fails: nobody else would tell the other devices.
 // Owns: these messages. Never: who is in (shared/person decides, through the Speaker), who dials whom (links.ts).
 
@@ -42,14 +44,21 @@ export const digestOf = (list: Entries): string => hash(list.map(entryId).sort()
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const MAX_TOLD = 256;
+/** Messages of one line that wait for their turn. An honest device has one or two there, however long its list is: a list is one
+ *  message, and it tells the next one only when it is its own turn. A new line begins with the whole list, so nothing gets lost. */
+export const MAX_WAITING = 8;
 
 export class Line {
   readonly peer: string;
+  /** This device is out and has said `heard` here: the other side closes the line. */
+  last = false;
   readonly #channel: SecureChannel;
   readonly #deps: LineDeps;
   readonly #purse: Purse;
   /** This device ended it: what still waits for its turn counts for nothing. A line the other side closed is heard to its end. */
   #over = false;
+  /** What waits for its turn, the next one first. */
+  readonly #waits: unknown[] = [];
   /** The digest of what this device told last, and how often it told again since both held the same. */
   #told = '';
   #again = 0;
@@ -63,17 +72,17 @@ export class Line {
     this.peer = b64url(channel.peerPub);
     channel.onMessage((message) => {
       if (this.#over) return;
-      if (!purse.spend({})) { this.close(); return; }
+      if (!purse.spend({}) || this.#waits.push(message) > MAX_WAITING) { this.close(); return; }
       turn(() => {
         if (this.#over) return;
         let cost: Cost;
-        try { cost = this.#hear(message); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
+        try { cost = this.#hear(this.#waits.shift()); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
         if (!purse.spend({ messages: 0, ...cost })) this.close();
       });
     });
   }
 
-  close(): void { this.#over = true; this.#channel.close(); }
+  close(): void { this.#over = true; this.#waits.length = 0; this.#channel.close(); }
   onClose(listener: () => void): void { this.#channel.onClose(() => listener()); }
 
   /** Says what this device knows: the list to one that is in, its own removal to one that is out, nothing to anybody else. */
@@ -156,7 +165,7 @@ export class Line {
     if (this.#noticed) return {};
     this.#noticed = true;
     const { holds, news, useless, stopped } = this.#deps.speaker.hear(this.peer, notice);
-    if (holds) this.#say({ t: 'heard', v: 1 });
+    if (holds) { this.#say({ t: 'heard', v: 1 }); this.last = true; }
     if (holds || news > 0) this.#deps.changed();
     return { useless, ...(stopped ? { how: 'stopped' } : {}) };
   }

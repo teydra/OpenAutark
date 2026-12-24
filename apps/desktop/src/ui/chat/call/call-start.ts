@@ -4,8 +4,9 @@
 // A part that ends because another device took the call (TAKEN_OVER) ends quietly; one whose PC is gone (CALL_LOST) says so,
 // and no other voice opens the microphone again. When the call itself ended (its voice hung up), nothing goes on; when only the
 // voice left a meeting (VOICE_LEFT), this device stays in it with the voice conversation, and nothing is shown.
-// Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
-// start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
+// Join is the one way into a running call. It opens this device's microphone before it asks: the PC's answer brings the person's
+// sound here and quiets the device that had it, so a device that cannot hear them asks for nothing, says why, and the other one talks
+// on (7.1.16). When this device now holds the call's audio (no `joined`), it talks like any start. Beside another person's device (`joined`) it talks
 // with the voice conversation, never a second voice of the call; when that cannot start, it leaves again. A Call that finds the
 // chat's call held by another person's device does the same (LiveFailed `beside`); while the person's own other device has their
 // sound (`own`), nothing opens here: the call goes on there, and Join brings it.
@@ -23,6 +24,8 @@ import { VOICE_LEFT } from '../../../shared/model/call-voice-keys.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
+import { recordingProblem } from '../../lib/dictation-notes.ts';
+import { openMicrophone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
 import { nativeCan } from '../../pwa/native-port.ts';
@@ -45,6 +48,8 @@ export interface TalkDeps {
   realtime: (conversationId: string, onEnd: (reason?: string) => void, output: AudioContext | null, callId?: string, there?: boolean) => Promise<void>;
   realtimeOn: () => boolean;
   voice: typeof startVoice;
+  /** Opens this device's microphone and does nothing with it; throws when it cannot. */
+  microphone: () => Promise<{ close(): void }>;
   miss: typeof reportMiss;
   error: typeof toastError;
   /** The app puts the phone's page on the PC that rang (true: it rides it now). */
@@ -61,6 +66,11 @@ const DEPS: TalkDeps = {
   realtime: (conversationId, onEnd, output, callId, there) => startRealtime(conversationId, onEnd, undefined, output, callId, there),
   realtimeOn: () => settings.peek()?.voice?.realtime === 'auto',
   voice: startVoice,
+  microphone: async () => {
+    const problem = recordingProblem();
+    if (problem) throw new Error(problem);
+    return openMicrophone();
+  },
   miss: reportMiss,
   error: toastError,
   move: (pc) => atRingingPc(pc),
@@ -145,11 +155,13 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     return;
   }
   if (!still()) { over(); return; }
-  // Never in silence – the live voice's miss is said in the call first
+  // Never in silence: a start with a call says the live voice's miss first. Without one it is said once the voice talks – this
+  // person's sound may be on another device of theirs, then nothing opens here and no voice failed.
   let miss = live && 'miss' in live ? live.miss : undefined;
   const free = async (id?: string) => {
-    if (miss) deps.miss(conversationId, miss, id);
-    if (!(await deps.voice(conversationId, id)) && !still()) over();
+    const say = () => { if (miss) deps.miss(conversationId, miss, id); };
+    if (id) say();
+    if (await deps.voice(conversationId, id)) { if (!id) say(); } else if (!still()) over();
   };
   const takeFree = async () => {
     try { await askRing(); } catch (error) { if (still()) throw error; over(error); return; }
@@ -201,13 +213,20 @@ export async function joinCall(conversationId: string, callId: string, deps: Tal
 
 /** joinCall from the point where the audio output exists. */
 async function join(conversationId: string, callId: string, deps: TalkDeps, output: AudioContext | null, still: () => boolean): Promise<void> {
+  let microphone: Awaited<ReturnType<TalkDeps['microphone']>>;
+  try { microphone = await deps.microphone(); } catch (error) {
+    deps.discard(output);
+    if (still()) throw error; // nothing was asked: this person's other device still has the sound
+    return;
+  }
+  if (!still()) { microphone.close(); deps.discard(output); return; }
   let started: Awaited<ReturnType<TalkDeps['call']>>;
   try { started = await startThroughBreak(() => deps.call('calls.start', { conversationId, callId }), () => !still()); } catch (error) {
     deps.discard(output);
     if (still()) throw error;
     if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId);
     return;
-  }
+  } finally { microphone.close(); } // the voice opens its own: an old Android gives an app one at a time
   if (!still()) { deps.discard(output); leaveUnheld(deps.call, conversationId, callId); return; }
   // It holds the call's audio and the runtime names a live or realtime voice: it talks like any start (talk() asks which
   // voice this device can open now, and says a miss). Else – beside another person's device, the voice conversation.

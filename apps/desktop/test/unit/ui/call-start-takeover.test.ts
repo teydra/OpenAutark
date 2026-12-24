@@ -78,6 +78,7 @@ function phone(breaks: string, options: { live?: boolean; beside?: string; noMic
     realtime: async (conversationId) => { await call('calls.realtimeOpen', { conversationId }); },
     realtimeOn: () => true,
     voice: (conversationId, callId) => page.start(conversationId, callId).then(() => true, (error: Error) => { said.push(error.message); return false; }),
+    microphone: async () => { if (options.noMic) throw new Error('No microphone here.'); return { close: () => undefined }; },
     miss: () => undefined,
     error: () => undefined,
     move: async () => true,
@@ -123,9 +124,16 @@ test('a link that is back in time: the voice conversation has the call the live 
   assert.deepEqual(p.left, [{ callId: 'call_1' }], 'the person\'s own hang-up is one');
 });
 
-test('a Join whose microphone fails: this device leaves as one that dropped out, the other person talks on', async () => {
+test('7.1.16: a Join whose microphone fails asks the PC for nothing, and the person reads why', async () => {
   const p = phone('', { beside: 'call_ben', noMic: true });
-  await joinCall(CHAT, 'call_ben', p.deps);
+  await assert.rejects(joinCall(CHAT, 'call_ben', p.deps), /No microphone here/);
+  await flush();
+  assert.deepEqual([p.inCall(), p.left, p.said, p.mics()], [undefined, [], [], 0]);
+});
+
+test('a Join whose microphone fails only for the voice itself: this device leaves as one that dropped out, the other person talks on', async () => {
+  const p = phone('', { beside: 'call_ben', noMic: true });
+  await joinCall(CHAT, 'call_ben', { ...p.deps, microphone: async () => ({ close: () => undefined }) });
   await flush();
   assert.deepEqual([p.said, p.left], [['No microphone here.'], [{ callId: 'call_ben', dropped: true }]]);
 });

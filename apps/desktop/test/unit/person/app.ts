@@ -12,6 +12,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import type { Logger, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { addMine } from '../../../src/runtime/person/join-tool.ts';
 import { removeMine } from '../../../src/runtime/person/remove-tool.ts';
 import type { MyIdService } from '../../../src/runtime/person/service.ts';
 import { startMyId, type MyIdStart } from '../../../src/runtime/person/start.ts';
@@ -67,7 +68,7 @@ export interface Company {
   wiring: { wake(): void; stop(): void };
   call<T = unknown>(method: string, params?: unknown, scope?: ClientScope): Promise<T>;
   get(): Promise<MyId>;
-  tool(args: Record<string, unknown>, by?: { agent?: string; services?: RuntimeServices; fromPc?: string }): Promise<ToolOutput>;
+  tool(args: Record<string, unknown>, by?: { agent?: string; services?: RuntimeServices; fromPc?: string; name?: string }): Promise<ToolOutput>;
 }
 
 export interface Open {
@@ -104,7 +105,7 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
     set: (run, ms) => { seen.timers++; return setTimeout(run, ms < 10_000 ? Math.min(ms, 60) : ms); }, clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
   };
   const wiring = startMyId(s, { on: true, timers, lookMs: 25, near: { may: () => Promise.resolve(false) }, relay: { ...(server ? { url: server.url } : {}), random: () => 0 }, ...(service ? { on: false } : start) });
-  if (service) { s.myId = service; s.tools.register(removeMine()); }
+  if (service) { s.myId = service; for (const tool of [addMine(), removeMine()]) s.tools.register(tool); }
   at.close.push(() => { wiring.stop(); if (!device) db.close(); });
   const table = new HandlerTable();
   register(table);
@@ -113,10 +114,10 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
     call: async <T>(method: string, params: unknown = {}, scope: ClientScope = WINDOW): Promise<T> =>
       await table.get(method)!.handler(params as never, { scope, services: s, extras: { pwa: { qr: async (url: string) => `data:${url}` } } } as unknown as HandlerContext) as T,
     get: () => s.myId!.get(),
-    tool: (args, { agent = 'ag_ida00001', services = s, fromPc } = {}) => {
+    tool: (args, { agent = 'ag_ida00001', services = s, fromPc, name = 'devices.remove_mine' } = {}) => {
       const who = services.org.get(agent) ?? { id: agent, name: 'Nobody' };
       const ctx = { ...localAgentTurn(services, who as never, 'run_1'), services, ...(fromPc ? { fromPc } : {}) } as unknown as ToolContext;
-      return seen.tools.get('devices.remove_mine')!.run(args, ctx);
+      return seen.tools.get(name)!.run(args, ctx);
     },
   };
 }
