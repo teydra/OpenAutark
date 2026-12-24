@@ -12,7 +12,7 @@ import { numberFormat } from './number-format.ts';
 import { lengthOf, readOdsStyles, type OdsStyles } from './ods-styles.ts';
 import { notShown, pictureOf } from './pictures.ts';
 import { refOf } from './refs.ts';
-import { tidy } from './tidy.ts';
+import { says, tidy } from './tidy.ts';
 
 /** A coloured cell or row without words repeats at most so often: enough for the picture, too little to fill the memory. */
 const PLAIN_REPEAT = { cells: 256, rows: 2_000 };
@@ -101,7 +101,7 @@ async function readTable(zip: Zip, xml: string, styles: OdsStyles, language: Lan
   let shape: Shape | undefined;
   let nested = -1; // the sheet itself brings it to 0; a table inside a cell is passed over
   let cells = 0;
-  let blanks = 0;
+  let remaining = SHEET_LIMITS.blanks;
   let count = 0;
 
   const finishCell = () => {
@@ -116,13 +116,14 @@ async function readTable(zip: Zip, xml: string, styles: OdsStyles, language: Lan
     if (across * down > 1 && table.merges.length < SHEET_LIMITS.merges) table.merges.push({ row: at, col, rows: down, cols: across });
     const own = attr(attrs, 'table:style-name') ?? attr(rowAttrs, 'table:default-cell-style-name');
     const value = Number(attr(attrs, 'office:value') ?? NaN);
-    const says = !!(cell.text || cell.note);
-    const last = col + Math.min(repeat, says ? repeat : PLAIN_REPEAT.cells);
+    const content = says(cell);
+    const last = col + Math.min(repeat, content ? repeat : PLAIN_REPEAT.cells);
     for (let place = col; place < last; place++) {
-      if (place >= SHEET_LIMITS.columns) { if (says && !table.notes.includes(wideNote)) table.notes.push(wideNote); break; }
+      if (place >= SHEET_LIMITS.columns) { if (content && !table.notes.includes(wideNote)) table.notes.push(wideNote); break; }
+      if (!content && !remaining) break;
       const name = own ?? usual[place];
       const look = styles.look(name);
-      if (!says && !shows(look)) { if (own) break; continue; }
+      if (!content && !shows(look)) { if (own) break; continue; }
       const ink = Number.isNaN(value) ? undefined : styles.ink(name, value);
       row.cells.push({ ...cell, col: place, ...(look ? { look } : {}), ...(ink && ink !== '#000000' ? { ink } : {}) });
     }
@@ -133,14 +134,21 @@ async function readTable(zip: Zip, xml: string, styles: OdsStyles, language: Lan
   const finishRow = () => {
     if (!row) return;
     const repeat = repeatOf(rowAttrs, 'table:number-rows-repeated');
-    const texts = row.cells.reduce((sum, cell) => sum + (cell.text ? 1 : 0), 0);
+    let template = row;
+    const texts = row.cells.reduce((sum, cell) => sum + (says(cell) ? 1 : 0), 0);
     if (row.cells.length || row.hidden || row.height) {
       const last = at + Math.min(repeat, texts ? repeat : PLAIN_REPEAT.rows);
       for (let place = at; place < last; place++) {
         const full = place >= SHEET_LIMITS.rows || cells >= SHEET_LIMITS.cells;
         if (full) { if (texts) { table.notes = [...table.notes.filter((line) => !line.startsWith('This sheet is very long')), cutNote(Math.min(place, SHEET_LIMITS.rows))]; cells = SHEET_LIMITS.cells; } break; }
-        if (!texts && (blanks += row.cells.length) > SHEET_LIMITS.blanks) break;
-        table.rows[place] = place === at ? row : { ...row, cells: row.cells.map((cell) => ({ ...cell })) };
+        // A repeated row can have both words and hundreds of coloured blanks. Reuse its trimmed version from then on.
+        if (template.cells.length - texts > remaining) {
+          let left = remaining;
+          template = { ...template, cells: template.cells.filter((cell) => says(cell) || left-- > 0) };
+          if (!template.cells.length && !template.hidden && !template.height) break;
+        }
+        remaining -= template.cells.length - texts;
+        table.rows[place] = place === at ? template : { ...template, cells: template.cells.map((cell) => ({ ...cell })) };
         cells += texts;
       }
     }

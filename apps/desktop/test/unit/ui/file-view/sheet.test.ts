@@ -10,6 +10,7 @@ import { frozenWithin, hiddenLine, layoutOf, reachOf, rowPlaceAt } from '../../.
 import { cutNote, SHEET_LIMITS, wideNote, type Cell, type Table, type Workbook } from '../../../../src/ui/workspace/file-view/sheet/model.ts';
 import { parseWorkbook } from '../../../../src/ui/workspace/file-view/sheet/parse.ts';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
+import { zip } from '../../files/office-fixture.ts';
 import { budget, damaged, day, everything, files, latin, letters, locked, lockedOds, long, members, PICTURE, trip, utf8, workbook } from './sheet-files.ts';
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -146,6 +147,51 @@ test('an OpenDocument table', async () => {
   assert.deepEqual([look?.fill, look?.ink, look?.bold, look?.align, look?.scale], ['#1f3864', '#ffffff', true, 'center', 1.2]);
   assert.ok(table.rows.length < 40, 'the empty end of the sheet is no part of it');
   assert.equal(says(await book.sheets[1].table(), 'A1'), '1.234,5');
+});
+
+test('a repeated OpenDocument row runs out of colour, not words, links or notes', async (t) => {
+  const { blanks } = SHEET_LIMITS;
+  t.after(() => { SHEET_LIMITS.blanks = blanks; });
+  SHEET_LIMITS.blanks = 3;
+  const data = `<office:document-content>
+    <office:automatic-styles><style:style style:name="tint" style:family="table-cell">
+      <style:table-cell-properties fo:background-color="#e2efda"/>
+    </style:style></office:automatic-styles>
+    <table:table table:name="S">
+      <table:table-row table:number-rows-repeated="5">
+        <table:table-cell table:style-name="tint" table:number-columns-repeated="2"/>
+        <table:table-cell><text:p>Tea</text:p></table:table-cell>
+        <table:table-cell><office:annotation><text:p>Hot</text:p></office:annotation></table:table-cell>
+        <table:table-cell><text:p><text:a xlink:href="https://example.org/"/></text:p></table:table-cell>
+      </table:table-row>
+      <table:table-row><table:table-cell table:style-name="tint"/><table:table-cell><text:p>End</text:p></table:table-cell></table:table-row>
+    </table:table>
+  </office:document-content>`;
+  const table = await sheet(new Uint8Array(zip([{ name: 'content.xml', data }])), 'S');
+  assert.deepEqual(table.rows.map((row) => row?.cells.length), [5, 4, 3, 3, 3, 1]);
+  assert.ok(at(table, 'A2')?.look?.fill);
+  assert.equal(says(table, 'C5'), 'Tea');
+  assert.equal(at(table, 'D5')?.note, 'Hot');
+  assert.equal(at(table, 'E5')?.link, 'https://example.org/');
+  assert.equal(says(table, 'B6'), 'End');
+});
+
+test('Excel table styles share one allowance with the sheet’s own coloured blanks', async (t) => {
+  const { blanks } = SHEET_LIMITS;
+  t.after(() => { SHEET_LIMITS.blanks = blanks; });
+  SHEET_LIMITS.blanks = 4;
+  const rows = [[{ s: 'green' }, 'One', undefined, 'Two', undefined, 'Three']];
+  const parts = ['B1:C1', 'D1:E1', 'F1'].map((ref, index) => ({
+    name: `xl/tables/table${index}.xml`,
+    data: `<table ref="${ref}"><tableStyleInfo name="TableStyleMedium2"/></table>`,
+  }));
+  const table = await sheet(workbook({ sheets: [{ name: 'S', rows, rels: parts.map(({ name }): [string, string] => ['table', name.replace('xl/', '../')]) }], parts }), 'S');
+  assert.ok(at(table, 'A1')?.look?.fill);
+  assert.ok(at(table, 'C1')?.look?.fill);
+  assert.equal(says(table, 'D1'), 'Two');
+  assert.equal(at(table, 'D1')?.look?.fill, undefined);
+  assert.equal(at(table, 'E1'), undefined);
+  assert.ok(at(table, 'F1')?.look?.fill, 'the smaller range still fits');
 });
 
 test('what cannot be shown says why', async () => {

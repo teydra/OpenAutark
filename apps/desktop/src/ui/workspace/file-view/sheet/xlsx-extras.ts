@@ -14,14 +14,17 @@ import type { Shared } from './xlsx.ts';
 const NOTES_MAX = 5_000;
 const EMU = 9_525; // Office's unit of length, in one CSS pixel
 
-export async function readExtras(shared: Shared, part: string, table: Table, links: { ref: string; id?: string }[]): Promise<void> {
+export async function readExtras(shared: Shared, part: string, table: Table, links: { ref: string; id?: string }[], remaining: number): Promise<void> {
   const { zip } = shared;
   const rels = await zip.rels(part);
   if (links.length) putLinks(table, links, await webTargets(zip, part));
   for (const kind of ['/comments', '/threadedComment']) { // an answered note stands in both; the second has it whole
     for (const rel of rels) if (rel.type.endsWith(kind)) putNotes(table, await zip.text(rel.target), kind === '/comments' ? 't' : 'text');
   }
-  for (const rel of rels) if (rel.type.endsWith('/table')) dress(table, await zip.text(rel.target), shared.theme);
+  for (const rel of rels) {
+    if (!remaining) break;
+    if (rel.type.endsWith('/table')) remaining -= dress(table, await zip.text(rel.target), shared.theme, remaining);
+  }
   for (const rel of rels) if (rel.type.endsWith('/drawing')) await putDrawings(zip, rel.target, table);
 }
 
@@ -100,7 +103,7 @@ function dressOf(style: string, theme: (string | undefined)[]): Dress | undefine
   return { head: filled, stripe: { fill: pale(0.8) }, total };
 }
 
-function dress(table: Table, xml: string | undefined, theme: (string | undefined)[]): void {
+function dress(table: Table, xml: string | undefined, theme: (string | undefined)[], remaining: number): number {
   let area: Merge | undefined;
   let head = 1;
   let foot = 0;
@@ -119,7 +122,10 @@ function dress(table: Table, xml: string | undefined, theme: (string | undefined
     }
   }
   const looks = dressOf(style, theme);
-  if (!area || !looks || area.col + area.cols > SHEET_LIMITS.columns || area.rows * area.cols > 300_000) return;
+  // Charge the whole range once, against the same allowance as the sheet's own coloured blanks.
+  if (!area || !looks || area.col + area.cols > SHEET_LIMITS.columns || area.row >= SHEET_LIMITS.rows) return 0;
+  const size = area.rows * area.cols;
+  if (!Number.isFinite(size) || size > remaining) return 0;
   const last = Math.min(area.row + area.rows, SHEET_LIMITS.rows);
   const made = new Map<Look, Map<Look | undefined, Look>>();
   for (let at = area.row; at < last; at++) {
@@ -127,6 +133,7 @@ function dress(table: Table, xml: string | undefined, theme: (string | undefined
     const under = inside < head ? looks.head : at >= area.row + area.rows - foot ? looks.total : stripes && (inside - head) % 2 === 0 ? looks.stripe : looks.body;
     if (under) layer(table, at, area, under, made);
   }
+  return size;
 }
 
 /** Puts `under` beneath the own looks of a row's cells inside `area`; what a cell says itself stays. */

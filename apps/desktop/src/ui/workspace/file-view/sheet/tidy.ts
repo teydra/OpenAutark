@@ -8,7 +8,7 @@ import { SHEET_LIMITS, shows, type Cell, type Row, type Table } from './model.ts
 /** Empty but coloured or framed cells beyond the last text that still belong to the picture: the rest of a form. */
 const EDGE = { rows: 100, columns: 20 };
 
-const says = (cell: Cell): boolean => !!(cell.text || cell.note || cell.link);
+export const says = (cell: Cell): boolean => !!(cell.text || cell.note || cell.link);
 
 /** The cell at `col`, found by halves; undefined for an empty one. */
 export function cellAt(row: Row | undefined, col: number): Cell | undefined {

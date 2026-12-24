@@ -13,7 +13,7 @@ import { builtin, errorWord, truthWord, type Language } from './language.ts';
 import { breather, cutNote, emptyTable, safeLink, SHEET_LIMITS, shows, wideNote, type Cell, type Row, type Table, type Workbook } from './model.ts';
 import { numberFormat, type NumberFormat } from './number-format.ts';
 import { areaOf, refOf } from './refs.ts';
-import { keeps, tidy } from './tidy.ts';
+import { keeps, says, tidy } from './tidy.ts';
 import { readExtras } from './xlsx-extras.ts';
 import { readStyles, themeColours, type Styles } from './xlsx-styles.ts';
 
@@ -117,7 +117,7 @@ async function readSheet(shared: Shared, rel: Relationship | undefined): Promise
   let into: '' | 'v' | 'f' | 't' = '';
   let aside = false;
   let cells = 0;
-  let blanks = 0; // only a colour or a line: they may run out, words may not
+  let remaining = SHEET_LIMITS.blanks; // only a colour or a line: they may run out, words may not
   let count = 0;
   let full = false;
 
@@ -126,14 +126,16 @@ async function readSheet(shared: Shared, rel: Relationship | undefined): Promise
     const style = Number(attr(attrs, 's') ?? 0);
     const cell = cellOf(shared, col, style, attr(attrs, 't') ?? 'n', value, formula, inline);
     if (!keeps(cell)) return;
-    if (!cell.text && ++blanks > SHEET_LIMITS.blanks) return;
+    const content = says(cell);
+    if (!content && !remaining) return;
     if (at >= SHEET_LIMITS.rows || cells >= SHEET_LIMITS.cells) {
-      if (cell.text && !full) { full = true; table.notes.push(cutNote(Math.min(at, SHEET_LIMITS.rows))); }
+      if (content && !full) { full = true; table.notes.push(cutNote(Math.min(at, SHEET_LIMITS.rows))); }
       return;
     }
-    if (col >= SHEET_LIMITS.columns) { if (cell.text && !table.notes.includes(wideNote)) table.notes.push(wideNote); return; }
+    if (col >= SHEET_LIMITS.columns) { if (content && !table.notes.includes(wideNote)) table.notes.push(wideNote); return; }
     row.cells.push(cell);
-    if (cell.text) cells++;
+    if (content) cells++;
+    else remaining--;
   };
 
   for (const token of xmlTokens(xml)) {
@@ -205,7 +207,7 @@ async function readSheet(shared: Shared, rel: Relationship | undefined): Promise
       }
     }
   }
-  await readExtras(shared, rel.target, table, links);
+  await readExtras(shared, rel.target, table, links, remaining);
   return tidy(table);
 }
 
