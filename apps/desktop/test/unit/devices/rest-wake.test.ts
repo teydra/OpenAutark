@@ -99,7 +99,7 @@ test('startResting: an own PC that is away is asked through its helper, marked â
 });
 
 test('startResting: its helper says that a person closed it â€“ it stays closed, whatever its last goodbye was; a person starts it all the same', async () => {
-  for (const goodbye of [true, false]) {
+  for (const goodbye of [true, undefined] as const) {
     const { low, high } = await linkedPair();
     low.mesh.start();
     await settle();
