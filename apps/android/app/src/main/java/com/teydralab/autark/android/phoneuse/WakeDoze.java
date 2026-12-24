@@ -21,7 +21,7 @@ final class WakeDoze implements WakeRhythm.Phone {
     interface Bubble {
         /** The phone is dark and locked, the listener listens there, and nothing of Autark is under way. */
         boolean idle();
-        /** Autark itself keeps the processor up, so that the PC reaches the dark phone (Awake). */
+        /** Something keeps the processor up: Autark itself, so that the PC reaches the dark phone (Awake), or what plays. */
         boolean kept();
         /** A nap ended by itself: look at everything now (TodoButton.followWake), before this returns. */
         void look();

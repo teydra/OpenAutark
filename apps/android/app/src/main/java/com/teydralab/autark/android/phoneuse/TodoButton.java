@@ -571,7 +571,7 @@ final class TodoButton {
         this.wakeAlarm = new WakeAlarm(service, WakeAlarm.TRY, false, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
         this.doze = new WakeDoze(service, main, place, new WakeDoze.Bubble() {
             @Override public boolean idle() { return wakeIdle(); }
-            @Override public boolean kept() { return service.reaches(); }
+            @Override public boolean kept() { return service.reaches() || plays(); }
             @Override public void look() { followWake(); }
             @Override public void lost() { if (wake != null) wakeLost(wake); voiceChanged(); }
         });
@@ -3851,6 +3851,12 @@ final class TodoButton {
         if (closed || wake == null || wakeTake || laterRuns || inUse() || !locked() || service.agentHolds() || !Hotword.locked(service) || micBusy()) return false;
         AudioManager audio = service.getSystemService(AudioManager.class);
         return wake.sounds() && !micWatch.others() && (audio == null || audio.getMode() == AudioManager.MODE_NORMAL);
+    }
+
+    /** Music or a podcast: its player keeps the processor up, and through earphones the microphone hears nothing of it. */
+    private boolean plays() {
+        AudioManager audio = service.getSystemService(AudioManager.class);
+        return audio != null && audio.isMusicActive();
     }
 
     /** Something of "Hey Autark" ended or begins: a look soon, also where none was due for minutes. */
