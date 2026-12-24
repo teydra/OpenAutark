@@ -73,8 +73,9 @@ export class CloudMachines {
   views(jobs: readonly CloudJob[]): CloudMachineView[] {
     return this.list().map((machine) => {
       const open = jobs.filter((job) => job.machine === machine.id && OPEN_JOB.has(job.state)).sort((a, b) => a.at - b.at);
+      const works = machine.off === undefined ? open : open.filter(({ state }) => state === 'running'); // on a switched-off plan the others only wait
       return {
-        id: machine.id, name: machine.name, account: machine.account, state: shown(machine, open.length, this.deps.clock.now()), since: machine.since,
+        id: machine.id, name: machine.name, account: machine.account, state: shown(machine, works.length, this.deps.clock.now()), since: machine.since,
         ...(machine.why ? { why: machine.why } : {}), ...(machine.detail ? { detail: machine.detail } : {}), ...(machine.freeAt ? { freeAt: machine.freeAt } : {}), ...(machine.off === undefined ? {} : { off: machine.off }),
         ...(machine.session ? { url: `${SESSION_URL}${machine.session}` } : {}),
         jobs: open.map(({ id, name, state, at, sentAt, agentId }) => ({ id, name, state, at, ...(sentAt === undefined ? {} : { sentAt }), agentId })),

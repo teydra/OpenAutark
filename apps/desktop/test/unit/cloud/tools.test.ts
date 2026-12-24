@@ -233,7 +233,7 @@ test('a start Claude refuses is said in the answer with its reason and time, and
   assert.match(out.said, /Cloud machine 2 did not start: Plan limit reached – goes on at .*\. The job stays in the line\. Cloud machines now: 0 free, 1 busy, 0 starting\. I am woken/, 'and no price of one it cannot have');
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'queued');
   assert.equal(w.jobs.get(w.id('Next'))!.further, undefined, 'said once');
-  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; that holds for all cloud machines\. Job /);
+  assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^No further cloud machine was started: Plan limit reached – goes on at .*; further cloud machines start only on the plan of Cloud machine\. Job /);
   await w.jobs.idle();
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'done');
 });
@@ -246,6 +246,18 @@ test('cloud.job machine: "new" starts one for a job that waits already, and for 
   assert.match((await w.call('cloud.job', { id: w.id('Next'), machine: 'new' })).said, /^Cloud machine 2 is starting; if no job waits when its turn comes, its start is called off\. Job cj_\w+ "Next" waits for the first free cloud machine\./);
   assert.equal(w.machines.list().length, 2);
   w.jobs.close(); w.machines.close();
+});
+
+test('cloud.job by id says that the plan is switched off for a job that waits for it, not for the one that runs', async (t) => {
+  const w = world(t);
+  w.off.now = true; w.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  w.kv.set('cloud.jobs', 'cj_a', jobRow('cj_a', { state: 'running', sentAt: T0 }), T0);
+  w.kv.set('cloud.jobs', 'cj_b', jobRow('cj_b'), T0);
+  assert.match((await w.call('cloud.job', { id: 'cj_b' })).said, /^cj_b "cj_b" waits here for a free machine\. This Claude plan is switched off in Settings › Models\./);
+  assert.match((await w.call('cloud.job', { id: 'cj_a' })).said, /^cj_a "cj_a" is running\./);
+  assert.doesNotMatch((await w.call('cloud.job', { id: 'cj_a' })).said, /switched off/);
+  w.off.now = false; w.machines.accountChanged({ id: 'acc_one', state: 'ok' });
+  assert.doesNotMatch((await w.call('cloud.job', { id: 'cj_b' })).said, /switched off/);
 });
 
 test('cloud.job without id shows every machine by its name, how many jobs wait for a free one, and the same facts', async (t) => {

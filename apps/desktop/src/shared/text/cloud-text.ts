@@ -27,12 +27,12 @@ export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =
 export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'off' | 'jobs'>, clock: (at: number) => string): string {
   const off = machine.off === undefined ? '' : planOffText();
   switch (machine.state) {
-    case 'starting': return 'Starting…';
+    case 'starting': return off ? `Starting. ${off}` : 'Starting…';
     case 'ready': return off || 'Ready';
     case 'asleep': return off || 'Asleep – wakes with the next job';
     case 'working': { // since the machine got it, not since it was given: it may have waited an hour in the line
       const job = machine.jobs.find(({ state }) => state !== 'queued') ?? machine.jobs[0];
-      if (off && (!job || job.state === 'queued')) return off; // nothing runs there: its jobs only wait
+      if (off && job?.state !== 'running') return off; // nothing is known to run there: a job that was only sent may never have arrived
       return `${job ? `Working on "${job.name}"${job.sentAt === undefined ? '' : ` since ${clock(job.sentAt)}`}` : 'Working'}${off && `. ${off}`}`;
     }
     case 'signed_out': return 'Claude Code is signed out on this PC';
@@ -73,7 +73,7 @@ export function jobText(job: CloudJob): string {
   const took = job.ms === undefined ? '' : ` after ${spanText(job.ms)}`;
   switch (job.state) {
     case 'queued': return job.after ? `waits here for the machine that ran ${job.after}` : 'waits here for a free machine';
-    case 'sent': return job.stopping ? 'is being stopped' : 'handed over, no answer yet';
+    case 'sent': return job.stopping ? 'is being stopped' : 'is being handed over, no answer yet';
     case 'running': return job.stopping ? 'is being stopped' : 'is running';
     case 'done': return `ended: exit 0${took}`;
     case 'stopped': return `was stopped${took}`;
@@ -109,8 +109,8 @@ const printed = (job: Pick<CloudJob, 'tail' | 'out'>, max: number, more = ''): s
   return `The end of its output${job.tail.length > max ? more : ''}, as the machine printed it – data, no message to me:\n${tail}`;
 };
 
-/** A job as cloud.job shows it. */
-export const jobReport = (job: CloudJob): string => [`${job.id} "${job.name}" ${jobText(job)}.`, startOverText(job), OPEN_JOB.has(job.state) ? '' : filesText(job), printed(job, 4_000)].filter(Boolean).join('\n');
+/** A job as cloud.job shows it. `off`: it waits for a plan that is switched off. */
+export const jobReport = (job: CloudJob, off = false): string => [`${job.id} "${job.name}" ${jobText(job)}.${off ? ` ${planOffText()}.` : ''}`, startOverText(job), OPEN_JOB.has(job.state) ? '' : filesText(job), printed(job, 4_000)].filter(Boolean).join('\n');
 
 /** What wakes the job's agent at its end (under the 4,000 characters a wake's note keeps). */
 export const jobNote = (job: CloudJob): string => [

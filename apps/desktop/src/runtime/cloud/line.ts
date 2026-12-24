@@ -97,6 +97,10 @@ export class CloudLine {
 
   /** Whether a job waits in the line and no machine does it yet. */
   waits(job: CloudJob): boolean { return shared(job) && this.doer(job) === undefined; }
+  /** Whether a job that does not run yet waits for a plan that is switched off. */
+  waitsOff(job: CloudJob): boolean {
+    return (job.state === 'queued' || job.state === 'sent') && this.deps.machines.list().some((machine) => machine.off !== undefined && machine.state !== 'signed_out' && this.waitsFor(job, machine.id));
+  }
   /** Whether an open job is this machine's, also one that waits for its files. */
   busy(machine: string, open: readonly CloudJob[]): boolean { return open.some((job) => this.doer(job) === machine); }
 

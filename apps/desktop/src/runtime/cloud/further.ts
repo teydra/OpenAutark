@@ -63,7 +63,7 @@ export class FurtherMachines {
     if (!base) return `The person's own cloud machine is not set up (${machineText({ ...all[0], jobs: [] }, clock)}), and further ones start only beside it.`;
     const held = all.find((machine) => machine.account === base.account && (machine.state === 'signed_out' || (machine.state === 'limit' && !this.deps.jobs.line.usable(machine))));
     const why = held ? machineText({ ...held, jobs: [] }, clock) : this.planHolds(base.account, clock);
-    return why && `${why}; that holds for all cloud machines.`;
+    return why && `${why}; further cloud machines start only on the plan of ${base.name}.`;
   }
 
   /** What holds the plan itself back; its windows count as for the small model the session runs on (cloud/claude/channel.ts). */

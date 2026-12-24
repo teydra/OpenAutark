@@ -117,6 +117,21 @@ test('signed out for longer: a waiting part hears so once and goes on without th
   assert.deepEqual(jobWakes(a), []);
 });
 
+test('a part that ended while its job stood still: its origin reads when that was, which stays true once the plan is back', async (t) => {
+  const { a, id } = one(t);
+  await a.start(id);
+  waits(a, id);
+  a.machine.faults.push(signedOut());
+  a.clock.go(); await ticks();
+  a.w.lanes.end(id, 'done', { answer: 'All but the tests.' });
+  assert.equal(statusOf(a, id), 'done');
+  a.clock.held = () => true; // the plan is back, and the job goes on there
+  a.w.services.cloud!.machines.accountChanged({ id: 'acc_one', state: 'ok' }); await ticks();
+  const read = a.w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.match(read, /Its cloud job "Tests" \(cj_\w+\) stood still at .*\d\d:\d\d, as only the person could bring its machine back \(Settings › Models\); its end still comes by itself\./);
+  assert.doesNotMatch(read, /no end in sight/);
+});
+
 test('signed out for longer: a part at work reads it at its next step, and an end that comes right after is not lost with it', async (t) => {
   const { a, id } = one(t);
   const offered = hears(a);

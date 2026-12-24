@@ -11,6 +11,8 @@ export class Silent extends Error {}
 export class Halted extends Error {}
 /** A waiting job is no longer this machine's: another one takes it. */
 export class Moved extends Error {}
+/** The plan was switched off while a job is handed over: nothing more goes out, but what did may have arrived. */
+export class SwitchedOff extends Error {}
 /** The machine, or its silence about the job's own files, says that this job is over. */
 export class JobOver extends Error {
   readonly why: JobWhy; readonly detail?: string;

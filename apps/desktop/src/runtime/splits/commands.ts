@@ -26,6 +26,7 @@ import { OPEN_JOB } from '../../shared/model/cloud-machine.ts';
 import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { jobNote } from '../../shared/text/cloud-text.ts';
 import { foldPending, readFold } from '../agents/compact.ts';
+import { profileZone, stampText } from '../context/time.ts';
 import { KvRepo } from '../store/kv.ts';
 import { cloudWaitWords, waitWords } from '../../shared/text/wait-words.ts';
 import '../contracts/cloud.ts';
@@ -44,8 +45,8 @@ const NS = 'split.command';
 /** `note`: the command ended, and this is what its part reads; none: it runs. `news`: word of one that runs, not read yet. `log`: the file with its whole output. `line`:
  *  the wait on it for the person, made of the whole command, masked (tools/builtin/command.ts commandWords) – `command` is
  *  cut and stays as it was written. `cloud`: a cloud job, `id` its job and `command` its name. `held`: only a person brings its
- *  end, and this is what its part reads; '' once it did. A command has news, a cloud job can be held. */
-type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; news?: string };
+ *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. */
+type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string };
 type Live = { splitId: string; stop: (why: string) => void };
 /** What a part hands over as it starts a command (tools/builtin/background.ts) or a cloud job (cloud/tools.ts); `log` and `line` as in its row. */
 export type StartedCommand = { id: string; command: string; log?: string; line?: string } & ({ cloud: true } | { cloud?: undefined; stop: (why: string) => void });
@@ -162,7 +163,7 @@ export class PartCommands {
     if (!row) return this.stopped(split);
     if (note === undefined) { this.remove(row); return true; }
     if (row.note !== undefined) return true;
-    const { held: _held, news: _news, ...rest } = row;
+    const { held: _held, heldAt: _heldAt, news: _news, ...rest } = row;
     this.kv().set(NS, keyOf(row), { ...rest, note } satisfies Row, this.deps.clock.now());
     if (split.status === 'running') this.tellPart(split, id, note);
     else if (over(split) && split.gatheredAt !== undefined) this.tellOrigin(split, id);
@@ -176,7 +177,7 @@ export class PartCommands {
     if (!split) return false;
     const row = this.row(splitId, id);
     if (!row || row.note !== undefined) return true;
-    this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note } satisfies Row, this.deps.clock.now());
+    this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note, heldAt: this.deps.clock.now() } satisfies Row, this.deps.clock.now());
     this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);
     return true;
@@ -274,10 +275,16 @@ export class PartCommands {
     return this.rows(split.id).map((row) => {
       const what = row.cloud ? 'cloud job' : 'background command';
       const word = row.note ?? row.news;
-      if (word === undefined) return { line: `Its ${what} "${row.command}" (${row.id}) ${row.held === undefined ? 'still runs' : 'has no end in sight: only the person can bring its machine back, in Settings › Models'}.`, tail: '' };
+      if (word === undefined) return { line: `Its ${what} "${row.command}" (${row.id}) ${row.held === undefined ? 'still runs' : this.stoodStill(row)}.`, tail: '' };
       const [line, tail] = inTwo(word);
       return { line: `Its ${what}: ${line}`, tail, ...(row.log ? { log: row.log } : {}) };
     });
+  }
+
+  /** Its plan may be back by the time this is read, so it says when that was, not that it is. */
+  private stoodStill({ heldAt }: Row): string {
+    const at = heldAt === undefined ? '' : ` at ${stampText(heldAt, profileZone(this.deps.services), this.deps.clock.now())}`;
+    return `stood still${at}, as only the person could bring its machine back (Settings › Models); its end still comes by itself`;
   }
 
   /** The origin's own turn reads `text`, finished and cut as it is: the ends of these parts it holds are shown, and no

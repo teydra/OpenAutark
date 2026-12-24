@@ -289,13 +289,13 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     }
     if (args.machine) {
       if (job.after) return failure(`${job.id} needs the files of ${job.after}, which lie on its machine; a further one would not have them.`);
-      if (!cloud.jobs.line.waits(job)) return text(`No further cloud machine was started: ${job.id} does not wait for one. ${jobReport(job)}`);
+      if (!cloud.jobs.line.waits(job)) return text(`No further cloud machine was started: ${job.id} does not wait for one. ${jobReport(job, cloud.jobs.line.waitsOff(job))}`);
       const start = cloud.further.start(0, clockOf(ctx));
       if ('machine' in start) cloud.jobs.expects(job.id, expected(start));
       const came = await startText(ctx, cloud, start, job.id);
       return text(`${came} Job ${job.id} "${job.name}" ${goesText(cloud, job.id)}.`);
     }
-    if (args.from === undefined && args.bytes === undefined) return text(jobReport(job));
+    if (args.from === undefined && args.bytes === undefined) return text(jobReport(job, cloud.jobs.line.waitsOff(job)));
     if (OPEN_JOB.has(job.state)) return failure('Its output can be read once it ended.');
     try {
       const part = await cloud.jobs.output(job, args.from ?? 0, args.bytes ?? OUTPUT_BYTES);
