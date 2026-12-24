@@ -126,7 +126,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
   });
 
   await part('a pair link belongs to the screen it was opened on', async () => {
-    const tapsLink = () => mine(`am start -W -a android.intent.action.VIEW -d '${LINK}' -n ${APP}/com.teydralab.autark.android.MainActivity`);
+    const tapsLink = () => mine(`am start -W --display 0 -a android.intent.action.VIEW -d '${LINK}' -n ${APP}/com.teydralab.autark.android.MainActivity`);
     const company = async () => {
       for (let back = 0; back < 5 && LEVELS.test(await person.words()); back += 1) { await mine('input keyevent BACK'); await sleep(1200); }
       await page();
@@ -139,7 +139,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
     await tapsLink(); await person.sees(DIGITS, 30_000); // theirs, and an agent takes the app from behind their home screen
     await leaves();
     need((await strangeScreen()).includes(STRANGE), 'the agent’s screen does not show the app');
-    await person.opens(APP); await person.sees(DIGITS, 30_000);
+    await sleep(3000); await person.opens(APP); await person.sees(DIGITS, 30_000);
     await phone.picture('pairing-back-with-the-person');
     await company(); await leaves();
 
@@ -157,7 +157,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
 
     const said = await strangeScreen({ url: LINK }); // the agent's
     need(said.includes(STRANGE) && !LEVELS.test(said) && !DIGITS.test(said), `the agent's link gave on its screen: ${clip(said, 600)}`);
-    await person.opens(APP); await sleep(3000);
+    await sleep(3000); await person.opens(APP); await sleep(3000);
     const words = await person.words();
     need(!LEVELS.test(words) && !DIGITS.test(words), `the agent's link stands before the person: ${clip(words, 400)}`);
     await company();
