@@ -83,15 +83,17 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
   const { fileId } = props.attachment;
   const url = useFileUrl(fileId);
   const [failed, setFailed] = useState<string | null>(null);
+  const [undrawn, setUndrawn] = useState(false); // the page has no decoder for it (HEIC, TIFF): a tap still shows it
   useEffect(() => {
     let alive = true;
     fileUrlReady(fileId).catch((error: unknown) => { if (alive) setFailed(notShownWhy(props.attachment.size, error)); });
     return () => { alive = false; };
   }, [fileId]);
+  if (undrawn) return <FileChip attachment={props.attachment} conversationId={props.conversationId} />;
   if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={failed} />; // too large or not here: it says which, and a tap opens it
   return (
     <button type="button" class="attachment-image" title={props.attachment.name} onClick={() => openAttachment(props.attachment, props.conversationId)}>
-      {url ? <img src={url} alt={props.attachment.name} loading="lazy" /> : <Spinner size={14} />}
+      {url ? <img src={url} alt={props.attachment.name} loading="lazy" onError={() => setUndrawn(true)} /> : <Spinner size={14} />}
     </button>
   );
 }
@@ -219,11 +221,13 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
 }
 
 /** 17.12.2026 (the CEO): a draft's picture is a tiny thumbnail in the field, with an x to remove it. */
-function ComposerThumb(props: { attachment: Attachment; onRemove: () => void }) {
+function ComposerThumb(props: { attachment: Attachment; conversationId?: string; onRemove: () => void }) {
   const url = useFileUrl(props.attachment.fileId);
+  const [undrawn, setUndrawn] = useState(false);
+  if (undrawn) return <FileChip {...props} />;
   return (
     <span class="composer-thumb" title={props.attachment.name}>
-      {url ? <img src={url} alt={props.attachment.name} /> : <Spinner size={14} />}
+      {url ? <img src={url} alt={props.attachment.name} onError={() => setUndrawn(true)} /> : <Spinner size={14} />}
       <IconButton icon="x" label={`Remove ${props.attachment.name}`} size="small" iconSize={12} onClick={props.onRemove} />
     </span>
   );
@@ -238,7 +242,7 @@ export function ComposerAttachments(props: { attachments: Attachment[]; uploadin
     <div class="composer-attachments">
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
         ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
-        : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />
+        : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />
         : <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />))}
       {props.uploading.map((name) => <FileChip key={`up-${name}`} attachment={{ fileId: '', name, mime: '', size: 0 }} busy />)}
     </div>

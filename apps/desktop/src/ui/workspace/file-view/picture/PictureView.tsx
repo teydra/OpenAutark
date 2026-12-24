@@ -4,16 +4,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Spinner } from '../../../lib/ui.tsx';
 import { CannotDraw, Parsed, whyNot } from '../Parsed.tsx';
 import { useZoom } from '../pdf/zoom.ts';
-import type { ViewFile, ViewProps } from '../view-file.ts';
-import type { Bytes } from './bounds.ts';
-import { photo } from './heif.ts';
+import { ImageView } from '../PlainViews.tsx';
+import type { ViewProps } from '../view-file.ts';
 import { display, paint, type Picture } from './paint.ts';
-import { scans } from './tiff.ts';
-
-function parse(bytes: Bytes, file: ViewFile): Picture[] {
-  if (bytes[0] === 73 || bytes[0] === 77) return scans(bytes).map((scan) => ({ scan }));
-  return [{ ...photo(bytes), blob: file.blob }];
-}
+import { pagesOf } from './parse.ts';
 
 function Page({ page, name, limit, position }: { page: Picture; name: string; limit: number; position: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -67,9 +61,9 @@ function Pages({ pages, name }: { pages: Picture[]; name: string }) {
   );
 }
 
-export default function PictureView({ file }: ViewProps) {
+export default function PictureView({ file, onOpen }: ViewProps) {
   if (file.blob.size > 96_000_000) {
     return <CannotDraw name={file.name} why="The picture is too large to show here." />;
   }
-  return <Parsed file={file} parse={parse}>{(pages) => <Pages pages={pages} name={file.name} />}</Parsed>;
+  return <Parsed file={file} parse={pagesOf}>{(pages) => (pages ? <Pages pages={pages} name={file.name} /> : <ImageView file={file} onOpen={onOpen} />)}</Parsed>;
 }

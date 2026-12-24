@@ -6,6 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { fit, type Bytes } from '../../../../src/ui/workspace/file-view/picture/bounds.ts';
 import { codec, photo } from '../../../../src/ui/workspace/file-view/picture/heif.ts';
 import { jpeg } from '../../../../src/ui/workspace/file-view/picture/jpeg.ts';
+import { pagesOf } from '../../../../src/ui/workspace/file-view/picture/parse.ts';
 import { pixels } from '../../../../src/ui/workspace/file-view/picture/pixels.ts';
 import { exifPreview, scans } from '../../../../src/ui/workspace/file-view/picture/tiff.ts';
 import { files, heif, thumbnail, tiff, type Sheet } from './picture-files.ts';
@@ -28,6 +29,17 @@ test('multiple pages, separately sampled, with damaged and JPEG examples', async
   const [rotated] = scans(examples[3].bytes);
   assert.equal(rotated.orientation, 6);
   assert.equal(jpeg(rotated.blocks[0]).width, 96);
+});
+
+test('the bytes choose the reader: a JPEG or PNG called .heic or .tif is a picture the page draws', () => {
+  const open = (data: Bytes, name: string) => pagesOf(data, { name, mime: 'image/heic', blob: new Blob([data]) });
+  assert.equal(open(thumbnail(), 'photo.heic'), null);
+  assert.equal(open(bytes(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10), 'scan.tif'), null);
+  const [heic] = open(examples[1].bytes, 'photo.tif')!;
+  assert('full' in heic && heic.full);
+  const both = open(examples[0].bytes, 'scan.heic')!;
+  assert.equal(both.length, 2);
+  assert('scan' in both[0]);
 });
 
 test('planar colour tiles and separate strips', async () => {

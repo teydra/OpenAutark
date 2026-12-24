@@ -102,5 +102,6 @@ export function files() {
     { name: 'Small preview.heic', mime: 'image/heic', bytes: heif() },
     { name: 'Incomplete.tif', mime: 'image/tiff', bytes: new Uint8Array([73, 73, 42, 0, 8, 0, 0, 0]) },
     { name: 'Blocks.tif', mime: 'image/tiff', bytes: tiff([{ tags: { 256: 96, 257: 64, 258: 8, 259: 7, 262: 1, 274: 6 }, blocks: [thumbnail()] }]) },
+    { name: 'A JPEG by another name.heic', mime: 'image/heic', bytes: thumbnail() },
   ];
 }
