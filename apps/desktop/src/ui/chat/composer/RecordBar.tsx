@@ -6,7 +6,8 @@
 // as a picture). Stop attaches the take as a chip of the draft (record-take.ts) and the bar closes; the chip is the
 // review (an audio chip plays inline, its × removes it). A take that could not be attached stays: "Not attached: …"
 // with Attach and Retake. A take not yet in the draft (left mid-take, a reload, a failed upload) brings the bar back
-// when the chat opens: "Unsent recording · 0:12". × discards – asking first while a take is at stake; Esc is ×.
+// when the chat opens: "Unsent recording · 0:12"; the Plus menu waits for that look, so nothing new goes over it. A take
+// the device could not store says so in a toast (24.12.2026). × discards – asking first while a take is at stake; Esc is ×.
 // On a phone Record video and Take photo are the camera app's (<input capture>, PhoneChrome.java on Android): a video
 // from it is a take like a recorded one (kept in IndexedDB until the draft holds it), a photo goes in like a picked one.
 // F23: while it records, the status cell holds two lines in the bar's height – the time (and the words per minute) and
@@ -23,7 +24,7 @@ import { canRecordLive, unsentTake, useRecorder } from '../../blocks/ui/recorder
 import { RecordDevice } from '../../blocks/ui/RecordDevice.tsx';
 import { confirm } from '../../lib/dialog.tsx';
 import { Button, Icon, IconButton } from '../../lib/ui.tsx';
-import { pushToast, toastError } from '../../lib/toasts.ts';
+import { dismissToastsWhere, pushToast, toastError } from '../../lib/toasts.ts';
 import { pickFiles } from '../../lib/field/pick-files.ts';
 import { attachTake, attachingIn, attachingTake, holdsTake, phoneCamera, photoName, recordKey } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
@@ -121,6 +122,13 @@ function RecordBar(props: BarProps) {
   };
 
   const attaching = progress !== null || (rec.take !== null && fresh.current);
+  // The device had no room for the take: it is in memory only, so the person hears it while it is not in the draft.
+  useEffect(() => {
+    const why = attaching ? null : rec.unkept;
+    if (!why) return undefined;
+    pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
+    return () => dismissToastsWhere((toast) => toast.body === why);
+  }, [rec.unkept, attaching]);
   let status: ComponentChildren;
   let tone = '';
   if (attaching) status = `Attaching… ${Math.round((progress ?? 0) * 100)} %`;
@@ -179,19 +187,27 @@ interface Open { conversationId: string; mode: RecordKind; file?: File; at: numb
 export function useRecordSlot(conversationId: string, addPhotos: (files: File[]) => void) {
   const [open, setOpen] = useState<Open | null>(null);
   const show = (mode: RecordKind, file?: File) => setOpen({ conversationId, mode, file, at: Date.now() });
+  /** The look for this chat's unsent take, until it answered: whether there is one (then its bar is up). */
+  const looking = useRef<Promise<boolean> | null>(null);
 
   // The chat opens: its take that is not in the draft yet (left mid-take, a reload, a failed upload) brings the bar back.
   useEffect(() => {
     setOpen(null);
     let current = true;
-    const look = () => void unsentTake(recordKey(conversationId)).then((take) => {
-      if (!current || !take) return;
-      const mode: RecordKind = take.mime.startsWith('video/') ? 'video' : 'audio';
-      setOpen((now) => (now?.conversationId === conversationId ? now : { conversationId, mode, at: Date.now() }));
-    });
+    const look = () => {
+      const asked = unsentTake(recordKey(conversationId)).then((take) => {
+        if (looking.current === asked) looking.current = null;
+        if (!current) return true; // another chat is open meanwhile: nothing starts here
+        if (!take) return false;
+        const mode: RecordKind = take.mime.startsWith('video/') ? 'video' : 'audio';
+        setOpen((now) => (now?.conversationId === conversationId ? now : { conversationId, mode, at: Date.now() }));
+        return true;
+      });
+      looking.current = asked;
+    };
     const running = attachingTake(conversationId);
     if (running) running.catch(look); else look();
-    return () => { current = false; };
+    return () => { current = false; looking.current = null; };
   }, [conversationId]);
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
@@ -199,6 +215,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => picked(what, file));
   };
   const start = (mode: RecordKind) => {
+    if (looking.current) { void looking.current.then((found) => { if (!found) start(mode); }); return; } // a take that waits comes first
     if (holdsTake(conversationId)) {
       pushToast({ title: attachingIn.peek().has(conversationId) ? 'The recording is still being attached' : 'Attach or discard the recording first', tone: 'info' }, 4000);
       return;

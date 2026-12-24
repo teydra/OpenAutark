@@ -1,26 +1,29 @@
 // F07 unsent takes in IndexedDB (pwa/idb.ts) against a small in-memory IndexedDB: a saved take
-// comes back for "Resume unsent recording", dropping it removes it, takes older than a week are
-// swept on the next save or load and by sweepTakes (other keys such as the offline To-do
-// snapshot stay), a take above the size cap is not copied, and writes run in order so a quick
-// Retake never races the save before it. recordTake (recorder.ts) with a fake MediaRecorder: a
+// comes back for "Resume unsent recording", dropping it removes it, and nothing else does: no age, no
+// size, no full device (24.12.2026; a take above the size cap or without room waits in memory and says
+// so), and writes run in order so a quick Retake never races the save before it. The real useRecorder
+// never records over a take that still waits. recordTake (recorder.ts) with a fake MediaRecorder: a
 // widget that leaves mid-recording still stores the take (and a mount right after waits for it),
 // a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
 import type { RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
 
 type Callback = (() => void) | undefined;
 interface Request { result?: unknown; onsuccess?: Callback; onerror?: Callback; onupgradeneeded?: Callback }
 const data = new Map<string, unknown>();
 let created = false;
+/** The device has no room left: a write aborts and changes nothing. */
+let full = false;
 const later = (fn: () => void) => setTimeout(fn, 0);
 
-function objectStore(track: { pending: number; done: () => void }) {
+function objectStore(track: { pending: number; failed: boolean; done: () => void }) {
   return {
     get(key: string) { const req: Request = {}; later(() => { req.result = data.get(key); req.onsuccess?.(); }); return req; },
-    put(value: unknown, key: string) { data.set(key, value); },
+    put(value: unknown, key: string) { if (full) track.failed = true; else data.set(key, value); },
     delete(key: string) { data.delete(key); },
     openCursor(range: { lower: string; upper: string }) {
       const req: Request = {};
@@ -43,8 +46,13 @@ const fakeDb = {
   createObjectStore() { created = true; },
   close() {},
   transaction() {
-    const tx: { oncomplete?: Callback; objectStore?: unknown } = {};
-    const track = { pending: 0, done: () => later(() => { if (track.pending === 0) tx.oncomplete?.(); }) };
+    const tx: { oncomplete?: Callback; onabort?: Callback; error?: unknown; objectStore?: unknown } = {};
+    const track = { pending: 0, failed: false, done: () => later(() => {
+      if (track.pending) return;
+      if (!track.failed) { tx.oncomplete?.(); return; }
+      tx.error = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      tx.onabort?.();
+    }) };
     tx.objectStore = () => objectStore(track);
     track.done();
     return tx;
@@ -62,8 +70,9 @@ Object.assign(globalThis, {
   },
 });
 
-const { TAKE_MAX_AGE_MS, TAKE_MAX_BYTES, dropTake, idbSet, loadTake, saveTake, sweepTakes } = await import('../../../src/ui/pwa/idb.ts');
-const { endUnsaved, leftMidTake, recordTake, unsentTake } = await import('../../../src/ui/blocks/ui/recorder.ts');
+const { TAKE_MAX_BYTES, dropTake, loadTake, saveTake, whyUnkept } = await import('../../../src/ui/pwa/idb.ts');
+const { dismissToast, toasts } = await import('../../../src/ui/lib/toasts.ts');
+const { endUnsaved, leftMidTake, recordTake, unsentTake, useRecorder } = await import('../../../src/ui/blocks/ui/recorder.ts');
 
 const take = (text: string, at = Date.now()) => ({ blob: new Blob([text], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 3, at });
 
@@ -107,16 +116,15 @@ test('a saved take comes back for "Resume unsent recording" until it is dropped'
   assert.equal(await loadTake('task_unknown'), undefined);
 });
 
-test('takes older than a week are swept; other entries stay', async () => {
-  await idbSet('other', { at: 0, items: [] });
-  data.set('take:old', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
+test('a take waits until it is sent or dropped, however old it is (24.12.2026)', async () => {
+  const year = 365 * 24 * 60 * 60 * 1000;
+  data.set('take:old', take('the only copy', Date.now() - year));
+  data.set('take:undated', { ...take('no time'), at: undefined });
   await saveTake('task_2', take('fresh'));
-  assert.ok(!data.has('take:old'), 'the week-old take is gone');
-  assert.ok(data.has('take:task_2'));
-  assert.ok(data.has('other'), 'another entry is not a take');
-  data.set('take:old2', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
-  assert.equal(await loadTake('old2'), undefined, 'a stale take is never offered');
-  await dropTake('task_2');
+  assert.equal(await (await loadTake('old'))?.blob.text(), 'the only copy', 'offered a year later');
+  assert.ok(data.has('take:undated') && data.has('take:task_2'), 'saving and loading another take deletes none');
+  for (const key of ['old', 'undated', 'task_2']) await dropTake(key);
+  assert.deepEqual([...data.keys()].filter((key) => key.startsWith('take:')), []);
 });
 
 test('a save followed at once by a drop ends dropped (writes run in order)', async () => {
@@ -134,27 +142,32 @@ test('an empty blob is not offered', async () => {
   assert.equal(await loadTake('task_5'), undefined);
 });
 
-test('a take above the size cap is not copied and leaves no older take behind', async () => {
+test('a take above the size cap is not copied: it waits in memory, says so and leaves the older take alone', async () => {
   await saveTake('task_6', take('small'));
-  await saveTake('task_6', { blob: { size: TAKE_MAX_BYTES + 1 } as Blob, mime: 'video/mp4', seconds: 3600, at: Date.now() });
-  assert.ok(!data.has('take:task_6'), 'nothing is written for it, and the older take under that key is gone');
+  assert.equal(whyUnkept('task_6'), null);
+  const large = { blob: { size: TAKE_MAX_BYTES + 1 } as Blob, mime: 'video/mp4', seconds: 3600, at: Date.now() };
+  await saveTake('task_6', large);
+  assert.match(whyUnkept('task_6') ?? '', /too large .* until Autark closes/);
+  assert.equal(await (data.get('take:task_6') as ReturnType<typeof take>).blob.text(), 'small', 'what was stored stays');
+  assert.equal(await loadTake('task_6'), large, 'the newest take is the one offered');
+  await dropTake('task_6');
+  assert.equal(whyUnkept('task_6'), null);
+  assert.equal(await loadTake('task_6'), undefined, 'sent or discarded: nothing is left');
 });
 
-test('sweepTakes removes week-old takes whose widget never mounts again', async () => {
-  await idbSet('other', { at: 0, items: [] });
-  data.set('take:answered-elsewhere', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
-  data.set('take:fresh', take('fresh'));
-  await sweepTakes();
-  assert.ok(!data.has('take:answered-elsewhere'));
-  assert.ok(data.has('take:fresh') && data.has('other'));
-  await dropTake('fresh');
-});
-
-test('the frame sweeps them at every start, in both layouts', () => {
-  const shell = readFileSync(new URL('../../../src/ui/shell/Shell.tsx', import.meta.url), 'utf8');
-  const frame = shell.slice(shell.indexOf('export function Shell()'));
-  const sweep = frame.indexOf('useEffect(() => { void sweepTakes(); }, []);');
-  assert.ok(sweep > 0 && sweep < frame.indexOf('if (isMobile.value'), 'before the phone layout takes its own way');
+test('a device without room deletes no older take: the new one waits in memory and says so', async () => {
+  data.set('take:older', take('older', 0));
+  full = true;
+  await saveTake('task_7', take('no room for me'));
+  full = false;
+  assert.match(whyUnkept('task_7') ?? '', /no room .* until Autark closes/);
+  assert.equal(await (await loadTake('task_7'))?.blob.text(), 'no room for me');
+  assert.equal(await (await loadTake('older'))?.blob.text(), 'older');
+  await saveTake('task_7', take('room again'));
+  assert.equal(whyUnkept('task_7'), null);
+  assert.equal(await (await loadTake('task_7'))?.blob.text(), 'room again');
+  await dropTake('task_7');
+  await dropTake('older');
 });
 
 // ------------------------------------------------------------------ recordTake (recorder.ts)
@@ -253,4 +266,118 @@ test('a widget mounted right after leaving mid-recording waits for that take to 
   assert.equal(await offered.blob.text(), 'left mid-take tail');
   await dropTake('task_r5');
   assert.equal(await unsentTake('task_r5'), undefined, 'nothing is left once dropped');
+});
+
+test('a widget left mid-recording without room for the take says so', async () => {
+  toasts.value = [];
+  full = true;
+  const recorder = fakeRecorder();
+  const stored = recordTake(asRecorder(recorder), { key: 'task_r7', type: 'video/webm', onEnd: () => undefined });
+  recorder.chunk('left ');
+  leftMidTake('task_r7', stored);
+  recorder.stop();
+  assert.equal(await (await unsentTake('task_r7'))?.blob.text(), 'left tail', 'still offered while Autark is open');
+  full = false;
+  assert.match(toasts.value.map((toast) => toast.body).join(), /no room/);
+  for (const toast of toasts.value) dismissToast(toast.id);
+  await dropTake('task_r7');
+});
+
+// ------------------------------------------------------------------ the real useRecorder on preact, its camera faked
+
+class CameraRecorder {
+  static isTypeSupported() { return true; }
+  state = 'inactive';
+  mimeType = 'video/webm';
+  onstart: (() => void) | null = null;
+  onstop: (() => void) | null = null;
+  ondataavailable: ((event: { data: Blob }) => void) | null = null;
+  start() { this.state = 'recording'; this.onstart?.(); }
+  stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['new take']) }); this.onstop?.(); }
+}
+
+interface Page { mount(key: string): void; leave(): void; rec(): ReturnType<typeof useRecorder>; opened(): number }
+
+/** Runs `check` with a camera; `mount` puts a record widget on the page, `leave` takes it off. */
+async function withCamera(check: (page: Page) => Promise<void>): Promise<void> {
+  const names = ['navigator', 'document', 'MediaRecorder'] as const;
+  const before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  let opened = 0;
+  const track = { stop() {}, addEventListener() {}, getSettings: () => ({}) };
+  put('navigator', { userAgent: 'test', maxTouchPoints: 0, mediaDevices: { getUserMedia: async () => {
+    opened++;
+    return { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [track] };
+  } } });
+  put('document', {});
+  put('MediaRecorder', CameraRecorder);
+  const root = { childNodes: [] } as unknown as Element;
+  let rec!: ReturnType<typeof useRecorder>;
+  const leave = () => { act(() => render(null, root)); };
+  try {
+    await check({
+      mount: (key) => { act(() => render(h(function Widget() { rec = useRecorder('video', { draftKey: key }); return null; }, {}), root)); },
+      leave, rec: () => rec, opened: () => opened,
+    });
+  } finally {
+    leave();
+    for (const [name, value] of before) if (value) Object.defineProperty(globalThis, name, value); else Reflect.deleteProperty(globalThis, name);
+  }
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+test('Start pressed before the unsent take was found offers that take instead of recording over it', async () => {
+  data.set('take:task_h1', take('the only copy', 0));
+  await withCamera(async (page) => {
+    page.mount('task_h1');
+    void page.rec().prepare(); // at once: the store has not answered yet
+    await settle();
+    assert.deepEqual([page.rec().state, page.opened()], ['idle', 0], 'no camera opens');
+    assert.equal(await page.rec().resumable?.blob.text(), 'the only copy');
+    page.rec().forget(); // Discard: the person's own word
+    await settle();
+    assert.ok(!data.has('take:task_h1'));
+    await page.rec().prepare();
+    await settle();
+    assert.deepEqual([page.rec().state, page.opened()], ['ready', 1], 'now it records');
+  });
+});
+
+test('a file picker opened before the unsent take was found asks first', async () => {
+  data.set('take:task_h3', take('the only copy', 0));
+  await withCamera(async (page) => {
+    page.mount('task_h3');
+    assert.equal(await page.rec().waits(), true);
+    page.leave();
+    await dropTake('task_h3');
+    page.mount('task_h3');
+    assert.equal(await page.rec().waits(), false);
+  });
+});
+
+test('a take the device has no room for says so and is offered again on the next visit', async () => {
+  await withCamera(async (page) => {
+    page.mount('task_h2');
+    await settle();
+    await page.rec().prepare();
+    await settle();
+    full = true;
+    page.rec().start();
+    page.rec().stop();
+    await settle();
+    full = false;
+    assert.equal(page.rec().state, 'recorded');
+    assert.match(page.rec().unkept ?? '', /no room/);
+    page.leave();
+    page.mount('task_h2');
+    await settle();
+    page.rec().resume();
+    await settle();
+    assert.equal(await page.rec().take?.blob.text(), 'new take');
+    assert.match(page.rec().unkept ?? '', /no room/, 'still true');
+    page.rec().reset(); // sent
+    await settle();
+    assert.equal(page.rec().unkept, null);
+    assert.equal(await loadTake('task_h2'), undefined);
+  });
 });

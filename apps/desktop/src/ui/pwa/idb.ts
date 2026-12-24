@@ -4,11 +4,10 @@
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
-// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
-// TAKE_MAX_AGE_MS).
+// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
-// keeps a take after it was sent, retaken or discarded.
+// keeps a take after it was sent, retaken or discarded – or deletes one before (24.12.2026): it is the only copy.
 
 import { serialQueue } from '../../shared/serial.ts';
 
@@ -106,50 +105,62 @@ export interface StoredTake {
   at: number;
 }
 
-const TAKE_PREFIX = 'take:';
 /**
- * Unsent takes hold the person's voice or face: one older than a week is deleted by the next
- * sweep – on every save and load of a take and at every start of the app (shell/Shell.tsx, sweepTakes).
+ * Every row here is a take nobody sent yet: what was sent, retaken or discarded is dropped at once. So no age and no size
+ * deletes one (24.12.2026: takes older than a week used to go, and with them the only copy of a recording).
  */
-export const TAKE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const TAKE_PREFIX = 'take:';
 /** A larger take is not copied into the store (it stays in memory only): no multi-GB copies. */
 export const TAKE_MAX_BYTES = 500 * 1024 * 1024;
-
-export function isStaleTake(value: unknown, now: number): boolean {
-  const at = (value as { at?: unknown } | null)?.at;
-  return typeof at !== 'number' || now - at > TAKE_MAX_AGE_MS;
-}
 
 // Take writes run one after another, so a quick Retake or Send never races the save before it.
 const serial = serialQueue();
 
-const sweepStale = () => idbSweep(TAKE_PREFIX, (value) => isStaleTake(value, Date.now()));
+/** Takes this device could not store, with the reason in words: they wait in memory until sent, dropped or stored. */
+const unkept = new Map<string, { take: StoredTake; why: string }>();
+
+function whyNot(error: unknown): string {
+  return (error as { name?: unknown } | null)?.name === 'QuotaExceededError'
+    ? 'This device has no room left for this recording, so it stays only until Autark closes.'
+    : 'This device could not save this recording, so it stays only until Autark closes.';
+}
+
+/** Why the take under `key` is not stored on this device, for the person; null when it is, or when there is none. */
+export function whyUnkept(key: string): string | null {
+  return unkept.get(key)?.why ?? null;
+}
 
 /**
- * Keeps a take under its widget's draft key; storage that is blocked or full keeps nothing. A
- * take above TAKE_MAX_BYTES is not kept and clears the key, so no older take stands in for it.
+ * Keeps a take under its widget's draft key. One above TAKE_MAX_BYTES, or one that a full or blocked storage refuses,
+ * waits in memory instead (whyUnkept says so); what was stored under the key before stays as it was.
  */
 export function saveTake(key: string, take: StoredTake): Promise<void> {
-  if (take.blob.size > TAKE_MAX_BYTES) return dropTake(key);
   return serial(async () => {
-    await idbSet(TAKE_PREFIX + key, take);
-    await sweepStale();
-  }).catch(() => undefined);
+    if (take.blob.size > TAKE_MAX_BYTES) {
+      unkept.set(key, { take, why: 'This recording is too large to save on this device, so it stays only until Autark closes.' });
+      return;
+    }
+    try {
+      await idbSet(TAKE_PREFIX + key, take);
+      unkept.delete(key);
+    } catch (error) {
+      unkept.set(key, { take, why: whyNot(error) });
+    }
+  });
 }
 
 export function loadTake(key: string): Promise<StoredTake | undefined> {
   return serial(async () => {
-    await sweepStale();
-    const value = await idbGet<StoredTake>(TAKE_PREFIX + key);
-    return value && value.blob instanceof Blob && value.blob.size > 0 ? value : undefined;
+    const value = unkept.get(key)?.take ?? await idbGet<StoredTake>(TAKE_PREFIX + key);
+    return value && value.blob.size > 0 ? value : undefined;
   }).catch(() => undefined);
 }
 
-/** Deletes the takes older than a week, also those whose widget never mounts again. */
-export function sweepTakes(): Promise<void> {
-  return serial(sweepStale).catch(() => undefined);
-}
-
+/** The take was sent, retaken or discarded: only then it goes. */
 export function dropTake(key: string): Promise<void> {
-  return serial(() => idbDelete(TAKE_PREFIX + key)).catch(() => undefined);
+  unkept.delete(key); // at once: the next take must not show this one's reason
+  return serial(async () => {
+    unkept.delete(key); // a save that waited before this one
+    await idbDelete(TAKE_PREFIX + key);
+  }).catch(() => undefined);
 }
