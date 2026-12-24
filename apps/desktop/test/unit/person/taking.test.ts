@@ -82,6 +82,11 @@ test('a list that is no list, or longer than one can be, is refused before anyth
     assert.equal(firstList(given, { root: R.pub, me: pub('A'), by: pub('B') }, count), undefined);
   }
   assert.equal(checks, 0);
+  const good = said('R:A A+B');
+  const filled = [...good, ...new Array(MAX_ENTRIES - good.length).fill(good[1])];
+  const mine = { root: R.pub, me: pub('B'), by: pub('A') };
+  assert.equal(names(firstList(filled, mine, verify)!), 'AB', 'as long as a list can be');
+  assert.equal(firstList([...filled, good[1]], mine, verify), undefined, 'one more, though all of it is right');
 });
 
 test('Too many: a finished list takes nothing, gives nothing, and lets nobody in', () => {

@@ -101,8 +101,9 @@ export const begun = (open: Open): Entries => [open];
 
 /**
  * `held` with everything of `given` that belongs to it. Left out: another person's entries, a second `open`, an `add` that
- * lets the first device in again (it could make a ring), and what was signed by a device that was never in. Both sides must
- * hold checked entries. The same list comes back as the same array when there is nothing new, and when it is finished.
+ * lets the first device in again (it could make a ring), and what was signed by a device that was never in. It looks at no
+ * signature: whoever keeps what comes out has checked it. The same list comes back as the same array when there is nothing
+ * new, and when it is finished.
  */
 export function joined(held: Entries, given: Entries): Entries {
   const open = openOf(held);

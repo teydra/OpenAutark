@@ -50,10 +50,11 @@ const ordinary = new Set<string>();
 const MOST_ORDINARY = 2_000;
 
 /**
- * Whether `key` signed exactly `text`. Both must have passed isKey and isSig. The library is asked first because it is far
- * faster: only a signature it takes costs the few milliseconds of the rest, and the runtime keeps what it has checked.
+ * Whether `key` signed exactly `text`. Of the rest the library is asked first because it is far faster: only a signature it takes
+ * costs the few milliseconds of the main group, and the runtime keeps what it has checked.
  */
 export function signedBy(verify: Verify, key: string, text: string, sig: string): boolean {
+  if (!isKey(key) || !isSig(sig)) return false;
   try {
     const [pub, raw] = [fromB64url(key), fromB64url(sig)];
     if (!verify(pub, text, raw)) return false;

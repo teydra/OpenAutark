@@ -43,6 +43,7 @@ import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
 import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
+import { startMyId, type MyIdStart } from './person/start.ts'; // 23.12.2026: the person's own My ID
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { startRouteAnswers } from './agents/route-ask.ts';
 import { startContextAnswers } from './context/context-ask.ts';
@@ -70,6 +71,8 @@ export interface RuntimeOptions {
   personToken?: string;
   version: string;
   fakeEngine?: boolean;
+  /** Tests: My ID on, against their own server (person/start.ts). */
+  myId?: MyIdStart;
   port?: number;
   consoleLog?: boolean;
   /** Peer listener mode for this process (CLI `--peer lan|tailscale|self|off`; 'self' is no setting); default settings.devices.peer. */
@@ -208,6 +211,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
+  const myId = startMyId(s, { demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   core.catalog.start();
@@ -236,7 +240,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   });
 
   const powerOff = options.host.onPower((event) => afterPower(event, {
-    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(),
+    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(), myId,
   }));
 
   let closing: Promise<void> | undefined;
@@ -256,6 +260,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offDirects();
       offClaims?.();
       offPeerOpened();
+      myId.stop();
       sync.stop();
       offTones();
       offBackWake();
@@ -291,10 +296,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
  * the links and the plan readings. Suspend and lock change nothing here.
  */
 export function afterPower(event: PowerEvent, parts: {
-  scheduler: Pick<RuntimeServices['scheduler'], 'arm'>; mesh: Pick<Core['mesh'], 'reconnect'>; monitor: Pick<Core['accountMonitor'], 'resume'>; refreshPeer(): void;
+  scheduler: Pick<RuntimeServices['scheduler'], 'arm'>; mesh: Pick<Core['mesh'], 'reconnect'>; monitor: Pick<Core['accountMonitor'], 'resume'>; refreshPeer(): void; myId?: { wake(): void };
 }): void {
-  if (event === 'resume' || event === 'unlock') { parts.scheduler.arm(); parts.mesh.reconnect(); parts.refreshPeer(); parts.monitor.resume(); }
-  if (event === 'online') { parts.mesh.reconnect(); parts.monitor.resume(); }
+  if (event === 'resume' || event === 'unlock') { parts.scheduler.arm(); parts.mesh.reconnect(); parts.refreshPeer(); parts.monitor.resume(); parts.myId?.wake(); }
+  if (event === 'online') { parts.mesh.reconnect(); parts.monitor.resume(); parts.myId?.wake(); }
 }
 
 /** Local discovery for the CLI/tests (owner token, loopback port). 0600, inside the data dir. */

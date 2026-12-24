@@ -26,6 +26,8 @@ import { phoneTools } from '../phone/tools.ts';
 import { phoneInputTools } from '../phone/input-tools.ts';
 import { detectChannel } from '../browser/channel.ts';
 import { bindComputerActivity, type ComputerActivity } from '../computer/activity.ts';
+import { fromOutside } from '../computer/outside.ts';
+import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { devicesConnect, type DeviceLink } from './connect-tool.ts';
 import { devicesInvite } from './invite-tool.ts';
 import { devicesDecide, devicesRequests } from './requests-tool.ts';
@@ -57,7 +59,11 @@ export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
   return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...folderTools, ...link, ...removal];
 }
 
-/** A computer.* tool that shows up in the activity pill (with the linked PC a call came from: ctx.fromPc) and ends at the person's Stop. */
+/** These only look; every other computer.* tool may press something. */
+const LOOKS = new Set(['computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.wait', 'computer.memory']);
+
+/** A computer.* tool that shows up in the activity pill (with the linked PC a call came from: ctx.fromPc) and ends at the person's Stop.
+ *  What a linked PC presses here is no press of this PC's person (computer/outside.ts). */
 export function watched(tool: ToolDef, activity: ComputerActivity): ToolDef {
   return {
     ...tool,
@@ -66,7 +72,7 @@ export function watched(tool: ToolDef, activity: ComputerActivity): ToolDef {
       try { summary = ctx.services.secrets.redact(tool.describe?.(args, ctx).summary || tool.name); } catch { /* the name says enough */ }
       return activity.run(
         { agent: ctx.agent.name, agentId: ctx.agent.id, fromDevice: ctx.fromPc, summary, signal: ctx.signal },
-        (signal) => tool.run(args, { ...ctx, signal }),
+        (signal) => (ctx.fromPc === undefined || LOOKS.has(tool.name) || !(MY_ID_ON || ctx.services.myId) ? tool.run(args, { ...ctx, signal }) : fromOutside(() => tool.run(args, { ...ctx, signal }))),
       );
     },
   };
