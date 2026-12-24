@@ -24,6 +24,13 @@ export const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is',
 const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch', 'mejor', 'plutot']);
 /** What a recognizer makes of a "no": "mein", "kein", "now", "know". "Not" and "nur" are words of their own: "Thomas, not Clara". */
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
+/** A "no" as an answer: what a recognizer makes of it ("Mein.", "Kein."), and short ones of other languages. Anywhere else these are words of their own. */
+const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
+/** What turns down the name or the word beside it, and what makes a yes of that: "why not?" */
+const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
+const WHY = /^(why|warum|wieso|pourquoi)$/;
+/** "Thomas, not the other one": it is not Thomas who is turned down. */
+const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
@@ -171,6 +178,38 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
   const names = heardNames(sentence.flat(), [target]).map((hit) => hit.from);
   const ahead = sentence.some((_, n) => takesBack(sentence, n, all, true)) && !verb(sentence.flat(), names) ? heardNames(parts.slice(0, start).flat(), all.filter((one) => one !== target)) : [];
   return ahead.length ? [target, ...ahead.map((hit) => hit.target)] : undefined;
+}
+
+/**
+ * Why an answer to a question back does not reach `target` yet, however sure the model is: only somebody else is named ("Call Thomas?" – "Mein
+ * lieber Clara.", "Klarer."), they are turned down ("Nicht Thomas."), or it was a "no", also a misheard one ("Nie.", "Nein, klarer."). `asked`:
+ * whom the question was about; with two of them "no, the one with the taxes" still picks one. `yes`: it begins with one, and "yes, about the
+ * offers" names nobody. `instead`: a message was asked about, and "no, call him" rings. Undefined: nothing speaks against it. Else who was named.
+ */
+export function refused(target: CallTarget, asked: readonly CallTarget[], all: readonly CallTarget[], text: string, { yes, instead }: { yes: boolean; instead: boolean }): CallTarget[] | undefined {
+  const parts = pieces(text).map(plain), said = parts.flat(), lone = !instead && asked.length === 1 && asked[0] === target;
+  const turnedDown = (who: CallTarget): boolean => {
+    const [hit] = heardNames(said, [who]);
+    if (!hit) return false;
+    let start = 0; // of its piece: "Nicht Clara." turns her down, "Nie, Clara." asks for her
+    for (const part of parts) if (start + part.length <= hit.from) start += part.length; else break;
+    const near = said.findLastIndex((word, n) => n < hit.from && word !== 't' && !small(word) && !calling(word));
+    if ((NOT.test(said[near] ?? '') && !WHY.test(said[near - 1] ?? '') && (who === target || near >= start)) || (lone && who === target && NO_ANSWER.test(said[near] ?? ''))) return true;
+    const [next = '', ...rest] = said.slice(hit.from + hit.count).filter((word) => !small(word));
+    if (who === target && !rest.length && next !== 'ne' && NO_ANSWER.test(next)) return true; // "Thomas, non."
+    return NOT.test(next) && !OTHER.test(rest[0] ?? '') && !heardNames(rest, all.filter((one) => one !== who)).length;
+  };
+  const others = heardNames(said, all.filter((one) => one !== target)).map((hit) => hit.target), left = others.filter((one) => !turnedDown(one));
+  if (heardNames(said, [target]).length) return turnedDown(target) ? left : undefined;
+  /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" */
+  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1)) || (NOT.test(word) && !WHY.test(said[n - 1] ?? ''));
+  const agreed = yes && !said.some((word) => NO_ANSWER.test(word)) && !parts.some((part) => namedInstead(part, target, all, false).length || heardNames(part, left).some((hit) => rung(part, hit.from, hit.count)));
+  if (left.length && !agreed) return left;
+  if (others.length && !left.length) return lone && said.some((word) => NO_ANSWER.test(word)) ? [] : undefined; // "Nicht Clara." leaves Thomas
+  const nearly = nearlyNamed(yes ? said : ['nein', ...said], target, all);
+  if (nearly.length) return nearly;
+  if (!said.some(no) || (instead && asksToRing(said))) return undefined;
+  return no(said.at(-1) ?? '', said.length - 1) || (lone && !yes) || !own(said.slice(yes ? 1 : 0).filter((word, n) => !no(word, n + (yes ? 1 : 0)) && !NE_OFF.test(word))) ? [] : undefined;
 }
 
 /**

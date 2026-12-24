@@ -38,7 +38,7 @@ import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, saysMore, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
@@ -351,8 +351,8 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const still = heardNames(said, among).map((hit) => hit.target);
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
-    // one of those it was asked about need not be named ("the second one"); anybody else, and a name with a "no" behind it, is asked about once more
-    const whom = target && unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] });
+    // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
+    const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return ask(instead ? kindOf(target) : action, [...whom, target], about);
     if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
     if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
