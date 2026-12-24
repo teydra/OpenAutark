@@ -119,6 +119,18 @@ const keptKeys = (page) => page.evaluate(() => new Promise((resolve, reject) => 
   };
 }));
 
+/** Takes a kept file's bytes out of that database and leaves its small rows. */
+const loseBytes = (page, id) => page.evaluate((key) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('workforce-pwa');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const change = open.result.transaction('kv', 'readwrite');
+    change.objectStore('kv').delete(key);
+    change.onerror = () => reject(change.error);
+    change.oncomplete = () => { open.result.close(); resolve(); };
+  };
+}), `file:${id}`);
+
 async function until(what, check) {
   const end = Date.now() + LONG.timeout;
   for (;;) {
@@ -265,6 +277,21 @@ test('phone app: pictures and voice messages of a chat are there after a start w
   assert.equal(piecesOf(long), 3, 'in pieces, each once');
   assert.equal(piecesOf(picture) + piecesOf(short), 0, 'what the phone has is not asked for again');
   await shot(page, '4-connected-again');
+  await page.close();
+
+  // The phone lost the bytes of a picture it kept (an iPhone empties part of the storage): the next start without the PC says
+  // where it is, long before a load over the link would give up (two minutes), and it comes with the connection.
+  await pc.leave();
+  page = await startApp();
+  await loseBytes(page, picture.id);
+  await openChat(page);
+  const pictureLine = page.locator(`[data-message-id="${withPicture.id}"]`);
+  await pictureLine.getByText(ON_PC).waitFor({ timeout: 15_000 });
+  await shot(page, '5-bytes-lost');
+  pc.away = false;
+  await pictureDrawn(page);
+  await until('it is kept again', async () => (await keptKeys(page)).includes(`file:${picture.id}`));
+  assert.equal(piecesOf(picture), 1, 'loaded once');
 
   // The line with the picture is deleted: its picture does not stay behind on the phone.
   pc.change('messages', withPicture.id, null);
