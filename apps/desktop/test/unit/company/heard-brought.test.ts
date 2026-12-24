@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { removalText, rowText, type Removal, type RowBody, type SignedRow } from '../../../src/shared/company/index.ts';
-import { addedInTime, HeardList } from '../../../src/runtime/company/heard.ts';
+import { addedInTime, HeardList, noteBrought } from '../../../src/runtime/company/heard.ts';
 import { SKEW_MS } from '../../../src/runtime/company/leave.ts';
 import { liveDevice } from '../../../src/runtime/company/rules.ts';
 import type { StateMessage } from '../../../src/runtime/company/state.ts';
@@ -187,8 +187,9 @@ test('a removal made earlier elsewhere still ends what came after it, also on a 
   const [a, b, c, d] = await companyOf('Beta', 'Gamma', 'Delta');
   await hears(a, saysOut(a, keyOf(b)));
   later(HOUR, a, b, c, d);
-  const phone = new Fresh('dev_phone000002');
+  const [phone, other] = [new Fresh('dev_phone000002'), new Fresh('dev_phone000008')];
   for (const on of [c, d]) await meets(on, phone.row(b, b, 'phone'));
+  await meets(d, other.row(b, b, 'phone')); // Gamma never hears of this one
   later(HOUR, a, b, c, d);
   await hears(c, saysOut(c, keyOf(b)));
   assert.equal(live(c, phone.key), true, 'it came before the removal Gamma made');
@@ -196,7 +197,7 @@ test('a removal made earlier elsewhere still ends what came after it, also on a 
   assert.equal(live(c, phone.key), false, 'and after the one Alpha made');
   later(HOUR, a, b, c, d);
   await tells(c, d);
-  assert.deepEqual([keyOf(b), phone.key].map((key) => live(d, key)), [false, false], 'Delta hears both from Gamma');
+  assert.deepEqual([keyOf(b), phone.key, other.key].map((key) => live(d, key)), [false, false, false], 'Delta hears both removals from Gamma');
 });
 
 test('what a PC brought in that is out already goes too, once it is told that the one before it was out', async () => {
@@ -240,6 +241,18 @@ test('honest: a device another PC let in too stays, though this one had it from 
   later(HOUR, ...next);
   await tells(c2, d2);
   assert.deepEqual([c2, d2].map((on) => live(on, kept.key)), [true, true]);
+});
+
+test('honest: a new PC whose clock is behind takes the old one out right after that one linked a phone: the phone stays everywhere', async () => {
+  const [a, b, c, d] = await companyOf('Beta', 'Gamma', 'Delta');
+  later(2 * 60_000, a, c, d);
+  const phone = new Fresh('dev_phone000007');
+  for (const on of [a, b, c, d]) await meets(on, phone.row(a, a, 'phone'));
+  later(30_000, a, b, c, d);
+  b.company.remove(keyOf(a));
+  assert.ok(b.company.state.removals()[0].at < b.numbers.deviceByKey(phone.key)!.addedAt, 'by the clock of the new PC the old one was out before the phone came');
+  for (const [one, other] of [[b, c], [c, d], [d, b], [c, b], [b, d]] as const) await tells(one, other);
+  assert.deepEqual([b, c, d].map((on) => [live(on, phone.key), live(on, keyOf(a))]), [[true, false], [true, false], [true, false]]);
 });
 
 test('two PCs that both had a device from the one that is out do not keep it for each other', async () => {
@@ -303,6 +316,37 @@ for (const [when, early] of [['now', false], ['before it came', true]] as const)
     for (let round = 0; round < 2; round++) for (const one of [c, d, e]) for (const other of [c, d, e]) if (one !== other) await tells(one, other);
     assert.deepEqual([c, d, e].map((on) => live(on, keyOf(b))), [false, false, false]);
     assert.deepEqual([live(d, keyOf(a)), toldOn(c, keyOf(a)), toldOn(e, keyOf(a))], [true, false, false], 'Alpha stays where the real word was known');
+  });
+}
+
+const TELLERS = ['a PC that is out', 'a device it brought in', 'a device it brought in, like an app from before,', 'a device of its that another PC let in'] as const;
+for (const [had, noted] of [['for long', false], ['from the lists', true]] as const) for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const teller of TELLERS) {
+  if (teller === TELLERS[3] && noted && early) continue;
+  test(`${teller} cannot say that the one that took it out, known here ${had}, came with the one it takes out itself, dated ${when}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const long = c.clock.now();
+    later(HOUR, ...devs);
+    if (noted) noteBrought(c.db, c.numbers, keyOf(d), [keyOf(e)], c.clock.now());
+    later(HOUR, ...devs);
+    const word = saysOut(d, keyOf(b));
+    for (const on of [a, d]) await hears(on, word);
+    const evil = new Fresh('dev_evil0000006');
+    later(HOUR, ...devs);
+    if (teller !== TELLERS[0]) await meets(c, evil.row(teller === TELLERS[3] ? e : b, b));
+    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
+    later(HOUR, ...devs);
+    const back = saysOut(b, keyOf(a), early ? long : b.clock.now());
+    later(HOUR, ...devs);
+    await says(keyOf(b), c, { removed: [back], words: [{ key: back.key, at: back.at, heard: back.at }], listed: {} });
+    const words = teller === TELLERS[2] ? {} : { words: [{ key: word.key, at: word.at, heard: c.clock.now() }] };
+    await says(from, c, { removed: [word], ...words, listed: { [keyOf(d)]: { by: [keyOf(a)], at: c.clock.now() } } });
+    assert.deepEqual([live(c, keyOf(b)), live(c, keyOf(d))], [false, true]);
+    // One that goes with Beta by this word does not count as having told it: that takes a PC that stays.
+    if (teller !== TELLERS[1]) assert.equal(toldOn(c, keyOf(a)), false, 'the word of Beta against Alpha is not told on');
+    later(HOUR, ...devs);
+    for (const [one, other] of [[d, c], [c, e], [d, e]] as const) await tells(one, other);
+    assert.deepEqual([toldOn(c, keyOf(a)), live(e, keyOf(a)), live(e, keyOf(b))], [false, true, false]);
   });
 }
 

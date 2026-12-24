@@ -42,7 +42,7 @@ export interface Heard {
   of?: number;
   /** Who told `at`, and when that was here. */
   told?: { by: string; at: number };
-  /** Who brought those whose word it is, as that one says: this PC may have them from the lists alone, or not at all. */
+  /** Who brought those whose word it is, as that one says: this PC may have them from the lists alone, or not at all (cameWith). */
   brought?: Record<string, Brought>;
 }
 
@@ -159,11 +159,17 @@ export class HeardList {
     return note?.told && at < (came.get(note.told.by) ?? 0) ? note.told.at : at;
   }
 
-  /** What goes with the device of `removal` (broughtBy; not one whose word it is), and when each came in. */
+  /**
+   * What goes with the device of `removal` (broughtBy; not one whose word it is), and when each came in. What the teller says
+   * about that (`told`) counts for a device this PC has from the sync or the lists alone, and never makes it come in later than
+   * noted here, and for one it does not know. A device it has without a note was here before: nobody makes it a new one.
+   */
   private cameWith(removal: Removal, signed: readonly Removal[], told: Record<string, Brought> = {}): Map<string, number> {
     if (!this.numbers) return new Map();
     const own = broughtOf(this.db);
-    const notes = { ...own, ...Object.fromEntries(Object.entries(told).filter(([key]) => !own[key]?.sure)) };
+    const known = new Set(this.numbers.devices({ withRemoved: true }).map((device) => device.key));
+    const says = Object.entries(told).filter(([key]) => (own[key] ? !own[key].sure : !known.has(key)));
+    const notes = { ...own, ...Object.fromEntries(says.map(([key, note]) => [key, { ...note, at: Math.min(note.at, own[key]?.at ?? note.at) }])) };
     const gone = broughtBy(this.db, this.numbers, removal.key, removal.at, (key) => signed.some((word) => word.by === key), notes);
     return new Map(gone.map((key) => [key, notes[key].at]));
   }
@@ -222,6 +228,12 @@ export const broughtOf = (db: Db): Record<string, Brought> => new KvRepo(db).get
 export function noteBrought(db: Db, numbers: Numbers, key: string, by: readonly string[], now: number, sure = false): void {
   const at = Math.max(now, liveDevice(numbers, key)?.addedAt ?? 0); // later than now only where this clock runs behind (addedInTime)
   new KvRepo(db).set(NS, 'brought', latest(broughtOf(db), key, { by: [...new Set(by)], at, ...(sure ? { sure } : {}) }), Date.now());
+}
+
+/** This PC takes a device out itself at `at`: what is noted here came in before that, also where its clock is behind the one that dated the row. */
+export function noteBefore(db: Db, at: number): void {
+  const notes = Object.entries(broughtOf(db));
+  if (notes.some(([, note]) => note.at > at)) new KvRepo(db).set(NS, 'brought', Object.fromEntries(notes.map(([key, note]) => [key, { ...note, at: Math.min(note.at, at) }])), Date.now());
 }
 
 /** Who brought the devices `keys`, and those who did, as one that tells of a removal lists them (state.ts listed). */
