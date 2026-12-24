@@ -299,12 +299,12 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   return { windows: [...byName.values()], readAt: next.readAt, ...(observed.size ? { accountWideReadAt: Object.fromEntries(observed) } : {}), ...(next.stale ? { stale: true } : {}), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }
 
-/** Stored limits further ahead of a new reading than this are from before this device's clock was set back: the reading stands. */
-const CLOCK_BACK_MS = 10 * 60_000;
+/** Stored limits further ahead of a new reading than this are from before this device's clock was set back: the reading stands. A probe's cache is a minute old at most, a synced reading a minute ahead at most. */
+const CLOCK_BACK_MS = 2 * 60_000;
 
 /**
- * An account's limits with a reading that may be older than they are (a probe's: cached for up to a minute, or under way while
- * a turn ran). 24.12.2026 (3.1.81): it was merged as if it were the newest, so the extra usage or the used-up window a turn had
+ * An account's limits with a reading that may be older than they are (a probe's: cached for up to a minute).
+ * 24.12.2026 (3.1.81): it was merged as if it were the newest, so the extra usage or the used-up window a turn had
  * just reported was gone until the next real read, and the cost lock let calls through. Now it takes back nothing reported since:
  * extra usage stays, and so does every window seen at the reading's time or later. A window without a time of its own (a model's,
  * or one another device read) may be older than the reading and stays only while it is used up. A newer reading is merged as ever.
