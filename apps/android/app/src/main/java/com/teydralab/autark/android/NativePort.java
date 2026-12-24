@@ -7,7 +7,8 @@
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget', 'leave' {id, all}
 // (Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page; 'status' says leave:true so the page offers it),
 // 'offers' and 'offerAdd' {key} (23.12.2026: the companies on the person's other devices; CompanyOffers answers 'offers' {list} and
-// 'offerAdded' {key, …}; 'status' says offers:true),
+// 'offerAdded' {key, …}; 'status' says offers:true), 'fullVersion' (24.12.2026: the person's tap on "Get" beside "Whole version" –
+// PhoneUseUpgrade.begin; 'status' says fullVersion:true only in the website's Lite app, never in Google Play's),
 // 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
@@ -30,7 +31,7 @@
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
-// 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
+// 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
@@ -127,6 +128,8 @@ final class NativePort {
         void leave(String id, boolean all);
         /** The page wants the companies this phone can add. */
         void offers();
+        /** The person wants the whole version in place of the website's Lite app (Settings › Devices). */
+        void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
         void offerAdd(String key);
         /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
@@ -475,6 +478,7 @@ final class NativePort {
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
+            if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
         } catch (JSONException error) { return; }
         send(status);
     }
@@ -607,6 +611,7 @@ final class NativePort {
             case "forget": listener.forget(); break;
             case "leave": { String id = text(in, "id"); if (id != null) listener.leave(id, in.optBoolean("all", false)); break; }
             case "offers": listener.offers(); break;
+            case "fullVersion": listener.fullVersion(); break;
             case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key); break; }
             case "refused": listener.refused(); break;
             case "feedback.closed": listener.feedbackClosed(); break;

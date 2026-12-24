@@ -442,9 +442,9 @@ public final class UseLink {
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
     private String offText(boolean serviceOn) {
         if (UseConsent.available(context)) return serviceOn ? "The person has not yet agreed to the phone-use disclosure in the app." : "Phone use is off on this phone.";
-        if (PhoneUseUpgrade.offered(context)) return "This app build carries no phone use. Autark is fetching its phone-use build by itself now "
-                + "(or after one tap on 'Let the AI use this phone'); then the person agrees and switches it on. I try again after that.";
-        return "This app build (from Google Play) carries no phone use and cannot add it by itself.";
+        if (PhoneUseUpgrade.offered(context)) return "In Autark Lite the person can tap 'Let the AI use this phone' "
+                + "or Settings › Devices › Whole version › Get. I try again once they agree and switch phone use on.";
+        return "Phone use is unavailable in the Google Play edition of Autark.";
     }
 
     private static String model() {

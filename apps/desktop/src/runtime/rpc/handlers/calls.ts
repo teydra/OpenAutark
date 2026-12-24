@@ -53,7 +53,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { registerSaid } from './calls-said.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
-const HEARD_BY = ['plan', 'local', 'service', 'listener', 'unknown'] as const;
+const HEARD_BY = ['plan', 'local', 'service', 'listener', 'linked', 'unknown'] as const;
 /** The model of a call turn is the id the runtime wrote into the answer's meta, so the log line holds no words of the call. */
 const MODEL_ID = /^[A-Za-z0-9._:/-]+$/;
 

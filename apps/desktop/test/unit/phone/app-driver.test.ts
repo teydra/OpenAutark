@@ -47,7 +47,7 @@ test('state reads use the attached phone, handle older versions and do not accep
   await assert.rejects(incomplete, /did not report its screen state/);
   const old = phones.state(id);
   reply(id, requests[2].id, { error: { code: 'bad_request', message: 'Unknown step state.' } });
-  await assert.rejects(old, /newer Autark website build/);
+  await assert.rejects(old, /cannot wait for the screen/);
 });
 
 test('show on an app that does not know it says what to press instead; any other refusal stays (3.1.58)', async () => {

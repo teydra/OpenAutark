@@ -16,7 +16,7 @@ public final class AgentCode {
     public static void open(Activity activity, String device) { }
     /** The PC hears that this app has no such way. */
     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) {
-        reply.error("unavailable", "Code runs only in the Autark app from openautark.com; the edition from Google Play has no code field.");
+        reply.error("unavailable", "The Google Play edition of Autark cannot run code on this phone. Nothing ran.");
     }
     public static void finished(String device, String job) { }
     public static void end(String device) { }

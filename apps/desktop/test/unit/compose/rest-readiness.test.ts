@@ -30,6 +30,9 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { agent } from '../chat/harness.ts';
+import { overAt } from '../../../src/shared/model/cloud-machine.ts';
+import { jobRow, machineRow } from '../cloud/fake.ts';
+import { world } from '../cloud/line-world.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 
 const MINUTE = 60_000;
@@ -107,6 +110,40 @@ async function askToRun(c: Company): Promise<void> {
   assert.equal(c.s.security.requests().length, 1);
 }
 
+/** No real send: read the same job and stop rows that a company would find after a restart. */
+function stopping(c: Company, owed = false) {
+  const w = world();
+  Object.assign(c.s, { cloud: w });
+  const job = jobRow('cj_one', { at: c.now() - 90 * MINUTE, sentAt: c.now(), state: 'running', stopping: !owed });
+  if (owed) w.kv.set('cloud.jobs.owed', 'word', { why: 'Stop all', jobs: [job.id] }, c.now());
+  w.kv.set('cloud.jobs', job.id, job, c.now());
+  return { w, job };
+}
+
+test('6.1.36: an owed stop keeps the company awake only while a script can still run there', (t) => {
+  const c = stillCompany(t);
+  const { w, job } = stopping(c, true);
+  const put = (changes: Partial<typeof job>) => w.kv.set('cloud.jobs', job.id, { ...job, ...changes }, c.now());
+  assert.deepEqual(c.busy(), ['cloud']);
+  put({ state: 'stopped' });
+  assert.deepEqual(c.busy(), [], 'the stop arrived');
+  put({ state: 'queued' });
+  assert.deepEqual(c.busy(), [], 'nothing went out');
+  put({ state: 'sent', unsent: true });
+  assert.deepEqual(c.busy(), [], 'only files went out');
+  w.kv.set('cloud.machines', job.machine, machineRow({ off: c.now() }), c.now());
+  put({ state: 'sent', held: c.now() });
+  assert.deepEqual(c.busy(), [], 'only a person can let it go on');
+  w.kv.set('cloud.machines', job.machine, machineRow({ state: 'signed_out', since: c.now() }), c.now());
+  put({ stopping: true });
+  assert.deepEqual(c.busy(), [], 'signed out after the stop, so no held notice was due');
+  w.kv.set('cloud.machines', job.machine, machineRow(), c.now());
+  put({ state: 'sent' });
+  assert.deepEqual(c.busy(), ['cloud'], 'the script may already have arrived');
+  c.f.clock.set(overAt(job));
+  assert.deepEqual(c.busy(), [], 'its own time is over');
+});
+
 /** What makes each word true. */
 const CASES: Record<string, (c: Company) => unknown> = {
   work: (c) => { c.f.dispatcher.active = [{ agentId: 'ag_a' } as never]; },
@@ -133,6 +170,7 @@ const CASES: Record<string, (c: Company) => unknown> = {
     c.f.db.run('INSERT OR IGNORE INTO pending_deliveries (message_id) VALUES (?)', [message.id]);
   },
   notice: (c) => { c.held.waiting = true; },
+  cloud: (c) => stopping(c),
   'back-wake': (c) => missed(c.s, 'dev_tower', { agentId: 'ag_a', conversationId: 'c1' }),
   handover: (c) => {
     c.tower();

@@ -184,7 +184,7 @@ export class AppPhones implements PhoneDriver {
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
     const device = this.pick(serial);
     const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000)
-      .catch(tooOldFor('state', 'Waiting needs a newer Autark website build on this phone.')) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
+      .catch(tooOldFor('state', 'This version of Autark cannot wait for the screen on this phone.')) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
     if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
       throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
     }
@@ -392,7 +392,7 @@ export class AppPhones implements PhoneDriver {
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
       const said = typeof reply.error.message === 'string' ? reply.error.message.trim() : '';
       const obsolete = this.steps.metaOf(reply.id)?.files && (/^Phone use is off|phone-use disclosure|Unknown step files/i.test(said));
-      const message = obsolete ? 'Shared files need a newer website build of Autark on this phone.' : reply.error.code === 'off'
+      const message = obsolete ? 'This version of Autark cannot use shared files on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
       this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));

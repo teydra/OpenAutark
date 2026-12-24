@@ -11,6 +11,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/apps.ts'; // services.apps
+import '../contracts/cloud.ts'; // services.cloud
 import type { RestFacts } from '../../shared/model/company-rest.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
@@ -105,6 +106,7 @@ export const CHECKS: readonly Check[] = [
   // What still has to leave this PC
   ['delivery', ({ s }) => s.db.get('SELECT 1 AS ok FROM pending_deliveries LIMIT 1') !== undefined],
   ['notice', ({ s }) => s.notifications?.waiting === true],
+  ['cloud', ({ s }, now) => s.cloud?.jobs.needsStop(now) ?? false],
   ['back-wake', ({ s }) => waitsForDevice(s)],
   ['handover', ({ s }, now) => s.db.all<{ agent: string }>('SELECT DISTINCT agent_id AS agent FROM wakes WHERE claimed_at IS NOT NULL OR due_at <= ?', [now]).some(({ agent }) => homeElsewhere(s, agent) !== undefined)],
   ['file', ({ s }) => receivingFiles(s) || fileTransferBusy(s) || laneBusy(s)],

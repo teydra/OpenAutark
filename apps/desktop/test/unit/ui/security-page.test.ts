@@ -62,7 +62,9 @@ test('the page is a view on settings.json and the topic files: the mode behind t
 test('the first group names this PC and holds what counts for every company on it; the mode stands in the company\'s own group', () => {
   const page = read('settings/SecurityPage.tsx');
   assert.ok(page.includes('title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}'));
-  assert.match(page, /<AgentsHere \/>\s*<SwitchRow [^>]*name="pcUse"/, 'one fixed place in the head, whatever the mode');
+  assert.match(page, /<AgentsHere \/>\s*\{security.mode === 'secure' && <SwitchRow [^>]*name="pcUse"/, 'the PC choice stays in Secure');
+  assert.match(page, /security.mode === 'trust' && <DeviceUseGroup settings=\{props.settings\} editable=\{editable\}/, 'a person edits their own text, not the switches of a member PC');
+  assert.ok(searchSections('who uses which devices').some((section) => section.id === 'security'));
   assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint=\{memberPc \? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'\}>\s*<ModeRow /);
   const row = read('settings/agents-here.tsx');
   assert.equal(AGENTS_TEXT.exec(row)?.[0], "`Agents may work on ${PLACE === 'pc' ? 'this device' : thePc}`", 'on a phone "this device" would be the phone');
