@@ -37,6 +37,8 @@ public final class CodeSetup extends Activity {
     private String device;
     private CancellationSignal auth;
     private TextView status;
+    /** What the last try came to. Android 8 to 10 draw the page anew right after their answer, so the page alone would lose it. */
+    private CharSequence said = "";
 
     static Intent intent(Context context, String device) { return new Intent(context, CodeSetup.class).putExtra("device", device); }
 
@@ -59,6 +61,11 @@ public final class CodeSetup extends Activity {
         render();
     }
 
+    @Override protected void onPause() {
+        said = ""; // an answer to the lock's question comes after this, any other return finds a clean page
+        super.onPause();
+    }
+
     private void render() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -78,12 +85,13 @@ public final class CodeSetup extends Activity {
         toggle.setChecked(on);
         toggle.setEnabled(CodeGate.possible());
         toggle.setFilterTouchesWhenObscured(true);
-        toggle.setOnClickListener(view -> {
-            if (toggle.isChecked()) { toggle.setChecked(false); approve(); return; }
+        // The change, not the click: when its thumb is pulled, Android's switch changes without a click.
+        toggle.setOnCheckedChangeListener((view, now) -> {
+            if (now) { toggle.setChecked(false); approve(); return; }
             boolean saved = CodeSwitch.set(this, device, false);
             AgentCode.end(device);
+            said = saved ? "" : "Could not save Off. Please try again.";
             render();
-            if (!saved) status.setText("Could not save Off. Please try again.");
         });
         form.addView(toggle);
         if (!on && CodeGate.possible()) {
@@ -94,6 +102,7 @@ public final class CodeSetup extends Activity {
             form.addView(allow);
         }
         status = new TextView(this);
+        status.setText(said);
         form.addView(status);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
@@ -134,6 +143,7 @@ public final class CodeSetup extends Activity {
     private void failed(CharSequence error) {
         auth = null;
         attempt.end();
+        said = error;
         if (status != null) status.setText(error);
     }
 
@@ -142,8 +152,8 @@ public final class CodeSetup extends Activity {
         if (!current() || isFinishing() || isDestroyed()) return;
         if (!attempt.person(UseService.acted())) { failed(CodeAttempt.AGENT); return; }
         boolean saved = CodeSwitch.set(this, device, true);
+        said = saved ? "" : "Could not save On. Please try again.";
         render();
-        if (!saved) status.setText("Could not save On. Please try again.");
     }
 
     @Override protected void onDestroy() {
