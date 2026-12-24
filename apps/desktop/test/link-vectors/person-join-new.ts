@@ -191,7 +191,7 @@ export class NewSide {
       return { t: 'gone', list: numbersOf(list), word: { t: 'gone', list } };
     }
     if (says.list !== 'whole') {
-      const list = this.#list.filter((entry) => entry.key !== this.#key());
+      const list = this.#list.filter((entry) => !('key' in entry) || entry.key !== this.#key());
       return { t: 'list', list: numbersOf(list), word: { t: 'list', list, card: cardOfOld(name) } };
     }
     if (old.join && old.proven) await this.#letIn(name, old);
