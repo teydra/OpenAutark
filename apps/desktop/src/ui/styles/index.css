@@ -47,7 +47,7 @@
 @import "./workspace-tabs.css"; /* the pane's app tabs (Notes, Media, Video, Screen) and find in page */
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
 @import "./file-view.css"; /* the Media tab's views of documents (workspace/file-view) */
-@import "./file-view-pdf.css"; /* the Media tab's views of documents (workspace/file-view) */
+@import "./file-view-pdf.css"; /* a PDF's pages there */
 @import "./notes.css"; /* Chat details › Notes row */
 @import "./splits.css"; /* B-057: split rows, the sidebar's split rows, a split's page */
 @import "./remote.css";
