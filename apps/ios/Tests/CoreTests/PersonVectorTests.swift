@@ -1,0 +1,184 @@
+// Owns: the proof that the iPhone's rule for a person's device list (My ID: PersonKeys, PersonPoint, PersonEntries, PersonList,
+// PersonTaking, PersonProof) answers as the desktop's. It runs every section of the desktop's person-v1.json (embedded, PersonVectors.swift;
+// its head, test/link-vectors/person.ts, says what each section is). What that file does not hold is in PersonEntryTests, PersonListTests and PersonTakingTests. Never: a network test.
+import Foundation
+import XCTest
+@testable import AutarkCore
+
+final class PersonVectorTests: XCTestCase {
+    private lazy var v: JSONObject = (try? Json.object(PersonVectors.json)) ?? [:]
+    private lazy var entries: [PersonEntry?] = ((v["entries"] as? [JSONObject]) ?? []).map { PersonEntry($0["entry"]) }
+
+    private func rows(_ section: String, _ count: Int) throws -> [JSONObject] {
+        let rows = try XCTUnwrap(v[section] as? [JSONObject], section)
+        XCTAssertGreaterThanOrEqual(rows.count, count, section)
+        return rows
+    }
+    private func why(_ row: JSONObject) -> String { Json.str(row, "why") ?? "" }
+    private func key(_ row: JSONObject, _ field: String) throws -> PersonKey { person(try XCTUnwrap(Json.str(row, field), field)).key }
+
+    /// The entries behind the numbers of the file.
+    private func numbered(_ value: Any?) throws -> [PersonEntry] {
+        try XCTUnwrap(value as? [Any]).map { number in
+            let at = Int(try XCTUnwrap(number as? Double))
+            return try XCTUnwrap(entries[at], "entry \(at)")
+        }
+    }
+    private func lines(_ value: Any?) throws -> [JSONObject] { try numbered(value).map(\.json) }
+    private func list(_ value: Any?) throws -> PersonList { listOf(try numbered(value)) }
+    /// The numbers of the entries a list holds, in its own order.
+    private func numbers(_ list: PersonList?) -> [Int]? { list.map { $0.entries.map { entry in entries.firstIndex(of: entry) ?? -1 } } }
+    private func wanted(_ value: Any?) -> [Int]? { (value as? [Any])?.map { Int(($0 as? Double) ?? -2) } }
+
+    func testTheKeysAndTheLimits() throws {
+        let keys = try XCTUnwrap(v["keys"] as? JSONObject)
+        XCTAssertGreaterThanOrEqual(keys.count, 11)
+        for (name, value) in keys {
+            let one = try XCTUnwrap(value as? JSONObject, name)
+            XCTAssertEqual(Crypto.b64url(Crypto.ed25519Public(seed: hexBytes(Json.str(one, "seed") ?? ""))), Json.str(one, "pub"), name)
+            XCTAssertEqual(person(name).text, Json.str(one, "pub"), name)
+        }
+        let limits = try XCTUnwrap(v["limits"] as? JSONObject)
+        XCTAssertEqual(limits.count, 5, "a limit this test does not know")
+        XCTAssertEqual(["adds", "removalsBySigner", "removalsInAll", "linksInARow"].map { limits[$0] as? Double },
+                       [PersonEntry.maxAdds, PersonList.maxRemovals, PersonList.maxRemovalsInAll, PersonProof.maxLinks].map { Double($0) })
+        let letters = try XCTUnwrap(wanted(limits["joinCharacters"]))
+        XCTAssertEqual(letters.count, 2)
+        for (count, holds) in [(letters[0] - 1, false), (letters[0], true), (letters[1], true), (letters[1] + 1, false)] {
+            XCTAssertEqual(PersonEntry.join(String(repeating: "x", count: count)) != nil, holds, "\(count) letters")
+        }
+    }
+
+    func testEveryEntryAndWhatItSigns() throws {
+        for (i, row) in try rows("entries", 55).enumerated() {
+            XCTAssertEqual(entries[i] != nil, row["holds"] as? Bool, "\(i)")
+            guard let entry = entries[i] else { continue }
+            XCTAssertEqual(Json.write(entry.json), Json.write(row["entry"]), "\(i)")
+            let signed: [String]
+            switch entry {
+            case .open(let e): signed = [entry.id, PersonEntry.firstText(e.root, e.key)]
+            case .add(let e): signed = [entry.id, PersonEntry.joinText(e.root, by: e.by, key: e.key, join: e.join)]
+            case .remove, .leave: signed = [entry.id]
+            }
+            XCTAssertEqual(signed, row["texts"] as? [String], "\(i)")
+        }
+    }
+
+    func testEveryListInEveryOrder() throws {
+        var dice = Dice(1)
+        for row in try rows("lists", 22) {
+            let given = try numbered(row["entries"])
+            for _ in 0..<6 {
+                let list = listOf(given.shuffled(using: &dice)), standing = list.standing
+                XCTAssertEqual(Double(list.entries.count), row["kept"] as? Double, why(row))
+                XCTAssertEqual(nameList(standing.ever), row["ever"] as? [String], why(row))
+                XCTAssertEqual(nameList(standing.now), row["in"] as? [String], why(row))
+                XCTAssertEqual(standing.finished?.rawValue, row["finished"] as? String, why(row))
+                XCTAssertEqual(PersonList.restored(list.entries), list, why(row))
+            }
+        }
+    }
+
+    func testWhatNoDeviceTakes() throws {
+        for row in try rows("refused", 20) { XCTAssertNil(PersonEntry(row["entry"]), why(row)) }
+    }
+
+    func testEverySpelling() throws {
+        let spelling = try XCTUnwrap(v["spelling"] as? JSONObject)
+        let sections: [(String, (String) -> Bool)] = [("keys", { PersonKey($0) != nil }), ("signatures", { PersonSignature($0) != nil }), ("joins", { PersonEntry.join($0) != nil })]
+        XCTAssertEqual(spelling.count, sections.count)
+        for (name, holds) in sections {
+            let texts = try XCTUnwrap(spelling[name] as? JSONObject, name)
+            XCTAssertGreaterThan(texts.count, 3, name)
+            for (text, wanted) in texts { XCTAssertEqual(holds(text), wanted as? Bool, "\(name): \(text)") }
+        }
+    }
+
+    /// Libraries answer differently to these signatures. So the rule refuses each odd one by its shape and asks no library: this test runs on
+    /// Linux, and what Apple's library would say to them must not matter.
+    func testSignaturesOnWhichLibrariesDiffer() throws {
+        var held = 0
+        for row in try rows("library", 5) {
+            let key = PersonKey(row["key"]), signature = PersonSignature(row["sig"])
+            if row["holds"] as? Bool == true {
+                held += 1
+                let signed = try XCTUnwrap(key, why(row)).signed(Json.str(row, "text") ?? "", try XCTUnwrap(signature, why(row)))
+                XCTAssertTrue(signed, why(row))
+            } else {
+                XCTAssertTrue(key == nil || signature == nil, why(row))
+            }
+        }
+        XCTAssertGreaterThan(held, 0)
+    }
+
+    func testWhatADeviceTakes() throws {
+        for row in try rows("takes", 9) {
+            let taken = try list(row["holds"]).take(try lines(row["given"]), me: try key(row, "me"), from: try key(row, "from"))
+            XCTAssertEqual(numbers(taken?.list), wanted(row["list"]), why(row))
+            XCTAssertEqual(taken.map { nameList($0.list.standing.now) }, row["in"] as? [String], why(row))
+        }
+    }
+
+    func testJoiningAPerson() throws {
+        for row in try rows("joins", 11) {
+            let me = try key(row, "me"), by = try key(row, "by"), held = try numbered(row["held"])
+            let told = try XCTUnwrap(row["told"] as? [Any]).map { try lines($0) }
+            let first = PersonList.first(try lines(row["given"]), root: try key(row, "root"), me: me, by: by)
+            switch first?.joinList(me: me, by: by, held: held.isEmpty ? nil : listOf(held), told: told) {
+            case nil: XCTAssertEqual(row["list"] as? String, "refused", why(row))
+            case .failure(let reason)?: XCTAssertEqual(row["list"] as? String, reason.rawValue, why(row))
+            case .success(let list)?: XCTAssertEqual(numbers(list), wanted(row["list"]), why(row))
+            }
+        }
+    }
+
+    func testWhatADeviceGives() throws {
+        for row in try rows("gives", 9) {
+            let given = try list(row["holds"]).give(me: try key(row, "me"), to: try key(row, "to"))
+            let says = row["says"] as? JSONObject
+            switch given {
+            case nil: XCTAssertNil(says, why(row))
+            case .list(let entries)?: XCTAssertEqual(entries, try numbered(says?["list"]), why(row))
+            case .notice(let notice)?:
+                XCTAssertEqual(notice.chain.entries, try numbered(says?["chain"]), why(row))
+                XCTAssertEqual([PersonEntry.remove(notice.removal)], try numbered([says?["removal"]]), why(row))
+            }
+        }
+    }
+
+    func testWhatADeviceHears() throws {
+        for row in try rows("hears", 6) {
+            let notice: JSONObject = ["chain": try lines(row["chain"]), "removal": try XCTUnwrap(try lines([row["removal"]]).first)]
+            let heard = try list(row["holds"]).hear(notice, me: try key(row, "me"), from: try key(row, "from"))
+            XCTAssertEqual(numbers(heard), wanted(row["list"]), why(row))
+        }
+    }
+
+    func testTheQuestionBeforeARemoval() throws {
+        for (i, row) in try rows("asks", 4).enumerated() {
+            let list = try list(row["holds"]), me = try key(row, "me"), target = try key(row, "target")
+            let falls = try XCTUnwrap(row["falls"] as? [JSONObject]).map { PersonList.Falls(key: try key($0, "key"), by: try key($0, "by")) }
+            XCTAssertEqual(list.fallsWith(target, me: me), falls, "\(i)")
+            func keys(_ field: String) throws -> [PersonKey] { try XCTUnwrap(row[field] as? [String], field).map { person($0).key } }
+            XCTAssertEqual(list.removal(of: target, me: me, mine: try keys("ticked")), .sign(out: try keys("out"), stay: try keys("stay")), "\(i)")
+        }
+    }
+
+    func testTheProofForTheMeetingServer() throws {
+        for row in try rows("proofs", 3) {
+            let own = try key(row, "key"), proof = try XCTUnwrap(PersonProof(of: own, in: try list(row["holds"])))
+            XCTAssertEqual(Json.write(proof.json), Json.write(row["proof"]))
+            XCTAssertEqual(PersonProof(row["proof"], for: own), proof)
+        }
+        for row in try rows("people", 2) {
+            let long = PersonNumber.long(try key(row, "root")), number = try XCTUnwrap(Json.str(row, "number"))
+            XCTAssertEqual(long, Json.str(row, "long"))
+            XCTAssertEqual(PersonNumber.digits(long), number)
+            XCTAssertTrue(PersonNumber.isNumber(number))
+        }
+    }
+
+    func testNoSectionIsLeftOut() {
+        XCTAssertEqual(v.keys.sorted(), ["asks", "entries", "gives", "hears", "joins", "keys", "library", "limits", "lists", "people", "proofs", "refused", "spelling", "takes"])
+    }
+}
