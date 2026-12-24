@@ -377,15 +377,16 @@ export function keepAttached(key: string, take: StoredTake, fileId: string): Pro
 
 /** Reconnect chips to their local capture ids on restart. A backup whose chip was
  * overwritten becomes a normal resumable take again, in one transaction; one that a
- * window without the chip brought back so is this chip's backup again. */
-export function recoverAttached(key: string, inDraft: (ref: AttachedTake) => boolean): Promise<void> {
+ * window without the chip brought back so is this chip's backup again. While nobody can say
+ * whether the draft has the chip (undefined: its drafts are still on their way), both stay as they are. */
+export function recoverAttached(key: string, inDraft: (ref: AttachedTake) => boolean | undefined): Promise<void> {
   return serial(async () => {
     await write((store) => {
       const prefix = attachedPrefix(key);
       let offered = false;
       const backToChip = (take: Recovered): boolean => {
         const ref = take.recoveredFileId ? { id: take.id, at: take.at, fileId: take.recoveredFileId } : undefined;
-        if (!ref || !inDraft(ref)) return false;
+        if (!ref || inDraft(ref) !== true) return false;
         collectRecovered(store, key, ref, true);
         return true;
       };
@@ -412,7 +413,7 @@ export function recoverAttached(key: string, inDraft: (ref: AttachedTake) => boo
           // A newer chip can have the same file id as the queued message. Only
           // match it after excluding every capture still in the outbox.
           const lost = missing.filter(({ take, fileId }) =>
-            !queued.some((ref) => ref.fileId === fileId && sameTake(take, ref)) && !inDraft({ id: take.id, at: take.at, fileId }));
+            !queued.some((ref) => ref.fileId === fileId && sameTake(take, ref)) && inDraft({ id: take.id, at: take.at, fileId }) === false);
           if (offered || !lost.length) return;
           const { take, fileId } = lost[0];
           store.put({ ...take, recoveredFileId: fileId }, TAKE_PREFIX + key);

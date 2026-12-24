@@ -138,6 +138,13 @@ negotiated.subscribe((info) => { if (info) askedAt = Date.now(); else seededBy.v
 /** The fields hold what this person's PC had saved, asked over this very connection. Until then a chat's saved words may still be on their way. */
 export const draftsSeeded: ReadonlySignal<boolean> = computed(() => !!negotiated.value && negotiated.value === session.value && seededBy.value === negotiated.value);
 
+/** Whether a file missing in this chat's field is missing in its draft. A member's rows here are the only copy (draftsReady);
+ * the owner's untouched field may still wait for the PC's drafts, so what looks missing there may arrive in a moment. */
+export function draftKnown(conversationId: string): boolean {
+  const { person, untouched } = active.peek();
+  return !!person || !untouched.has(conversationId) || draftsSeeded.peek();
+}
+
 /**
  * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts; it names
  * whose drafts it holds) – become the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat
